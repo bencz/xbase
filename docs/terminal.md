@@ -1,9 +1,10 @@
 # Terminal
 
 The screen, the keyboard and the mouse: everything a full-screen program uses (`@ SAY`, `CLS`, `Inkey`, `SaveScreen`,
-`SetColor`, `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`). The screen model, the Stream and Dump drivers and
-the screen's functions exist (`runtime/src/term/`, `runtime/src/rtl/screen.c` and `screen.prg`); the rest is the plan
-the work follows, each part marked planned until it is done.
+`SetColor`, `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`). The screen model, the keyboard's queue, the
+Stream and Dump drivers and the screen's and the keyboard's functions exist (`runtime/src/term/`,
+`runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c` and `keyboard.prg`); the rest is the plan the work follows, each
+part marked planned until it is done.
 
 Goals: Clipper's behavior on every platform; programs that adapt to the size of the terminal or window while they run
 (`MaxRow()` and `MaxCol()` follow it, and a resize reaches the program as an event); exact text and colors in any
@@ -25,11 +26,14 @@ terminal in use today; output that tests can check; no library a program must ca
    a ring in storage: a scroll of the whole screen, as the console's past the bottom row, blanks one row and turns the
    ring (200,000 lines of `?` on the Stream driver take about 1.5 times as long as when the console was the standard
    output alone).
-2. **Events** (portable C, planned): one queue of keys (Clipper's `Inkey` codes), mouse events (Clipper 5.3's codes and
-   event masks), resize events, the `KEYBOARD` buffer (`SET TYPEAHEAD`), `SET KEY` blocks;
-   `Inkey( [nSeconds], [nMask] )`, `NextKey`, `LastKey`, `MRow`, `MCol` and the other mouse functions read it.
+2. **Events** (portable C, `term/keys.c`): one queue of keys (Clipper's `Inkey` codes), the device's other events
+   (mouse events with Clipper 5.3's codes and event masks, resizes), the `KEYBOARD` command's keys first
+   ([Keys and events](#keys-and-events)); `Inkey`, `NextKey` and `LastKey` read it, the wait states run the `SET KEY`
+   blocks. The mouse's functions (`MRow`, `MCol`, `MPresent` and the others) are planned with the VT driver, the
+   first that has a mouse.
 3. **Drivers** (`term/drivers.c`): the only code that touches the operating system's terminal or window. A driver opens
-   and closes the device, tells its size, shows the cells that changed and the cursor, and gives events with a timeout.
+   and closes the device, tells its size, shows the cells that changed and the cursor, and gives its input with a
+   timeout (bytes, which the queue decodes, and events).
    The interface is small, so drivers are easy to add.
 4. **The library in xBase** (`runtime/src/rtl/*.prg`, planned): `Alert`, `AChoice`, `MemoEdit`, the `GET` class and
    `READ`, `TBrowse` and `TBColumn`, `dbEdit`, menus: written over layers 1 and 2.
@@ -38,10 +42,10 @@ terminal in use today; output that tests can check; no library a program must ca
 
 | Driver | Where | What |
 |---|---|---|
-| Stream | everywhere | No screen: the console's output (`?`, `QOut`) goes to standard output as the program wrote it, a stream (pipes, files, servers, tests of plain output). Screen functions keep the model and show nothing. |
+| Stream | everywhere | No screen: the console's output (`?`, `QOut`) goes to standard output as the program wrote it, a stream (pipes, files, servers, tests of plain output). Screen functions keep the model and show nothing. The keys come from the standard input. |
 | VT | Linux, macOS, BSD | Planned. xbase's own: the terminal in raw mode (`termios`) and the ECMA-48/xterm sequences: cursor addressing, 16 colors (`SGR`), the alternate screen, cursor shape and visibility, mouse (`SGR` mode 1006), bracketed paste; keys decoded from xterm's sequences with modifiers (Ctrl, Alt, Shift with arrows, Home, End, PgUp, PgDn, Ins, Del, F1 to F12). |
 | Console | Windows | Planned. The console API: input records (`ReadConsoleInputW`: keys with their modifiers, mouse, buffer resize events) and cell output. |
-| Dump | everywhere | For tests: the screen in memory, written as text when the program ends (and by `__ScreenDump()`): `screen <rows> x <cols>, cursor <row>, <col>`, each row's characters after its number and a bar (UTF-8, trailing blanks left out, a control character as its Unicode picture, `␉` for `Chr(9)`), then, after `colors`, each row whose attributes are not all `W/N` (07) as runs of attribute and count (`1F*3 07*77`). Keys will come from `KEYBOARD`. |
+| Dump | everywhere | For tests: the screen in memory, written as text when the program ends (and by `__ScreenDump()`): `screen <rows> x <cols>, cursor <row>, <col>`, each row's characters after its number and a bar (UTF-8, trailing blanks left out, a control character as its Unicode picture, `␉` for `Chr(9)`), then, after `colors`, each row whose attributes are not all `W/N` (07) as runs of attribute and count (`1F*3 07*77`). The keys come from the standard input (a test's `.in` file) and `KEYBOARD`. |
 | Window | later, a library | A window of its own (Windows; X11 and Wayland), drawing the cells with a font; resizable, which reaches the program as a resize like a terminal's. |
 
 The Stream, VT, Console and Dump drivers are (or will be) part of the runtime (they need nothing outside the C library);
@@ -107,8 +111,12 @@ compiled terminfo entry can be added later if a terminal ever needs it.
   window from its own.
 - On a resize the model keeps the cells that still fit (from the top left), fills the new ones with blanks in the
   standard color, keeps the cursor inside, redraws the whole screen, and puts a resize event in the queue: `Inkey()`
-  returns `K_RESIZE` (an xbase code, in `inkey.ch`), which an event mask may leave out. A program redraws itself from
-  `MaxRow()` and `MaxCol()`, as in the example of a program that adapts to any size of at least 80 by 24.
+  returns `K_RESIZE` (in `inkey.ch`, so no directive of the program's defines it; 1101, the number programs that
+  handle resizes already use), which comes with
+  the keys (`INKEY_KEYBOARD`, the mask at the start), so a program waiting with `Inkey( 0 )` learns of it; a wait
+  state (`WAIT`, `ACCEPT`) passes over it. A program redraws itself from `MaxRow()` and `MaxCol()`, as in the example
+  of a program that adapts to any size of at least 80 by 24. The drivers that have a size of their own (VT, Console,
+  Window), which put it in the queue, are planned.
 - `SetMode( nRows, nCols )` asks the device for a size; terminals that cannot change it say so (`.F.`).
 
 ## Characters, colors and codepages
@@ -176,6 +184,56 @@ compiled terminfo entry can be added later if a terminal ever needs it.
 - `DevOutPict( xValue, cPicture, [cColor] )` shows `Transform( xValue, cPicture )` as `DevOut` does; `@ ... SAY ...
   PICTURE` uses it, its `PICTURE` and `COLOR` clauses in any order.
 
+## Keys and events
+
+The keyboard's queue (`term/keys.c`) is the program's, as the screen is: every thread takes keys from it and puts
+them in. Its codes are `inkey.ch`'s, Clipper's: a key that types a character is the character's byte in the codepage,
+the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbers, the mouse's events 1001 to 1007, and
+`K_RESIZE` xbase's own. The rules were checked against CA-Clipper 5.3:
+
+- `KEYBOARD <c>` (`__Keyboard( [xKeys] )`) drops the keys waiting and puts the string's bytes first in line, as many as
+  it has (`SET TYPEAHEAD` does not limit them); xbase's own, where Clipper takes strings only: a number puts that code
+  (so a program can put `K_F2`), an array its strings and numbers in order. `CLEAR TYPEAHEAD` drops the keys waiting.
+  A 0 is no key: a look that does not wait (`NextKey()`, `Inkey()`) drops it and sees 0, a wait passes over it.
+- The device's input is read while the program asks for a key (nothing reads it in between). Its bytes are keys as a
+  terminal sends them: the end of a line (a carriage return, a line feed, or both) is `K_ENTER`; in UTF-8 each byte of
+  a character is a key, one after the other (`Chr()` of each gives the character back, as in Clipper's codepages); in
+  a single-byte codepage a UTF-8 character is its byte there (no key when it has none), and a byte of no UTF-8
+  character is itself (and so are the bytes of one the input ends inside of, or that a whole read of 50 ms leaves
+  unfinished); a 0 byte is no key. Escape sequences (the cursor and function keys of a terminal) are the VT
+  driver's, planned. The Stream and Dump drivers read the standard input (keys from a pipe or a file, as the tests give
+  them); once it has ended, only a `KEYBOARD` (another thread's) brings keys. A program that reads the standard input
+  itself (`FRead( 0, ... )`) may miss the bytes the queue read already.
+- `SET TYPEAHEAD TO <n>` (`Set( _SET_TYPEAHEAD )`): the size of the device's buffer, 50 at the start: 0, or 50 to
+  4096 (a number below 50 brought up to it, one above 4096 down, as Clipper keeps them); setting it drops the keys
+  waiting. With 0 a byte is read only when a key is asked for. The device's bytes past the buffer wait in the system's
+  (an event that finds it full, a resize, a mouse's, is lost).
+- `Inkey( [nSeconds], [nMask] )` takes the next event and keeps it for `LastKey()`, waiting up to `nSeconds` (in
+  fractions too) for one; 0 or a negative number waits until one comes, no number not at all; it returns 0 when none
+  came, or when a `QUIT` (another thread's) came first. `NextKey( [nMask] )` gives the next event without taking it
+  (the device read without waiting); `LastKey()` the last one taken. The event mask (`INKEY_MOVE`, `INKEY_LDOWN`,
+  `INKEY_LUP`, `INKEY_RDOWN`, `INKEY_RUP`, `INKEY_KEYBOARD`, `INKEY_ALL`; when none is given, `SET EVENTMASK TO <n>`'s,
+  `INKEY_KEYBOARD` at the start) says which of the device's events count: `Inkey()` drops those of other kinds before
+  the one it takes, `NextKey()` leaves them (the queue is one for every thread: a thread's `Inkey()` with a mask drops
+  the events another's would take); the `KEYBOARD`'s keys count whatever the mask. One thread at a time reads the
+  device, for 50 ms at most, while the others wait on the queue: a `KEYBOARD` wakes those at once, and the reader sees
+  it when its read ends. A `QUIT` ends every wait, the reader's at the end of its read.
+- The wait states (`WAIT`, `ACCEPT`, `INPUT`; planned: `READ`, `MemoEdit`, `AChoice`, `dbEdit`, `MENU TO`) take
+  their keys through `__WaitStateKey()`: a key that has a block runs it with the name and the line of the wait state's
+  caller (`ProcName()`, `ProcLine()`) and the name of the `GET`'s variable (`""` until `GET` exists), and the wait goes
+  on; `Inkey()` runs none. `SetKey( nKey, [bAction] )` returns the key's block before the call and sets the block or
+  `NIL` given (another value changes nothing); `SET KEY <n> TO <proc>` sets a block that calls the procedure, `SET KEY
+  <n> TO` takes it away. While the program never set F1's, F1 runs a function `Help()` the program has, as in
+  Clipper. `SET FUNCTION <n> TO <c>` (1 to 10 the keys F1 to F10, 11 to 20 with Shift, 21 to 30 with Ctrl, 31 to 40
+  with Alt) sets a block that puts `<c>` in the queue as `KEYBOARD` does.
+- `WAIT [<prompt>] [TO <var>]` shows a new line and the prompt (by default the language's "Press any key to
+  continue...", `LANG_WAIT`), then takes a key, function keys passed over, and gives the character it types, shown
+  (a UTF-8 character whole), or `Chr( 0 )` for another key. `ACCEPT [<prompt>] TO <var>` shows a new line and the
+  prompt, then the text typed, each character shown, until Enter, which takes the cursor back to the line's start;
+  Backspace or Left takes back the last character (in UTF-8 the whole of it), other keys do nothing; the text has no
+  limit (Clipper's is 255 characters). `INPUT [<prompt>] TO <var>` runs the text `ACCEPT` took as a macro, unless it
+  is empty (`__AcceptStr()` gives it).
+
 ## Restoring the terminal
 
 The VT driver puts the terminal back as it found it (mode, alternate screen, cursor, mouse reporting) when the program
@@ -196,11 +254,13 @@ ends in any way (`QUIT`, an unrecoverable error, a fatal error, a signal that en
 1. Done: the model, the Stream and Dump drivers, and the screen functions and commands (`@ SAY` with `PICTURE` and
    `COLOR`, `@ CLEAR`, `CLS`, `@ BOX`, `@ TO`, `SAVE SCREEN`, `RESTORE SCREEN`, `SET COLOR`, `SET CURSOR`, `?` on the
    screen), the colors, `box.ch` and `setcurs.ch`.
-2. Events: `Inkey`, `NextKey`, `LastKey`, `KEYBOARD`, `SET KEY`, `SET TYPEAHEAD`, `inkey.ch`, event masks, resize.
-   The console's redirections: `SET CONSOLE`, `SET ALTERNATE TO <file> [ADDITIVE]` and `SET ALTERNATE ON|OFF`,
+2. Done: the keyboard's queue, `Inkey`, `NextKey`, `LastKey`, `KEYBOARD`, `SetKey`, `SET KEY`, `SET FUNCTION`,
+   `SET TYPEAHEAD`, `SET EVENTMASK`, `WAIT`, `ACCEPT`, `INPUT`, `inkey.ch` and `K_RESIZE`. Planned: the console's
+   redirections: `SET CONSOLE`, `SET ALTERNATE TO <file> [ADDITIVE]` and `SET ALTERNATE ON|OFF`,
    `SET PRINTER TO` and `ON|OFF`, `SET DEVICE`; with them the database commands that print through them, `LIST` and
    `DISPLAY` ([rdd.md](rdd.md#order-of-the-work), step 6: the rest of it is done), and `TYPE`.
-3. The VT driver and its pty tests.
+3. The VT driver and its pty tests, with the terminal's escape sequences as keys, the mouse and its functions, and
+   resizes.
 4. The Console driver.
 5. `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`, `dbEdit`, menus, in xBase.
 6. The Window driver and the native GUI as libraries (the libraries' mechanism is done: [projects.md](projects.md)).

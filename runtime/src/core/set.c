@@ -4,6 +4,7 @@
 #include "set.ch"
 
 #include "core/codepage.h"
+#include "term/keys.h"
 #include "rtl/language.ch"
 
 #include <stdlib.h>
@@ -92,6 +93,14 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     case _SET_UNIQUE:
       xb_set_logical(ret, ctx->env->settings->set_unique);
       if (value) xb_settings_own(ctx)->set_unique = set_logical(value, ctx->env->settings->set_unique);
+      break;
+    case _SET_TYPEAHEAD: /* the program's keyboard: one for every thread */
+      xb_set_int(ret, xb_keys_typeahead(-1));
+      if (value && xb_is_number(value)) xb_keys_typeahead(xb_clamp_i32(xb_num_to_i64(value))); /* negative: kept */
+      break;
+    case _SET_EVENTMASK:
+      xb_set_int(ret, xb_keys_mask(-1));
+      if (value && xb_is_number(value)) xb_keys_mask(xb_clamp_i32(xb_num_to_i64(value))); /* negative: kept */
       break;
     case _SET_LANGUAGE: { /* a name the runtime has no language for leaves it as it is */
       const xb_array *texts = xb_language(ctx);

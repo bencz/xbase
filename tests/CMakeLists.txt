@@ -2,7 +2,8 @@
 # executed, and its stdout compared with <name>.out. An optional <name>.rc
 # holds the expected exit code (default 0), an optional <name>.args the
 # command-line arguments, one per line, an optional <name>.in its standard
-# input. The modules in an optional
+# input; with an optional (empty) <name>.open its standard input is a pipe
+# that stays open, with nothing in it, for 3 seconds. The modules in an optional
 # directory <name>.with/ are compiled in the same xbc run (one object); those
 # in an optional directory <name>.d/ are compiled on their own with --no-entry
 # and linked into the program, and those in <name>.rt/ likewise as modules of
@@ -49,6 +50,7 @@ function(xb_add_run_test_variant name suffix test workdir)
       -DEXPECTED_RC=${rc}
       -DEXPECTED_ERR=${CMAKE_CURRENT_SOURCE_DIR}/run/${name}.err
       -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/run/${name}.in
+      -DOPEN_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/run/${name}.open
       -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
     WORKING_DIRECTORY ${workdir})
   # A test that commits much memory (a recursion to the end of the stack) runs alone, never beside another.

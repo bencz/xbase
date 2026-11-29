@@ -411,6 +411,12 @@ EXTERN FUNCTION SetCursor( [nShape] ) NATIVE RESULT INTEGER TOTAL
 EXTERN FUNCTION SetMode( [nRows], [nCols] ) NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION SetPos( nRow, nCol ) NATIVE RESERVED CHECKED ABBREV 4
 
+// The keyboard (docs/terminal.md#keys-and-events)
+EXTERN FUNCTION Inkey( [nSeconds], [nMask] ) NATIVE RESERVED CHECKED
+EXTERN FUNCTION LastKey() NATIVE RESULT INTEGER TOTAL
+EXTERN FUNCTION NextKey( [nMask] ) NATIVE
+EXTERN FUNCTION SetKey( nKey, [bAction] ) NATIVE
+
 // Console and standard streams
 EXTERN FUNCTION OutErr( ... ) NATIVE
 EXTERN FUNCTION OutStd( ... ) NATIVE
@@ -418,6 +424,8 @@ EXTERN FUNCTION QOut( ... ) NATIVE
 EXTERN FUNCTION QQOut( ... ) NATIVE
 
 // Internal functions used by std.ch commands, by tests and by the runtime's xBase code
+EXTERN FUNCTION __Accept( [xPrompt] ) NATIVE
+EXTERN FUNCTION __AcceptStr() NATIVE
 EXTERN FUNCTION __ArgError( nSubCode, [lSubstitute] ) NATIVE ARGS
 EXTERN FUNCTION __AwaitEach( xSource ) NATIVE
 EXTERN FUNCTION __AwaitEachAwaits( oEnumerator ) NATIVE
@@ -430,6 +438,7 @@ EXTERN FUNCTION __Dispose( xValue ) NATIVE
 EXTERN FUNCTION __GcCollect( [lYoung] ) NATIVE
 EXTERN FUNCTION __GcMemory() NATIVE
 EXTERN FUNCTION __IsCollection( xValue ) NATIVE
+EXTERN FUNCTION __Keyboard( [xKeys] ) NATIVE
 EXTERN FUNCTION __LanguageCurrent() NATIVE
 EXTERN FUNCTION __LanguageTexts( cId ) NATIVE
 EXTERN FUNCTION __MemClear() NATIVE
@@ -442,6 +451,7 @@ EXTERN FUNCTION __Quit() NATIVE
 EXTERN FUNCTION __ScreenBack() NATIVE
 EXTERN FUNCTION __ScreenDump() NATIVE
 EXTERN FUNCTION __ScreenKeep() NATIVE
+EXTERN FUNCTION __SetFunction( nFunction, [cText] ) NATIVE
 EXTERN FUNCTION __Split( cText, cSeparator ) NATIVE
 EXTERN FUNCTION __Affix( cText, cPart, lEnd ) NATIVE
 EXTERN FUNCTION __ArrayFill( aTarget, xValue, nFirst, nLast ) NATIVE
@@ -451,6 +461,8 @@ EXTERN FUNCTION __ScanValue( xTarget, xSearch, nStart, nCount ) NATIVE
 EXTERN FUNCTION __Synchronize( oMutex ) NATIVE
 EXTERN FUNCTION __ValueLess( x, y ) NATIVE
 EXTERN FUNCTION __ValueMatches( xValue, xSearch ) NATIVE
+EXTERN FUNCTION __Wait( [xPrompt] ) NATIVE
+EXTERN FUNCTION __WaitStateKey( nLevel ) NATIVE
 EXTERN FUNCTION __SetCentury( [lOn] ) NATIVE
 EXTERN FUNCTION __StdWrite( nHandle, ... ) NATIVE
 EXTERN FUNCTION __TaskFail( [xValue], [cCalls] ) NATIVE

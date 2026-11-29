@@ -1577,19 +1577,19 @@ go further.
 ## Languages
 
 `SET LANGUAGE TO <id>` (`Set( _SET_LANGUAGE, cId )`; `_SET_LANGUAGE` is xbase's own setting, numbered from 200 as
-`set.ch` says) selects the language of the runtime's texts: the names of the days and months, and the descriptions of
-the errors it raises. The languages are written in xBase (`rtl/languages.prg`): `__LanguageTexts( cId )` makes the texts
-of `EN` (English, the default), `PT` (Portuguese) or `ES` (Spanish) in the parts `rtl/language.ch` numbers (the same
-file for xBase and C), NIL for any other name. The context keeps the current language's texts (`xb_env.language`, a root
-of the collector; English, made when first needed), `__LanguageCurrent()` gives them to xBase code, and
-`core/language.c` gives an error's description to `core/error.c`: the subcode's own text (the part of subcodes: by
-generic code, a hash of subcodes), else the generic code's. `Set( _SET_LANGUAGE )` returns the current language's name;
-a name in any letter case selects, and one the runtime has no language for leaves it as it is. A description an error
-carries itself (a class error's, ...) stays English. `__LanguageCurrent()` hands out the very texts the runtime reads,
-which are never to be changed. The English texts, which every environment that starts without texts takes (a thread's,
-an asynchronous function's), are made once for the process and shared (`core/language.c`, a root of the collector): an
-error raised in a new environment does not make them again. The texts are UTF-8 bytes (`Len( "Terça-feira" )` is 12), as
-the source is.
+`set.ch` says) selects the language of the runtime's texts: the names of the days and months, the descriptions of the
+errors it raises, and `WAIT`'s prompt. The languages are written in xBase (`rtl/languages.prg`):
+`__LanguageTexts( cId )` makes the texts of `EN` (English, the default), `PT` (Portuguese) or `ES` (Spanish) in the
+parts `rtl/language.ch` numbers (the same file for xBase and C), NIL for any other name. The context keeps the current
+language's texts (`xb_env.language`, a root of the collector; English, made when first needed), `__LanguageCurrent()`
+gives them to xBase code, and `core/language.c` gives an error's description to `core/error.c`: the subcode's own text
+(the part of subcodes: by generic code, a hash of subcodes), else the generic code's. `Set( _SET_LANGUAGE )` returns the
+current language's name; a name in any letter case selects, and one the runtime has no language for leaves it as it is.
+A description an error carries itself (a class error's, ...) stays English. `__LanguageCurrent()` hands out the very
+texts the runtime reads, which are never to be changed. The English texts, which every environment that starts without
+texts takes (a thread's, an asynchronous function's), are made once for the process and shared (`core/language.c`, a
+root of the collector): an error raised in a new environment does not make them again. The texts are UTF-8 bytes
+(`Len( "Terça-feira" )` is 12), as the source is.
 
 ## Codepages
 
@@ -1900,10 +1900,13 @@ services below, which tasks will be built on too ([concurrency.md](concurrency.m
   allocates, and the runtime's objects live in the collector's heap. The functions that may block (files, directories)
   are the operating system's side (`xb_os_*`, `platform/os.h`) wrapped once for every platform through `xb_blocking_run`
   (`platform/blocking.c`, the arguments in a structure), which the collector provides ([Garbage
-  collector](#garbage-collector)); so is the flush of a C stream (`xb_platform_flush`). Each object is made by its
-  `init` function, which fails only for lack of memory or system objects, and freed by its `destroy` function. None of
-  these locks is recursive: the thread holding one never asks for it again, not even for a second read lock, which would
-  wait behind a waiting writer.
+  collector](#garbage-collector)); so is the flush of a C stream (`xb_platform_flush`), and the read of the standard
+  input with a time limit the terminal's keys use (`xb_platform_input_read`, a wait: `poll()` on POSIX systems; on
+  Windows a pipe looked at every 10 ms, or read, which waits for bytes (a `QUIT` too), where the system cannot look into
+  it (Wine's pipes of the host), a console's key presses read from its input records, a file read at once). Each object
+  is made by its `init` function, which fails only for lack of memory or system objects, and freed by its `destroy`
+  function. None of these locks is recursive: the thread holding one never asks for it again, not even for a second read
+  lock, which would wait behind a waiting writer.
 - Atomic operations (`platform/atomic.h`) on ordinary 8-bit, 32-bit, 64-bit, `size_t` and pointer fields, so that
   memory read plainly where no other thread sees it (an object header, a field compiled code reads) is also changed
   atomically where one may: loads, stores, add, or, and, exchange and compare-and-swap with an explicit order (not

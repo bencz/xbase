@@ -1,5 +1,6 @@
 /* The terminal drivers (docs/terminal.md): Stream, the console's text to the standard output as it was written (no
- * screen shows: the screen functions keep the model), and Dump, the screen written as text when the program ends. */
+ * screen shows: the screen functions keep the model), and Dump, the screen written as text when the program ends; both
+ * take the keys from the standard input. */
 #include "term/screen.h"
 
 #include "core/codepage.h"
@@ -10,8 +11,8 @@
 
 static void stream_console(const char *text, size_t len) { fwrite(text, 1, len, stdout); }
 
-static const xb_term_driver kStream = {"STREAM", stream_console, NULL};
-static const xb_term_driver kDump = {"DUMP", NULL, xb_term_dump};
+static const xb_term_driver kStream = {"STREAM", stream_console, xb_platform_input_read, NULL};
+static const xb_term_driver kDump = {"DUMP", NULL, xb_platform_input_read, xb_term_dump};
 static const xb_term_driver *const kDrivers[] = {&kStream, &kDump};
 
 static const xb_term_driver *driver = &kStream;
@@ -32,6 +33,8 @@ void xb_term_console_locked(const xb_codepage *cp, const char *text, size_t len)
   if (driver->console) driver->console(text, len);
   xb_screen_console(cp, text, len);
 }
+
+int64_t xb_term_input(void *buf, size_t n, int64_t ns) { return driver->input ? driver->input(buf, n, ns) : -1; }
 
 static void write_dump(void *p) {
   const xb_buffer *text = p;

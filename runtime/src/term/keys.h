@@ -1,0 +1,33 @@
+/* The keyboard and the other events (docs/terminal.md#keys-and-events): one queue for the program, the KEYBOARD
+ * command's keys first, then the device's (the driver's input, decoded as it is read), in a buffer of SET TYPEAHEAD's
+ * size. Codes are inkey.ch's. */
+#ifndef XB_TERM_KEYS_H
+#define XB_TERM_KEYS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+struct xb_ctx;
+
+/* KEYBOARD: the keys waiting (the KEYBOARD's and the device's) dropped, then `codes` put first in line, before what the
+ * device gives; another thread's wait sees them. With n 0: CLEAR TYPEAHEAD. */
+void xb_keys_stuff(const int32_t *codes, size_t n);
+
+/* Inkey(): the next event of the kinds in `mask` (inkey.ch's INKEY_*; the KEYBOARD's keys come whatever it is), taken
+ * from the queue and kept as the last one, those of other kinds before it dropped; the device's input is read while
+ * none waits, until the monotonic clock reaches `deadline` (< 0: no limit; a time past: only what is there now). 0
+ * when none came, or when the context's QUIT came first. */
+int32_t xb_keys_take(struct xb_ctx *ctx, int32_t mask, int64_t deadline);
+/* NextKey(): the next event of the kinds in `mask`, left in the queue (the KEYBOARD's first key even when it is 0); the
+ * device's input read once, without waiting. */
+int32_t xb_keys_peek(struct xb_ctx *ctx, int32_t mask);
+/* LastKey(): the last event taken (0 before any). */
+int32_t xb_keys_last(void);
+
+/* SET TYPEAHEAD: the size of the device's buffer before the call; then, unless `size` is negative, the size given (0,
+ * or from 50 to 4096: a number below brought up to 50, one above down to 4096), the keys waiting dropped. */
+int32_t xb_keys_typeahead(int32_t size);
+/* SET EVENTMASK: the mask Inkey() uses when it is given none, before the call; then `mask`, unless it is negative. */
+int32_t xb_keys_mask(int32_t mask);
+
+#endif

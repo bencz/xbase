@@ -457,3 +457,20 @@ int xb_platform_run(const char *command) {
   xb_sleeping_run(run_command, &a);
   return a.r;
 }
+
+typedef struct os_input_read {
+  void *buf;
+  size_t n;
+  int64_t ns, r;
+} os_input_read;
+
+static void run_input_read(void *p) {
+  os_input_read *a = p;
+  a->r = xb_os_input_read(a->buf, a->n, a->ns);
+}
+
+int64_t xb_platform_input_read(void *buf, size_t n, int64_t ns) {
+  os_input_read a = {buf, n, ns, -1};
+  xb_sleeping_run(run_input_read, &a);
+  return a.r;
+}

@@ -37,11 +37,12 @@ enum { XB_COLOR_STANDARD, XB_COLOR_ENHANCED, XB_COLOR_BORDER, XB_COLOR_BACKGROUN
 #define XB_SCREEN_COLS 80
 
 /* A driver (term/drivers.c): what shows the model. `console` receives the console's text as the program wrote it,
- * in its codepage, under the output lock (NULL: the console shows on the screen only); `end` runs when the program
- * ends. */
+ * in its codepage, under the output lock (NULL: the console shows on the screen only); `input` reads the device's
+ * bytes for the keys (term/keys.c), as xb_term_input says (NULL: no input); `end` runs when the program ends. */
 typedef struct xb_term_driver {
   const char *name;
   void (*console)(const char *text, size_t len);
+  int64_t (*input)(void *buf, size_t n, int64_t ns);
   void (*end)(void);
 } xb_term_driver;
 
@@ -53,6 +54,11 @@ void xb_term_end(void);
 /* The console's output (? and ??), under the output lock, which keeps the writes of threads whole and in order: the
  * driver's console gets the bytes, then the model. */
 void xb_term_console_locked(const struct xb_codepage *cp, const char *text, size_t len);
+
+/* The driver's input, for the keys: up to `n` bytes into `buf` once some are there, waiting up to `ns` nanoseconds (0:
+ * not at all); their count, 0 when none came, -1 when the input has ended or the driver has none. A blocking
+ * operation. The Stream and Dump drivers read the standard input. */
+int64_t xb_term_input(void *buf, size_t n, int64_t ns);
 
 /* The screen as text on the standard output (xb_screen_dump), for tests: the Dump driver's, __ScreenDump(). */
 void xb_term_dump(void);

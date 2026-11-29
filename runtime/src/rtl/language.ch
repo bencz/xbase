@@ -14,5 +14,6 @@
 #define LANG_MONTHS  3 /* the names of the months */
 #define LANG_ERRORS  4 /* a hash: the description of each generic error code (error.ch) */
 #define LANG_SUBCODES 5 /* a hash: for a generic code, a hash of the descriptions of some of its subcodes */
+#define LANG_WAIT    6 /* WAIT's prompt when it is given none */
 
 #endif

@@ -265,6 +265,11 @@ int xb_platform_path_id(const char *path, xb_file_id *id, int32_t *err);
 /* Lets other threads and processes run for about `ms` milliseconds (0: gives up the rest of the time slice). */
 void xb_platform_sleep_ms(uint32_t ms);
 
+/* The standard input's bytes as they come (a terminal's keys, a pipe's or a file's bytes), for the terminal's keys
+ * (term/keys.c): up to `n` read into `buf` once some are there, waiting up to `ns` nanoseconds (0: not at all) for
+ * them; their count, 0 when none came in that time, -1 when the input has ended (or fails). A blocking operation. */
+int64_t xb_platform_input_read(void *buf, size_t n, int64_t ns);
+
 /* The system's own wait on an address (Linux's futex, Windows' WaitOnAddress), where it has one: XB_PLATFORM_ADDR_WAIT
  * is 1 there, and the parking lot (core/sync.c) sleeps on it; elsewhere on condition variables. xb_platform_addr_wait
  * sleeps while the 32-bit value at `addr` is `expected`, until xb_platform_addr_wake of the address wakes the thread

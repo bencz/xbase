@@ -8,8 +8,7 @@
 
 /* A position argument (xb_num_arg) held within 32 bits; `dflt` when it is no number. */
 static int32_t position(const xb_item *argv, uint32_t argc, uint32_t k, int32_t dflt) {
-  int64_t n = xb_num_arg(argc, argv, k, dflt);
-  return n < INT32_MIN ? INT32_MIN : n > INT32_MAX ? INT32_MAX : (int32_t)n;
+  return xb_clamp_i32(xb_num_arg(argc, argv, k, dflt));
 }
 
 /* The attribute a color argument writes in (xb_screen_color_of), or the selected pair's when it is no string. */

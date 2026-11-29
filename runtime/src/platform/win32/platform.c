@@ -718,6 +718,84 @@ int xb_os_disk_free(int drive, int64_t *bytes, int32_t *err) {
   return 1;
 }
 
+/* How often a pipe the standard input is is looked at for bytes. */
+#define PIPE_LOOK_MS 10
+
+/* A console's characters as UTF-8, read from its input records (the presses of keys: releases, the mouse, focus and
+ * size events passed over), so that a wait for one ends on time; the bytes of a character that did not fit wait for
+ * the next read, and a high surrogate for its pair. One thread at a time reads (term/keys.c). */
+static char consoleHeld[8];
+static size_t consoleHeldLen;
+static WCHAR consoleHigh;
+
+static int64_t console_read(HANDLE in, void *buf, size_t n, int64_t ns) {
+  int64_t deadline = xb_platform_monotonic_ns() + (ns > 0 ? ns : 0);
+  for (;;) {
+    if (consoleHeldLen) {
+      size_t k = n < consoleHeldLen ? n : consoleHeldLen;
+      memcpy(buf, consoleHeld, k);
+      memmove(consoleHeld, consoleHeld + k, consoleHeldLen - k);
+      consoleHeldLen -= k;
+      return (int64_t)k;
+    }
+    DWORD records = 0;
+    if (!GetNumberOfConsoleInputEvents(in, &records)) return -1;
+    if (!records) {
+      int64_t left = deadline - xb_platform_monotonic_ns();
+      if (left <= 0) return 0;
+      if (WaitForSingleObject(in, wait_ms(left)) == WAIT_FAILED) return -1;
+      continue;
+    }
+    INPUT_RECORD r;
+    DWORD got = 0;
+    if (!ReadConsoleInputW(in, &r, 1, &got)) return -1;
+    if (!got || r.EventType != KEY_EVENT || !r.Event.KeyEvent.bKeyDown || !r.Event.KeyEvent.uChar.UnicodeChar) continue;
+    WCHAR pair[2] = {r.Event.KeyEvent.uChar.UnicodeChar, 0};
+    int units = 1;
+    if (pair[0] >= 0xD800 && pair[0] < 0xDC00) {
+      consoleHigh = pair[0];
+      continue;
+    }
+    if (pair[0] >= 0xDC00 && pair[0] < 0xE000) {
+      if (!consoleHigh) continue;
+      pair[1] = pair[0];
+      pair[0] = consoleHigh;
+      units = 2;
+    }
+    consoleHigh = 0;
+    int len = WideCharToMultiByte(CP_UTF8, 0, pair, units, consoleHeld, (int)sizeof consoleHeld, NULL, NULL);
+    consoleHeldLen = len > 0 ? (size_t)len : 0;
+  }
+}
+
+/* By the handle's kind: a console's key presses (console_read); a pipe looked at (PeekNamedPipe) every PIPE_LOOK_MS
+ * until it holds bytes or the time is over (a broken one has ended; one the system cannot look into, as Wine's pipes
+ * of the host, is read, which waits for bytes); a file read at once. */
+int64_t xb_os_input_read(void *buf, size_t n, int64_t ns) {
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+  if (in == NULL || in == INVALID_HANDLE_VALUE) return -1;
+  DWORD kind = GetFileType(in), mode;
+  if (kind == FILE_TYPE_CHAR && GetConsoleMode(in, &mode)) return console_read(in, buf, n, ns);
+  if (kind == FILE_TYPE_PIPE) {
+    int64_t deadline = xb_platform_monotonic_ns() + (ns > 0 ? ns : 0);
+    for (;;) {
+      DWORD held = 0;
+      if (!PeekNamedPipe(in, NULL, 0, NULL, &held, NULL)) {
+        if (GetLastError() == ERROR_BROKEN_PIPE) return -1;
+        break;
+      }
+      if (held) break;
+      int64_t left = deadline - xb_platform_monotonic_ns();
+      if (left <= 0) return 0;
+      DWORD ms = wait_ms(left);
+      Sleep(ms < PIPE_LOOK_MS ? ms : PIPE_LOOK_MS);
+    }
+  }
+  DWORD got = 0;
+  if (!ReadFile(in, buf, n < FILE_CHUNK ? (DWORD)n : FILE_CHUNK, &got, NULL) || !got) return -1;
+  return got;
+}
+
 int xb_os_run(const char *command) {
   int32_t err;
   wchar_t *w = wide_path(command, &err);

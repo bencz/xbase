@@ -233,6 +233,22 @@
 #command SET COLOR TO ( <c> )          => SetColor( <c> )
 #command SET COLOUR TO [<*spec*>]      => SET COLOR TO [<spec>]
 
+/* The keyboard (docs/terminal.md#keys-and-events). INPUT runs what was typed as a macro, unless it is empty. */
+#command KEYBOARD <c>                  => __Keyboard( <c> )
+#command CLEAR TYPEAHEAD               => __Keyboard()
+#command SET TYPEAHEAD TO <n>          => Set( _SET_TYPEAHEAD, <n> )
+#command SET EVENTMASK TO <n>          => Set( _SET_EVENTMASK, <n> )
+#command SET KEY <n> TO <proc>         => SetKey( <n>, {| p, l, v | <proc>( p, l, v ) } )
+#command SET KEY <n> TO <proc> ( [<list,...>] ) => SET KEY <n> TO <proc>
+#command SET KEY <n> TO <proc:&>       => ;
+         IIf( Empty( <(proc)> ), SetKey( <n>, NIL ), SetKey( <n>, {| p, l, v | <proc>( p, l, v ) } ) )
+#command SET KEY <n> [TO]              => SetKey( <n>, NIL )
+#command SET FUNCTION <n> [TO] [<c>]   => __SetFunction( <n>, <c> )
+#command WAIT [<c>]                    => __Wait( <c> )
+#command WAIT [<c>] TO <var>           => <var> := __Wait( <c> )
+#command ACCEPT [<c>] TO <var>         => <var> := __Accept( <c> )
+#command INPUT [<c>] TO <var>          => IF ! Empty( __Accept( <c> ) ) ; <var> := &( __AcceptStr() ) ; END
+
 /* TEXT ... ENDTEXT: each line between them, as written, through QOut(), then QQOut(); `text` is the preprocessor's
    form that takes the lines (see preprocessor.md). */
 #command TEXT                          => text QOut, QQOut

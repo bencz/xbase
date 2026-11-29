@@ -107,14 +107,21 @@ enum { XB_WAIT_QUIT = -1, XB_WAIT_TIMED_OUT, XB_WAIT_CHANGED };
  * word changed, 0 for a QUIT or the program's end. */
 int xb_wait_until(xb_ctx *ctx, const xb_item *object, uint32_t k, uint32_t value, int64_t deadline);
 int xb_wait_while(xb_ctx *ctx, const xb_item *object, uint32_t k, uint32_t value);
+/* The same on a word of the runtime's own, in storage that never moves. */
+int xb_wait_word(xb_ctx *ctx, const uint32_t *word, uint32_t value, int64_t deadline);
+/* Whether a QUIT ends a wait of the context now (its own, or the program's end while it sets one aside): what a wait
+ * that does not park on a word (a read of the keyboard) tests between its slices. */
+int xb_wait_quits(xb_ctx *ctx);
 
 /* Whether the item is work a thread or a task runs: a codeblock or a function reference. */
 static inline int xb_is_work(const xb_item *it) { return it->type == XB_T_BLOCK || it->type == XB_T_SYMBOL; }
 
-/* The monotonic time `ms` milliseconds from now (clamped far enough that nothing overflows). */
+/* The monotonic time `ns` nanoseconds, or `ms` milliseconds, from now (at most XB_WAIT_NS_MAX: nothing overflows). */
+static inline int64_t xb_deadline_after_ns(int64_t ns) {
+  return xb_platform_monotonic_ns() + (ns < 0 ? 0 : ns < XB_WAIT_NS_MAX ? ns : XB_WAIT_NS_MAX);
+}
 static inline int64_t xb_deadline_after_ms(int64_t ms) {
-  int64_t limit = INT64_MAX / 2 / XB_NS_PER_MS;
-  return xb_platform_monotonic_ns() + (ms < 0 ? 0 : ms < limit ? ms : limit) * XB_NS_PER_MS;
+  return xb_deadline_after_ns(ms < XB_WAIT_NS_MAX / XB_NS_PER_MS ? ms * XB_NS_PER_MS : XB_WAIT_NS_MAX);
 }
 
 /* The argument error `code` of `what` (a function or "CLASS:METHOD"), not substitutable. */

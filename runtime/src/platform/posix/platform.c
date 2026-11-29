@@ -18,6 +18,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sched.h>
 #if defined(__FreeBSD__) || defined(__DragonFly__)
@@ -815,6 +816,24 @@ int xb_os_disk_free(int drive, int64_t *bytes, int32_t *err) {
   }
   *bytes = (int64_t)fs.f_bavail * (int64_t)fs.f_frsize;
   return 1;
+}
+
+/* poll() for the time (whole milliseconds, rounded up, at most INT_MAX), then one read(). */
+int64_t xb_os_input_read(void *buf, size_t n, int64_t ns) {
+  struct pollfd in = {0, POLLIN, 0};
+  int64_t ms = ns <= 0 ? 0 : (ns + XB_NS_PER_MS - 1) / XB_NS_PER_MS;
+  if (ms > INT_MAX) ms = INT_MAX;
+  int ready;
+  do {
+    ready = poll(&in, 1, (int)ms);
+  } while (ready < 0 && errno == EINTR);
+  if (ready < 0) return -1;
+  if (ready == 0) return 0;
+  ssize_t got;
+  do {
+    got = read(0, buf, n);
+  } while (got < 0 && errno == EINTR);
+  return got > 0 ? got : -1;
 }
 
 int xb_os_run(const char *command) {

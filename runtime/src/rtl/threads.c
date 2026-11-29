@@ -23,6 +23,10 @@ static void thread_gone(void) {
   xb_park_wake(&running, 1);
 }
 
+int xb_wait_quits(xb_ctx *ctx) {
+  return (xb_pending_get(ctx) & XB_PENDING_QUIT) || (ctx->quitAside && xb_atomic_load32(&ending, XB_ACQUIRE));
+}
+
 /* The wait's word is published in the context (waitingOn) before the QUIT is tested: xb_gc_raise_all, which raises
  * the QUIT and then wakes the word it reads there, finds the waiter (both sequentially consistent), and the park tests
  * the QUIT again under its bucket's lock: no wait outlives a QUIT, and none looks at the clock meanwhile. While the
@@ -30,13 +34,13 @@ static void thread_gone(void) {
  * ends the program itself, waits no more; any other waits for its QUIT, so that it leaves with the request pending
  * (else it would go on as if its wait had ended normally). The object stays where it is while its waiter sleeps (its
  * stack, which points into it, pins it). */
-static int wait_until(xb_ctx *ctx, const xb_item *object, uint32_t k, uint32_t value, int64_t deadline) {
+static int wait_until(xb_ctx *ctx, const xb_item *object, uint32_t k, const uint32_t *fixed, uint32_t value,
+                      int64_t deadline) {
   for (;;) {
-    const uint32_t *word = xb_object_word(object, k);
+    const uint32_t *word = object ? xb_object_word(object, k) : fixed;
     xb_atomic_storeptr((void **)&ctx->waitingOn, (void *)(uintptr_t)word, XB_SEQ_CST);
     if (xb_atomic_load32(word, XB_ACQUIRE) != value) return XB_WAIT_CHANGED;
-    if (xb_pending_get(ctx) & XB_PENDING_QUIT) return XB_WAIT_QUIT;
-    if (ctx->quitAside && xb_atomic_load32(&ending, XB_ACQUIRE)) return XB_WAIT_QUIT;
+    if (xb_wait_quits(ctx)) return XB_WAIT_QUIT;
     int64_t left = -1;
     if (deadline >= 0) {
       left = deadline - xb_platform_monotonic_ns();
@@ -47,7 +51,13 @@ static int wait_until(xb_ctx *ctx, const xb_item *object, uint32_t k, uint32_t v
 }
 
 int xb_wait_until(xb_ctx *ctx, const xb_item *object, uint32_t k, uint32_t value, int64_t deadline) {
-  int r = wait_until(ctx, object, k, value, deadline);
+  int r = wait_until(ctx, object, k, NULL, value, deadline);
+  xb_atomic_storeptr((void **)&ctx->waitingOn, NULL, XB_RELEASE);
+  return r;
+}
+
+int xb_wait_word(xb_ctx *ctx, const uint32_t *word, uint32_t value, int64_t deadline) {
+  int r = wait_until(ctx, NULL, 0, word, value, deadline);
   xb_atomic_storeptr((void **)&ctx->waitingOn, NULL, XB_RELEASE);
   return r;
 }
