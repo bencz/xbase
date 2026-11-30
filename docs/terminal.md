@@ -2,10 +2,11 @@
 
 The screen, the keyboard and the mouse: everything a full-screen program uses (`@ SAY`, `CLS`, `Inkey`, `SaveScreen`,
 `SetColor`, `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`). The screen model, the keyboard's queue and the
-decoding of a terminal's keys, the mouse, the console's destinations, the Stream, Dump and VT drivers, `GET` and `READ`,
-and the screen's, the keyboard's, the mouse's and the console's functions exist (`runtime/src/term/`,
-`runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c`, `keyboard.prg`, `mouse.c`, `console.c`, `get.prg` and
-`getsys.prg`); the rest is the plan the work follows, each part marked planned until it is done.
+decoding of a terminal's keys, the mouse, the console's destinations, the Stream, Dump and VT drivers, the registry of
+drivers written in C or in xBase, `GET` and `READ`, and the screen's, the keyboard's, the mouse's and the console's
+functions exist (`runtime/src/term/`, `runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c`, `keyboard.prg`,
+`mouse.c`, `console.c`, `terminal.c`, `terminal.prg`, `get.prg` and `getsys.prg`); the rest is the plan the work
+follows, each part marked planned until it is done.
 
 Goals: Clipper's behavior on every platform; programs that adapt to the size of the terminal or window while they run
 (`MaxRow()` and `MaxCol()` follow it, and a resize reaches the program as an event); exact text and colors in any
@@ -31,12 +32,14 @@ terminal in use today; output that tests can check; no library a program must ca
    codes), the device's other events (mouse events with Clipper 5.3's codes and event masks, resizes), the `KEYBOARD`
    command's keys first ([Keys and events](#keys-and-events)); `Inkey`, `NextKey` and `LastKey` read it, the wait
    states run the `SET KEY` blocks; the mouse's state and functions ([The mouse](#the-mouse)).
-3. **Drivers** (`term/drivers.c`, `term/vt.c`): the only code that touches the operating system's terminal or window,
-   through the platform layer (`platform.h`: `xb_platform_tty_*`, `xb_platform_input_read`). A driver (`xb_term_driver`
-   in `term/screen.h`) opens the device when the program starts, takes the console's text, shows the model's changes
-   and the cursor, gives its input with a timeout (bytes, which the queue decodes), asks the device for a size, gives
-   the device back while `RUN` runs, shows a title, and ends; each function may be absent. A device's new size comes
-   through `xb_term_resized`. The interface is small, so drivers are easy to add.
+3. **Drivers** (`term/drivers.c`, `term/vt.c`, `term/objdriver.c`): the only code that touches the operating
+   system's terminal or window, through the platform layer (`platform.h`: `xb_platform_tty_*`,
+   `xb_platform_input_read`). A driver (`xb_term_driver` in `xbrt.h`) opens the device when the program starts, takes
+   the console's text, shows the model's changes and the cursor, gives its input with a timeout (bytes, which the
+   queue decodes), asks the device for a size, gives the device back while `RUN` runs, shows a title, and ends; each
+   function may be absent. A device's new size comes through `xb_term_resized`. Drivers are found by name in a
+   registry a library adds to, in C or in xBase ([Drivers written in C](#drivers-written-in-c),
+   [Drivers written in xBase](#drivers-written-in-xbase)).
 4. **The library in xBase** (`runtime/src/rtl/*.prg`): the `GET` class and `READ` (done:
    [GET and READ](#get-and-read)); planned: `Alert`, `AChoice`, `MemoEdit`, `TBrowse` and `TBColumn`, `dbEdit`, menus:
    written over layers 1 and 2.
@@ -53,12 +56,64 @@ terminal in use today; output that tests can check; no library a program must ca
 
 The Stream, VT, Console and Dump drivers are (or will be) part of the runtime (they need nothing outside the C library);
 the Window driver is a library in `libs/` ([architecture.md](architecture.md#libraries-written-in-xbase)), which
-registers itself with the terminal layer when a program links it. The driver is chosen when the program starts
-(`xb_term_open`): the VT driver when standard input and output are both a terminal on a system that has it, the
-Stream driver otherwise (on Windows always, until the Console driver exists); a Clipper-style runtime switch on the
-command line, which the program does not see, chooses another (`//TERM:STREAM`, `//TERM:DUMP`, `//TERM:VT`, which
-falls back to the Stream driver where there is no terminal; planned `//TERM:CONSOLE`; a name of no driver changes
-nothing). Never an environment variable.
+registers itself with the terminal layer when a program links it ([Drivers written in C](#drivers-written-in-c)). The
+driver is chosen and opened (`xb_term_open`, from `core/module.c`) once the libraries' `INIT` procedures ran, which
+register their drivers, and before the program's: the one a Clipper-style runtime switch on the command line names,
+which the program does not see (`//TERM:STREAM`, `//TERM:DUMP`, `//TERM:VT`; planned `//TERM:CONSOLE`; a name of no
+driver changes nothing), else the one a library registered as the default, else the VT driver; the Stream driver when
+the one chosen cannot open (the VT driver with no terminal in the foreground, on Windows always until the Console
+driver exists). Before it opens, a library's `INIT` procedure writes as the Stream driver does. Never an environment
+variable.
+
+### Drivers written in C
+
+A driver is a structure of functions, `xb_term_driver` in `xbrt.h` (part of the ABI, `XB_ABI_VERSION`), the runtime's
+own as much as a library's: `open` (whether the device could be had), `console` (the console's text, which it may put
+on the model itself), `show` (the model's changes), `stream` (the standard output's and error's text, which it may
+show), `input` (the device's bytes for the keys, with a timeout), `erase` (Backspace's byte), `set_size`, `suspend`
+(`RUN`), `title`, `end`, and whether its input is a terminal's keys and whether it has a mouse; a function it does not
+have is NULL. `xb_term_register( &driver, lDefault )` registers it for the program (the structure is kept, not
+copied), before the terminal opens (from a constructor of its object, or a library's `INIT` procedure: a program's
+`INIT` procedure runs after the terminal opened, and a registration then changes nothing): under the name of a driver
+there is (letter case aside) it replaces that one (and is the default when that one was), else it is added, and as the
+default it is the one used unless `//TERM:` names another. When the driver chosen cannot open, the Stream driver is
+opened in its place (a replacement registered under its name, else the runtime's own); a title `WindowTitle()` set
+before the terminal opened is shown once it has. A driver reads the model with `xb_screen_read` (its size,
+cursor, held updates and a count of its changes; with an `xb_screen_view`, the cells of the rows changed since its last
+read, the rows flagged, or every row), `xb_screen_size` and `xb_screen_cursor`, writes the console's text on it with
+`xb_screen_console`, tells a new size with `xb_term_resized` (the model, the mouse's bounds, a `K_RESIZE`), and reads
+text with `xb_cp_decode`, `xb_cp_encode` and `xb_codepage_utf8`. `console`, `show`, `stream` and `title` run under the
+output lock, in a blocking operation: they call no xBase code. The `term_driver` tests register a driver written in C
+from a library's `INIT` procedure, as the default and under the Dump driver's name.
+
+### Drivers written in xBase
+
+A library's driver may be a class that inherits `TerminalDriver` (`rtl/terminal.prg`), an object of which its `INIT`
+procedure registers: `MyDriver():New( "NAME" ):Register( [lDefault] )` (`.T.` when registered: an object with a name;
+`__TermRegister`, `term/objdriver.c`), under a name as a C driver is (one of the runtime's replaced, the default one
+used unless `//TERM:` names another). The runtime sends it a message for each of the driver's functions, from the
+thread that needs it and outside every lock, so its methods may do almost anything a function may: `Show()` and
+`Input()` may run at once on two threads, so a driver keeps what they share safe; a key asked for inside `Input()`
+comes from what the queue holds, without a read or a wait (a wait there would wait for itself); a change of the screen
+inside `Show()` shows at the next one. An error raised in `Open()` ends the program before its `INIT` procedures; one
+raised in `Input()` is the program's (its `BEGIN SEQUENCE` catches it) and the input goes on.
+
+| Method | When, and what it returns |
+|---|---|
+| `Open()` | When the terminal opens: whether the device could be had (`.F.`: the Stream driver is used). `Keyboard()`, `Mouse()` and `Erase()` are asked then, once. |
+| `Show()` | After each change of the screen while no update is held (and at `DispEnd()` for what was), one thread at a time (one that asks while another shows has it show again); not for a query (`SetCursor()`, `SetBlink()` without a value). `::Changes( [lWhole] )` gives the rows changed since the last call (every row with `lWhole`), each `{ nRow, aChars, cAttrs }`: a cell's character with its mark for each column, in UTF-8 whatever `SET CODEPAGE` says (`""` for a wide character's second half), and a color attribute's byte for each (none while the driver in use is not written in xBase); `MaxRow()`, `MaxCol()`, `Row()`, `Col()`, `SetCursor()` and `SetBlink()` tell the rest. |
+| `Input( nMilliseconds )` | When the keyboard's queue reads the device: its bytes (decoded as a terminal's keys with `Keyboard()`, else as a stream's), `""` (or another value that is no string) for none within the time, `NIL` once the input has ended. |
+| `Keyboard()`, `Mouse()`, `Erase()` | Whether its bytes are a terminal's keys, whether it has a mouse (`MPresent()`), the byte Backspace sends. |
+| `Title( cTitle )` | `WindowTitle()`'s title, in UTF-8 without control characters. |
+| `SetSize( nRows, nCols )` | `SetMode()`: whether the device takes the size, which the screen then has. |
+| `Suspend( lSuspended )` | `RUN`: the device given back while the command runs, and taken again. |
+| `End()` | When the program ends. |
+
+The defaults are a driver with no device: it opens, shows nothing, gives no input (`NIL`) and takes any size. The
+console's text reaches such a driver through the screen (`Show()`); what `OutStd()` and `OutErr()` write goes to the
+standard output and error. The `term_object` test registers one as the default; `term_open_error` raises an error in
+`Open()`, `term_fallback` refuses in it (the Stream driver's replacement opened instead), `term_registry` replaces a
+default by name.
 
 ## Output on the screen
 

@@ -4,6 +4,7 @@
 #include "xbrt_int.h"
 
 #include "core/sched.h"
+#include "term/screen.h"
 
 #include "rdd/rdd.h"
 
@@ -86,12 +87,19 @@ static int start_up(xb_ctx *ctx, uint32_t argc, xb_item *argv) {
     call(ctx, errorsys->ref.fn, 0, argv); /* no arguments; argv stays a valid address */
     if (unwinding(ctx)) return 0;
   }
-  for (const xb_module *m = modules; m; m = m->next)
+  /* The libraries' INIT procedures (which register their drivers), then the terminal opened, then the program's. */
+  for (const xb_module *m = modules; m; m = m->next) {
+    if (m->level == XB_LEVEL_PROGRAM) {
+      xb_term_open(ctx);
+      if (unwinding(ctx)) return 0; /* an error in a driver's Open() */
+    }
     for (uint32_t k = m->ninit; k-- > 0;) {
       call_with_copy(ctx, m->procs[k], argc, argv);
       if (unwinding(ctx)) return 0;
     }
-  return 1;
+  }
+  xb_term_open(ctx);
+  return !unwinding(ctx);
 }
 
 void xb_program_run(xb_ctx *ctx, xb_func start, uint32_t argc, xb_item *argv) {

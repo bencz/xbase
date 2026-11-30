@@ -4,6 +4,8 @@
 #ifndef XB_CODEPAGE_H
 #define XB_CODEPAGE_H
 
+#include "xbrt.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -36,17 +38,12 @@ extern const size_t xb_cp_widths_count;
 enum { XB_CP_NONE, XB_CP_UPPER, XB_CP_LOWER, XB_CP_LETTER };
 
 /* The codepage of a name (any letter case; "UTF-8", "IBM850", "WINDOWS-1252", "LATIN1" ... are other names of
- * UTF8, CP850, CP1252, ISO8859-1 ...), NULL for an unknown one. xb_codepage_utf8: UTF-8. */
+ * UTF8, CP850, CP1252, ISO8859-1 ...), NULL for an unknown one (xb_codepage_utf8, xb_cp_decode and xb_cp_encode:
+ * xbrt.h, for drivers). */
 const xb_codepage *xb_codepage_find(const char *name, size_t len);
-const xb_codepage *xb_codepage_utf8(void);
 /* The codepage of a context (SET CODEPAGE). */
 #define xb_codepage_of(ctx) ((ctx)->env->settings->codepage ? (ctx)->env->settings->codepage : xb_codepage_utf8())
 
-/* The character at byte `at` of `s` (`len` bytes): its code point (U+FFFD for a byte that starts no valid UTF-8
- * sequence, which counts as a character of its own), and in `*n` its length in bytes. */
-uint32_t xb_cp_decode(const xb_codepage *cp, const char *s, size_t len, size_t at, size_t *n);
-/* Code point `c` in the codepage, in `out`: its length, 0 when the codepage has no such character. */
-size_t xb_cp_encode(const xb_codepage *cp, uint32_t c, char out[4]);
 /* The cells code point `c` takes on a terminal: 0 (a mark on the character before it), 1, or 2 (a wide one). */
 int xb_cp_width(uint32_t c);
 /* What the character at the start of `s` is (XB_CP_NONE for an empty string). */

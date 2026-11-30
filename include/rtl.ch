@@ -442,6 +442,9 @@ EXTERN FUNCTION NextKey( [nMask] ) NATIVE
 EXTERN FUNCTION SetCancel( [lCancel] ) NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION SetKey( nKey, [bAction] ) NATIVE
 
+// The base class of a terminal driver written in xBase (docs/terminal.md#drivers-written-in-xbase)
+EXTERN FUNCTION TerminalDriver() NATIVE
+
 // The mouse (docs/terminal.md#the-mouse)
 EXTERN FUNCTION MCol() NATIVE
 EXTERN FUNCTION MDblClk( [nMilliseconds] ) NATIVE RESULT INTEGER TOTAL
@@ -494,6 +497,7 @@ EXTERN FUNCTION __MemRestore( cFile, [lAdditive] ) NATIVE PRIVATES
 EXTERN FUNCTION __MemSave( cFile, [cSkeleton], [lLike] ) NATIVE
 EXTERN FUNCTION __Quit() NATIVE
 EXTERN FUNCTION __ScreenBack() NATIVE
+EXTERN FUNCTION __ScreenChanged( [lWhole] ) NATIVE
 EXTERN FUNCTION __ScreenDump() NATIVE
 EXTERN FUNCTION __ScreenCells( cText ) NATIVE
 EXTERN FUNCTION __ScreenKeep() NATIVE
@@ -506,6 +510,7 @@ EXTERN FUNCTION __RangeCount( nRest, [nCount] ) NATIVE
 EXTERN FUNCTION __RangeStart( nLen, [nStart] ) NATIVE
 EXTERN FUNCTION __ScanValue( xTarget, xSearch, nStart, nCount ) NATIVE
 EXTERN FUNCTION __Synchronize( oMutex ) NATIVE
+EXTERN FUNCTION __TermRegister( oDriver, cName, [lDefault] ) NATIVE
 EXTERN FUNCTION __TextRestore() NATIVE
 EXTERN FUNCTION __TextSave( cFile ) NATIVE
 EXTERN FUNCTION __TypeFile( cFile, [lPrint], [cToFile] ) NATIVE

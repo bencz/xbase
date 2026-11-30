@@ -220,13 +220,12 @@ void xbf_GETE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_GET
 /* __Run( cCommand ): RUN, the command line through the system's shell, its output on the program's; nothing back. A
  * missing or non-character argument runs nothing. */
 void xbf___RUN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   xb_set_nil(ret);
   const char *command = path_arg(argc, argv, 0);
   if (!command || !command[0]) return;
-  xb_term_suspend(1); /* the terminal the system's, as it was found, while the command runs */
+  xb_term_suspend(ctx, 1); /* the terminal the system's, as it was found, while the command runs */
   xb_platform_run(command);
-  xb_term_suspend(0);
+  xb_term_suspend(ctx, 0);
 }
 
 static int same_char(char a, char b, int fold) { return fold ? xb_ascii_upper(a) == xb_ascii_upper(b) : a == b; }

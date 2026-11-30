@@ -108,8 +108,8 @@ static void ensure(void) {
   for (int32_t r = 0; r < screen.rows; ++r) fill(row_cells(r), (size_t)screen.cols, XB_ATTR_STANDARD);
 }
 
-/* Under the lock: the screen changed (`direct`: other than through the console), which a driver shows once the lock is
- * let go (xb_term_refresh). */
+/* Under the lock: the screen changed (`direct`: other than through the console), which the driver shows when the
+ * function of the language that changed it asks (xb_term_refresh). */
 static void touch_locked(int direct) {
   ++screen.version;
   if (direct) screen.direct = 1;
@@ -345,7 +345,6 @@ void xb_screen_say(const xb_codepage *cp, const char *text, size_t len, unsigned
   }
   touch_locked(1);
   unlock();
-  xb_term_refresh();
 }
 
 size_t xb_screen_colors(const char *spec, size_t len, char *was) {
@@ -408,7 +407,6 @@ int xb_screen_blink(int on) {
   if (changes) screen.blink = on;
   if (changes) touch_locked(0);
   unlock();
-  if (changes) xb_term_refresh();
   return was;
 }
 
@@ -425,7 +423,6 @@ void xb_screen_set_cursor(int32_t row, int32_t col) {
   screen.col = col;
   touch_locked(1);
   unlock();
-  xb_term_refresh(); /* the terminal's cursor moves too */
 }
 
 void xb_screen_size(int32_t *rows, int32_t *cols) {
@@ -467,7 +464,6 @@ void xb_screen_scroll(int32_t top, int32_t left, int32_t bottom, int32_t right, 
   scroll_locked(top, left, bottom, right, rows, cols, attr);
   touch_locked(1);
   unlock();
-  xb_term_refresh();
 }
 
 /* A rectangle's corners sorted: top above bottom, left before right. */
@@ -504,7 +500,6 @@ void xb_screen_box(int32_t top, int32_t left, int32_t bottom, int32_t right, con
   }
   touch_locked(1);
   unlock();
-  xb_term_refresh();
 }
 
 /* The rectangle's corners sorted and brought within the screen. */
@@ -644,7 +639,6 @@ void xb_screen_restore(int32_t top, int32_t left, int32_t bottom, int32_t right,
   touch_locked(1);
   unlock();
   xb_buffer_free(&data);
-  xb_term_refresh();
 }
 
 int32_t xb_screen_hold(int32_t by) {
@@ -653,7 +647,6 @@ int32_t xb_screen_hold(int32_t by) {
   screen.held = held < 0 ? 0 : held > INT32_MAX ? INT32_MAX : (int32_t)held;
   int32_t now = screen.held;
   unlock();
-  if (!now && by) xb_term_refresh(); /* what the updates held changed shows */
   return now;
 }
 
@@ -666,7 +659,6 @@ int xb_screen_cursor_shape(int shape) {
     touch_locked(0);
   }
   unlock();
-  if (changes) xb_term_refresh();
   return was;
 }
 

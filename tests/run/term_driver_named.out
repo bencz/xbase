@@ -1,0 +1,14 @@
+[DUMP] open 25x80
+program INIT         25         80 
+[DUMP] cursor 0, 0
+[DUMP] cursor 0, 0
+[DUMP] cursor 1, 2
+[DUMP] row 1 "  hello"
+[DUMP] cursor 1, 7
+[DUMP] console "/"
+[DUMP] cursor 2, 0
+[DUMP] console "line"
+[DUMP] row 2 "line"
+[DUMP] cursor 2, 4
+[DUMP] title "title"
+[DUMP] end

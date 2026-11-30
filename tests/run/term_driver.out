@@ -1,0 +1,14 @@
+[LOG] open 25x80
+program INIT         25         80 
+[LOG] cursor 0, 0
+[LOG] cursor 0, 0
+[LOG] cursor 1, 2
+[LOG] row 1 "  hello"
+[LOG] cursor 1, 7
+[LOG] console "/"
+[LOG] cursor 2, 0
+[LOG] console "line"
+[LOG] row 2 "line"
+[LOG] cursor 2, 4
+[LOG] title "title"
+[LOG] end

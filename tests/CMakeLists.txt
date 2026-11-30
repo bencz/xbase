@@ -7,7 +7,8 @@
 # directory <name>.with/ are compiled in the same xbc run (one object); those
 # in an optional directory <name>.d/ are compiled on their own with --no-entry
 # and linked into the program, and those in <name>.rt/ likewise as modules of
-# the runtime (--runtime).
+# the runtime (--runtime). An optional <name>.c is compiled with the program's warnings and linked into it (C written
+# against xbrt.h, as a driver).
 # Every program is built twice, run.<name> as xbc builds by default (-O2) and run0.<name> with -O0 (no xIR passes):
 # both must give the same output, so that no optimization changes what a program does. Each test runs in a directory
 # of its own, work/<test>.<name> (programs write and list files: tests running at once never see each other's).
@@ -30,7 +31,14 @@ function(xb_add_run_test_variant name suffix test workdir)
     xb_compile_prg(${module} ${mobj} --runtime ${ARGN})
     list(APPEND objs ${mobj})
   endforeach()
-  add_executable(t${suffix}_${name} ${objs})
+  set(csource "")
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/run/${name}.c) # C the program links (a driver written in C)
+    set(csource run/${name}.c)
+  endif()
+  add_executable(t${suffix}_${name} ${objs} ${csource})
+  if(csource)
+    xb_target_warnings(t${suffix}_${name})
+  endif()
   set_target_properties(t${suffix}_${name} PROPERTIES LINKER_LANGUAGE C)
   target_link_libraries(t${suffix}_${name} PRIVATE xbrt)
   set(rc 0)

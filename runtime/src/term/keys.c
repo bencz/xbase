@@ -157,7 +157,8 @@ static int next_locked(int32_t mask, int take, int waits, event *e, int *snapsho
  * mouse's buttons, which must see the device's latest report) all there are, the events past the buffer lost; whether
  * bytes came. The bytes of a sequence or a character not yet whole become keys of their own when the input ends, or
  * once their time is up (xb_decode_hold_left) and the device was read. */
-static int read_device(const xb_codepage *cp, int64_t ns, int all) {
+static int read_device(xb_ctx *ctx, int64_t ns, int all) {
+  const xb_codepage *cp = xb_codepage_of(ctx);
   unsigned char bytes[256];
   lock();
   size_t room = ring_size() - keys.ringLen, held = xb_decode_held_events(&keys.decoder);
@@ -166,7 +167,7 @@ static int read_device(const xb_codepage *cp, int64_t ns, int all) {
   else room = room > held ? room - held : 0;
   unlock();
   if (room > sizeof bytes) room = sizeof bytes;
-  int64_t got = room ? xb_term_input(bytes, room, ns) : 0;
+  int64_t got = room ? xb_term_input(ctx, bytes, room, ns) : 0;
   int64_t now = xb_platform_monotonic_ns();
   lock();
   keys.reading = 0;
@@ -186,12 +187,11 @@ static int read_device(const xb_codepage *cp, int64_t ns, int all) {
  * for), until the deadline. A look that does not wait reads the device until it gives no bytes (bytes may make no key:
  * a line feed after a carriage return, the start of a character). A QUIT ends it between reads. */
 static int32_t next(xb_ctx *ctx, int32_t mask, int take, int64_t deadline) {
-  const xb_codepage *cp = xb_codepage_of(ctx);
-  int readOnce = 0;
+  int readOnce = 0, nested = xb_term_nested();
   for (;;) {
-    if (xb_wait_quits(ctx)) return 0;
+    if (xb_wait_quits(ctx) || (xb_pending_get(ctx) & XB_PENDING_UNWIND)) return 0; /* also an error the driver raised */
     int64_t now = xb_platform_monotonic_ns();
-    int over = deadline >= 0 && now >= deadline;
+    int over = nested || (deadline >= 0 && now >= deadline);
     lock();
     event e;
     int snapshot = 0, cancel = 0;
@@ -213,7 +213,7 @@ static int32_t next(xb_ctx *ctx, int32_t mask, int take, int64_t deadline) {
     }
     uint32_t stamp = xb_atomic_load32(&keys.stamp, XB_RELAXED);
     int ended = keys.ended;
-    int read = !keys.reading && !ended && !(over && readOnce);
+    int read = !keys.reading && !ended && !(over && readOnce) && !nested;
     if (read) keys.reading = 1;
     int64_t holdLeft = xb_decode_hold_left(&keys.decoder, now);
     unlock();
@@ -221,7 +221,7 @@ static int32_t next(xb_ctx *ctx, int32_t mask, int take, int64_t deadline) {
       int64_t left = deadline < 0 ? READ_SLICE_NS : deadline - now;
       if (left > READ_SLICE_NS) left = READ_SLICE_NS;
       if (left > holdLeft) left = holdLeft; /* the bytes held become keys when their time is up */
-      if (!read_device(cp, left < 0 ? 0 : left, 0)) readOnce = 1;
+      if (!read_device(ctx, left < 0 ? 0 : left, 0)) readOnce = 1;
       continue;
     }
     if (over) return 0;
@@ -242,7 +242,7 @@ void xb_keys_poll(xb_ctx *ctx) {
   int read = !keys.reading && !keys.ended;
   if (read) keys.reading = 1;
   unlock();
-  if (read) read_device(xb_codepage_of(ctx), 0, 1);
+  if (read) read_device(ctx, 0, 1);
 }
 
 void xb_keys_event(int32_t code) {

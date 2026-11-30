@@ -29,6 +29,7 @@ static void say(xb_ctx *ctx, const xb_item *value, unsigned attr) {
     xb_buffer_put(&text, xb_str_data(s), s->len);
   }
   xb_screen_say(xb_codepage_of(ctx), text.p, text.len, attr);
+  xb_term_refresh(ctx);
   xb_buffer_free(&text);
 }
 
@@ -71,21 +72,20 @@ void xbf_MAXCOL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 }
 
 /* SetPos( nRow, nCol ), DevPos( nRow, nCol ): the cursor there (both numbers; else nothing moves). */
-static void set_position(uint32_t argc, const xb_item *argv) {
+static void set_position(xb_ctx *ctx, uint32_t argc, const xb_item *argv) {
   if (argc < 2 || !xb_is_number(&argv[0]) || !xb_is_number(&argv[1])) return;
   xb_screen_set_cursor(position(argv, argc, 0, 0), position(argv, argc, 1, 0));
+  xb_term_refresh(ctx);
 }
 
 void xbf_SETPOS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   XB_UNUSED(ret);
-  set_position(argc, argv);
+  set_position(ctx, argc, argv);
 }
 
 void xbf_DEVPOS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   XB_UNUSED(ret);
-  set_position(argc, argv);
+  set_position(ctx, argc, argv);
 }
 
 /* DevOut( xValue, [cColor] ), DispOut( xValue, [cColor] ): the value's display form at the cursor (@ SAY's), in the
@@ -105,7 +105,7 @@ void xbf_DISPOUT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 void xbf_DISPOUTAT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
   if (argc < 3) return;
-  set_position(argc, argv);
+  set_position(ctx, argc, argv);
   say(ctx, &argv[2], color_arg(argv, argc, 3));
 }
 
@@ -113,13 +113,13 @@ void xbf_DISPOUTAT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
  * default) moved up by nVertical rows and left by nHorizontal columns (down and right when negative); without
  * either, cleared; blank in the selected pair. The cursor stays. */
 void xbf_SCROLL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   XB_UNUSED(ret);
   int32_t rows, cols;
   xb_screen_size(&rows, &cols);
   xb_screen_scroll(position(argv, argc, 0, 0), position(argv, argc, 1, 0), position(argv, argc, 2, rows - 1),
                    position(argv, argc, 3, cols - 1), position(argv, argc, 4, 0), position(argv, argc, 5, 0),
                    xb_screen_color());
+  xb_term_refresh(ctx);
 }
 
 /* SetColor( [cColors] ): the five pairs as they were (term/screen.h), after which cColors sets them. */
@@ -140,9 +140,10 @@ void xbf_COLORSELECT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 /* SetBlink( [lBlink] ): whether * blinks (else it is a bright background), before lBlink sets it. */
 void xbf_SETBLINK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   int on = argc && argv[0].type == XB_T_LOGICAL ? (argv[0].v.l ? 1 : 0) : -1;
-  xb_set_logical(ret, xb_screen_blink(on));
+  int was = xb_screen_blink(on);
+  xb_set_logical(ret, was);
+  if (on >= 0 && on != was) xb_term_refresh(ctx);
 }
 
 /* IsColor(): .T.: every driver shows colors. */
@@ -156,10 +157,11 @@ void xbf_ISCOLOR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 /* SetMode( [nRows], [nCols] ): .T. when the screen takes that size (the cells that fit kept; a size not given, the
  * one it has), else .F. */
 void xbf_SETMODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   int32_t rows, cols;
   xb_screen_size(&rows, &cols);
-  xb_set_logical(ret, xb_term_set_mode(position(argv, argc, 0, rows), position(argv, argc, 1, cols)));
+  int took = xb_term_set_mode(ctx, position(argv, argc, 0, rows), position(argv, argc, 1, cols));
+  xb_set_logical(ret, took);
+  if (took) xb_term_refresh(ctx);
 }
 
 /* The frames DispBox() draws for a number: 2 the double one, any other the single one (top left, top, top right,
@@ -209,6 +211,7 @@ void xbf_DISPBOX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   else memcpy(frame, xb_num_arg(argc, argv, 4, 1) == 2 ? kDoubleFrame : kSingleFrame, sizeof frame);
   xb_screen_box(top, left, position(argv, argc, 2, 0), position(argv, argc, 3, 0), frame, color_arg(argv, argc, 5));
   xb_screen_set_cursor(top < INT32_MAX ? top + 1 : top, left < INT32_MAX ? left + 1 : left);
+  xb_term_refresh(ctx);
 }
 
 /* SaveScreen( [nTop], [nLeft], [nBottom], [nRight] ): the rectangle (the whole screen by default) as a string
@@ -236,6 +239,7 @@ void xbf_RESTSCREEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_screen_restore(position(argv, argc, 0, 0), position(argv, argc, 1, 0), position(argv, argc, 2, rows - 1),
                     position(argv, argc, 3, cols - 1), xb_codepage_of(ctx), text.p, text.len);
   xb_buffer_free(&text);
+  xb_term_refresh(ctx);
 }
 
 /* DispBegin(), DispEnd(), DispCount(): the depth of the screen's held updates, one more, one less, as it is. */
@@ -248,11 +252,10 @@ void xbf_DISPBEGIN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 }
 
 void xbf_DISPEND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   XB_UNUSED(ret);
   XB_UNUSED(argc);
   XB_UNUSED(argv);
-  xb_screen_hold(-1);
+  if (!xb_screen_hold(-1)) xb_term_refresh(ctx); /* what the updates held changed shows */
 }
 
 void xbf_DISPCOUNT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -265,10 +268,12 @@ void xbf_DISPCOUNT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 /* SetCursor( [nShape] ): the cursor's shape (setcurs.ch) before nShape (0 to 4; another number, the normal one) sets
  * it. */
 void xbf_SETCURSOR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   int set = argc && xb_is_number(&argv[0]);
   int64_t shape = xb_num_arg(argc, argv, 0, 1);
-  xb_set_int(ret, xb_screen_cursor_shape(!set ? -1 : shape >= 0 && shape <= 4 ? (int)shape : 1));
+  int now = !set ? -1 : shape >= 0 && shape <= 4 ? (int)shape : 1;
+  int was = xb_screen_cursor_shape(now);
+  xb_set_int(ret, was);
+  if (now >= 0 && now != was) xb_term_refresh(ctx);
 }
 
 /* __ScreenDump(): the screen as text on the standard output (term/screen.h), for tests. */
@@ -297,7 +302,7 @@ void xbf___SCREENCELLS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
  * (term/screen.h). */
 void xbf_WINDOWTITLE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   int given = argc > 0 && argv[0].type == XB_T_STRING;
-  char *was = xb_term_title(xb_codepage_of(ctx), given ? xb_str_data(argv[0].v.s) : NULL, given ? argv[0].v.s->len : 0);
+  char *was = xb_term_title(ctx, given ? xb_str_data(argv[0].v.s) : NULL, given ? argv[0].v.s->len : 0);
   xb_set_str(ret, xb_str_new(was ? was : "", was ? strlen(was) : 0));
   free(was);
 }

@@ -49,7 +49,6 @@ XB_NOINLINE static void run(program *p) {
     else p->argv[kept++] = p->argv[i];
   }
   p->argc = kept;
-  xb_term_open();
   xb_ctx *ctx = xb_ctx_new();
   const char *low, *high;
   xb_platform_stack_bounds(&low, &high);
@@ -65,7 +64,7 @@ XB_NOINLINE static void run(program *p) {
     xb_set_str(&args->slots[i], xb_str_new(a, strlen(a)));
   }
   xb_app_main(ctx, n, args->slots);
-  xb_term_end();
+  xb_term_end(ctx);
   xb_platform_flush(stdout);
   ctx->frames = args->prev;
   free(args);

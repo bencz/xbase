@@ -55,6 +55,7 @@ add_library(xbrt STATIC
   src/term/drivers.c
   src/term/keys.c
   src/term/mouse.c
+  src/term/objdriver.c
   src/term/screen.c
   src/term/vt.c
   src/rtl/agen.c
@@ -77,6 +78,7 @@ add_library(xbrt STATIC
   src/rtl/tasks.c
   src/rtl/threads.c
   src/rtl/screen.c
+  src/rtl/terminal.c
   src/rtl/transform.c
   src/macro/compile.c
   src/macro/lex.c
@@ -119,7 +121,7 @@ target_link_libraries(xbrt PUBLIC ${XB_RUNTIME_SYSTEM_LIBS})
 # (xbc --runtime) for XB_TARGET (top-level CMakeLists.txt).
 set(XB_RUNTIME_PRG src/rtl/arrays.prg src/rtl/collections.prg src/rtl/console.prg src/rtl/dates.prg src/rtl/errorsys.prg
     src/rtl/files.prg src/rtl/get.prg src/rtl/getsys.prg src/rtl/keyboard.prg src/rtl/languages.prg src/rtl/screen.prg
-    src/rtl/time.prg src/rdd/list.prg src/rdd/transfer.prg)
+    src/rtl/terminal.prg src/rtl/time.prg src/rdd/list.prg src/rdd/transfer.prg)
 foreach(prg ${XB_RUNTIME_PRG})
   get_filename_component(stem ${prg} NAME_WE)
   set(obj ${CMAKE_CURRENT_BINARY_DIR}/${stem}_prg.o)

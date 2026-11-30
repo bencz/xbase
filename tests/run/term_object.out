@@ -1,0 +1,26 @@
+registered .T. 
+[xlog] open         25         80 
+[title] from init 
+[show] cursor          0          0 held          0 
+[show] cursor          0          0 held          0 
+[show] cursor          1          2 held          0 
+[show] row          1 "  hello" attr         31         80         80 
+[show] cursor          1          7 held          0 
+[show] row          2 "line" attr          7         80         80 
+[show] cursor          2          4 held          0 
+[show] row          3 "held" attr          7         80         80 
+[show] row          4 "too" attr          7         80         80 
+[show] cursor          4          3 held          0 
+input error caught 
+[input] inkey inside          0 
+keys         97         98          0 
+[title] xbase 
+[size]         30         90 
+[show] row          1 "  hello" attr         31         90         90 
+[show] row          2 "line" attr          7         90         90 
+[show] row          3 "held" attr          7         90         90 
+[show] row          4 "too" attr          7         90         90 
+[show] cursor          4          3 held          0 
+[size]         60         90 
+setmode .T.         30 .F.         30 
+[end] 

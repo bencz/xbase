@@ -2051,7 +2051,9 @@ the screen), flushes output, detaches and returns the exit code. `xb_app_main` c
 2. `ErrorSys()`, found by name (the program's own, else the runtime's), which installs the error block
    ([Errors and pending requests](#errors-and-pending-requests));
 3. the `INIT` procedures, module by module in that same order and, within a module, from the last one written to the
-   first (as the reference does), each with the command-line arguments;
+   first (as the reference does), each with the command-line arguments; the terminal's driver is chosen and opened
+   between the libraries' and the program's ([terminal.md](terminal.md#drivers)), so a library's `INIT` procedure
+   registers its driver first;
 4. the start function, with the arguments, as Clipper passes them: strings, `NIL` for a parameter without one, and
    arguments past the parameters passed too; when it returns a `Task` (as an asynchronous start procedure will), the
    program waits for it, and a failure or a cancellation is raised as `Result` raises it (`xb_task_await_start`: the

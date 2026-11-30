@@ -167,7 +167,8 @@ monotonic clock, for timing), the bit functions **BitAnd**, **BitOr**, **BitXor*
 **BitShr** (see [runtime.md](runtime.md#functions)), **Throw** (`Break()` for `TRY`), the character functions
 **CharAsc**, **CharAt**, **CharChr**, **CharLeft**, **CharLen**, **CharRight**, **CharSubStr** and **CPConvert** (see
 [runtime.md](runtime.md#codepages)), the window's **WindowTitle** and **WindowResizable**
-([terminal.md](terminal.md#settings-without-a-clipper-form)).
+([terminal.md](terminal.md#settings-without-a-clipper-form)), and the class **TerminalDriver**, the base of a terminal
+driver written in xBase ([terminal.md](terminal.md#drivers-written-in-xbase)).
 
 Math, from the CA-Tools library ([runtime.md](runtime.md#functions)): **ACos**, **ASin**, **ATan**, **Atn2**,
 **Ceiling**, **Cos**, **Cosh**, **Cot**, **DToR**, **Fact**, **Floor**, **Log10**, **Pi**, **RToD**, **Sign**,

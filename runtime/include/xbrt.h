@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 69u
+#define XB_ABI_VERSION 70u
 
 /* [ABI] item type tags */
 typedef enum xb_type {
@@ -1732,6 +1732,94 @@ static inline int xb_upper_folds(const char *p, size_t len) {
 
 /* Formats a value the way ? / QOut() shows it. Returns a new string. */
 xb_str  *xb_item_display(const xb_ctx *ctx, const xb_item *it);
+
+/* Terminal drivers (docs/terminal.md#drivers-written-in-c).
+ *
+ * A driver shows the screen model and gives its device's input. The runtime has the Stream, Dump and VT drivers; a
+ * driver written in C registers itself (xb_term_register) before the terminal opens, which is after every library's
+ * INIT procedures and before the program's (so from a constructor of its object, or a library's INIT procedure; a
+ * registration after the terminal opened changes nothing): one registered under a name the runtime has replaces that
+ * driver, and one registered as the default is the one the program uses unless //TERM: names another. These
+ * structures and functions are part of the ABI (XB_ABI_VERSION). */
+
+/* A codepage (SET CODEPAGE): how text reads; opaque to drivers. */
+struct xb_codepage;
+const struct xb_codepage *xb_codepage_utf8(void);
+/* The character at byte `at` of `s` (`len` bytes): its code point (U+FFFD for a byte that starts no valid UTF-8
+ * sequence, which counts as a character of its own), and in `*n` its length in bytes. */
+uint32_t xb_cp_decode(const struct xb_codepage *cp, const char *s, size_t len, size_t at, size_t *n);
+/* Code point `c` in the codepage, in `out`: its length, 0 when the codepage has no such character. */
+size_t xb_cp_encode(const struct xb_codepage *cp, uint32_t c, char out[4]);
+
+/* A cell of the screen: a character (a Unicode code point) with the mark that may follow it (a combining accent; 0:
+ * none) and its color attribute. A wide character takes two cells: its first holds it, its second continues it. */
+enum { XB_CELL_WHOLE, XB_CELL_WIDE_FIRST, XB_CELL_WIDE_SECOND };
+typedef struct xb_screen_cell {
+  uint32_t ch, mark;
+  uint8_t attr, part;
+} xb_screen_cell;
+
+/* A driver: what shows the model. Each function may be NULL (nothing to do). `open` takes the device when the terminal
+ * opens (0: it cannot be had, and the Stream driver is used); `console` receives the console's text as the program
+ * wrote it, in its codepage, and puts it on the model too (1) or leaves that to the caller (0); `show` shows the
+ * model's changes; `stream` takes the text written to the standard output or error (`err`) when the device shows it
+ * (1; 0: it is written to the stream); `input` reads up to `n` of the device's bytes for the keys into `buf` once some
+ * are there, waiting up to `ns` nanoseconds (0: not at all), and returns their count, 0 when none came, -1 when the
+ * input has ended (a blocking operation: no lock is held); `erase` tells the byte its Backspace sends (DEL without it);
+ * `set_size` asks the device for a size (SetMode: without it the model takes any); `suspend` gives the device back to
+ * the system while another program runs (RUN) and takes it again (1, 0); `title` shows a title (UTF-8, no control
+ * character); `end` runs when the program ends. `console`, `show`, `stream`, `suspend` and `title` run under the
+ * output lock, which keeps the outputs of threads whole and in order. */
+typedef struct xb_term_driver {
+  const char *name;
+  int (*open)(void);
+  int (*console)(const struct xb_codepage *cp, const char *text, size_t len);
+  void (*show)(void);
+  int (*stream)(const struct xb_codepage *cp, int err, const char *text, size_t len);
+  int64_t (*input)(void *buf, size_t n, int64_t ns);
+  int (*erase)(void);
+  int (*set_size)(int32_t rows, int32_t cols);
+  void (*suspend)(int suspended);
+  void (*title)(const char *title);
+  void (*end)(void);
+  int snapshots; /* a form feed in the input writes the screen when the program comes to it (the Dump driver's) */
+  int keyboard;  /* the input is a terminal's keys (Escape and a key are Alt with it; `erase` is Backspace) */
+  int mouse;     /* the device has a mouse (MPresent()) */
+} xb_term_driver;
+
+/* Registers a driver, kept for the program (the structure is not copied): it replaces a driver of the same name (any
+ * letter case), and with `asDefault` it is the one the program uses unless //TERM: names another. */
+void xb_term_register(const xb_term_driver *driver, int asDefault);
+
+/* The screen as a driver shows it (xb_screen_read): its size, the cursor and its shape, SetBlink(), DispBegin()'s
+ * depth, whether the program wrote on it other than through the console, a count of its changes, and the rows the
+ * whole screen scrolled up (down: less) since the start. With a view, the rows that changed since the last read into
+ * its cells (`whole`: every row), row by row, each row's flag in `changed`; the view grows as needed. */
+typedef struct xb_screen_frame {
+  int32_t rows, cols, row, col, held;
+  int shape, blink, direct;
+  uint32_t version;
+  int64_t scrolled;
+} xb_screen_frame;
+typedef struct xb_screen_view {
+  xb_screen_cell *cells;
+  size_t cap;
+  uint8_t *changed;
+  size_t rowsCap;
+} xb_screen_view;
+void xb_screen_read(xb_screen_frame *f, xb_screen_view *v, int whole);
+void xb_screen_size(int32_t *rows, int32_t *cols);
+void xb_screen_cursor(int32_t *row, int32_t *col);
+/* The console's output on the model: the text read in codepage `cp`, at the cursor (first brought within the
+ * screen), as a terminal shows a stream: Chr(13) back to the line's start, Chr(10) to the next line's, Chr(8) one
+ * character back (both columns of a wide one), blanking it (from a line's start, to the last column of the line
+ * before; at the top left, nothing; a mark right after it goes on no character), Chr(7) nothing, any other character
+ * in its cell; the line wraps once its last cell is written, and the screen scrolls up past the bottom one. A UTF-8
+ * character the text ends inside of is completed by the next text. */
+void xb_screen_console(const struct xb_codepage *cp, const char *text, size_t len);
+/* The device changed its size (a driver's): the model takes it (term/screen.c), the mouse's bounds follow, and a
+ * K_RESIZE comes in the queue. */
+void xb_term_resized(int32_t rows, int32_t cols);
 
 /* [ABI] Program entry, emitted by xbc in the start module: `argv` holds the
  * command-line arguments after the program's name, as strings, which it

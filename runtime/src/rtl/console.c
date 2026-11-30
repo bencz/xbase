@@ -38,6 +38,7 @@ static void write_text(xb_ctx *ctx, FILE *out, int newLine, const xb_buffer *tex
   if (text->len || newLine) {
     text_write w = {text, out, xb_codepage_of(ctx), ctx->env, newLine};
     xb_blocking_run(run_write, &w);
+    if (!out) xb_term_console_done(ctx);
   }
 }
 

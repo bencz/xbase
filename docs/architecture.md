@@ -144,9 +144,9 @@ Planned:
   terminal driver chosen at the start, unless `//TERM:` names another; the database driver that `USE` takes without
   `VIA`). Drivers are found by name in the registry (`//TERM:`, `RddSetDefault()`, `USE ... VIA`). A driver is written
   in C, against an interface in `xbrt.h` (a structure of entry points, versioned with the ABI), or in xBase, as a class
-  that inherits the driver's base class and that the runtime calls through an adapter. Today both kinds of driver are
-  tables in the runtime (`term/drivers.c`, `rdd/area.c`); the terminal's interface moves into `xbrt.h` once the VT
-  driver completes it, the database's at the SQL engines.
+  that inherits the driver's base class and that the runtime calls through an adapter. The terminal's registry and its
+  interface in `xbrt.h` and its xBase base class are done ([terminal.md](terminal.md#drivers-written-in-c)); the
+  database drivers are a table in the runtime (`rdd/area.c`) until the SQL engines.
 - Qualified names (`<library>::Name()`) for a name two libraries declare; C sources in a library (its `NATIVE`
   functions); shared libraries (`.so`, `.dll`, `.dylib`), which need the runtime as a shared library too (one
   collector, context and symbol table per process), the public functions exported (Windows), and modules that
