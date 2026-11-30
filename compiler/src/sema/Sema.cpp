@@ -192,9 +192,8 @@ bool Sema::mayStart(const FuncDecl &f) const {
 void Sema::func(FuncDecl &f) {
   curFunc_ = &f;
   Scope s;
-  // The hidden first parameter: the task it runs for, or the enumerator it runs for.
-  if (f.async) f.params.insert(f.params.begin(), Param{f.loc, "(TASK)", {}});
-  else if (f.generator) f.params.insert(f.params.begin(), Param{f.loc, "(GENERATOR)", {}});
+  if (f.async) f.params.insert(f.params.begin(), Param{f.loc, "(TASK)", {}});               // the task it runs for
+  else if (f.generator) f.params.insert(f.params.begin(), Param{f.loc, "(GENERATOR)", {}}); // the enumerator it runs for
   frames_.push_back({{}, {}, {}, {}, &f.boxed, nullptr});
   for (const Param &p : f.params) {
     if (!frames_.back().names.emplace(p.name, Binding{VarWhere::Frame, s.next}).second)

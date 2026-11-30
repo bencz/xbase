@@ -45,7 +45,7 @@ const Family kFamilies[] = {
 
 // The settings of a project file.
 const char *const kProjectKeys[] = {"NAME", "TYPE", "SOURCES", "INCLUDES", "LIBDIRS", "DEFINES", "LIBS", "SYSTEM",
-                                    "CFLAGS", "OPTIONS"};
+                                    "OPTIONS"};
 
 } // namespace
 
@@ -180,7 +180,6 @@ std::optional<Project> makeProject(const std::string &path, const std::vector<Ke
     else if (l.key == "LIBDIRS") paths(p.libDirs);
     else if (l.key == "DEFINES") append(p.defines);
     else if (l.key == "LIBS") append(p.libs);
-    else if (l.key == "CFLAGS") append(p.cflags);
     else append(p.system);
   }
   if (p.sources.empty()) {
@@ -242,9 +241,7 @@ std::optional<ModuleFile> readModuleFile(const std::string &path, std::string &e
     else if (l.key == "STYLE") {
       ok = l.value == "gnu" || l.value == "msvc";
       m.msvc = l.value == "msvc";
-    } else if (l.key == "FLAGS") m.flags.insert(m.flags.end(), words->begin(), words->end());
-    else if (l.key == "LINKFLAGS") m.linkFlags.insert(m.linkFlags.end(), words->begin(), words->end());
-    else if (l.key == "INCLUDE") m.includes.insert(m.includes.end(), words->begin(), words->end());
+    } else if (l.key == "FLAGS") m.linkFlags.insert(m.linkFlags.end(), words->begin(), words->end());
     else known = false;
     if (!known) {
       error = where(path, l) + "unknown setting '" + l.key + "'";

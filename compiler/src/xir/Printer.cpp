@@ -60,8 +60,7 @@ const char *accessName(Access a) {
 // An external function as listings show it: its name, `native` (the runtime's), `library L` (an xbase library's) or
 // `extern` (another module's).
 std::string calleeName(const Callee &c) {
-  return c.name + (c.native ? " native" : "") + (!c.library.empty() ? " library " + c.library : "") +
-         (!c.native && c.library.empty() ? " extern" : "");
+  return c.name + (c.native ? " native" : !c.library.empty() ? " library " + c.library : " extern");
 }
 
 std::string quoted(const std::string &s) {

@@ -73,8 +73,7 @@ on the model itself), `show` (the model's changes), `stream` (the standard outpu
 show), `input` (the device's bytes for the keys, with a timeout), `erase` (Backspace's byte), `set_size`, `suspend`
 (`RUN`), `title`, `end`, and whether its input is a terminal's keys and whether it has a mouse; a function it does not
 have is NULL. `xb_term_register( &driver, lDefault )` registers it for the program (the structure is kept, not
-copied), before the terminal opens (from a library's `INIT` procedure through a function of the library written in C,
-[projects.md](projects.md#c-sources), as the `cterm` test library does, or a constructor of its object: a program's
+copied), before the terminal opens (from a constructor of its object, or a library's `INIT` procedure: a program's
 `INIT` procedure runs after the terminal opened, and a registration then changes nothing): under the name of a driver
 there is (letter case aside) it replaces that one (and is the default when that one was), else it is added, and as the
 default it is the one used unless `//TERM:` names another. When the driver chosen cannot open, the Stream driver is

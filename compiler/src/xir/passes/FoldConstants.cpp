@@ -183,7 +183,7 @@ Value *foldedValue(Function &f, Instruction &i, Builder &b, const TypeInfo &type
     return r ? b.logical(*r) : nullptr;
   }
   case Op::Call:
-    if (i.callee.function || !i.callee.runtimeNative() || i.hasRest()) return nullptr;
+    if (i.callee.function || !i.callee.native || i.hasRest()) return nullptr;
     if (Value *v = foldedCall(i, b)) return v;
     if (i.callee.name != "VALTYPE" || ops.size() != 1) return nullptr;
     if (std::optional<char> letter = typeLetter(types.of(ops[0]))) return b.string(std::string(1, *letter));
@@ -296,7 +296,7 @@ bool tableElement(const Value *v) {
 // or Len( s ).
 bool readsTable(const Instruction &u, const Value *load) {
   if (u.op == Op::Index) return u.operand(0) == load && u.operand(1) != load;
-  return u.op == Op::Call && !u.callee.function && u.callee.runtimeNative() && u.callee.name == "LEN" &&
+  return u.op == Op::Call && !u.callee.function && u.callee.native && u.callee.name == "LEN" &&
          u.operands().size() == 1 && !u.hasRest();
 }
 

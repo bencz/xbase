@@ -172,10 +172,6 @@ function(xb_codegen_test name triple regex absent)
       set(source run/${source})
     endif()
   endif()
-  set(options "")
-  if(ARGC GREATER 5) # xbc's options
-    list(SUBLIST ARGV 5 -1 options)
-  endif()
   add_test(NAME codegen.${name}
     COMMAND ${CMAKE_COMMAND}
       -DXBC=$<TARGET_FILE:xbc>
@@ -185,7 +181,6 @@ function(xb_codegen_test name triple regex absent)
       -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
       "-DREGEX=${regex}"
       -DABSENT=${absent}
-      "-DOPTIONS=${options}"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/codegen_test.cmake)
 endfunction()
 function(xb_add_codegen_test name triple regex)
@@ -212,19 +207,6 @@ xb_add_codegen_test(library_call_i686 i686-pc-linux-gnu "call void @\"xbx_GREET\
 xb_add_codegen_test(library_call_ppc64 powerpc64-unknown-linux-gnu
                     "@xb.module.requests = private constant \\[1 x ptr\\] \\[ptr @\"xbx_GREET\\$DECORATE\"\\]"
                     codegen/library_call)
-# A C function of a library (NATIVE LIBRARY): its symbol, xbn_NAME_in_LIBRARY, for a call and a function reference;
-# one named like a runtime function (compiled without std.ch, where nothing declares the runtime's) is no runtime
-# function: not evaluated at compile time, not lowered inline.
-set(native codegen/library_native)
-xb_add_codegen_test(library_native_call x86_64-linux-gnu "call void @xbn_TWICE_in_GREET" ${native})
-xb_add_codegen_test(library_native_call_i686 i686-pc-linux-gnu "call void @xbn_TWICE_in_GREET" ${native})
-xb_add_codegen_test(library_native_ref powerpc64-unknown-linux-gnu "ptr @xbn_TWICE_in_GREET, i32 1" ${native})
-xb_add_codegen_test(library_native_ref_i686 i686-pc-linux-gnu "ptr @xbn_TWICE_in_GREET, i32 1" ${native})
-foreach(name LEN EVAL BITAND AEVAL)
-  string(TOLOWER ${name} lower)
-  xb_add_codegen_test(library_native_${lower} x86_64-linux-gnu "call void @xbn_${name}_in_GREET"
-                      codegen/library_native_len -u)
-endforeach()
 # A program that runs bodies of the runtime's carried sources requires the stamps of their texts, which only a runtime
 # built from the same texts defines (a mismatch fails to link).
 set(stamps "@xb.source.stamps = private constant \\[2 x ptr\\] ")
@@ -274,7 +256,6 @@ foreach(t ${XB_XIR_TESTS})
   add_test(NAME xir.${t}
     COMMAND ${CMAKE_COMMAND} -DXBC=$<TARGET_FILE:xbc> -DDUMP=xir -DTYPES=${types}
             -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/xir/${t}.prg -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/xir/${t}.xir
-            -DARGS=${CMAKE_CURRENT_SOURCE_DIR}/xir/${t}.args
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xir_${t} -P ${CMAKE_CURRENT_SOURCE_DIR}/dump_test.cmake)
 endforeach()
 
@@ -356,12 +337,11 @@ endforeach()
 
 # Projects (tests/projects/<name>.xbprj, with the xbc options of an optional <name>.args, one a line, @TARGET@ standing
 # for --target=XB_TARGET when the build names one): one with <name>.out is built and run (its output and exit code 0),
-# with the test libraries greet (tests/projects/greet, which uses cli), other (which declares a function greet
-# declares too), cnative (C sources of its own) and cterm (a terminal driver written in C) beside it; one with
-# <name>.err must fail to build with that message.
+# with the test libraries greet (tests/projects/greet, which uses cli) and other (which declares a function greet
+# declares too) beside it; one with <name>.err must fail to build with that message.
 set(XB_TEST_PROJECTS ${CMAKE_CURRENT_BINARY_DIR}/projects)
 set(XB_TEST_LIBRARIES "")
-foreach(library greet other cnative cterm)
+foreach(library greet other)
   set(archive ${XB_TEST_PROJECTS}/${library}/${CMAKE_STATIC_LIBRARY_PREFIX}${library}${CMAKE_STATIC_LIBRARY_SUFFIX})
   xb_build_project(OUTPUTS ${archive} ${XB_TEST_PROJECTS}/${library}/${library}.xbm DEPENDS xblib_cli
                    ARGS ${CMAKE_CURRENT_SOURCE_DIR}/projects/${library}/${library}.xbprj -o ${archive}
@@ -408,17 +388,6 @@ set(names uses_greet.prg uses_greet.xbprj greet.xbm ${CMAKE_STATIC_LIBRARY_PREFI
 add_test(NAME project.depfile
   COMMAND ${CMAKE_COMMAND} -DFILE=${XB_TEST_PROJECTS}/uses_greet${CMAKE_EXECUTABLE_SUFFIX}.d "-DNAMES=${names}"
           -P ${CMAKE_CURRENT_SOURCE_DIR}/depfile_test.cmake)
-# A library's dependency file names its C sources and the headers they read (from the project's includes, xbrt.h);
-# with names Make escapes, as Make reads them; the library's stamp counts them (c_library_test.cmake).
-set(names cnative.prg native.c scale.h xbrt.h cnative.xbprj)
-add_test(NAME project.depfile_c
-  COMMAND ${CMAKE_COMMAND}
-          -DFILE=${XB_TEST_PROJECTS}/cnative/${CMAKE_STATIC_LIBRARY_PREFIX}cnative${CMAKE_STATIC_LIBRARY_SUFFIX}.d
-          "-DNAMES=${names}" -P ${CMAKE_CURRENT_SOURCE_DIR}/depfile_test.cmake)
-add_test(NAME project.c_library
-  COMMAND ${CMAKE_COMMAND} -DXBC=$<TARGET_FILE:xbc> -DTARGET=${XB_TARGET}
-          -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/projects/cnative -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/work/c_library
-          -P ${CMAKE_CURRENT_SOURCE_DIR}/c_library_test.cmake)
 # A project's settings for another platform's target (--target, preprocessing only).
 add_test(NAME project.qualified_windows
   COMMAND ${CMAKE_COMMAND}
@@ -441,14 +410,6 @@ if(NOT WIN32)
     COMMAND ${CMAKE_COMMAND} -DXBC=$<TARGET_FILE:xbc> -DRUNTIME=$<TARGET_FILE_DIR:xbrt>/${XB_RUNTIME_MODULE}.xbm
             -DTARGET=${XB_TARGET} -DSUFFIX=${CMAKE_EXECUTABLE_SUFFIX} -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/relative_linker_test.cmake)
-endif()
-# The runtime module file's link-only flags (linkflags_test.cmake; a GNU-style linker's map option).
-if(NOT WIN32 AND NOT APPLE)
-  add_test(NAME project.linkflags
-    COMMAND ${CMAKE_COMMAND} -DXBC=$<TARGET_FILE:xbc> -DRUNTIME=$<TARGET_FILE_DIR:xbrt>/${XB_RUNTIME_MODULE}.xbm
-            -DTARGET=${XB_TARGET} -DPROGRAM=${CMAKE_CURRENT_SOURCE_DIR}/projects/uses_twice.prg
-            -DC=${CMAKE_CURRENT_SOURCE_DIR}/projects/twice.c -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/work/linkflags
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/linkflags_test.cmake)
 endif()
 # A library's stamp (library_stamp_test.cmake).
 add_test(NAME project.library_stamp

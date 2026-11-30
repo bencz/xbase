@@ -36,7 +36,6 @@ separated by blanks; double quotes keep blanks inside a word and are removed. Ke
 | `libs` | xbase libraries the sources use (`--lib`) |
 | `libdirs` | folders to look for their module files in (`-L`) |
 | `system` | system libraries to link (`-l`): a name, or a linker argument when it starts with `-` |
-| `cflags` | options of the C compiler for the C sources ([C sources](#c-sources)) |
 | `options` | `xbc` options, before the command line's (which may override them) |
 
 The paths of `sources`, `includes` and `libdirs` are from the project file's folder; those inside `options` are
@@ -66,7 +65,6 @@ asks for the object only (`-o`, by default the first source's name with `.o`, be
 | `--lib=<name>` | use the library `<name>` |
 | `-L<dir>` | add a folder to look for module files in |
 | `-l<name>` | link the system library `<name>` too |
-| `--cflag=<option>` | an option of the C compiler for the C sources (after the project's `cflags`) |
 
 ## Libraries
 
@@ -81,17 +79,17 @@ symbols:
   same way; a class of the program inherits from a library's class by its name, as from any other module's. A call of
   the library to a name it neither defines nor declares goes, as in any module, to the program's function of that
   name (`xbp_NAME`).
-- A program using the library gets a declaration of each of its public functions, as `EXTERN FUNCTION NAME( ... )
-  LIBRARY LIBRARY` would declare it (the attribute `LIBRARY`, [compiler.md](compiler.md#calls); its C functions, `NATIVE
-  LIBRARY`, are its own: [C sources](#c-sources)), made directly from the module file, before the module's own
-  declarations: its calls, `REQUEST`s and function references go to the library's symbols. A function the program's
-  module defines comes first, as for any declaration, so the program's own `Decorate()` is the program's while the
-  library's calls to its `Decorate()` stay in the library; a call from another module of the program, which sees the
-  declaration and not that definition, reaches the library's, as it would reach a runtime function of that name. Two
-  libraries that declare one name are an error in the program, at the second module file's line; a library's public
-  function named like a declared function (a runtime function that is not `RESERVED`, which a program may redefine) is
-  an error when the library is built (`checkLibraryNames`), since its programs would get both declarations. Qualified
-  names (`library::Name()`) are planned.
+- A program using the library gets a declaration of each of its public functions, as
+  `EXTERN FUNCTION NAME( ... ) LIBRARY LIBRARY` would declare it (the attribute `LIBRARY`,
+  [compiler.md](compiler.md#calls); a `NATIVE` function belongs to no library), made directly from the module file,
+  before the module's own declarations: its calls, `REQUEST`s and function references go to the library's symbols. A
+  function the program's module defines comes first, as for any declaration, so the program's own `Decorate()` is the
+  program's while the library's calls to its `Decorate()` stay in the library; a call from another module of the
+  program, which sees the declaration and not that definition, reaches the library's, as it would reach a runtime
+  function of that name. Two libraries that declare one name are an error in the program, at the second module file's
+  line; a library's public function named like a declared function (a runtime function that is not `RESERVED`, which
+  a program may redefine) is an error when the library is built (`checkLibraryNames`), since its programs would get
+  both declarations. Qualified names (`library::Name()`) are planned.
 - The library's modules register as any module does ([runtime.md](runtime.md#program-startup)), with their level:
   1 + the highest level of the libraries the library uses (1 without any), the program's modules being above every
   library (`XB_LEVEL_PROGRAM`). `Do()`, macros and function references find a name's function of the highest level
@@ -104,40 +102,11 @@ symbols:
   the program only inherits from its classes or calls it by name. The runtime's carried sources are stamped alike
   ([xir.md](xir.md#passes)).
 
-## C sources
-
-A program or a library may have sources written in C (`.c` among its sources): functions to the xBase calling
-convention (`void f( xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv )`, `xbrt.h`) and what they need, a
-terminal driver ([terminal.md](terminal.md#drivers-written-in-c)). `xbc` compiles each one (as C, `-x c`, whatever its
-name's case) with the C compiler the runtime's module file names (`linker`, of the `gnu` style: the MSVC tools' runtime
-has none, and a C source is then an error) and its `flags`, at `xbc`'s optimization level (`-O0` to `-O3`), `-I` the
-project's `includes` then the runtime's `include` folders (`xbrt.h`, the standard headers), `-D` its `defines`, and its
-`cflags` (`--cflag`), into a temporary object: a program's is linked with it, a library's goes into its archive beside
-the library's own object (a member each, named after its source and made distinct by a number; the library's own named
-after the archive). The headers a C source reads (the compiler's `-MMD` dependency file, read as Make reads it) are
-files the sources read: the library's stamp counts them, and the dependency file names them; the C compiler's options
-do not count (a C function is never run in place in a program). C sources go with xBase sources, into a program or a
-library (not alone, not with `-c`, `--no-entry` or `--runtime`); one that does not compile reports the compiler's
-messages, and `xbc` fails.
-
-A library's xBase code declares its functions written in C `EXTERN FUNCTION NAME( ... ) NATIVE LIBRARY <library>`
-([compiler.md](compiler.md#calls)): a call goes to `xbn_NAME_in_LIBRARY` (`XB_XBLIB_NATIVE_PREFIX`,
-`XB_XBLIB_NATIVE_INFIX` in `xbrt.h`, both names upper-cased, so the lower-case `_in_` never stands inside one), which
-the C source defines as `XB_LIBRARY_NATIVE( LIBRARY, NAME )`, so that no runtime function, program or other library
-clashes with it. The compiler takes none for the runtime's function of its name: no rule, fast path, `FOLD` (an error)
-or body of the runtime's applies. They are the library's own, not among the public functions its module file gives
-programs (a class or a function in xBase gives them). A program's own C functions are declared `NATIVE` and named as
-the runtime's (`xbf_NAME`): a program must not give one a runtime function's name. Calls and function references
-(`@Name()`) reach a C function; `Do()` and macros find one by name when a module of the program or of the library
-requests it (`REQUEST Name`, [compiler.md](compiler.md#sources-and-modules)), as Clipper's `EXTERNAL` links one into
-its symbol table. The `cnative` and `cterm` test libraries (`tests/projects`) have C sources, the latter a terminal
-driver its `INIT` procedure registers; `uses_cnative` and `uses_twice` are programs with C sources of their own.
-
 ## Module files
 
 ```
 # The module file of the xbase library CLI, written by xbc (docs/projects.md).
-format = 2
+format = 1
 library = CLI
 abi = 65
 level = 1
@@ -157,13 +126,10 @@ libraries it uses, `system` the system libraries it needs, and one `function` li
 has `library = XBRT`, the archive, and how programs link: `linker` (the C compiler that built the runtime, a full path
 in the build tree and its name in an install, or with `XB_BUNDLE_TOOLCHAIN` its path from the module file's folder in
 the toolchain installed with the runtime; `link` for the MSVC tools), `style` (`gnu` or `msvc`), `flags` and `system`
-(`m`, the threads library, `atomic` where needed; `shell32` and `synchronization` on Windows), `linkflags`, and
-`include`, the folders of `xbrt.h` and of the standard headers, which C sources include (the source tree's in the build
-tree, the install's include folder from the modules' in an install). Its `flags` go to the C compiler when it links and
-when it compiles C sources: the target's C flags (`XB_TARGET_C_FLAGS`, and `--target` for a toolchain given a target);
-in the build tree also the toolchain's own (`CMAKE_C_FLAGS`, the sysroot), so that programs build like the build's (a
-sanitizer's runtime). Its `linkflags` go only to the link: in the build tree `CMAKE_EXE_LINKER_FLAGS`. Without `target`,
-it is the runtime of `xbc`'s default target.
+(`m`, the threads library, `atomic` where needed; `shell32` and `synchronization` on Windows). Its `flags` are the
+target's C flags (`XB_TARGET_C_FLAGS`, and `--target` for a toolchain given a target); in the build tree also the
+toolchain's own (`CMAKE_C_FLAGS`, `CMAKE_EXE_LINKER_FLAGS`, the sysroot), so that programs link like the build's (a
+sanitizer's runtime). Without `target`, it is the runtime of `xbc`'s default target.
 
 `--lib=<name>` looks for `<name>.xbm` (lower case), then `<name>/<name>.xbm`, in the `-L` folders and `libdirs` in
 order, then in the install's modules folder, by the path from `xbc`'s folder (`XB_MODULES_FROM_BIN`: `../libs` in a
@@ -193,10 +159,9 @@ link programs with them (no library, project or sample test there).
 - `samples/<name>/<name>.xbprj`: sample programs, built by the tests and run from `tests/samples/`: `hello`,
   `wordfreq` (with the `cli` library), `dosui` (a full-screen customer register: menus, `GET`/`READ`, a DBF table).
 - `tests/projects/`: project files that build and run, or must fail with a message, with two test libraries (`greet`,
-  which uses `cli`, `other`, `cnative` and `cterm`, with C sources), and the scripts of the stamp (also of the headers
-  C sources read: `stamp_c_test.cmake`) and of the registration order
+  which uses `cli`, and `other`), and the scripts of the stamp and of the registration order
   ([testing.md](testing.md)).
 
 Planned: bodies of a library that programs may run in place (its module file carrying their xIR, with the stamps above
-guarding them, as the runtime's carried sources are), qualified names, and shared libraries
+guarding them, as the runtime's carried sources are), qualified names, C sources in a library, and shared libraries
 ([architecture.md](architecture.md#libraries-written-in-xbase)).

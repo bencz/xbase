@@ -3,7 +3,6 @@
 #include "codegen/Emit.h"
 #include "common/Diagnostics.h"
 #include "common/Text.h"
-#include "driver/DepFile.h"
 #include "driver/Link.h"
 #include "driver/Project.h"
 #include "driver/RuntimeLibrary.h"
@@ -62,7 +61,7 @@
 namespace {
 
 const char *kUsage =
-    "usage: xbc [options] <file.prg>... [<file.c>...] [<file.o>...]\n"
+    "usage: xbc [options] <file.prg>...\n"
     "       xbc [options] <project.xbprj>\n"
     "\n"
     "  Every source is a module; all of them go into one object, where calls between them are direct.\n"
@@ -76,8 +75,6 @@ const char *kUsage =
     "  --lib=<name>       use the xbase library <name> (found by its module file <name>.xbm)\n"
     "  -L<dir>            add a folder to look for module files in\n"
     "  -l<name>           link the system library <name> too\n"
-    "  --cflag=<option>   an option for the C compiler of the C sources (the runtime's, which compiles them\n"
-    "                     into the program or the library)\n"
     "  --out-dir=<dir>    where a project's program, library or object goes (default: the current folder)\n"
     "  -I<dir>            add an include directory\n"
     "  -D<name>[=<val>]   #define <name> [<val>]\n"
@@ -120,6 +117,26 @@ std::string withExtension(const std::string &path, const char *ext) {
 }
 
 bool startsWith(const char *s, const char *p) { return std::strncmp(s, p, std::strlen(p)) == 0; }
+
+std::string makeEscape(const std::string &path) {
+  std::string out;
+  for (char c : path) {
+    if (c == ' ' || c == '#') out += '\\';
+    if (c == '$') out += '$';
+    out += c;
+  }
+  return out;
+}
+
+// "object: inputs..." so build systems rebuild when std.ch or an include changes.
+bool writeDepFile(const std::string &path, const std::string &target, const std::vector<std::string> &inputs) {
+  std::ofstream f(path, std::ios::binary);
+  if (!f) return false;
+  f << makeEscape(target) << ':';
+  for (const std::string &in : inputs) f << " \\\n  " << makeEscape(in);
+  f << '\n';
+  return (bool)f;
+}
 
 // A folder of the install, by the path from the binary's folder to it (`fromBin`), then `buildDir`, the build tree's
 // (empty when xbc holds no path of the build: XB_SOURCE_INCLUDE off).
@@ -250,7 +267,7 @@ bool callsRuntimeLibrary(const xb::xir::Module &m) {
     for (auto &b : f->blocks)
       for (auto &i : b->insts)
         for (const xb::EmbeddedSource &s : xb::runtimeLibrarySources())
-          if ((i->op == xb::xir::Op::Call && i->callee.runtimeNative() && in(s.functions, i->callee.name)) ||
+          if ((i->op == xb::xir::Op::Call && i->callee.native && in(s.functions, i->callee.name)) ||
               (i->op == xb::xir::Op::Send && in(s.messages, i->message)))
             return true;
   return false;
@@ -406,47 +423,13 @@ bool isObjectFile(const std::string &path) {
   return ext.equals_insensitive(".o") || ext.equals_insensitive(".obj");
 }
 
-// A C source of a program or a library (`.c`).
-bool isCSource(const std::string &path) { return llvm::sys::path::extension(path).equals_insensitive(".c"); }
-
-// Temporary files, removed when it goes.
-struct TemporaryFiles {
-  std::vector<std::string> paths;
-  ~TemporaryFiles() {
-    for (const std::string &p : paths) llvm::sys::fs::remove(p);
-  }
-  // A new one with that extension; empty (and a message) when it cannot be made.
-  std::string make(const char *extension) {
-    llvm::SmallString<256> tmp;
-    if (std::error_code ec = llvm::sys::fs::createTemporaryFile("xbc", extension, tmp)) {
-      std::fprintf(stderr, "xbc: cannot create a temporary file: %s\n", ec.message().c_str());
-      return {};
-    }
-    paths.emplace_back(tmp);
-    return paths.back();
-  }
-};
-
-// The archive members' names of a library: its own object's (the archive's stem), then each C source's stem (made
-// distinct by a number).
-std::vector<std::string> memberNames(const std::string &own, const std::vector<std::string> &cSources) {
-  std::vector<std::string> names{own};
-  for (const std::string &c : cSources) {
-    std::string stem = llvm::sys::path::stem(c).str(), name = stem;
-    for (int k = 2; std::find(names.begin(), names.end(), name) != names.end(); ++k)
-      name = stem + "_" + std::to_string(k);
-    names.push_back(name);
-  }
-  return names;
-}
-
 } // namespace
 
 static int compile(int argc, char **argv) {
   xb::TargetConfig tcfg;
   std::string output, irDump, astDump, xirDump, depFile, stdFile = "std.ch", libraryName, outDir;
   bool xirTypes = false, compileOnly = false;
-  std::vector<std::string> inputs, includeDirs, defines, libs, libDirs, system, cflags;
+  std::vector<std::string> inputs, includeDirs, defines, libs, libDirs, system;
   bool emitEntry = true, ppOnly = false, ppFile = false, useStd = true, customStd = false, runtimeLibrary = false;
   xb::Sema::Undeclared undeclared = xb::Sema::Undeclared::Warn;
 
@@ -489,7 +472,6 @@ static int compile(int argc, char **argv) {
     else if (startsWith(a, "-L") && a[2]) libDirs.push_back(a + 2);
     else if (startsWith(a, "-l") && a[2]) system.push_back(a + 2);
     else if (startsWith(a, "--lib=") && a[6]) libs.push_back(a + 6);
-    else if (startsWith(a, "--cflag=") && a[8]) cflags.push_back(a + 8);
     else if (startsWith(a, "--library=") && a[10]) libraryName = a + 10;
     else if (!std::strcmp(a, "-c")) compileOnly = true;
     else if (startsWith(a, "--out-dir=") && a[10]) outDir = a + 10;
@@ -551,7 +533,6 @@ static int compile(int argc, char **argv) {
     libs.insert(libs.end(), project->libs.begin(), project->libs.end());
     libDirs.insert(libDirs.end(), project->libDirs.begin(), project->libDirs.end());
     system.insert(system.end(), project->system.begin(), project->system.end());
-    cflags.insert(cflags.begin(), project->cflags.begin(), project->cflags.end());
     projectName = project->name;
     if (project->library && libraryName.empty()) libraryName = project->name;
   }
@@ -575,21 +556,12 @@ static int compile(int argc, char **argv) {
   // object, a library into its archive.
   bool link = !compileOnly && emitEntry;
   inputs = distinctFiles(inputs);
-  std::vector<std::string> objects, cSources; // linked with the program; compiled into it or into the library
-  for (const std::string &in : inputs) {
+  std::vector<std::string> objects; // linked with the program
+  for (const std::string &in : inputs)
     if (isObjectFile(in)) objects.push_back(in);
-    if (isCSource(in)) cSources.push_back(in);
-  }
   inputs.erase(std::remove_if(inputs.begin(), inputs.end(), isObjectFile), inputs.end());
-  inputs.erase(std::remove_if(inputs.begin(), inputs.end(), isCSource), inputs.end());
   if (!objects.empty() && !link) {
     std::fputs("xbc: object files are linked into a program: not with -c, --no-entry, --runtime or --library\n",
-               stderr);
-    return 2;
-  }
-  if (!cSources.empty() && ((!link && libraryName.empty()) || inputs.empty())) {
-    std::fputs("xbc: C sources are compiled into a program or a library with xBase sources: not alone, nor with -c, "
-               "--no-entry or --runtime\n",
                stderr);
     return 2;
   }
@@ -642,7 +614,7 @@ static int compile(int argc, char **argv) {
   auto writeDeps = [&](const std::vector<std::string> &filesRead) {
     std::vector<std::string> all = filesRead;
     all.insert(all.end(), depends.begin(), depends.end());
-    if (depFile.empty() || xb::writeDepFile(depFile, output, all)) return true;
+    if (depFile.empty() || writeDepFile(depFile, output, all)) return true;
     std::fprintf(stderr, "xbc: cannot write '%s'\n", depFile.c_str());
     return false;
   };
@@ -721,29 +693,6 @@ static int compile(int argc, char **argv) {
   checkDuplicates(sources, diag);
   if (!libraryName.empty()) checkLibraryNames(sources, diag);
   if (diag.errorCount()) return 1;
-
-  // The C sources, compiled before the library's stamp counts the headers they read.
-  TemporaryFiles temporary;
-  std::vector<std::string> cObjects;
-  if (!cSources.empty()) {
-    std::string err;
-    std::optional<xb::ModuleFile> runtime = xb::findModuleFile(XB_RUNTIME_MODULE, moduleDirs, triple, err);
-    if (!runtime) {
-      std::fprintf(stderr, "xbc: %s\n", err.c_str());
-      return 1;
-    }
-    for (const std::string &c : cSources) {
-      std::string object = temporary.make(triple.isOSWindows() ? "obj" : "o"), deps = temporary.make("d");
-      if (object.empty() || deps.empty()) return 1;
-      filesRead.push_back(c);
-      if (!xb::compileC(c, object, deps, *runtime, includeDirs, defines, cflags, tcfg.optLevel, filesRead, err)) {
-        std::fprintf(stderr, "xbc: %s\n", err.c_str());
-        return 1;
-      }
-      cObjects.push_back(object);
-    }
-    filesRead = distinctFiles(filesRead);
-  }
 
   std::string xirText, astText;
   std::vector<std::unique_ptr<xb::xir::Module>> library; // loaded once a module calls one of its functions
@@ -895,16 +844,12 @@ static int compile(int argc, char **argv) {
     m.declarations = publicFunctions;
     llvm::SmallString<256> xbm(llvm::sys::path::parent_path(output));
     llvm::sys::path::append(xbm, libraryFile + ".xbm");
-    std::vector<std::string> members{object};
-    members.insert(members.end(), cObjects.begin(), cObjects.end());
-    if (!xb::writeArchive(output, members, memberNames(llvm::sys::path::stem(output).str(), cSources), triple, err) ||
-        !xb::writeModuleFile(std::string(xbm), m, err)) {
+    if (!xb::writeArchive(output, object, triple, err) || !xb::writeModuleFile(std::string(xbm), m, err)) {
       std::fprintf(stderr, "xbc: %s\n", err.c_str());
       return 1;
     }
   }
   objects.insert(objects.begin(), object);
-  objects.insert(objects.begin() + 1, cObjects.begin(), cObjects.end());
   if (link && !linkStep(output, objects, libraries, system, moduleDirs, triple, depends)) return 1;
   return writeDeps(filesRead) ? 0 : 1;
 }

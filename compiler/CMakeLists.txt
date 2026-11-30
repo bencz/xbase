@@ -86,7 +86,6 @@ add_executable(xbc
   src/codegen/MemoryTags.cpp
   src/codegen/Variables.cpp
   src/codegen/Emit.cpp
-  src/driver/DepFile.cpp
   src/driver/Link.cpp
   src/driver/main.cpp
   src/driver/Project.cpp

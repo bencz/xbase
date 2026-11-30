@@ -1109,9 +1109,7 @@ void xbf_NAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv);
   the FNV-1a 64 of its source text, 16 hexadecimal digits), which a program given the carried sources references
   (`xb.source.stamps`): a runtime built from other texts than the compiler carries fails to link instead of running
   bodies that disagree with the program's inlined copies. The public functions of an xbase library are
-  `xbx_LIBRARY$NAME` (`XB_XBLIB_FUNC_PREFIX`), its stamp `xbx_LIBRARY$source$HASH`, and its functions written in C
-  `xbn_NAME_in_LIBRARY` (`XB_XBLIB_NATIVE_PREFIX`, `XB_XBLIB_NATIVE_INFIX`, which `XB_LIBRARY_NATIVE( LIBRARY, NAME )`
-  writes in C; [projects.md](projects.md#c-sources)).
+  `xbx_LIBRARY$NAME` (`XB_XBLIB_FUNC_PREFIX`), and its stamp `xbx_LIBRARY$source$HASH` ([projects.md](projects.md)).
 - Every runtime function is declared in `include/rtl.ch` (`EXTERN FUNCTION`, see [compiler.md](compiler.md#calls));
   the `runtime.declarations` test checks that the declarations and the `xbf_` definitions match.
 - This is the convention of every function's symbol: the runtime, `Do()`, codeblocks and other modules call through
@@ -2018,24 +2016,22 @@ services below, which tasks will be built on too ([concurrency.md](concurrency.m
 ## Program startup
 
 Before `main`, the global constructor of every module calls `xb_module_register` (`core/module.c`) with the
-initialization of its `STATIC`s (which become a GC root), its `INIT` and `EXIT` procedures, its functions by name
-(`xb_symbol`: a function reference, `xb_funcref`, and whether it is `RESERVED`; its public functions, and the functions
-written in C it requests, `REQUEST`, which no module of theirs registers), and the names of its memory variables
-([Memory variables](#memory-variables)). These go into the symbol table (`core/symbols.c`): upper-cased names numbered
-by a table of names (`core/names.c`, the one memory variables use too; lookups by a name in any letter case upper-case
-it first, `xb_names_find_upper`) and what each designates, which the runtime's own functions join when the program
-starts (`xb_program_run`), from a table generated from `include/rtl.ch` at build time (`runtime/symbols.cmake`, with
-which parameters take references, read from the declarations by `runtime/rtl_declarations.cmake`); a program function
-hides a runtime function of its name, and of the functions of one name that modules register, the one of the highest
-level stays (`xb_module_register`'s level, `XB_LEVEL_PROGRAM`: a module of the program over one of a library,
-[projects.md](projects.md); the first registered among equals); classes likewise (`xb_classes_register`). The table
-refers to every runtime function, so every program links them all in. `Do( cName | bBlock, [args] )` calls a function
-found there (letter case aside; spaces are part of the name, which ends at a NUL), a codeblock or a function reference
-([Function references](#function-references)), with its arguments: a reference goes on as passed to a compiled function
-and to a runtime function's parameter declared `@`, other runtime parameters receive the value. Do shows as `DO` on the
-call stack, and ends the PRIVATEs that a runtime function creates for its caller (`RESTORE`), as a compiled caller does;
-an unknown name is `BASE/1001` `Undefined function` (not substitutable), anything else as its first argument
-`BASE/3012`.
+initialization of its `STATIC`s (which become a GC root), its `INIT` and `EXIT` procedures, its public functions by
+name, and the names of its memory variables ([Memory variables](#memory-variables)). These go into the symbol table
+(`core/symbols.c`): upper-cased names numbered by a table of names (`core/names.c`, the one memory variables use too;
+lookups by a name in any letter case upper-case it first, `xb_names_find_upper`) and what each designates, which the
+runtime's own functions join when the program starts (`xb_program_run`), from a table generated from `include/rtl.ch` at
+build time (`runtime/symbols.cmake`, with which parameters take references, read from the declarations by
+`runtime/rtl_declarations.cmake`); a program function hides a runtime function of its name, and of the functions of one
+name that modules register, the one of the highest level stays (`xb_module_register`'s level, `XB_LEVEL_PROGRAM`: a
+module of the program over one of a library, [projects.md](projects.md); the first registered among equals); classes
+likewise (`xb_classes_register`). The table refers to every runtime function, so every program links them all in. `Do(
+cName | bBlock, [args] )` calls a function found there (letter case aside; spaces are part of the name, which ends at a
+NUL), a codeblock or a function reference ([Function references](#function-references)), with its arguments: a reference
+goes on as passed to a compiled function and to a runtime function's parameter declared `@`, other runtime parameters
+receive the value. Do shows as `DO` on the call stack, and ends the PRIVATEs that a runtime function creates for its
+caller (`RESTORE`), as a compiled caller does; an unknown name is `BASE/1001` `Undefined function` (not substitutable),
+anything else as its first argument `BASE/3012`.
 
 `main` (in `runtime/src/core/main.c`) runs the platform setup (`xb_platform_init`: on Windows, standard output and error
 in binary mode so programs write the same bytes everywhere) and takes the command-line arguments in UTF-8

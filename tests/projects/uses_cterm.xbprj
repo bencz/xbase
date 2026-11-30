@@ -1,3 +1,0 @@
-# A program that links a library whose terminal driver is written in C (cterm): built with -L<build>/tests/projects.
-sources = uses_cterm.prg
-libs = cterm

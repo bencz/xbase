@@ -1,6 +1,0 @@
-# A test library with C sources: its xBase class calls its C functions (NATIVE LIBRARY CNATIVE).
-type = library
-sources = cnative.prg native.c
-includes = include
-defines = SCALE=3
-cflags = -DOFFSET=1

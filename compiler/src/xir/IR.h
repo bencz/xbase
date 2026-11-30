@@ -172,7 +172,6 @@ struct Callee {
   Function *function = nullptr; // the module's own
   std::string name;             // upper-cased xBase name
   bool native = false;          // external: written in C (runtime prefix), else another module's
-  bool reserved = false;        // a request's (EXTERNAL) native function declared RESERVED (xb_symbol)
   std::string library;          // external: a public function of this xbase library (EXTERN FUNCTION ... LIBRARY)
   bool readsCallerArgs = false; // ARGS: it reads the arguments its caller received (PCount(), __ArgError())
   bool fold = false;            // FOLD: a call on constants is evaluated when compiling (opt/Fold's evaluateCall)
@@ -185,9 +184,6 @@ struct Callee {
   // xb_funcref's): a native function's declared ones, every one for an xBase function. A call with `...` passes the
   // arguments on as they are there, references included; a send or an array literal passes their values.
   uint32_t byref = UINT32_MAX;
-  // A function of the runtime written in C (NATIVE without LIBRARY): the one the runtime's rules, fast paths and
-  // carried sources know by its name; a library's C function (NATIVE LIBRARY) is the library's own.
-  bool runtimeNative() const { return native && library.empty(); }
 };
 
 // A branch destination with its arguments.
@@ -387,8 +383,7 @@ public:
   std::vector<std::unique_ptr<Var>> statics;        // index = static slot
   Function *init = nullptr;                         // initializes the STATICs (null: none have initializers)
   std::vector<Function *> initProcs, exitProcs;     // INIT and EXIT procedures, in source order
-  std::vector<Callee> requests;                     // functions of other modules to link in (EXTERNAL); the native
-                                                    // ones register by name (xb_symbol)
+  std::vector<Callee> requests;                     // functions of other modules to link in (EXTERNAL): name, library
   // Modules of the runtime's carried sources (driver/RuntimeLibrary.h), whose public functions calls may inline.
   std::vector<const Module *> library;
   // FNV-1a 64 of the source's text, of a module of the runtime (xbc --runtime) or a carried one: its stamp, which a

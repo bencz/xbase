@@ -35,7 +35,7 @@ enum class Inline {
 constexpr int kRoundPlaces = 22;
 
 Inline inlineKind(const xir::Instruction &i) {
-  if (i.op != xir::Op::Call || i.callee.function || !i.callee.runtimeNative() || i.hasRest()) return Inline::None;
+  if (i.op != xir::Op::Call || i.callee.function || !i.callee.native || i.hasRest()) return Inline::None;
   static const struct {
     const char *name;
     size_t argc;
