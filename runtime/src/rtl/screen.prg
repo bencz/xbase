@@ -9,6 +9,10 @@ FUNCTION DevOutPict( xValue, cPicture, cColor )
    DevOut( Transform( xValue, cPicture ), cColor )
 RETURN NIL
 
+// __ColorPair( nPair ): pair nPair (1 the standard one, 2 the enhanced one, ... 5 the unselected one) of SetColor().
+FUNCTION __ColorPair( nPair )
+RETURN __Split( SetColor(), "," )[ nPair ]
+
 // __ScreenKeep(), __ScreenBack(): SAVE SCREEN keeps the whole screen and the cursor, RESTORE SCREEN brings them back,
 // once.
 FUNCTION __ScreenKeep()

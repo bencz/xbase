@@ -44,6 +44,7 @@ typedef struct xb_term_driver {
   void (*console)(const char *text, size_t len);
   int64_t (*input)(void *buf, size_t n, int64_t ns);
   void (*end)(void);
+  int snapshots; /* a form feed in the input writes the screen (xb_term_dump) when the program comes to it */
 } xb_term_driver;
 
 /* Chooses the driver of a name (the //TERM: runtime option; a name of no driver changes nothing), and ends it, once,
@@ -59,6 +60,8 @@ void xb_term_screen_locked(const struct xb_codepage *cp, const char *text, size_
  * not at all); their count, 0 when none came, -1 when the input has ended or the driver has none. A blocking
  * operation. The Stream and Dump drivers read the standard input. */
 int64_t xb_term_input(void *buf, size_t n, int64_t ns);
+/* Whether a form feed in the driver's input is a snapshot of the screen, not a key (the Dump driver's: tests). */
+int xb_term_snapshots(void);
 
 /* WindowTitle() and WindowResizable(): the title of the window or the terminal, malloc'ed ("" at the start), and
  * whether the user may change its size (.F. at the start), before the call; then the title `title` (`len` bytes;

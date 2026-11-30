@@ -241,6 +241,49 @@
 #command SET COLOR TO ( <c> )          => SetColor( <c> )
 #command SET COLOUR TO [<*spec*>]      => SET COLOR TO [<spec>]
 
+/* GET and READ (docs/terminal.md#get-and-read). @ ... GET adds a Get to GetList at the position, of the variable a
+   block reads and assigns; an array's element is the element of the array at the subscripts as they are now (later
+   rules are tried first: the subscripted forms before the plain one). RANGE is a VALID, COLOR the Get's colorDisp(). */
+#command @ <row>, <col> GET <var> [PICTURE <pic>] [VALID <valid>] [WHEN <when>] [MESSAGE <msg>] [SEND <snd>] => ;
+         SetPos( <row>, <col> ) ; ;
+         AAdd( GetList, __GetVar( {| _1 | IIf( PCount() == 0, <var>, <var> := _1 ) }, <"var">, <pic>, <{valid}>, ;
+                                  <{when}> ):display() ) ;
+         [; ATail( GetList ):message := <msg>] [; ATail( GetList ):<snd>] ; ATail( GetList ):display()
+#command @ <row>, <col> GET <var>\[<s1,...>\] [PICTURE <pic>] [VALID <valid>] [WHEN <when>] [MESSAGE <msg>] ;
+         [SEND <snd>] => ;
+         SetPos( <row>, <col> ) ; ;
+         AAdd( GetList, __GetArray( {|| <var> }, <"var">, { <s1> }, <pic>, <{valid}>, <{when}> ):display() ) ;
+         [; ATail( GetList ):message := <msg>] [; ATail( GetList ):<snd>] ; ATail( GetList ):display()
+#command @ <row>, <col> GET <var>\[<s1,...>\]\[<s2,...>\] [PICTURE <pic>] [VALID <valid>] [WHEN <when>] ;
+         [MESSAGE <msg>] [SEND <snd>] => ;
+         SetPos( <row>, <col> ) ; ;
+         AAdd( GetList, __GetArray( {|| <var> }, <"var">, { <s1>, <s2> }, <pic>, <{valid}>, <{when}> ):display() ) ;
+         [; ATail( GetList ):message := <msg>] [; ATail( GetList ):<snd>] ; ATail( GetList ):display()
+#command @ <row>, <col> GET <var>\[<s1,...>\]\[<s2,...>\]\[<s3,...>\] [PICTURE <pic>] [VALID <valid>] ;
+         [WHEN <when>] [MESSAGE <msg>] [SEND <snd>] => ;
+         SetPos( <row>, <col> ) ; ;
+         AAdd( GetList, __GetArray( {|| <var> }, <"var">, { <s1>, <s2>, <s3> }, <pic>, <{valid}>, ;
+                                    <{when}> ):display() ) ;
+         [; ATail( GetList ):message := <msg>] [; ATail( GetList ):<snd>] ; ATail( GetList ):display()
+#command @ <row>, <col> SAY <say> [<sayClauses,...>] GET <var> [<getClauses,...>] => ;
+         @ <row>, <col> SAY <say> [<sayClauses>] ; @ Row(), Col() + 1 GET <var> [<getClauses>]
+#command @ <row>, <col> GET <var> [<clauses,...>] RANGE <lo>, <hi> [<moreClauses,...>] => ;
+         @ <row>, <col> GET <var> [<clauses>] VALID {| _1 | RangeCheck( _1, , <lo>, <hi> ) } [<moreClauses>]
+#command @ <row>, <col> GET <var> [<clauses,...>] COLOR <color> [<moreClauses,...>] => ;
+         @ <row>, <col> GET <var> [<clauses>] SEND colorDisp( <color> ) [<moreClauses>]
+#command @ [<clauses,...>] COLOUR [<moreClauses,...>] => @ [<clauses>] COLOR [<moreClauses>]
+#command READ SAVE                     => ReadModal( GetList )
+#command READ                          => ReadModal( GetList ) ; GetList := {}
+#command CLEAR GETS                    => ReadKill( .T. ) ; GetList := {}
+#command CLEAR                         => CLEAR SCREEN ; CLEAR GETS
+#command SET FORMAT TO <proc>          => __SetFormat( {|| <proc>() } )
+#command SET FORMAT TO <proc>.<ext>    => __SetFormat( {|| <proc>() } )
+#command SET FORMAT TO <x:&>           => __SetFormat( IIf( Empty( <(x)> ), NIL, &( "{||" + <(x)> + "()}" ) ) )
+#command SET FORMAT TO                 => __SetFormat()
+#command CLOSE FORMAT                  => __SetFormat()
+#command CLEAR ALL                     => ;
+         CLOSE DATABASES ; CLOSE FORMAT ; CLEAR MEMORY ; CLEAR GETS ; SET ALTERNATE OFF ; SET ALTERNATE TO
+
 /* The settings GET, READ and the menus read; SET TALK, a dBASE command, does nothing. */
 #command SET BELL <x:ON,OFF,&>         => Set( _SET_BELL, <(x)> )
 #command SET BELL (<x>)                => Set( _SET_BELL, <x> )

@@ -35,8 +35,9 @@ terminal in use today; output that tests can check; no library a program must ca
    and closes the device, tells its size, shows the cells that changed and the cursor, and gives its input with a
    timeout (bytes, which the queue decodes, and events).
    The interface is small, so drivers are easy to add.
-4. **The library in xBase** (`runtime/src/rtl/*.prg`, planned): `Alert`, `AChoice`, `MemoEdit`, the `GET` class and
-   `READ`, `TBrowse` and `TBColumn`, `dbEdit`, menus: written over layers 1 and 2.
+4. **The library in xBase** (`runtime/src/rtl/*.prg`): the `GET` class and `READ` (done:
+   [GET and READ](#get-and-read)); planned: `Alert`, `AChoice`, `MemoEdit`, `TBrowse` and `TBColumn`, `dbEdit`, menus:
+   written over layers 1 and 2.
 
 ## Drivers
 
@@ -45,7 +46,7 @@ terminal in use today; output that tests can check; no library a program must ca
 | Stream | everywhere | No screen: the console's output (`?`, `QOut`) goes to standard output as the program wrote it, a stream (pipes, files, servers, tests of plain output). Screen functions keep the model and show nothing. The keys come from the standard input. |
 | VT | Linux, macOS, BSD | Planned. xbase's own: the terminal in raw mode (`termios`) and the ECMA-48/xterm sequences: cursor addressing, 16 colors (`SGR`), the alternate screen, cursor shape and visibility, mouse (`SGR` mode 1006), bracketed paste; keys decoded from xterm's sequences with modifiers (Ctrl, Alt, Shift with arrows, Home, End, PgUp, PgDn, Ins, Del, F1 to F12). |
 | Console | Windows | Planned. The console API: input records (`ReadConsoleInputW`: keys with their modifiers, mouse, buffer resize events) and cell output. |
-| Dump | everywhere | For tests: the screen in memory, written as text when the program ends (and by `__ScreenDump()`): `screen <rows> x <cols>, cursor <row>, <col>`, each row's characters after its number and a bar (UTF-8, trailing blanks left out, a control character as its Unicode picture, `␉` for `Chr(9)`), then, after `colors`, each row whose attributes are not all `W/N` (07) as runs of attribute and count (`1F*3 07*77`). The keys come from the standard input (a test's `.in` file) and `KEYBOARD`. |
+| Dump | everywhere | For tests: the screen in memory, written as text when the program ends (and by `__ScreenDump()`): `screen <rows> x <cols>, cursor <row>, <col>`, each row's characters after its number and a bar (UTF-8, trailing blanks left out, a control character as its Unicode picture, `␉` for `Chr(9)`), then, after `colors`, each row whose attributes are not all `W/N` (07) as runs of attribute and count (`1F*3 07*77`). The keys come from the standard input (a test's `.in` file) and `KEYBOARD`; a form feed (Ctrl+L) in the input is no key but a snapshot: the screen written so when the program comes to it, as it asks for the next key. |
 | Window | later, a library | A window of its own (Windows; X11 and Wayland), drawing the cells with a font; resizable, which reaches the program as a resize like a terminal's. |
 
 The Stream, VT, Console and Dump drivers are (or will be) part of the runtime (they need nothing outside the C library);
@@ -220,14 +221,14 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
   the events another's would take); the `KEYBOARD`'s keys count whatever the mask. One thread at a time reads the
   device, for 50 ms at most, while the others wait on the queue: a `KEYBOARD` wakes those at once, and the reader sees
   it when its read ends. A `QUIT` ends every wait, the reader's at the end of its read.
-- The wait states (`WAIT`, `ACCEPT`, `INPUT`; planned: `READ`, `MemoEdit`, `AChoice`, `dbEdit`, `MENU TO`) take
-  their keys through `__WaitStateKey()`: a key that has a block runs it with the name and the line of the wait state's
-  caller (`ProcName()`, `ProcLine()`) and the name of the `GET`'s variable (`""` until `GET` exists), and the wait goes
-  on; `Inkey()` runs none. `SetKey( nKey, [bAction] )` returns the key's block before the call and sets the block or
-  `NIL` given (another value changes nothing); `SET KEY <n> TO <proc>` sets a block that calls the procedure, `SET KEY
-  <n> TO` takes it away. While the program never set F1's, F1 runs a function `Help()` the program has, as in
-  Clipper. `SET FUNCTION <n> TO <c>` (1 to 10 the keys F1 to F10, 11 to 20 with Shift, 21 to 30 with Ctrl, 31 to 40
-  with Alt) sets a block that puts `<c>` in the queue as `KEYBOARD` does.
+- The wait states (`WAIT`, `ACCEPT`, `INPUT`, and `READ` through `GetApplyKey()`; planned: `MemoEdit`, `AChoice`,
+  `dbEdit`, `MENU TO`) run the block of a key that has one: `WAIT`, `ACCEPT` and `INPUT` through `__WaitStateKey()`,
+  with the name and the line of the wait state's caller (`ProcName()`, `ProcLine()`) and `ReadVar()` (the active `GET`'s
+  variable, `""` outside a `READ`), and the wait goes on; `Inkey()` runs none. `SetKey( nKey, [bAction] )` returns the
+  key's block before the call and sets the block or `NIL` given (another value changes nothing); `SET KEY <n> TO <proc>`
+  sets a block that calls the procedure, `SET KEY <n> TO` takes it away. While the program never set F1's, F1 runs a
+  function `Help()` the program has, as in Clipper. `SET FUNCTION <n> TO <c>` (1 to 10 the keys F1 to F10, 11 to 20 with
+  Shift, 21 to 30 with Ctrl, 31 to 40 with Alt) sets a block that puts `<c>` in the queue as `KEYBOARD` does.
 - `WAIT [<prompt>] [TO <var>]` shows a new line and the prompt (by default the language's "Press any key to
   continue...", `LANG_WAIT`), then takes a key, function keys passed over, and gives the character it types, shown
   (a UTF-8 character whole), or `Chr( 0 )` for another key. `ACCEPT [<prompt>] TO <var>` shows a new line and the
@@ -273,6 +274,58 @@ cannot be opened is the error `Open error` (`EG_OPEN`, 2011), which may be retri
 is the `Create error` with the sharing violation (32), which would empty it. `TEXT TO FILE <file>` writes its lines to
 the console and to the file. `LIST` and `DISPLAY`: [rdd.md](rdd.md#list-and-display).
 
+## GET and READ
+
+`@ ... GET`, `READ` and the GET system are written in xBase, as Clipper's are (`rtl/get.prg`: the `Get` class and
+`GetNew()`; `rtl/getsys.prg`: `ReadModal()` and the functions over it), and behave as Clipper's: each rule below was
+checked against CA-Clipper 5.3, key by key (`tests/run/get_*.prg`).
+
+- `@ <row>, <col> [SAY ...] GET <var>`, with any of `PICTURE`, `VALID`, `WHEN`, `RANGE <lo>, <hi>`, `COLOR`, `MESSAGE`
+  and `SEND`, adds a Get object to `GetList` (a `LOCAL GetList`, or the `PUBLIC` one the runtime makes when the program
+  starts, as Clipper predefines it) and shows the variable's value. The Get reads and assigns the variable through a
+  block, whatever the variable is (local, static, memory variable, field, `alias->field`, `o:var`); an array's element
+  through the array and its subscripts as they are when the GET is made (`Get:subscript`; a comma list, or up to three
+  bracketed ones). With `SET DELIMITERS ON` the delimiters show around it. `RANGE` is a `VALID` (`RangeCheck()`),
+  `COLOR` the Get's `colorDisp()`.
+- `READ` is `ReadModal( GetList )`, then `GetList := {}`; `READ SAVE` keeps the list; `CLEAR GETS` (`ReadKill( .T. )`
+  and an empty list) ends the READ that runs; `CLEAR` is `CLEAR SCREEN` and `CLEAR GETS`; `CLEAR ALL` closes the tables,
+  the format and the alternate file and releases the memory variables and the GETs. `SET FORMAT TO <proc>` gives READ a
+  procedure to run first (`ReadFormat()`; `SET FORMAT TO` and `CLOSE FORMAT` take it away).
+- The editing buffer is laid out by the picture's functions (`@!`, `@A`, `@R`, `@K`, `@E`, `@S<n>`, and those of
+  `Transform()` for numbers) and template (`A N X 9 # L Y ! $ *` take characters, the others stand where they are and
+  the cursor passes them), the characters of a string past the template kept. It is a list of characters, so a UTF-8
+  character is one position. A number: the first character typed clears the buffer (`Get:clear`, as `@K` does for any
+  type), digits go in from the left, `.` (`,` with `@E`) lays the number out again and goes to its decimals, and the
+  value is what `Val()` reads in the buffer (as wide as it). A date: a buffer that is no date keeps the GET until it is
+  one or Esc. A logical: `T`, `F`, `Y` or `N` (`Y` alone with a `Y` template).
+- The keys (`GetApplyKey()`): Left, Right, Ctrl+Left and Ctrl+Right (words), Home, End in the GET; Up or Shift+Tab,
+  Down, Tab or Enter to another GET (past the last one Enter ends the READ, Up and Down end it with `ReadExit()`, else
+  the cursor stays); PgUp, PgDn and Ctrl+W end it with the GET kept; Esc (with `SET ESCAPE ON`) gives the variable its
+  value back and ends it; Ctrl+Home goes to the first GET; Ins toggles `ReadInsert()`; Backspace, Del, Ctrl+T (to the
+  next word), Ctrl+Y (to the end), Ctrl+Backspace (the word before), Ctrl+U (the value back); a character goes in,
+  inserted or over the one there, and after the last position the GET is left, but with `SET CONFIRM ON` (`SET BELL ON`
+  rings). A `SET KEY` block runs instead (`GetDoSetKey()`): the buffer assigned first and laid out again after, the
+  block given the READ's caller, its line and `ReadVar()`.
+- `WHEN` (`GetPreValidate()`): a GET whose condition is `.F.` is passed over in the direction of the last move. `VALID`
+  (`GetPostValidate()`): a changed buffer is assigned (`Updated()` is then `.T.`), the block is given the Get, and the
+  cursor stays in the GET while it returns `.F.`; the buffer then comes from the variable again, the cursor at its start
+  (a number cleared by the next character).
+- Colors: a Get's `colorSpec` is made from `SetColor()` when the Get is (the unselected pair, the enhanced one, the
+  standard one and it bright): the first pair shows it outside the READ, the second with the focus; with
+  `SET INTENSITY OFF` the standard pair shows both.
+- The scoreboard, with `SET SCOREBOARD ON`, on the first row: `Ins` at column 60 while READ is in insert mode (blanks
+  there when a READ starts, as Clipper writes them), and from column 64 until the next key the message of a date that is
+  no date or of a value out of `RANGE` (the language's texts). Clipper's leaves parts of its messages on the screen;
+  xbase's clears them.
+- `READ`'s state (the active Get, `ReadKill()`, `Updated()`, ...) is the program's, as Clipper's is: one `READ` runs
+  at a time in a program (an inner one, in a `SET KEY` block, a `WHEN` or a `VALID`, keeps the outer one's aside), and
+  the `PUBLIC GetList` is the program's too; threads that edit at once each declare a `LOCAL GetList` and take turns.
+- After `READ` the cursor stands at the start of the screen's last row but one, as Clipper leaves it. `ReadVar()` is the
+  active Get's name in upper case with its subscripts (`AARR[2][1]`), `GetActive()` the active Get; `ReadKill()`,
+  `ReadUpdated()`, `ReadExit()` (`Set( _SET_EXIT )`) and `ReadInsert()` (`Set( _SET_INSERT )`) as Clipper's.
+- Planned: the GUI GETs (`CHECKBOX`, `LISTBOX`, `PUSHBUTTON`, `RADIOGROUP`, `TBROWSE`) and `CAPTION`, `READ`'s `MENU`
+  and `MSG` clauses and the messages they show, the quick Home and End (pressed twice in a row).
+
 ## Restoring the terminal
 
 The VT driver puts the terminal back as it found it (mode, alternate screen, cursor, mouse reporting) when the program
@@ -302,7 +355,8 @@ ends in any way (`QUIT`, an unrecoverable error, a fatal error, a signal that en
 3. The VT driver and its pty tests, with the terminal's escape sequences as keys, the mouse and its functions, and
    resizes.
 4. The Console driver.
-5. `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`, `dbEdit`, menus, in xBase.
+5. Done: `GET`/`READ` ([GET and READ](#get-and-read)). Planned: `Alert`, `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`,
+   menus, in xBase.
 6. The Window driver and the native GUI as libraries (the libraries' mechanism is done: [projects.md](projects.md)).
 
 ## Settings without a Clipper form

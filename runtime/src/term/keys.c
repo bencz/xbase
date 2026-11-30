@@ -18,6 +18,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* A form feed in the Dump driver's input: no key, but the screen written when the program comes to it (a test's
+ * snapshot, xb_term_dump). */
+#define SNAPSHOT INT32_MIN
+
 /* SET TYPEAHEAD's sizes: the default and the least but 0, and the most. */
 #define TYPEAHEAD_LEAST 50
 #define TYPEAHEAD_MOST 4096
@@ -92,8 +96,9 @@ static int32_t kind_of(int32_t code) {
 
 /* The next event of the mask, into `*code` (1), or 0 for none: taken (`take`: the device's events of other kinds before
  * it dropped) or only looked at. A KEYBOARD's 0 is no key: a look that does not wait drops it and sees 0 (1, code 0),
- * one that waits passes over it. */
-static int next_locked(int32_t mask, int take, int waits, int32_t *code) {
+ * one that waits passes over it. A snapshot taken sets `*snapshot` (0 returned: the caller writes the screen and looks
+ * again); a look passes over it. */
+static int next_locked(int32_t mask, int take, int waits, int32_t *code, int *snapshot) {
   while (keys.textAt < keys.textLen) {
     int32_t c = keys.text[keys.textAt];
     if (!c) {
@@ -107,7 +112,13 @@ static int next_locked(int32_t mask, int take, int waits, int32_t *code) {
   }
   for (uint32_t k = 0; k < keys.ringLen; ++k) {
     int32_t c = keys.ring[(keys.ringHead + k) % keys.ringCap];
-    if (!(kind_of(c) & mask)) continue;
+    if (c == SNAPSHOT && take) {
+      keys.ringHead = (keys.ringHead + k + 1) % keys.ringCap;
+      keys.ringLen -= k + 1;
+      *snapshot = 1;
+      return 0;
+    }
+    if (c == SNAPSHOT || !(kind_of(c) & mask)) continue;
     if (take) {
       keys.ringHead = (keys.ringHead + k + 1) % keys.ringCap;
       keys.ringLen -= k + 1;
@@ -129,7 +140,7 @@ static void flush_partial_locked(void) {
  * line feed, or both) is K_ENTER; in UTF-8 every byte is a key; in a single-byte codepage a UTF-8 character is its byte
  * there (no key when it has none), and a byte of no UTF-8 character is itself. A 0 byte is no key. Escape sequences
  * are planned with the VT driver. */
-static void decode_locked(const xb_codepage *cp, const unsigned char *bytes, size_t n) {
+static void decode_locked(const xb_codepage *cp, const unsigned char *bytes, size_t n, int snapshots) {
   if (!cp->chars && keys.partialLen) flush_partial_locked(); /* held for a single-byte codepage before UTF-8's */
   for (size_t i = 0; i < n; ++i) {
     unsigned char b = bytes[i];
@@ -139,7 +150,9 @@ static void decode_locked(const xb_codepage *cp, const unsigned char *bytes, siz
       continue;
     }
     keys.afterReturn = b == '\r';
-    if (b == '\r' || b == '\n') {
+    if (b == '\f' && snapshots) {
+      push_locked(SNAPSHOT);
+    } else if (b == '\r' || b == '\n') {
       push_locked(K_ENTER);
     } else if (!b) {
       continue;
@@ -174,10 +187,11 @@ static int read_device(const xb_codepage *cp, int64_t ns) {
   unlock();
   if (room > sizeof bytes) room = sizeof bytes;
   int64_t got = room ? xb_term_input(bytes, room, ns) : 0;
+  int snapshots = xb_term_snapshots();
   lock();
   keys.reading = 0;
   if (got < 0) keys.ended = 1;
-  else decode_locked(cp, bytes, (size_t)got);
+  else decode_locked(cp, bytes, (size_t)got, snapshots);
   if (got < 0 || (got == 0 && ns >= READ_SLICE_NS)) flush_partial_locked();
   stamp_locked();
   unlock();
@@ -197,10 +211,16 @@ static int32_t next(xb_ctx *ctx, int32_t mask, int take, int64_t deadline) {
     int over = deadline >= 0 && now >= deadline;
     lock();
     int32_t code;
-    if (next_locked(mask, take, !over, &code)) {
+    int snapshot = 0;
+    if (next_locked(mask, take, !over, &code, &snapshot)) {
       if (take && code) keys.last = code;
       unlock();
       return code;
+    }
+    if (snapshot) {
+      unlock();
+      xb_term_dump();
+      continue;
     }
     uint32_t stamp = xb_atomic_load32(&keys.stamp, XB_RELAXED);
     int ended = keys.ended;

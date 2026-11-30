@@ -1,0 +1,64 @@
+C plain: C abc    [abc   ] upd .T. last         13 next          0         23          0 
+C over: C XYcdef [XYcdef] upd .T. last         13 next          0         23          0 
+C ins: C XYabcd [XYabcd] upd .T. last         13 next          0         23          0 
+C bs: C abcf   [abcf  ] upd .T. last         13 next          0         23          0 
+C del: C acdef  [acdef ] upd .T. last         13 next          0         23          0 
+C ctrly: C ab     [ab    ] upd .T. last         13 next          0         23          0 
+C ctrlt: C acd ef   [acd ef  ] upd .T. last         13 next          0         23          0 
+C ctrlu: C Qbcdef [Qbcdef] upd .T. last         13 next          0         23          0 
+C upper: C ABCD [ABCD] upd .T. last        100 next          0         23          0 
+C tmpl: C A1b2c [A1b2c] upd .T. last         99 next         13         23          0 
+C tmpl2: C abcde [abcde] upd .T. last        101 next         13         23          0 
+C R: C 123456 [123456] upd .T. last         54 next          0         23          0 
+C K: C xy     [xy    ] upd .T. last         13 next          0         23          0 
+C K2: C axydef [axydef] upd .T. last         13 next          0         23          0 
+C fill: C abc [abc] upd .T. last         99 next        100         23          0 
+N 0: N    123 [   123] upd .T. last         13 next          0         23          0 
+N val: N      7 [     7] upd .T. last         13 next          0         23          0 
+N right: N      7 [     7] upd .T. last         13 next          0         23          0 
+N dec: N  12.50 [ 12.50] upd .T. last         13 next          0         23          0 
+N dec2: N   3.00 [  3.00] upd .T. last         13 next          0         23          0 
+N minus: N  -12 [ -12] upd .T. last         13 next          0         23          0 
+N minus2: N    0 [   0] upd .T. last         13 next          0         23          0 
+N nopic: N         45 [        45] upd .T. last         13 next          0         23          0 
+N nopic2: N          2.0 [         2.0] upd .T. last         13 next          0         23          0 
+N letters: N   12 [  12] upd .T. last         13 next          0         23          0 
+N comma: N 1234.50 [1234.50] upd .T. last         13 next          0         23          0 
+N bs: N  124 [ 124] upd .T. last         13 next          0         23          0 
+D: D 12/25/19 [12/25/19] upd .T. last         57 next         57         23          0 
+D bad: D   /  /   [  /  /  ] upd .F. last         27 next          0         23          0 
+D part: D 05/02/03 [05/02/03] upd .T. last         13 next          0         23          0 
+L: L .T. [T] upd .T. last        121 next          0         23          0 
+L2: L .F. [F] upd .T. last        110 next         13         23          0 
+L3: L .F. [F] upd .F. last         13 next          0         23          0 
+L Y: L .F. [F] upd .F. last         13 next          0         23          0 
+L Y2: L .T. [T] upd .T. last        121 next          0         23          0 
+C esc: C abcdef [abcdef] upd .F. last         27 next          0         23          0 
+screen 25 x 80, cursor 23, 0
+ 0|
+ 1|
+ 2|
+ 3|
+ 4|
+ 5|     abcdef03 2.0
+ 6|
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 5|07*5 70*12 07*63

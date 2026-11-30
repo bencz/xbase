@@ -15,5 +15,8 @@
 #define LANG_ERRORS  4 /* a hash: the description of each generic error code (error.ch) */
 #define LANG_SUBCODES 5 /* a hash: for a generic code, a hash of the descriptions of some of its subcodes */
 #define LANG_WAIT    6 /* WAIT's prompt when it is given none */
+#define LANG_INSERT  7 /* READ's scoreboard: the insert mode (three characters) */
+#define LANG_BAD_DATE 8 /* READ's scoreboard: a date GET's text is no date */
+#define LANG_RANGE   9 /* READ's scoreboard: before a RANGE's bounds */
 
 #endif

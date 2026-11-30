@@ -1,0 +1,2 @@
+# A text-mode user interface and a customer register on a DBF table, laid out for any screen size (docs/terminal.md).
+sources = dosui.prg

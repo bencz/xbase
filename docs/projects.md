@@ -156,7 +156,8 @@ link programs with them (no library, project or sample test there).
   (`libs/CMakeLists.txt`, `xb_add_library`, which names the archive by CMake's convention for the toolchain and gives
   it to `xbc` with `-o`; `xb_build_project` in the top-level `CMakeLists.txt`) and installs it in the modules folder;
   its tests are programs linked with it at `-O0` and `-O2`.
-- `samples/<name>/<name>.xbprj`: sample programs, built by the tests and run from `tests/samples/`.
+- `samples/<name>/<name>.xbprj`: sample programs, built by the tests and run from `tests/samples/`: `hello`,
+  `wordfreq` (with the `cli` library), `dosui` (a full-screen customer register: menus, `GET`/`READ`, a DBF table).
 - `tests/projects/`: project files that build and run, or must fail with a message, with two test libraries (`greet`,
   which uses `cli`, and `other`), and the scripts of the stamp and of the registration order
   ([testing.md](testing.md)).

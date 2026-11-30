@@ -36,8 +36,8 @@ STATIC FUNCTION KeyBlock( nKey )
 RETURN NIL
 
 // __WaitStateKey( nLevel ): the next key of a wait state, Inkey( 0 )'s; a key that has a block (SetKey()) runs it with
-// the name and the line of the wait state's caller (nLevel levels above this function's caller) and the name of the
-// GET's variable (none yet: ""), and the wait goes on. LastKey() is the key either way.
+// the name and the line of the wait state's caller (nLevel levels above this function's caller) and ReadVar() (the
+// active GET's variable, "" outside a READ), and the wait goes on. LastKey() is the key either way.
 FUNCTION __WaitStateKey( nLevel )
    LOCAL nKey, bAction
 
@@ -47,13 +47,14 @@ FUNCTION __WaitStateKey( nLevel )
       IF bAction == NIL
          RETURN nKey
       ENDIF
-      Eval( bAction, ProcName( nLevel + 1 ), ProcLine( nLevel + 1 ), "" )
+      Eval( bAction, ProcName( nLevel + 1 ), ProcLine( nLevel + 1 ), ReadVar() )
    ENDDO
 RETURN 0
 
-// The character a key types, with the bytes that follow it in the queue when it starts a UTF-8 character (SET CODEPAGE
-// UTF8): "" for a key that types none (a control character's, a code past 255, a function key's).
-STATIC FUNCTION KeyText( nKey )
+// __KeyText( nKey ): the character a key types, with the bytes that follow it in the queue when it starts a UTF-8
+// character (SET CODEPAGE UTF8): "" for a key that types none (a control character's, a code past 255, a function
+// key's). The wait states' (WAIT, ACCEPT, READ).
+FUNCTION __KeyText( nKey )
    LOCAL cText, nMore
 
    IF nKey < 32 .OR. nKey > 255
@@ -81,7 +82,7 @@ FUNCTION __Wait( xPrompt )
          EXIT
       ENDIF
    ENDDO
-   cText := KeyText( nKey )
+   cText := __KeyText( nKey )
    IF cText == ""
       RETURN Chr( 0 )
    ENDIF
@@ -116,7 +117,7 @@ FUNCTION __Accept( xPrompt )
             ENDDO
             QQOut( Chr( 8 ) ) // the console's backspace blanks the character it goes back to
          ENDIF
-      ELSEIF ! ( cChar := KeyText( nKey ) ) == ""
+      ELSEIF ! ( cChar := __KeyText( nKey ) ) == ""
          cText += cChar
          QQOut( cChar )
       ENDIF

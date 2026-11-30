@@ -1,3 +1,16 @@
+# COPY_FROM: the working folder emptied, then given a copy of that folder's sources and texts (a sample's: what a run
+# by hand left there, a table, is not copied), before the run.
+if(COPY_FROM)
+  if(NOT CMAKE_CURRENT_SOURCE_DIR MATCHES "/work/sample\\.[^/]+$")
+    message(FATAL_ERROR "a sample runs in its own folder under work/, not in ${CMAKE_CURRENT_SOURCE_DIR}")
+  endif()
+  file(GLOB stale LIST_DIRECTORIES true "*")
+  if(stale)
+    file(REMOVE_RECURSE ${stale})
+  endif()
+  file(GLOB sources "${COPY_FROM}/*.prg" "${COPY_FROM}/*.ch" "${COPY_FROM}/*.xbprj" "${COPY_FROM}/*.txt")
+  file(COPY ${sources} DESTINATION .)
+endif()
 if(OPEN_INPUT AND EXISTS ${OPEN_INPUT})
   execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 3 COMMAND ${EXE} OUTPUT_VARIABLE out ERROR_VARIABLE err
                   RESULT_VARIABLE rc)

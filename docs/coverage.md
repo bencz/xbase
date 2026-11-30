@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 243 of 551 done. Commands (`std.ch` families): 107 of 157 done.
+Functions: 261 of 551 done. Commands (`std.ch` families): 114 of 157 done.
 
 ## Statements (grammar)
 
@@ -24,34 +24,34 @@ ignores it: [compiler.md](compiler.md#grammar))
 
 Grouped by their leading words; each group covers every variant of the command.
 
-**!**, **?**, **??**, *@*, **ACCEPT**, **APPEND**, **APPEND BLANK**, **AVERAGE**, *CALL*, **CANCEL**, *CLEAR*, *CLEAR
-ALL*, *CLEAR GETS*, **CLEAR MEMORY**, **CLEAR SCREEN**, **CLEAR TYPEAHEAD**, **CLOSE**, **CLOSE ALL**, **CLOSE
-ALTERNATE**, **CLOSE DATABASES**, *CLOSE FORMAT*, **CLOSE INDEXES**, *CLOSE PROCEDURE*, **CLS**, **COMMIT**,
+**!**, **?**, **??**, *@*, **ACCEPT**, **APPEND**, **APPEND BLANK**, **AVERAGE**, *CALL*, **CANCEL**, **CLEAR**, **CLEAR
+ALL**, **CLEAR GETS**, **CLEAR MEMORY**, **CLEAR SCREEN**, **CLEAR TYPEAHEAD**, **CLOSE**, **CLOSE ALL**, **CLOSE
+ALTERNATE**, **CLOSE DATABASES**, **CLOSE FORMAT**, **CLOSE INDEXES**, *CLOSE PROCEDURE*, **CLS**, **COMMIT**,
 **CONTINUE**, **COPY**, *COPY FILE*, **COUNT**, **CREATE**, **DELETE**, *DELETE FILE*, **DELETE TAG**, *DIR*,
 **DISPLAY**, *DO*, *EJECT*, **END**, **ENDCASE**, **ENDDO**, **ENDFOR**, **ENDIF**, **ENDSEQUENCE**, *ERASE*, **FIND**,
 **GO**, **GOTO**, **INDEX ON**, **INPUT**, **JOIN**, **KEYBOARD**, *LABEL FORM*, **LIST**, **LOCATE**, *MENU*, **NEXT**,
-**PACK**, **QUIT**, *READ*, *READ SAVE*, **RECALL**, **REINDEX**, **RELEASE**, **RELEASE ALL**, *RENAME*, **REPLACE**,
-*REPORT FORM*, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**, **SAVE SCREEN**, **SAVE
-TO**, **SEEK**, **SELECT**, **SET ALTERNATE**, *SET AUTOPEN*, *SET AUTORDER*, *SET AUTOSHARE*, **SET BELL**, **SET
-CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET CONFIRM**, **SET CONSOLE**, **SET
-CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME*, **SET DECIMALS**, *SET DEFAULT*, **SET DELETED**, **SET DELIMITERS**, *SET
-DESCENDING*, *SET DEVICE*, *SET DIRCASE*, *SET DIRSEPARATOR*, *SET ECHO*, *SET EOL*, **SET EPOCH**, **SET ESCAPE**,
-**SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, *SET FILECASE*, **SET FILTER**, **SET FIXED**, *SET FORMAT*, **SET
-FUNCTION**, *SET HARDCOMMIT*, *SET HEADING*, **SET INDEX**, **SET INTENSITY**, **SET KEY**, **SET LANGUAGE** (an xbase
-command), *SET MARGIN*, *SET MBLOCKSIZE*, *SET MEMOBLOCK*, *SET MENU*, **SET MESSAGE**, *SET MFILEEXT*, *SET OPTIMIZE*,
-**SET ORDER**, *SET PATH*, *SET PRINTER*, *SET PROCEDURE*, **SET RELATION**, *SET SAFETY*, **SET SCOPE**, **SET
-SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**, *SET STATUS*, *SET STEP*, *SET STRICTREAD*, **SET
-TALK**, *SET TIME*, **SET TYPEAHEAD**, **SET UNIQUE**, *SET VIDEOMODE*, **SET WRAP**, **SKIP**, **SORT**, **STORE**,
-**SUM**, **TEXT** (but `TO PRINTER`), *TEXTBLOCK*, **TOTAL**, **TYPE**, **UNLOCK**, **UPDATE**, **USE**, **WAIT**,
-**ZAP**; xbase's own: **SET WINDOW** ([terminal.md](terminal.md#settings-without-a-clipper-form)), **SYNCHRONIZED**,
-**AWAIT SYNCHRONIZED** ([concurrency.md](concurrency.md#threads))
+**PACK**, **QUIT**, **READ**, **READ SAVE**, **RECALL**, **REINDEX**, **RELEASE**, **RELEASE ALL**, *RENAME*,
+**REPLACE**, *REPORT FORM*, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**, **SAVE
+SCREEN**, **SAVE TO**, **SEEK**, **SELECT**, **SET ALTERNATE**, *SET AUTOPEN*, *SET AUTORDER*, *SET AUTOSHARE*, **SET
+BELL**, **SET CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET CONFIRM**, **SET
+CONSOLE**, **SET CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME*, **SET DECIMALS**, *SET DEFAULT*, **SET DELETED**, **SET
+DELIMITERS**, *SET DESCENDING*, *SET DEVICE*, *SET DIRCASE*, *SET DIRSEPARATOR*, *SET ECHO*, *SET EOL*, **SET EPOCH**,
+**SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, *SET FILECASE*, **SET FILTER**, **SET FIXED**,
+**SET FORMAT**, **SET FUNCTION**, *SET HARDCOMMIT*, *SET HEADING*, **SET INDEX**, **SET INTENSITY**, **SET KEY**, **SET
+LANGUAGE** (an xbase command), *SET MARGIN*, *SET MBLOCKSIZE*, *SET MEMOBLOCK*, *SET MENU*, **SET MESSAGE**, *SET
+MFILEEXT*, *SET OPTIMIZE*, **SET ORDER**, *SET PATH*, *SET PRINTER*, *SET PROCEDURE*, **SET RELATION**, *SET SAFETY*,
+**SET SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**, *SET STATUS*, *SET STEP*,
+*SET STRICTREAD*, **SET TALK**, *SET TIME*, **SET TYPEAHEAD**, **SET UNIQUE**, *SET VIDEOMODE*, **SET WRAP**, **SKIP**,
+**SORT**, **STORE**, **SUM**, **TEXT** (but `TO PRINTER`), *TEXTBLOCK*, **TOTAL**, **TYPE**, **UNLOCK**, **UPDATE**,
+**USE**, **WAIT**, **ZAP**; xbase's own: **SET WINDOW** ([terminal.md](terminal.md#settings-without-a-clipper-form)),
+**SYNCHRONIZED**, **AWAIT SYNCHRONIZED** ([concurrency.md](concurrency.md#threads))
 
 Other standard headers, each to be provided with the matching runtime support: `common.ch` (provided: the logical
 constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDATE ... IF ... TO`), `inkey.ch`
 (provided), `set.ch` (partial), `error.ch` (provided: the severities and generic codes), `fileio.ch`, `directry.ch` and
-`dbstruct.ch` (provided), `box.ch` and `setcurs.ch` (provided), `color.ch`, `getexit.ch`, `memoedit.ch`, `achoice.ch`,
-`dbedit.ch`, `ord.ch`, `assert.ch` (provided: `ASSERT`, nothing with `NDEBUG`), `simpleio.ch` (provided: `?`, `??`
-through `OutStd()`, `ACCEPT` from the standard input), `blob.ch`.
+`dbstruct.ch` (provided), `box.ch` and `setcurs.ch` (provided), `getexit.ch` (provided), `color.ch`, `memoedit.ch`,
+`achoice.ch`, `dbedit.ch`, `ord.ch`, `assert.ch` (provided: `ASSERT`, nothing with `NDEBUG`), `simpleio.ch` (provided:
+`?`, `??` through `OutStd()`, `ACCEPT` from the standard input), `blob.ch`.
 
 ## Functions
 
@@ -107,7 +107,7 @@ through `OutStd()`, `ACCEPT` from the standard input), `blob.ch`.
 **FErase**, **FError**, **File**, **FOpen**, **FRead**, **FReadStr**, **FRename**, **FSeek**, *FSetDevMod*, **FWrite**,
 **GetEnv**, *IsDisk*, **MemoRead**, **MemoWrit** ([runtime.md](runtime.md#files))
 
-### Screen, keyboard, mouse and UI (27 of 124 done)
+### Screen, keyboard, mouse and UI (43 of 124 done)
 
 Built on one terminal interface (screen model of character and color cells, cursor; the keyboard's queue) with drivers
 ([terminal.md](terminal.md)): plain standard output (pipes, tests, servers) and a dump of the screen for tests, done;
@@ -116,18 +116,19 @@ starts or by a runtime switch on the command line, never by an environment varia
 
 *Accelerator*, *AChoice*, *Alert*, *ApplyDefau*, *Browse*, *ButtnDefCo*, *CheckBox*, *CheckDefCo*, **Col**,
 **ColorSelect**, *ComboDefCo*, *dbEdit*, **DevOut**, **DevOutPict**, **DevPos**, **DispBegin**, **DispBox**,
-**DispCount**, **DispEnd**, **DispOut**, **DispOutAt**, *EraseGetMsg*, *GetActive*, *GetApplyKey*, *GetClrBack*,
-*GetClrFore*, *GetClrPair*, *GetDoSetKey*, *GetNew*, *GetPairLen*, *GetPairPos*, *GetPostValidate*, *GetPreValidate*,
-*GetReader*, *GUIApplyKey*, *GUIPostValidate*, *GUIPreValidate*, *GUIReader*, *HitTest*, **Inkey**, *IsQuick*,
-*IsShortcut*, **LastKey**, *ListBDefCo*, *ListBox*, **MaxCol**, **MaxRow**, *MCol*, *MDblClk*, *MemoEdit*, *MenuDefCol*,
-*MenuItem*, *MenuModal*, *MHide*, *MLeftDown*, *MPresent*, *MRestState*, *MRightDown*, *MRow*, *MSaveState*,
-*MSetBounds*, *MSetCursor*, *MSetPos*, *MShow*, **NextKey**, **OutErr**, **OutStd**, *PCol*, *Popup*, *PRow*,
-*PushButton*, **QOut**, **QQOut**, *RadGrDefCo*, *RadioButton*, *RadioGroup*, *RadItDefCo*, *RangeCheck*, *ReadExit*,
-*ReadFormat*, *ReadInsert*, *ReadKill*, *ReadModal*, *ReadStats*, *ReadUpdated*, *ReadVar*, **Row**, **Scroll**,
-*ScrollBar*, **SetBlink**, *SetClrPair*, **SetColor**, **SetCursor**, **SetKey**, **SetPos**, *SetPosBS*, *SetPRC*,
-*ShowGetMsg*, *ShowMsg*, *TApplyKey*, *TBAddCol*, *TBApplyKey*, *TBBBlock*, *TBClose*, *TBColumnNew*, *TBCreate*,
-*TBDelCol*, *TBDisplay*, *TBEditCell*, *TBFBlock*, *TBGoBot*, *TBGoTop*, *TBInsCol*, *TBModal*, *TBMouse*, *TBReader*,
-*TBrowseNew*, *TBSBlock*, *TBSkip*, *Updated*, *_CHECKBOX_*, *_LISTBOX_*, *_PUSHBUTT_*, *_RADIOGRP_*
+**DispCount**, **DispEnd**, **DispOut**, **DispOutAt**, *EraseGetMsg*, **GetActive**, **GetApplyKey**, *GetClrBack*,
+*GetClrFore*, *GetClrPair*, **GetDoSetKey**, **GetNew**, *GetPairLen*, *GetPairPos*, **GetPostValidate**,
+**GetPreValidate**, **GetReader**, *GUIApplyKey*, *GUIPostValidate*, *GUIPreValidate*, *GUIReader*, *HitTest*,
+**Inkey**, *IsQuick*, *IsShortcut*, **LastKey**, *ListBDefCo*, *ListBox*, **MaxCol**, **MaxRow**, *MCol*, *MDblClk*,
+*MemoEdit*, *MenuDefCol*, *MenuItem*, *MenuModal*, *MHide*, *MLeftDown*, *MPresent*, *MRestState*, *MRightDown*, *MRow*,
+*MSaveState*, *MSetBounds*, *MSetCursor*, *MSetPos*, *MShow*, **NextKey**, **OutErr**, **OutStd**, *PCol*, *Popup*,
+*PRow*, *PushButton*, **QOut**, **QQOut**, *RadGrDefCo*, *RadioButton*, *RadioGroup*, *RadItDefCo*, **RangeCheck**,
+**ReadExit**, **ReadFormat**, **ReadInsert**, **ReadKill**, **ReadModal**, *ReadStats*, **ReadUpdated**, **ReadVar**,
+**Row**, **Scroll**, *ScrollBar*, **SetBlink**, *SetClrPair*, **SetColor**, **SetCursor**, **SetKey**, **SetPos**,
+*SetPosBS*, *SetPRC*, *ShowGetMsg*, *ShowMsg*, *TApplyKey*, *TBAddCol*, *TBApplyKey*, *TBBBlock*, *TBClose*,
+*TBColumnNew*, *TBCreate*, *TBDelCol*, *TBDisplay*, *TBEditCell*, *TBFBlock*, *TBGoBot*, *TBGoTop*, *TBInsCol*,
+*TBModal*, *TBMouse*, *TBReader*, *TBrowseNew*, *TBSBlock*, *TBSkip*, **Updated**, *_CHECKBOX_*, *_LISTBOX_*,
+*_PUSHBUTT_*, *_RADIOGRP_*
 
 ### Errors (3 of 4 done)
 
@@ -145,13 +146,13 @@ starts or by a runtime switch on the command line, never by an environment varia
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
 **Stuff**, **Upper**, *Word*
 
-### Language, settings and runtime (30 of 94 done)
+### Language, settings and runtime (32 of 94 done)
 
 *AltD*, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
 *cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers*, *CLIPPER520*, *CLIPPER530*, **Days**,
 *dbDrop*, *dbExists*, **DBFCDX**, *DBFFPT*, *DBFNSX*, **DBFNTX**, *DbgShadow*, *dbRename*, *DefPath*, *DirRemove*,
 **Do**, **ElapTime**, **Empty**, *ErrorInHandler*, **ErrorLevel**, **Eval**, *FieldBlock*, **FieldDec**, **FieldLen**,
-**FieldType**, *FieldWBlock*, *FKLabel*, *FKMax*, *Get*, *GetE*, *IOUSR_Register*, *IOUSR_SetError*, *IsAffirm*,
+**FieldType**, *FieldWBlock*, *FKLabel*, *FKMax*, **Get**, **GetE**, *IOUSR_Register*, *IOUSR_SetError*, *IsAffirm*,
 **IsColor**, *IsDefColor*, *IsNegative*, *MakeDir*, *Memory*, **MemVarBlock**, *MMiddleDown*, *NationMsg*, *NetName*,
 *NoSnow*, *OS*, **Pad**, **PCount**, **ProcFile**, **ProcLine**, **ProcName**, **PValue**, *rddInfo*, *ReadKey*,
 **RestScreen**, **SaveScreen**, **Secs**, **Set**, *SetCancel*, **SetMode**, *SetTypeahead*, *SIXCDX*, *sx_ClearOrder*,

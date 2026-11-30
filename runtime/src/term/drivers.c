@@ -15,8 +15,8 @@
 
 static void stream_console(const char *text, size_t len) { fwrite(text, 1, len, stdout); }
 
-static const xb_term_driver kStream = {"STREAM", stream_console, xb_platform_input_read, NULL};
-static const xb_term_driver kDump = {"DUMP", NULL, xb_platform_input_read, xb_term_dump};
+static const xb_term_driver kStream = {"STREAM", stream_console, xb_platform_input_read, NULL, 0};
+static const xb_term_driver kDump = {"DUMP", NULL, xb_platform_input_read, xb_term_dump, 1};
 static const xb_term_driver *const kDrivers[] = {&kStream, &kDump};
 
 static const xb_term_driver *driver = &kStream;
@@ -73,6 +73,8 @@ void xb_term_screen_locked(const xb_codepage *cp, const char *text, size_t len) 
 }
 
 int64_t xb_term_input(void *buf, size_t n, int64_t ns) { return driver->input ? driver->input(buf, n, ns) : -1; }
+
+int xb_term_snapshots(void) { return driver->snapshots; }
 
 static void write_dump(void *p) {
   const xb_buffer *text = p;

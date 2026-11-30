@@ -3,3 +3,4 @@
 # Bytes a program reads as keys, carriage returns and invalid UTF-8 among them
 tests/run/keyboard_input.in binary
 tests/run/keyboard_cp850.in binary
+tests/samples/dosui.in binary

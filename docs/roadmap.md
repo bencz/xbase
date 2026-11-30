@@ -64,23 +64,24 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
 
 ### Commands, statements and headers
 
-- `std.ch` has 107 of 157 command families ([coverage.md](coverage.md#commands-stdch)); most of the rest need the
-  terminal layer below (GET/READ, menus, printing).
+- `std.ch` has 114 of 157 command families ([coverage.md](coverage.md#commands-stdch)); most of the rest need the
+  terminal layer below (menus, printing, reports and labels).
 - `TEXT ... ENDTEXT` and `TEXT TO FILE` are done ([preprocessor.md](preprocessor.md#text-blocks),
   [terminal.md](terminal.md#the-consoles-destinations)); `TEXT TO PRINTER` comes with the printer
   ([terminal.md](terminal.md#order-of-the-work)).
-- Standard headers still to provide: `color.ch`, `getexit.ch`, `memoedit.ch`, `achoice.ch`, `dbedit.ch`, `ord.ch`,
+- Standard headers still to provide: `color.ch`, `memoedit.ch`, `achoice.ch`, `dbedit.ch`, `ord.ch`,
   `blob.ch`.
 
 ### Runtime library
 
-243 of 551 functions are done ([coverage.md](coverage.md#functions)). By area, in the planned order:
+261 of 551 functions are done ([coverage.md](coverage.md#functions)). By area, in the planned order:
 
 1. Files and directories: done ([runtime.md](runtime.md#files)) but the drive functions (`DiskChange`, `DiskName`,
    `IsDisk`) and `FSetDevMod`.
-2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors, keyboard and the console's destinations
-   done, with drivers for plain standard output and tests; planned: drivers for terminals (xbase's own, not ncurses)
-   and the Windows console, `@ ... GET`, `READ`, `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`, menus, the printer.
+2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors, keyboard, the console's destinations,
+   `@ ... GET` and `READ` done, with drivers for plain standard output and tests; planned: drivers for terminals
+   (xbase's own, not ncurses) and the Windows console, `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`, menus, the
+   printer.
 3. The RDD layer and the database functions and commands ([rdd.md](rdd.md)): done but the SQL engines.
 
 The SIx Driver and HiPer-SEEK functions (`sx_*`, `hs_*`, `cfts*`) belong to add-on database drivers; whether xbase

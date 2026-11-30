@@ -681,7 +681,11 @@ void xb_memvar_clear(xb_ctx *ctx) {
     xb_set_nil(&e->privates[i].hidden);
   }
   xb_memvar_bindings_free(e);
-  for (uint32_t id = 0, n = xb_atomic_load32(&numbered, XB_ACQUIRE); id < n; ++id) public_release(id);
+  uint32_t getList = UINT32_MAX; /* the PUBLIC GetList stays, as Clipper keeps it (rtl/getsys.prg) */
+  int held = xb_memvar_find_hold("GETLIST", 7, &getList);
+  for (uint32_t id = 0, n = xb_atomic_load32(&numbered, XB_ACQUIRE); id < n; ++id)
+    if (id != getList) public_release(id);
+  if (held) xb_memvar_unhold(getList);
 }
 
 /* __MemRelease( cName, ... ): RELEASE name, ...: the PRIVATE visible by each

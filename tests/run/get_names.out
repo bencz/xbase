@@ -1,0 +1,46 @@
+readvar AARR[1] AARR[1] MAIN         20 O 
+readvar AARR[2][1] AARR[2][1] MAIN         20 O 
+readvar AARR[2][2] AARR[2][2] MAIN         20 O 
+readvar MV MV MAIN         20 O 
+readvar M->MV M->MV MAIN         20 O 
+values a1 b1 b2 m Zbcdefgh 
+names 
+down at last x Wbcdefgh         23 
+get vars c C          1          9 U .F. N/W,N/W,W/N,W+/N N U NIL 
+sub          2          2          2 A b2 aArr 
+screen 25 x 80, cursor 9, 3
+ 0|
+ 1| a1
+ 2| b1
+ 3| b2
+ 4| m
+ 5| m
+ 6| Zbc
+ 7| x
+ 8| Wbcdefgh
+ 9| b2c
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 1|07*1 70*2 07*77
+ 2|07*1 70*2 07*77
+ 3|07*1 70*2 07*77
+ 4|07*1 70*1 07*78
+ 5|07*1 70*1 07*78
+ 6|07*1 70*3 07*76
+ 7|07*1 70*1 07*78
+ 8|07*1 70*8 07*71
+ 9|07*1 70*3 07*76

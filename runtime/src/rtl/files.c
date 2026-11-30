@@ -213,6 +213,9 @@ void xbf_GETENV(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   free(value);
 }
 
+/* GetE( [cName] ): GetEnv()'s older name, as Clipper keeps it. */
+void xbf_GETE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_GETENV(ctx, ret, argc, argv); }
+
 /* __Run( cCommand ): RUN, the command line through the system's shell, its output on the program's; nothing back. A
  * missing or non-character argument runs nothing. */
 void xbf___RUN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {

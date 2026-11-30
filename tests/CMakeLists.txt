@@ -409,8 +409,9 @@ add_test(NAME project.library_stamp
           -P ${CMAKE_CURRENT_SOURCE_DIR}/library_stamp_test.cmake)
 
 # The samples (samples/<sample>/<sample>.xbprj), built by xbc from their project files. Each tests/samples/<case>.out
-# runs the sample its name starts with (<sample>.out, <sample>.<case>.out) from the sample's folder, with the arguments
-# of <case>.args (one a line) and the exit code of <case>.rc (else 0).
+# runs the sample its name starts with (<sample>.out, <sample>.<case>.out) in a folder of its own that holds a copy of
+# the sample's sources and texts (made anew for each run: what the sample writes stays there), with the arguments of
+# <case>.args (one a line), the standard input of <case>.in, and the exit code of <case>.rc (else 0).
 file(GLOB XB_SAMPLES LIST_DIRECTORIES true ${PROJECT_SOURCE_DIR}/samples/*)
 foreach(dir ${XB_SAMPLES})
   get_filename_component(sample ${dir} NAME)
@@ -434,11 +435,14 @@ foreach(out ${XB_SAMPLE_CASES})
     file(READ ${CMAKE_CURRENT_SOURCE_DIR}/samples/${case}.rc rc)
     string(STRIP "${rc}" rc)
   endif()
+  set(workdir ${CMAKE_CURRENT_BINARY_DIR}/work/sample.${case})
+  file(MAKE_DIRECTORY ${workdir})
   add_test(NAME sample.${case}
     COMMAND ${CMAKE_COMMAND} "-DEXE=${CMAKE_CURRENT_BINARY_DIR}/samples/${sample}${CMAKE_EXECUTABLE_SUFFIX};${args}"
             -DEXPECTED=${out} -DEXPECTED_RC=${rc} -DEXPECTED_ERR=${CMAKE_CURRENT_SOURCE_DIR}/samples/${case}.err
+            -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/samples/${case}.in -DCOPY_FROM=${PROJECT_SOURCE_DIR}/samples/${sample}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/samples/${sample})
+    WORKING_DIRECTORY ${workdir})
 endforeach()
 
 endif()

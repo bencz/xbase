@@ -384,6 +384,7 @@ EXTERN FUNCTION FRename( cOld, cNew ) NATIVE
 EXTERN FUNCTION FSeek( nHandle, nOffset, [nOrigin] ) NATIVE
 EXTERN FUNCTION FWrite( nHandle, cBuffer, [nBytes] ) NATIVE
 EXTERN FUNCTION GetEnv( [cName] ) NATIVE
+EXTERN FUNCTION GetE( [cName] ) NATIVE
 EXTERN FUNCTION __Run( [cCommand] ) NATIVE
 EXTERN FUNCTION MemoRead( cFile ) NATIVE
 EXTERN FUNCTION MemoWrit( cFile, cText ) NATIVE
@@ -415,6 +416,25 @@ EXTERN FUNCTION SetPos( nRow, nCol ) NATIVE RESERVED CHECKED ABBREV 4
 EXTERN FUNCTION WindowResizable( [lOn] ) NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION WindowTitle( [cTitle] ) NATIVE RESULT STRING TOTAL
 
+// GET and READ (docs/terminal.md#get-and-read); Get() is the class of GET's objects
+EXTERN FUNCTION Get() NATIVE
+EXTERN FUNCTION GetActive( [oGet] ) NATIVE
+EXTERN FUNCTION GetApplyKey( oGet, nKey ) NATIVE
+EXTERN FUNCTION GetDoSetKey( bKey, oGet ) NATIVE
+EXTERN FUNCTION GetNew( [nRow], [nCol], [bBlock], [cName], [cPicture], [cColorSpec] ) NATIVE
+EXTERN FUNCTION GetPostValidate( oGet ) NATIVE
+EXTERN FUNCTION GetPreValidate( oGet ) NATIVE
+EXTERN FUNCTION GetReader( oGet ) NATIVE
+EXTERN FUNCTION RangeCheck( oGet, xValue, xLower, xUpper ) NATIVE
+EXTERN FUNCTION ReadExit( [lExit] ) NATIVE
+EXTERN FUNCTION ReadFormat( [bFormat] ) NATIVE
+EXTERN FUNCTION ReadInsert( [lInsert] ) NATIVE
+EXTERN FUNCTION ReadKill( [lKill] ) NATIVE
+EXTERN FUNCTION ReadModal( aGetList, [nPos] ) NATIVE
+EXTERN FUNCTION ReadUpdated( [lUpdated] ) NATIVE
+EXTERN FUNCTION ReadVar() NATIVE
+EXTERN FUNCTION Updated() NATIVE
+
 // The keyboard (docs/terminal.md#keys-and-events)
 EXTERN FUNCTION Inkey( [nSeconds], [nMask] ) NATIVE RESERVED CHECKED
 EXTERN FUNCTION LastKey() NATIVE RESULT INTEGER TOTAL
@@ -435,13 +455,17 @@ EXTERN FUNCTION __AwaitEach( xSource ) NATIVE
 EXTERN FUNCTION __AwaitEachAwaits( oEnumerator ) NATIVE
 EXTERN FUNCTION __AwaitEachKey( oEnumerator, nPosition ) NATIVE
 EXTERN FUNCTION __Break( [xValue] ) NATIVE
+EXTERN FUNCTION __ColorPair( nPair ) NATIVE
 EXTERN FUNCTION __CallLines( [oError] ) NATIVE
 EXTERN FUNCTION __ConsoleWrite( lNewLine, ... ) NATIVE
 EXTERN FUNCTION __DirScan( [cSpec] ) NATIVE
 EXTERN FUNCTION __Dispose( xValue ) NATIVE
 EXTERN FUNCTION __GcCollect( [lYoung] ) NATIVE
 EXTERN FUNCTION __GcMemory() NATIVE
+EXTERN FUNCTION __GetArray( bBase, cName, aSubscripts, [cPicture], [bValid], [bWhen] ) NATIVE
+EXTERN FUNCTION __GetVar( bBlock, cName, [cPicture], [bValid], [bWhen] ) NATIVE
 EXTERN FUNCTION __IsCollection( xValue ) NATIVE
+EXTERN FUNCTION __KeyText( nKey ) NATIVE
 EXTERN FUNCTION __Keyboard( [xKeys] ) NATIVE
 EXTERN FUNCTION __LanguageCurrent() NATIVE
 EXTERN FUNCTION __LanguageTexts( cId ) NATIVE
@@ -456,6 +480,7 @@ EXTERN FUNCTION __ScreenBack() NATIVE
 EXTERN FUNCTION __ScreenDump() NATIVE
 EXTERN FUNCTION __ScreenCells( cText ) NATIVE
 EXTERN FUNCTION __ScreenKeep() NATIVE
+EXTERN FUNCTION __SetFormat( [bFormat] ) NATIVE
 EXTERN FUNCTION __SetFunction( nFunction, [cText] ) NATIVE
 EXTERN FUNCTION __Split( cText, cSeparator ) NATIVE
 EXTERN FUNCTION __Affix( cText, cPart, lEnd ) NATIVE
