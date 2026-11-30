@@ -1,0 +1,10 @@
+outer.txt <eol> one  x <eol> two  x <26> 
+inner.txt <eol>IN<26> 
+main.txt M1M2<26> 
+thread.txt T<26> 
+left.txt L<26> 
+error         20       2013         32 Create error alt.txt 
+to the alternate: .F. 
+alt.txt AB<eol>AB<26> 
+error         20       2013         32 Create error inner.src 
+inner.src IN 

@@ -574,8 +574,8 @@ static const xb_class releaser_class = {
   "MUTEXRELEASER", R_COUNT_, releaser_vars, NULL, XB_TABLE_SIZE(releaser_methods), releaser_methods, NULL};
 
 /* __Synchronize( oMutex ): SYNCHRONIZED's start: takes the lock as Lock() does and returns the mutex's releaser, which
- * the statement disposes of at its end (NIL when a QUIT ended the wait: nothing to release); nothing is allocated. For a
- * value that is no Mutex, its Hold(), as the statement sent before. */
+ * the statement disposes of at its end (NIL when a QUIT ended the wait: nothing to release); nothing is allocated. For
+ * a value that is no Mutex, its Hold(), as the statement sent before. */
 void xbf___SYNCHRONIZE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_nil(ret);
   if (!argc || !is_mutex(&argv[0])) {

@@ -3,6 +3,8 @@
  * take the keys from the standard input. */
 #include "term/screen.h"
 
+#include "term/console.h"
+
 #include "core/codepage.h"
 #include "xbrt_int.h"
 
@@ -26,10 +28,11 @@ void xb_term_start(const char *name) {
 void xb_term_end(void) {
   if (ended) return;
   ended = 1;
+  xb_console_end();
   if (driver->end) driver->end();
 }
 
-void xb_term_console_locked(const xb_codepage *cp, const char *text, size_t len) {
+void xb_term_screen_locked(const xb_codepage *cp, const char *text, size_t len) {
   if (driver->console) driver->console(text, len);
   xb_screen_console(cp, text, len);
 }

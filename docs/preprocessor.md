@@ -188,6 +188,7 @@ lists only commands whose runtime support exists and grows with the runtime:
 | `REQUEST <vars,...>` | `EXTERNAL <vars>` |
 | `? [<list,...>]`, `?? [<list,...>]` | `QOut( <list> )`, `QQOut( <list> )` |
 | `TEXT` ... `ENDTEXT` | `QOut( "line" )` for each line as written, then `QQOut()` ([TEXT blocks](#text-blocks)) |
+| `TEXT TO FILE <f>` ... `ENDTEXT` | `__TextSave( <f> )`, then the lines through `QOut()`, then `__TextRestore()` |
 | `SET DECIMALS TO [<x>]` | `Set( _SET_DECIMALS, <x> )` (0 without a value) |
 | `SET EXACT ON \| OFF \| &var`, `SET EXACT (<x>)` | `Set( _SET_EXACT, ... )` |
 | `SET DATE [TO] AMERICAN \| ANSI \| BRITISH \| FRENCH \| GERMAN \| ITALIAN \| JAPANESE \| USA` | `Set( _SET_DATEFORMAT, ... )`, the picture with `yyyy` or `yy` as `SET CENTURY` says (`_DFSET`) |

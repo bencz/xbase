@@ -89,8 +89,8 @@ FUNCTION __Wait( xPrompt )
 RETURN cText
 
 // __Accept( [xPrompt] ) (ACCEPT, INPUT): a new line and the prompt, then the text typed (each character shown) until
-// Enter, which goes back to the line's start; Backspace (and Left) takes back the last character; other keys count for
-// nothing.
+// Enter, which goes back to the line's start; Backspace (and Left) takes back the last character (with the marks after
+// it), its echo one Chr( 8 ) (the console's backspace blanks it on the screen); other keys count for nothing.
 FUNCTION __Accept( xPrompt )
    LOCAL nKey, cText := "", cChar, nLen
 
@@ -102,13 +102,19 @@ FUNCTION __Accept( xPrompt )
    DO WHILE ( nKey := __WaitStateKey( 1 ) ) != K_ENTER
       IF nKey == K_BS .OR. nKey == K_LEFT
          IF ! cText == ""
-            nLen := Len( cText ) // in UTF-8, back to the byte the character starts with
-            DO WHILE nLen > 1 .AND. Set( _SET_CODEPAGE ) == "UTF8" .AND. Asc( SubStr( cText, nLen, 1 ) ) >= 0x80 .AND. ;
-                  Asc( SubStr( cText, nLen, 1 ) ) <= 0xBF
-               nLen--
+            DO WHILE ! cText == "" // the last character, with the marks after it (of no width)
+               nLen := Len( cText ) // in UTF-8, back to the byte the character starts with
+               DO WHILE nLen > 1 .AND. Set( _SET_CODEPAGE ) == "UTF8" .AND. ;
+                     Asc( SubStr( cText, nLen, 1 ) ) >= 0x80 .AND. Asc( SubStr( cText, nLen, 1 ) ) <= 0xBF
+                  nLen--
+               ENDDO
+               cChar := SubStr( cText, nLen )
+               cText := Left( cText, nLen - 1 )
+               IF __ScreenCells( cChar ) > 0
+                  EXIT
+               ENDIF
             ENDDO
-            cText := Left( cText, nLen - 1 )
-            QQOut( Chr( 8 ) + " " + Chr( 8 ) )
+            QQOut( Chr( 8 ) ) // the console's backspace blanks the character it goes back to
          ENDIF
       ELSEIF ! ( cChar := KeyText( nKey ) ) == ""
          cText += cChar

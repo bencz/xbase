@@ -1442,7 +1442,10 @@ Conventions:
   ([rdd.md](rdd.md#orders)); `_SET_DATEFORMAT` takes a string (kept whole) and sets `SET CENTURY` on when its first run
   of `Y`s has 4 or more, off otherwise; `__SetCentury( [lOn] )` rewrites that run of `Y`s as `YYYY` or `YY` (or puts it
   in front when the picture has no `Y`) and the picture in upper case. `_SET_LANGUAGE` takes a language's name
-  ([Languages](#languages)), `_SET_CODEPAGE` a codepage's ([Codepages](#codepages)). Other values change nothing.
+  ([Languages](#languages)), `_SET_CODEPAGE` a codepage's ([Codepages](#codepages)). `_SET_TYPEAHEAD`,
+  `_SET_EVENTMASK`, `_SET_CONSOLE`, `_SET_ALTERNATE` and `_SET_ALTFILE` are the program's, not an environment's
+  ([terminal.md](terminal.md#keys-and-events), [terminal.md](terminal.md#the-consoles-destinations)). Other values
+  change nothing.
 - `__GcCollect( [lYoung] )`, `__GcMemory()`: see [Garbage collector](#garbage-collector). `__MemNamesInUse( [lLetGo] )`:
   see [Memory variables](#memory-variables). `__dbPageCache( [nBudget] )`: see [rdd.md](rdd.md#performance).
 - `AScan( a, xSearch, [nStart], [nCount] )` returns the position of the first element of the range equal to `xSearch`
@@ -1522,8 +1525,10 @@ Each one moved from C is measured against its C version (callgrind).
   stack: line 0, no source file, the hidden ones hidden. Their functions are written so that a call with a codeblock
   literal, inlined, folds to its array path (`ValType()` of a block or an array literal is known).
 - Primitives for them: `__ConsoleWrite( lNewLine, [xValues...] )` writes a new line when `lNewLine` is `.T.`, then
-  the display forms of the values ([Display](#display)) separated by spaces, to the console: the screen at its cursor,
-  and the terminal driver's console (the Stream driver's: the standard output, as written; [terminal.md](terminal.md));
+  the display forms of the values ([Display](#display)) separated by spaces, to the console's destinations
+  ([terminal.md](terminal.md#the-consoles-destinations)): while `SET CONSOLE` is on the screen at its cursor and the
+  terminal driver's console (the Stream driver's: the standard output, as written), the alternate file, the flow's
+  `TO FILE` file;
   `__StdWrite( nHandle, [xValues...] )` writes the values so to the standard output (1) or
   error (2), flushing the output before writing to the error. A call gathers its bytes first (`xb_buffer`,
   `core/text.h`: each display form copied as it is made), then writes them in one blocking operation under the output

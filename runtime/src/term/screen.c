@@ -214,12 +214,18 @@ static void console_char(uint32_t ch) {
     screen.col = 0;
   } else if (ch == '\n') {
     new_line();
-  } else if (ch == '\b') { /* at a line's start: the last column of the line before */
-    if (screen.col > 0) --screen.col;
-    else if (screen.row > 0) {
+  } else if (ch == '\b') { /* a character back (at a line's start: the last of the line before), blanking it */
+    if (screen.col > 0) {
+      --screen.col;
+    } else if (screen.row > 0) {
       --screen.row;
       screen.col = screen.cols - 1;
+    } else {
+      return;
     }
+    if (screen.col > 0 && at(screen.row, screen.col)->part == WIDE_SECOND) --screen.col; /* a wide one: both columns */
+    put(screen.row, screen.col, ' ', 1, selected_attr());
+    screen.markRow = -1; /* a mark after it goes on no blank */
   } else if (ch != 7) {
     int width = xb_cp_width(ch);
     if (!width) {

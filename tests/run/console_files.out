@@ -1,0 +1,43 @@
+sets .T. .F. [] 
+after to .F. [alt1.txt] .T. 
+closed .T. [] 
+alt1.txt <eol>a          1bc .T.<eol>hidden<eol>on again<eol>acc:xy<8>z<13>|<eol>w:q<26> 
+alt1.txt <eol>a          1bc .T.<eol>hidden<eol>on again<eol>acc:xy<8>z<13>|<eol>w:q<eol>more<26> 
+files .T. .F. .T. 
+alt2.dat x<26> 
+alt3.txt y<26> 
+set fn [] alt4.txt .T. 
+alt4.txt z<26> 
+new1.txt n<26> 
+con .T. .F. .F. .T. 
+error         20       2013 Create error nodir/x/y.txt .T. .T. 
+error         20       2013 Create error nodir/x/y.txt .T. .T. 
+tries          2 [] 
+name to a NUL pa.txt .T. 
+alt5.txt left open<26> 
+screen 25 x 80, cursor 15, 17
+ 0|
+ 1|not in file
+ 2|a          1bc .T.
+ 3|
+ 4|
+ 5|
+ 6|
+ 7|
+ 8|
+ 9|
+10|          saydev
+11|off
+12|on again
+13||cc:xz
+14|w:q
+15|morexyznleft open
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|

@@ -7,6 +7,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The end mark of a text file (DOS's Ctrl-Z): written when one is closed, and where reading one stops. */
+#define XB_TEXT_EOF 0x1A
+
 /* Reads up to `n` bytes into `buf`, unless the file ends first: the count read, -1 after an error (in `*err`). */
 int64_t xb_file_read_up_to(xb_file f, void *buf, size_t n, int32_t *err);
 

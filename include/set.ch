@@ -20,6 +20,9 @@
 #define _SET_UNIQUE     10
 #define _SET_DELETED    11
 #define _SET_TYPEAHEAD  14
+#define _SET_CONSOLE    17
+#define _SET_ALTERNATE  18
+#define _SET_ALTFILE    19
 #define _SET_EVENTMASK  39
 
 #define _SET_LANGUAGE   200 /* the language of the runtime's texts: "EN" (the default), "PT", "ES" */

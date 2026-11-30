@@ -362,6 +362,8 @@ EXTERN FUNCTION __dbTrans( nTarget, aFields, [bFor], [bWhile], [nNext], [nRecord
 EXTERN FUNCTION __dbTransOpen( cFile, [cDriver], [lCreate], [aStruct], [xDelimiter] ) NATIVE
 EXTERN FUNCTION __dbUpdate( cAlias, bKey, [lRandom], [bReplace] ) NATIVE
 EXTERN FUNCTION __dbUsed( cOperation ) NATIVE
+EXTERN FUNCTION __dbList( [lOff], [abList], [lAll], [bFor], [bWhile], [nNext], [nRecord], [lRest], [lToPrint], ;
+   [cToFile] ) NATIVE
 EXTERN FUNCTION __dbZap() NATIVE
 
 // Files, directories and environment
@@ -450,6 +452,7 @@ EXTERN FUNCTION __MemSave( cFile, [cSkeleton], [lLike] ) NATIVE
 EXTERN FUNCTION __Quit() NATIVE
 EXTERN FUNCTION __ScreenBack() NATIVE
 EXTERN FUNCTION __ScreenDump() NATIVE
+EXTERN FUNCTION __ScreenCells( cText ) NATIVE
 EXTERN FUNCTION __ScreenKeep() NATIVE
 EXTERN FUNCTION __SetFunction( nFunction, [cText] ) NATIVE
 EXTERN FUNCTION __Split( cText, cSeparator ) NATIVE
@@ -459,6 +462,9 @@ EXTERN FUNCTION __RangeCount( nRest, [nCount] ) NATIVE
 EXTERN FUNCTION __RangeStart( nLen, [nStart] ) NATIVE
 EXTERN FUNCTION __ScanValue( xTarget, xSearch, nStart, nCount ) NATIVE
 EXTERN FUNCTION __Synchronize( oMutex ) NATIVE
+EXTERN FUNCTION __TextRestore() NATIVE
+EXTERN FUNCTION __TextSave( cFile ) NATIVE
+EXTERN FUNCTION __TypeFile( cFile, [lPrint], [cToFile] ) NATIVE
 EXTERN FUNCTION __ValueLess( x, y ) NATIVE
 EXTERN FUNCTION __ValueMatches( xValue, xSearch ) NATIVE
 EXTERN FUNCTION __Wait( [xPrompt] ) NATIVE

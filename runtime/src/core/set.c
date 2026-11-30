@@ -4,6 +4,7 @@
 #include "set.ch"
 
 #include "core/codepage.h"
+#include "term/console.h"
 #include "term/keys.h"
 #include "rtl/language.ch"
 
@@ -94,6 +95,22 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
       xb_set_logical(ret, ctx->env->settings->set_unique);
       if (value) xb_settings_own(ctx)->set_unique = set_logical(value, ctx->env->settings->set_unique);
       break;
+    case _SET_CONSOLE: /* the program's console: one for every thread (term/console.h); -1 leaves it */
+      xb_set_logical(ret, xb_console_screen(value ? set_logical(value, -1) : -1));
+      break;
+    case _SET_ALTERNATE:
+      xb_set_logical(ret, xb_console_alternate(value ? set_logical(value, -1) : -1));
+      break;
+    case _SET_ALTFILE: { /* the file's path ("" for none); a name opens that one (appended to with a third argument
+                            .T.), an empty one closes it */
+      char *was = xb_console_alternate_path();
+      xb_set_str(ret, xb_str_new(was ? was : "", was ? strlen(was) : 0));
+      free(was);
+      if (value && value->type == XB_T_STRING)
+        xb_console_alternate_open(ctx, "SET", xb_str_data(value->v.s), value->v.s->len,
+                                  argc > 2 && argv[2].type == XB_T_LOGICAL && argv[2].v.l);
+      break;
+    }
     case _SET_TYPEAHEAD: /* the program's keyboard: one for every thread */
       xb_set_int(ret, xb_keys_typeahead(-1));
       if (value && xb_is_number(value)) xb_keys_typeahead(xb_clamp_i32(xb_num_to_i64(value))); /* negative: kept */

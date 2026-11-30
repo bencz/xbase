@@ -3,6 +3,7 @@
 #include "core/shared.h"
 #include "core/shared_file.h"
 #include "rdd/rdd.h"
+#include "term/console.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,6 +69,7 @@ static xb_env *env_new(xb_ctx *ctx, int fresh) {
 static void unlist(xb_env *env);
 
 static void env_free(xb_ctx *ctx, xb_env *env) {
+  xb_console_flow_end(env);
   xb_memvar_bindings_free(env);
   for (uint32_t i = 0; i < env->privateLen; ++i) /* an environment that ends with PRIVATEs alive: a task abandoned */
     if (env->privates[i].id != XB_PRIVATE_CLEARED) xb_memvar_unhold(env->privates[i].id);

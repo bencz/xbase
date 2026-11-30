@@ -205,6 +205,14 @@
                  <{for}>, <{while}>, <next>, <rec>, <.rest.> ) ; ;
          <v1> := <v1> / M->__Avg [ ; <vN> := <vN> / M->__Avg ]
 
+/* LIST and DISPLAY (docs/rdd.md#list-and-display): DISPLAY's scope is the current record unless one is given. */
+#command LIST [<list,...>] [<off: OFF>] [TO FILE <(file)>] [FOR <for>] [WHILE <while>] [NEXT <next>] ;
+              [RECORD <rec>] [<rest: REST>] [ALL] => ;
+         __dbList( <.off.>, { <{list}> }, .T., <{for}>, <{while}>, <next>, <rec>, <.rest.>, .F., <(file)> )
+#command DISPLAY [<list,...>] [<off: OFF>] [TO FILE <(file)>] [FOR <for>] [WHILE <while>] [NEXT <next>] ;
+                 [RECORD <rec>] [<rest: REST>] [<all: ALL>] => ;
+         __dbList( <.off.>, { <{list}> }, <.all.>, <{for}>, <{while}>, <next>, <rec>, <.rest.>, .F., <(file)> )
+
 #command ?  [<explist,...>]            => QOut( <explist> )
 #command ?? [<explist,...>]            => QQOut( <explist> )
 
@@ -250,8 +258,19 @@
 #command INPUT [<c>] TO <var>          => IF ! Empty( __Accept( <c> ) ) ; <var> := &( __AcceptStr() ) ; END
 
 /* TEXT ... ENDTEXT: each line between them, as written, through QOut(), then QQOut(); `text` is the preprocessor's
-   form that takes the lines (see preprocessor.md). */
+   form that takes the lines (see preprocessor.md). TO FILE echoes them to a file. */
 #command TEXT                          => text QOut, QQOut
+#command TEXT TO FILE <(file)>         => __TextSave( <(file)> ) ; text QOut, __TextRestore
+
+/* The console's destinations (docs/terminal.md#the-consoles-destinations). */
+#command SET CONSOLE <x:ON,OFF,&>      => Set( _SET_CONSOLE, <(x)> )
+#command SET CONSOLE (<x>)             => Set( _SET_CONSOLE, <x> )
+#command SET ALTERNATE <x:ON,OFF,&>    => Set( _SET_ALTERNATE, <(x)> )
+#command SET ALTERNATE (<x>)           => Set( _SET_ALTERNATE, <x> )
+#command SET ALTERNATE TO              => Set( _SET_ALTFILE, "" )
+#command SET ALTERNATE TO <(file)> [<add: ADDITIVE>] => Set( _SET_ALTFILE, <(file)>, <.add.> )
+#command CLOSE ALTERNATE               => Set( _SET_ALTFILE, "" )
+#command TYPE <(file)> [TO FILE <(dest)>] => __TypeFile( <(file)>, .F. [, <(dest)>] )
 
 /* Settings (see set.ch); the runtime's Set() holds the values. */
 

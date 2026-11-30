@@ -2,9 +2,9 @@
 
 The screen, the keyboard and the mouse: everything a full-screen program uses (`@ SAY`, `CLS`, `Inkey`, `SaveScreen`,
 `SetColor`, `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`). The screen model, the keyboard's queue, the
-Stream and Dump drivers and the screen's and the keyboard's functions exist (`runtime/src/term/`,
-`runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c` and `keyboard.prg`); the rest is the plan the work follows, each
-part marked planned until it is done.
+console's destinations, the Stream and Dump drivers and the screen's, the keyboard's and the console's functions exist
+(`runtime/src/term/`, `runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c`, `keyboard.prg` and `console.c`); the rest
+is the plan the work follows, each part marked planned until it is done.
 
 Goals: Clipper's behavior on every platform; programs that adapt to the size of the terminal or window while they run
 (`MaxRow()` and `MaxCol()` follow it, and a resize reaches the program as an event); exact text and colors in any
@@ -61,9 +61,11 @@ Never an environment variable.
 The rules are Clipper's, as the reference implementation keeps them:
 
 - The console (`?`, `??`, `QOut`, `QQOut`) writes at the cursor as a terminal shows a stream: `Chr(13)` goes back to the
-  line's start, `Chr(10)` to the next line's, `Chr(8)` one column back (from a line's start, to the last column of the
-  line before), `Chr(7)` shows nothing, and any other character (control characters too) takes its cell; a line wraps
-  once its last column is written, and past the bottom row the screen scrolls up.
+  line's start, `Chr(10)` to the next line's, `Chr(8)` one character back (both columns of a wide one) and blanks it in
+  the selected color (from a line's start, to the last column of the line before; at the top left it does nothing), as
+  Clipper's does (a combining mark right after it goes on no character), `Chr(7)`
+  shows nothing, and any other character (control characters too) takes its cell; a line wraps once its last column is
+  written, and past the bottom row the screen scrolls up.
 - A device's output (`@ SAY`, `DevOut`, `DispOut`, `DispOutAt`) writes on the cursor's row only, every character in its
   cell; what lies past the right edge, or on a row outside the screen, is not shown, and the cursor moves past the text
   up to the column after the last. A value shows as `?` shows it, but a logical as `T` or `F`; an array, a codeblock,
@@ -230,9 +232,46 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
   continue...", `LANG_WAIT`), then takes a key, function keys passed over, and gives the character it types, shown
   (a UTF-8 character whole), or `Chr( 0 )` for another key. `ACCEPT [<prompt>] TO <var>` shows a new line and the
   prompt, then the text typed, each character shown, until Enter, which takes the cursor back to the line's start;
-  Backspace or Left takes back the last character (in UTF-8 the whole of it), other keys do nothing; the text has no
+  Backspace or Left takes back the last character (in UTF-8 the whole of it, with the combining marks after it; its
+  echo is one `Chr(8)`), other keys do nothing; the text has no
   limit (Clipper's is 255 characters). `INPUT [<prompt>] TO <var>` runs the text `ACCEPT` took as a macro, unless it
   is empty (`__AcceptStr()` gives it).
+
+## The console's destinations
+
+What the console commands write (`?`, `??`, `QOut`, `QQOut`, the wait states' prompts and echo, `LIST`, `DISPLAY`,
+`TYPE`, `TEXT`) goes to the destinations `term/console.c` keeps, under the output lock, so a write reaches each of them
+whole and in order. The rules are Clipper's, checked against CA-Clipper 5.3:
+
+- The screen (the driver's console and the model), while `SET CONSOLE` is on (`Set( _SET_CONSOLE )`, on at the start,
+  the program's: one for every thread). Off, the console's output, and so the prompts and the echo of `WAIT`, `ACCEPT`
+  and `INPUT`, does not show and does not move the cursor. `@ ... SAY`, `DevOut` and the other device and screen
+  functions show whatever it is. The Stream driver writes the bytes as the program wrote them (`ACCEPT`'s Backspace as
+  the one `Chr(8)` Clipper writes, which a terminal shows as a step back).
+- The alternate file, the program's, while `SET ALTERNATE` is on (`Set( _SET_ALTERNATE )`) and one is open:
+  `SET ALTERNATE TO <file> [ADDITIVE]` (`Set( _SET_ALTFILE, cFile, [lAdditive] )`, which returns the path of the file
+  open before, `""` for none) closes the one open and opens the file, `.txt` added to a name without an extension: made
+  anew, or with `ADDITIVE` appended to (made when it is not there). `SET ALTERNATE TO` and `CLOSE ALTERNATE` close it,
+  and so does the program's end. A file that cannot be made is the error `Create error` (`EG_CREATE`, 2013, with its
+  path), which may be retried, and after which none is open.
+- The file of a `TO FILE` clause (`LIST`, `DISPLAY`, `TYPE`, `TEXT TO FILE`: `__TextSave( cFile )`, closed by
+  `__TextRestore()`), made anew, `.txt` added as above: the flow's own, so tasks and threads that list at once each
+  write to their file; one opened inside another's command (a `TYPE ... TO FILE` in a function a `LIST ... TO FILE`
+  calls) takes the flow's output until it closes, then the first one takes it again; one a flow leaves open closes
+  when the flow ends. A file the console writes to (the alternate file, a `TO FILE` file) is not made anew, which would
+  empty it: that is the `Create error` too, with the sharing violation (32). When the file cannot be made the command
+  shows nothing. Clipper's `TEXT TO FILE` leaves the file empty and its `TYPE ... TO FILE` copies nothing; xbase's
+  write what the console shows.
+- A file takes the bytes as the program wrote them, the console's new line as the system's (`xb_platform_eol`: LF,
+  CR LF on Windows), and a Ctrl-Z, the end mark of text files, when it is closed (`ADDITIVE` writes over the one that
+  ends a file); `@ ... SAY` and `OutStd` never reach it. A write the file does not take is lost, as the screen's would
+  be.
+
+`TYPE <file> [TO FILE <file2>]` (`__TypeFile`) writes a new line, then the file's bytes up to its end as it is when
+opened (so typing the alternate file ends) or a Ctrl-Z, to the console; a read that fails ends the text. A file that
+cannot be opened is the error `Open error` (`EG_OPEN`, 2011), which may be retried; a `<file2>` that is the file typed
+is the `Create error` with the sharing violation (32), which would empty it. `TEXT TO FILE <file>` writes its lines to
+the console and to the file. `LIST` and `DISPLAY`: [rdd.md](rdd.md#list-and-display).
 
 ## Restoring the terminal
 
@@ -255,10 +294,11 @@ ends in any way (`QUIT`, an unrecoverable error, a fatal error, a signal that en
    `COLOR`, `@ CLEAR`, `CLS`, `@ BOX`, `@ TO`, `SAVE SCREEN`, `RESTORE SCREEN`, `SET COLOR`, `SET CURSOR`, `?` on the
    screen), the colors, `box.ch` and `setcurs.ch`.
 2. Done: the keyboard's queue, `Inkey`, `NextKey`, `LastKey`, `KEYBOARD`, `SetKey`, `SET KEY`, `SET FUNCTION`,
-   `SET TYPEAHEAD`, `SET EVENTMASK`, `WAIT`, `ACCEPT`, `INPUT`, `inkey.ch` and `K_RESIZE`. Planned: the console's
-   redirections: `SET CONSOLE`, `SET ALTERNATE TO <file> [ADDITIVE]` and `SET ALTERNATE ON|OFF`,
-   `SET PRINTER TO` and `ON|OFF`, `SET DEVICE`; with them the database commands that print through them, `LIST` and
-   `DISPLAY` ([rdd.md](rdd.md#order-of-the-work), step 6: the rest of it is done), and `TYPE`.
+   `SET TYPEAHEAD`, `SET EVENTMASK`, `WAIT`, `ACCEPT`, `INPUT`, `inkey.ch` and `K_RESIZE`; the console's destinations
+   (`SET CONSOLE`, `SET ALTERNATE`, `TO FILE`), `LIST`, `DISPLAY`, `TYPE` and `TEXT TO FILE`. Planned, at a time the
+   owner chooses: the printer (`SET PRINTER`, `SET DEVICE TO PRINTER`, `SET MARGIN`, `EJECT`, `PRow`, `PCol`,
+   `SetPRC`, `IsPrinter`, the `TO PRINTER` clauses), whose destination where no printer device exists is to be
+   decided.
 3. The VT driver and its pty tests, with the terminal's escape sequences as keys, the mouse and its functions, and
    resizes.
 4. The Console driver.

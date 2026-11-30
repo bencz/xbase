@@ -34,7 +34,7 @@ design of the larger parts.
 - Done: `FIELD` (with `IN`), `alias->field`, `FIELD->name`, `(expr)->name`, `alias->( expr )`, undeclared names read
   as a field first, `SELECT`, the work areas, `DBF` tables, memos (DBT, FPT), indexes (NTX, CDX), sharing and locks,
   relations, SDF and DELIM ([rdd.md](rdd.md)).
-- Missing: `LIST` and `DISPLAY`, with the terminal's redirections, and the SQL engines, as
+- Done also: `LIST` and `DISPLAY` ([rdd.md](rdd.md#list-and-display)). Missing: the SQL engines, as
   [rdd.md](rdd.md#order-of-the-work) orders them.
 
 ### Macro operator
@@ -64,24 +64,24 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
 
 ### Commands, statements and headers
 
-- `std.ch` has 74 of 157 command families ([coverage.md](coverage.md#commands-stdch)); most of the rest need the
-  terminal layer below (screen, GET/READ, printing).
-- `TEXT ... ENDTEXT` is done ([preprocessor.md](preprocessor.md#text-blocks)); `TEXT TO FILE` and `TEXT TO PRINTER`
-  come with the console's redirections ([terminal.md](terminal.md#order-of-the-work)).
-- Standard headers still to provide: `inkey.ch`, `box.ch`, `color.ch`, `getexit.ch`, `memoedit.ch`, `achoice.ch`,
-  `dbedit.ch`, `ord.ch`, `blob.ch`.
+- `std.ch` has 98 of 157 command families ([coverage.md](coverage.md#commands-stdch)); most of the rest need the
+  terminal layer below (GET/READ, menus, printing).
+- `TEXT ... ENDTEXT` and `TEXT TO FILE` are done ([preprocessor.md](preprocessor.md#text-blocks),
+  [terminal.md](terminal.md#the-consoles-destinations)); `TEXT TO PRINTER` comes with the printer
+  ([terminal.md](terminal.md#order-of-the-work)).
+- Standard headers still to provide: `color.ch`, `getexit.ch`, `memoedit.ch`, `achoice.ch`, `dbedit.ch`, `ord.ch`,
+  `blob.ch`.
 
 ### Runtime library
 
-216 of 551 functions are done ([coverage.md](coverage.md#functions)). By area, in the planned order:
+243 of 551 functions are done ([coverage.md](coverage.md#functions)). By area, in the planned order:
 
 1. Files and directories: done ([runtime.md](runtime.md#files)) but the drive functions (`DiskChange`, `DiskName`,
    `IsDisk`) and `FSetDevMod`.
-2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors and keyboard, with drivers for plain
-   standard output, terminals (xbase's own, not ncurses) and the Windows console; then `@ ... SAY/GET`, `READ`,
-   `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`, menus.
-3. The RDD layer and the database functions and commands ([rdd.md](rdd.md)): done but `LIST`/`DISPLAY` (with the
-   terminal) and the SQL engines.
+2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors, keyboard and the console's destinations
+   done, with drivers for plain standard output and tests; planned: drivers for terminals (xbase's own, not ncurses)
+   and the Windows console, `@ ... GET`, `READ`, `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`, menus, the printer.
+3. The RDD layer and the database functions and commands ([rdd.md](rdd.md)): done but the SQL engines.
 
 The SIx Driver and HiPer-SEEK functions (`sx_*`, `hs_*`, `cfts*`) belong to add-on database drivers; whether xbase
 provides them is still to be decided.

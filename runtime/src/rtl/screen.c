@@ -278,3 +278,16 @@ void xbf___SCREENDUMP(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argv);
   xb_term_dump();
 }
+
+/* __ScreenCells( cText ): the columns the text takes on the screen, its characters read in the codepage (a mark 0, a
+ * wide character 2: xb_cp_width); 0 for anything but a string. */
+void xbf___SCREENCELLS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  int64_t cells = 0;
+  if (argc > 0 && argv[0].type == XB_T_STRING) {
+    const xb_codepage *cp = xb_codepage_of(ctx);
+    const char *p = xb_str_data(argv[0].v.s);
+    size_t len = argv[0].v.s->len;
+    for (size_t at = 0, n; at < len; at += n) cells += xb_cp_width(xb_cp_decode(cp, p, len, at, &n));
+  }
+  xb_set_int(ret, cells);
+}

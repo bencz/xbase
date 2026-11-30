@@ -47,13 +47,13 @@ typedef struct xb_term_driver {
 } xb_term_driver;
 
 /* Chooses the driver of a name (the //TERM: runtime option; a name of no driver changes nothing), and ends it, once,
- * when the program ends. */
+ * when the program ends (the console's files closed first: term/console.h). */
 void xb_term_start(const char *name);
 void xb_term_end(void);
 
-/* The console's output (? and ??), under the output lock, which keeps the writes of threads whole and in order: the
- * driver's console gets the bytes, then the model. */
-void xb_term_console_locked(const struct xb_codepage *cp, const char *text, size_t len);
+/* The console's output on the screen (term/console.c sends it while SET CONSOLE is on), under the output lock, which
+ * keeps the writes of threads whole and in order: the driver's console gets the bytes, then the model. */
+void xb_term_screen_locked(const struct xb_codepage *cp, const char *text, size_t len);
 
 /* The driver's input, for the keys: up to `n` bytes into `buf` once some are there, waiting up to `ns` nanoseconds (0:
  * not at all); their count, 0 when none came, -1 when the input has ended or the driver has none. A blocking
@@ -69,8 +69,9 @@ void xb_term_dump(void);
 
 /* The console's output on the model: the text read in codepage `cp`, at the cursor (first brought within the
  * screen), as a terminal shows a stream: Chr(13) back to the line's start, Chr(10) to the next line's, Chr(8) one
- * column back (from a line's start, to the last column of the line before), Chr(7) nothing, any other character in
- * its cell; the line wraps once its last cell is written, and the screen scrolls up past the bottom one. A UTF-8
+ * character back (both columns of a wide one), blanking it (from a line's start, to the last column of the line
+ * before; at the top left, nothing; a mark right after it goes on no character), Chr(7) nothing, any other character
+ * in its cell; the line wraps once its last cell is written, and the screen scrolls up past the bottom one. A UTF-8
  * character the text ends inside of is completed by the next text. */
 void xb_screen_console(const struct xb_codepage *cp, const char *text, size_t len);
 

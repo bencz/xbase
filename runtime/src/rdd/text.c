@@ -14,7 +14,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define TEXT_EOF 0x1A
 #define TEXT_CHUNK 65536 /* bytes read or written at once */
 #define TEXT_QUOTE '"'   /* DELIM's default delimiter */
 
@@ -180,7 +179,7 @@ static int index_lines(text *t, int32_t *err) {
       const unsigned char *lf = memchr(p, '\n', (size_t)(end - p));
       const unsigned char *cr = memchr(p, '\r', (size_t)((lf ? lf : end) - p));
       const unsigned char *q = cr ? cr : lf ? lf : end;
-      for (const unsigned char *r = p; r < q && !content; ++r) content = *r != TEXT_EOF;
+      for (const unsigned char *r = p; r < q && !content; ++r) content = *r != XB_TEXT_EOF;
       if (q == end) break;
       if (!add_start(t, &cap, start)) {
         free(chunk);
@@ -222,12 +221,12 @@ static int read_line(text *t, uint64_t pos, int32_t *err) {
     const unsigned char *q = cr ? cr : lf ? lf : end;
     size_t n = (size_t)(q - p);
     grow(t, t->used + n);
-    if (!memchr(p, TEXT_EOF, n)) {
+    if (!memchr(p, XB_TEXT_EOF, n)) {
       memcpy(t->buf + t->used, p, n);
       t->used += n;
     } else {
       for (const unsigned char *r = p; r < q; ++r)
-        if (*r != TEXT_EOF) t->buf[t->used++] = (char)*r;
+        if (*r != XB_TEXT_EOF) t->buf[t->used++] = (char)*r;
     }
     if (q < end) return 1;
     pos += (uint64_t)(q - p);
@@ -396,7 +395,7 @@ static int text_close(xb_area *a, int32_t *err) {
   text *t = state(a);
   int ok = 1;
   if (t->writing) {
-    unsigned char mark = TEXT_EOF;
+    unsigned char mark = XB_TEXT_EOF;
     ok = write_pending(t, a, err);
     if (ok) put_bytes(t, &mark, 1);
     ok = ok && drain(t, err);

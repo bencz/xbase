@@ -318,8 +318,19 @@ functions only so that `REQUEST DBFCDX` links as in Clipper programs.
 
 *(Planned)*: `SET DB ENGINE TO <name>` (xbase's own command, over `RddSetDefault()`); later, as libraries in `libs/`,
 SQL engines (SQLite, PostgreSQL), among them an SQLite driver that behaves as `DBF` does (the row id as `RecNo()`,
-navigation in the order of an index, `Deleted()` a column). The language's `LIST` and `DISPLAY` come with the console's
-redirections (`SET ALTERNATE`, `SET PRINTER`).
+navigation in the order of an index, `Deleted()` a column).
+
+## LIST and DISPLAY
+
+`LIST` and `DISPLAY` (`__dbList`, `rdd/list.prg`) write a line for each record of their scope to the console
+([terminal.md](terminal.md#the-consoles-destinations): the screen while `SET CONSOLE` is on, the alternate file, and
+with `TO FILE <file>` that file too, `.txt` added to a name without an extension), as Clipper's do: the record's number
+in seven columns and a blank (`OFF`: none), `*` when the record is deleted (else a blank), then each expression's value
+as `?` shows it, each followed by a blank. Without expressions the line holds every field's value (Clipper's holds
+none). `LIST`'s scope is all the records; `DISPLAY`'s the current record, even past the last one, unless it is given
+`ALL`, a condition (`FOR`, `WHILE`), `NEXT`, `RECORD` or `REST`, as `dbEval` takes them. With no table in use the
+command is the error `Workarea not in use` (`DBCMD/2001`), and with a `TO FILE` file that cannot be made it lists
+nothing. `TO PRINTER` comes with the printer, planned.
 
 ## Copies between files
 
@@ -788,6 +799,5 @@ query (as data a driver can translate), falling back to the record-by-record way
 5. `DBFCDX`: done: the driver, `FPT` memos, FoxPro's lock scheme, the order operations as an interface of the driver
    (`index.h`, NTX behind it), `CDX` indexes (tags, the production file, `ordDestroy()`, sharing).
 6. Done: relations (`SET RELATION`), `AVERAGE`, `COPY`, `APPEND FROM`, `SDF`, `DELIM`, `CREATE`, `SORT`, `TOTAL`,
-   `UPDATE`, `JOIN`. `LIST` and `DISPLAY` come with the console's redirections (`SET ALTERNATE`, `SET PRINTER`), in
-   the terminal's work ([terminal.md](terminal.md#order-of-the-work)).
+   `UPDATE`, `JOIN`, `LIST`, `DISPLAY` ([LIST and DISPLAY](#list-and-display)).
 7. `SET DB ENGINE`; then SQL engines as libraries, and queries.
