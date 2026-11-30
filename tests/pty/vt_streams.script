@@ -1,0 +1,7 @@
+size 8 40
+expect err
+screen
+keys k
+end
+screen
+modes

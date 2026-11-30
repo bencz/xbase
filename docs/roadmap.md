@@ -78,9 +78,9 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
 
 1. Files and directories: done ([runtime.md](runtime.md#files)) but the drive functions (`DiskChange`, `DiskName`,
    `IsDisk`) and `FSetDevMod`.
-2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors, keyboard, the console's destinations,
-   `@ ... GET` and `READ` done, with drivers for plain standard output and tests; planned: drivers for terminals
-   (xbase's own, not ncurses) and the Windows console, `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`, menus, the
+2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors, keyboard, mouse, the console's
+   destinations, `@ ... GET` and `READ` done, with drivers for plain standard output, tests and terminals (xbase's own,
+   not ncurses); planned: the Windows console's driver, `Alert`, `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`, menus, the
    printer.
 3. The RDD layer and the database functions and commands ([rdd.md](rdd.md)): done but the SQL engines.
 

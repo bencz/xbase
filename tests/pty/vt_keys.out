@@ -1,0 +1,42 @@
+screen 16 x 40, cursor 6, 5, shape 2
+ 0|bright    bg   blink
+ 1|宽 é ☺►▲⌂�
+ 2|┌─────────┐
+ 3|│ held    │
+ 4|└─────────┘
+ 5|
+ 6|keys:
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+colors
+ 0|1F*6 07*4 F0*2 07*3 CE*5 07*20
+modes: nowrap 1000 1002 1003 1006 paste title "vt keys!"
+exit 0
+screen 16 x 40, cursor 14, 0, shape 0
+ 0|bright    bg   blink
+ 1|宽 é ☺►▲⌂�
+ 2|┌─────────┐
+ 3|│ held    │
+ 4|└─────────┘
+ 5|
+ 6|keys:  59 53 65
+ 7|no cursor
+ 8|
+ 9| 5 24 4 19 5 1 6 22 7 18 3 2 26 408
+10| 24 31 419 28 -4 -41 -12 -25 -33 271
+11| 301 284 376 8 127 13 10 3 26 19 17
+12| 28 9 195 169 97 99 13 27 27 27 91 49
+13| 59 53 65
+14|
+15|
+colors
+ 0|1F*6 07*4 F0b*2 07*3 CEb*5 07*20
+modes: wrap title ""
+input: as a shell has it

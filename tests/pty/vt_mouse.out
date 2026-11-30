@@ -1,0 +1,19 @@
+exit 0
+screen 16 x 40, cursor 15, 0, shape 0
+ 0|dragging  typeahead 0    keys 50
+ 1|dropped 7,8
+ 2|1002 at 5,5
+ 3|1001 at 7,8
+ 4|1003 at 7,8
+ 5|1005 at 0,0
+ 6|1002 at 5,5
+ 7|1001 at 8,9
+ 8|1003 at 8,9
+ 9|1002 at 11,1
+10|1003 at 11,1
+11|1006 at 11,1
+12|1003 at 11,1
+13|1002 at 5,5
+14|keys only: 122
+15|
+modes: wrap title ""

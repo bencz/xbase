@@ -1,0 +1,25 @@
+size 16 40
+expect keys:
+screen
+keys b
+settle
+keys \e[A\e[B\e[C\e[D\eOA\eOH\eOF\e[2~\e[3~\e[5~\e[6~
+keys \e[1;5C\e[1;5D\e[1;3A\e[1;2B\e[5;5~\e[3;3~
+keys \eOP\e[15~\e[24~\e[1;2R\e[17;5~\e[1;3S\e[Z
+keys \ex\e\r\e1\x7f\x08\r\n\x03\x1a\x13\x11\x1c\t
+keys \xc3\xa9\e[200~ac\r\e[20
+settle
+keys 1~
+keys \e
+settle
+keys \e\e
+settle
+keys \e[
+settle
+keys 1;5A
+keys \e[21~
+expect no cursor
+keys q
+end
+screen
+modes

@@ -1,0 +1,9 @@
+size 6 30
+expect after
+screen
+modes
+keys x
+expect done
+screen
+keys x
+end

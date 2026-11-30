@@ -5,6 +5,7 @@
 #include "core/file.h"
 #include "core/shared_file.h"
 #include "term/console.h"
+#include "term/screen.h"
 
 #include "fileio.ch"
 
@@ -29,10 +30,7 @@ static void run_write(void *p) {
   const text_write *w = p;
   xb_output_lock();
   if (!w->out) xb_console_write_locked(w->codepage, w->flow, w->newLine, w->text->p, w->text->len);
-  else {
-    if (w->out == stderr) fflush(stdout); /* the two keep their order on a terminal */
-    fwrite(w->text->p, 1, w->text->len, w->out);
-  }
+  else xb_term_stream_locked(w->codepage, w->out == stderr, w->text->p, w->text->len);
   xb_output_unlock();
 }
 

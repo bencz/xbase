@@ -1,0 +1,19 @@
+size 8 20
+settle
+screen
+keys x
+settle
+screen
+keys x
+settle
+screen
+keys x
+expect after all
+screen
+keys x
+settle
+screen
+keys x
+expect held back
+keys x
+end

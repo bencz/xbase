@@ -159,7 +159,7 @@ void xbf_SETMODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
   int32_t rows, cols;
   xb_screen_size(&rows, &cols);
-  xb_set_logical(ret, xb_screen_set_size(position(argv, argc, 0, rows), position(argv, argc, 1, cols)));
+  xb_set_logical(ret, xb_term_set_mode(position(argv, argc, 0, rows), position(argv, argc, 1, cols)));
 }
 
 /* The frames DispBox() draws for a number: 2 the double one, any other the single one (top left, top, top right,
@@ -296,9 +296,8 @@ void xbf___SCREENCELLS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
 /* WindowTitle( [cTitle] ): the title of the window or the terminal before the call ("" at the start), then cTitle's
  * (term/screen.h). */
 void xbf_WINDOWTITLE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   int given = argc > 0 && argv[0].type == XB_T_STRING;
-  char *was = xb_term_title(given ? xb_str_data(argv[0].v.s) : NULL, given ? argv[0].v.s->len : 0);
+  char *was = xb_term_title(xb_codepage_of(ctx), given ? xb_str_data(argv[0].v.s) : NULL, given ? argv[0].v.s->len : 0);
   xb_set_str(ret, xb_str_new(was ? was : "", was ? strlen(was) : 0));
   free(was);
 }

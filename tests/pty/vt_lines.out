@@ -1,0 +1,13 @@
+input: raw
+exit 0
+screen 8 x 30, cursor 7, 14, shape 0
+ 0|second line
+ 1|name: ab
+ 2|hello ab
+ 3|press a keyz
+ 4|key z
+ 5|1234567890123456789012345abcdw
+ 6|taken abcdw
+ 7|aébno new line
+modes: wrap title ""
+input: as a shell has it

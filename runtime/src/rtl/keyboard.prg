@@ -23,6 +23,9 @@ FUNCTION SetKey( nKey, bAction )
    bWas := KeyBlock( nKey )
    IF PCount() > 1 .AND. ( bAction == NIL .OR. ValType( bAction ) == "B" )
       s_hKeys[ nKey ] := bAction
+      IF nKey == K_ALT_C
+         __CancelKey( bAction != NIL )
+      ENDIF
    ENDIF
 RETURN bWas
 

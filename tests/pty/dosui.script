@@ -1,0 +1,37 @@
+# The DOSUI sample (samples/dosui) used as in a terminal: the menu with the arrows and Enter, a customer typed into the
+# form and saved with F2 (its notice, over the form), a second one with the number keys and Enter, the list, the
+# terminal made smaller than 80x24 (the notice) and larger (the list drawn for the new size), Escape back to the menu,
+# and the end.
+size 25 80
+expect MAIN PANEL
+screen
+keys \e[B\e[B\e[A\e[A\r
+expect NEW CUSTOMER
+keys \rada lovelace\rlondon\r555-0101\r
+expect Active
+keys \eOQ
+expect The record was saved
+screen
+keys x
+expect MAIN PANEL
+keys 1
+expect NEW CUSTOMER
+keys \ralan turing\rmanchester\r\rn\r
+expect The record was saved
+keys x
+expect MAIN PANEL
+keys 2
+expect ACTIVE
+screen
+resize 20 70
+expect at least 80x24
+screen
+resize 30 100
+expect ACTIVE
+screen
+keys \e
+expect MAIN PANEL
+keys 4
+end
+screen
+modes

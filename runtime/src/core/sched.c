@@ -54,8 +54,10 @@
  * stopped. */
 #include "xbrt_int.h"
 
+#include "core/codepage.h"
 #include "core/sched.h"
 #include "core/sync.h"
+#include "term/screen.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -640,17 +642,18 @@ typedef struct starving {
 
 static void tell_starving(void *p) {
   const starving *s = p;
-  xb_output_lock();
-  fflush(stdout);
-  int seconds = (int)(STARVED_NS / XB_NS_PER_MS / 1000);
+  char text[512];
+  int seconds = (int)(STARVED_NS / XB_NS_PER_MS / 1000), n;
+  const char *why = ": a task that waits for a lock, a semaphore, a condition, a task or a channel holds its worker, "
+                    "which awaiting it (LockAsync, WaitAsync, ReceiveAsync, AWAIT of the task) does not\n";
   if (s->workers)
-    fprintf(stderr, "\nxbrt: %u tasks have waited %d seconds while all %u workers wait or run long, and more workers "
-                    "start only slowly",
-            s->tasks, seconds, s->workers);
+    n = snprintf(text, sizeof text, "\nxbrt: %u tasks have waited %d seconds while all %u workers wait or run long, "
+                 "and more workers start only slowly%s", s->tasks, seconds, s->workers, why);
   else
-    fprintf(stderr, "\nxbrt: %u tasks have waited %d seconds and no worker could start", s->tasks, seconds);
-  fprintf(stderr, ": a task that waits for a lock, a semaphore, a condition, a task or a channel holds its worker, "
-                  "which awaiting it (LockAsync, WaitAsync, ReceiveAsync, AWAIT of the task) does not\n");
+    n = snprintf(text, sizeof text, "\nxbrt: %u tasks have waited %d seconds and no worker could start%s", s->tasks,
+                 seconds, why);
+  xb_output_lock();
+  xb_term_stream_locked(xb_codepage_utf8(), 1, text, n < 0 ? 0 : (size_t)n < sizeof text ? (size_t)n : sizeof text - 1);
   fflush(stderr);
   xb_output_unlock();
 }

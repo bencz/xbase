@@ -1,0 +1,8 @@
+erase 08
+size 4 30
+expect ready
+keys \x08\x7f
+expect keys
+screen
+keys x
+end

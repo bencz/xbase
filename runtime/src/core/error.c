@@ -1,6 +1,8 @@
 #include "xbrt_int.h"
 
+#include "core/codepage.h"
 #include "core/text.h"
+#include "term/screen.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -51,26 +53,53 @@ typedef struct report {
   const char *text;
 } report;
 
-/* The report, on the standard error after the standard output's text, as a blocking operation (a full pipe holds
- * it): it reads the frames and their functions' names, no object. */
+static void put_text(xb_buffer *b, const char *text) { xb_buffer_put(b, text, strlen(text)); }
+
+static void put_number(xb_buffer *b, long long n) {
+  char digits[24];
+  int len = snprintf(digits, sizeof digits, "%lld", n);
+  xb_buffer_put(b, digits, len > 0 ? (size_t)len : 0);
+}
+
+/* A report's text, on the standard error (or the screen of a driver that has it: term/screen.h) after the standard
+ * output's text, under the output lock. */
+static void write_text(xb_buffer *text) {
+  xb_output_lock();
+  xb_term_stream_locked(xb_codepage_utf8(), 1, text->p, text->len); /* the runtime's text: names, paths in UTF-8 */
+  fflush(stderr);
+  xb_output_unlock();
+  xb_buffer_free(text);
+}
+
+/* The report, as a blocking operation (a full pipe holds it): it reads the frames and their functions' names, no
+ * object. */
 static void write_report(void *p) {
   const report *r = p;
-  xb_output_lock();
-  fflush(stdout);
-  fprintf(stderr, "\nUnrecoverable error %d: %s", r->code, r->text);
+  xb_buffer text = {0};
+  put_text(&text, "\nUnrecoverable error ");
+  put_number(&text, r->code);
+  put_text(&text, ": ");
+  put_text(&text, r->text);
   uint32_t shown = 0;
   xb_activation a;
   for (xb_activation_first(&a, r->ctx->frames); a.frame; xb_activation_next(&a)) {
     if (!xb_proc_shown(a.proc)) continue;
     if (shown++ == XB_CALLS_SHOWN) {
-      fprintf(stderr, "\n%s", XB_CALLS_NOT_SHOWN);
+      put_text(&text, "\n" XB_CALLS_NOT_SHOWN);
       break;
     }
-    fprintf(stderr, "\nCalled from %s(%u)", a.proc->name, (unsigned)a.line);
-    if (a.proc->file) fprintf(stderr, " in %s", a.proc->file);
+    put_text(&text, "\nCalled from ");
+    put_text(&text, a.proc->name);
+    put_text(&text, "(");
+    put_number(&text, a.line);
+    put_text(&text, ")");
+    if (a.proc->file) {
+      put_text(&text, " in ");
+      put_text(&text, a.proc->file);
+    }
   }
-  fputc('\n', stderr);
-  xb_output_unlock();
+  put_text(&text, "\n");
+  write_text(&text);
 }
 
 /* An error the program cannot recover from: reported (with the innermost XB_CALLS_SHOWN calls), and the program ends
@@ -78,6 +107,27 @@ static void write_report(void *p) {
 static void unrecoverable(xb_ctx *ctx, int code, const char *text) {
   report r = {ctx, code, text};
   xb_blocking_run(write_report, &r);
+  xb_exit_code_set(1);
+  xb_pending_set(ctx, XB_PENDING_QUIT);
+}
+
+/* The cancel's line, as Clipper's, after a blank one: the function running and its line. */
+static void write_cancel(void *p) {
+  const xb_ctx *ctx = p;
+  xb_activation a;
+  for (xb_activation_first(&a, ctx->frames); a.frame && !xb_proc_shown(a.proc); xb_activation_next(&a)) {
+  }
+  xb_buffer text = {0};
+  put_text(&text, "\nCancelled at: ");
+  put_text(&text, a.frame ? a.proc->name : "");
+  put_text(&text, " (");
+  put_number(&text, a.frame ? a.line : 0);
+  put_text(&text, ")\n");
+  write_text(&text);
+}
+
+void xb_error_cancel(xb_ctx *ctx) {
+  xb_blocking_run(write_cancel, ctx);
   xb_exit_code_set(1);
   xb_pending_set(ctx, XB_PENDING_QUIT);
 }

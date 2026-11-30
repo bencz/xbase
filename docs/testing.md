@@ -15,8 +15,8 @@ Tests run through CTest (`ctest --test-dir build --output-on-failure`); `tests/C
 | Package | `package.install`, `package.program` (`tests/package/`, a CMake project of its own: `-DXBASE_ROOT=<install>`, optional `-DXBC_TARGET=<triple>` and `CMAKE_CROSSCOMPILING_EMULATOR` for a host `xbc` with a runtime built for another target) | The build is installed into a folder of the build (`cmake --install`); a program of two modules built from that install alone (`README.md`, Packages) prints `expected.txt` (line ends as the system writes them), and `xbc`'s dependency file shows it read `std.ch` from the install's include folder without `-I`. Except with the MSVC tools, the same program with a third module that uses the installed `cli` library is built by the installed `xbc` from `project.xbprj`, linked by it with the installed runtime, and prints `project_expected.txt` (`package.project`). The release workflow runs the same on the Windows package, with the C compiler of the toolchain it carries. |
 | Project | `tests/projects/<name>.xbprj` with `<name>.out` or `<name>.err`, optional `<name>.args` | `xbc <name>.xbprj` (with the `xbc` options of `<name>.args`, one a line, `@TARGET@` standing for `--target=` the build's target when it names one, and `-L` to the test libraries `tests/projects/greet`, of two modules, which uses `cli`, and `tests/projects/other`, which declares a function `greet` declares too) builds a program whose output must equal `<name>.out` (`project.<name>`), or must fail and report the text in `<name>.err`. More: `project.depfile` (`depfile_test.cmake`: the dependency file of `uses_greet` names its project file, the libraries' module files and archives, the runtime's), `project.qualified_windows` (`contains_test.cmake`: a project's settings for another target's platform, `-E`), `project.library_order` (`library_order_test.cmake`: `uses_greet` linked with its libraries' objects first prints the same: the modules' levels, not the order of the constructors), `project.driver_output` (`driver_output_test.cmake`: what `xbc` writes by default, the program or with `-c` the object, and the errors of `-c` with objects or `--library`), `project.relative_linker` (`relative_linker_test.cmake`: a runtime module file whose linker is a path from its folder, run from another folder; not on Windows, the linker being a shell script), `project.library_stamp` (`library_stamp_test.cmake`: a program's object compiled with a library links with it, `xbc` given the object, and fails to link, naming the library's stamp, once the library is rebuilt from other sources). |
 | Library | `libs/<library>/tests/<name>.prg`, `<name>.out` | Compiled and linked by `xbc` with its library (`--lib`) at `-O0` and `-O2` (`lib0.<library>.<name>`, `lib2.<library>.<name>`); the output must equal `<name>.out`. |
-| Sample | `samples/<sample>/<sample>.xbprj`; `tests/samples/<case>.out`, optional `<case>.args`, `<case>.in`, `<case>.rc`, `<case>.err` | Every sample is built from its project file; each `<case>.out` runs the sample its name starts with (`wordfreq.help.out` runs `wordfreq`) in a folder of its own under the build's `tests/work/`, made anew with a copy of the sample's sources and texts (`.prg`, `.ch`, `.xbprj`, `.txt`; what the sample writes
-stays there), with the arguments, standard input, exit code and standard error as for execution tests (`sample.<case>`). An interactive sample runs with the Dump driver and its keys in `<case>.in`, a form feed there writing the screen when the program comes to it ([terminal.md](terminal.md#drivers)): `dosui`. |
+| Sample | `samples/<sample>/<sample>.xbprj`; `tests/samples/<case>.out`, optional `<case>.args`, `<case>.in`, `<case>.rc`, `<case>.err` | Every sample is built from its project file; each `<case>.out` runs the sample its name starts with (`wordfreq.help.out` runs `wordfreq`) in a folder of its own under the build's `tests/work/`, made anew with a copy of the sample's sources and texts (`.prg`, `.ch`, `.xbprj`, `.txt`; what the sample writes stays there), with the arguments, standard input, exit code and standard error as for execution tests (`sample.<case>`). An interactive sample runs with the Dump driver and its keys in `<case>.in`, a form feed there writing the screen when the program comes to it ([terminal.md](terminal.md#drivers)): `dosui`. |
+| Terminal | `tests/pty/<name>.script`, `<name>.out`, `<name>.prg` (else the sample `<name>`) | On POSIX systems: `xbpty` (`tests/pty/harness.c`) runs the program (or the sample, in a folder of its own as for sample tests) in a pseudo-terminal, following the script ([Terminal tests](#terminal-tests)); its output must equal `<name>.out` (`pty.<name>`). |
 | Platform | `tests/platform/<name>.c`, optional `<name>.prg` | A C program linked with `xbrt` (and with `<name>.prg`, compiled with `--no-entry`, whose functions it calls as `xbp_NAME`) exercises the runtime's own services (threads, locks, atomics, waiting on an address, collections while compiled loops run) under contention, or checks its arithmetic against its full forms (`math_near_one`) or `include/rtl.ch`'s declarations against the runtime (`declarations`, which reads it at `XB_TEST_RTL_CH`; the tests are compiled with the runtime's floating-point flags, `xb_exact_doubles`), and exits with 0 when every check passed (`check.h`). |
 
 The project, library and sample tests are programs `xbc` links ([projects.md](projects.md)): not with the MSVC tools.
@@ -34,6 +34,39 @@ Include files used by a test sit next to it (for example `tests/run/commands.ch`
 A table
 written by the reference that a test needs is kept inside the test (its bytes in hexadecimal, as in
 `tests/run/rdd_format.prg`), written out when the test runs.
+
+## Terminal tests
+
+The VT driver ([terminal.md](terminal.md#the-vt-driver)) is tested as a terminal uses it. `xbpty SCRIPT PROGRAM
+[ARGUMENTS...]` runs the program in a pseudo-terminal of its own session (the pty its controlling terminal, its
+standard input, output and error) and follows the script, one command a line (`#` starts a comment):
+
+| Command | What it does |
+|---|---|
+| `size ROWS COLS` | The terminal's size before the program starts (24 x 80 when not given). The program starts at the first line that is not `size`, `erase` or `background`. |
+| `erase HEX` | Before the program starts: the byte the terminal's modes say its Backspace sends (`VERASE`). |
+| `background` | Before the program starts: it starts outside the terminal's foreground. |
+| `keys TEXT` | Types the bytes at once, as a terminal sends them: `\e` Escape, `\r`, `\n`, `\t`, `\\`, `\xHH`. Bytes typed at once arrive together, which a program reads at once (Escape and a key so are Alt with it). |
+| `expect TEXT` | Waits, 10 seconds at most, until a row of the screen holds the text; prints `timeout waiting for` it when none does. |
+| `settle` | Waits until the program writes something (2 seconds at most: a slow machine's answer), then until it writes nothing for 200 ms (10 seconds at most). |
+| `resize ROWS COLS` | Gives the terminal a new size; the program gets SIGWINCH. What a terminal shows after a resize is its own (it reflows its lines), so the emulator's screen is filled with `~`, which the program is to draw over. |
+| `signal NAME` | Sends `TSTP`, `CONT` or `TERM` to the terminal's foreground process group, the program's. The program runs in a process group of its own, in a session whose leader (a process of the harness's) waits for it and ends as it ends, so SIGTSTP stops it as it stops a shell's job. |
+| `screen` | Waits until the program writes nothing for 200 ms, then prints the screen as the emulator shows it: `screen R x C, cursor r, c` (`hidden` when the cursor is), `shape` (DECSCUSR's, 0 the terminal's default); each row's text after its number (as the Dump driver's); after `colors`, the rows whose cells are not all `W/N`, as runs of Clipper's attribute and count (the ANSI colors as Clipper's, the terminal's default as `W` on `N`, a bright background 0x80, a blinking one 0x80 and `b` after the attribute); `modes:` the wrap at the right edge, the mouse's reports (1000, 1002, 1003, 1006), bracketed paste, the title (with xterm's title stack); and, after `unknown:`, any sequence the emulator does not know. |
+| `modes` | Prints the terminal's input modes: raw, the keys as typed with the signals' keys on, or as a shell has them. |
+| `echo TEXT` | Prints the text. |
+| `end` | Waits, 10 seconds at most, for the program to end, and prints `exit N` (`signal N`, or `killed` when it had to be). |
+
+The emulator knows what the VT driver may send and every terminal it serves has (cursor addressing and moves, erasing,
+lines deleted and inserted, `CSI G`, `SGR`, the private modes it sets, DECSCUSR, xterm's title and title stack; not
+`CSI S` and `CSI T`, which the Linux console lacks), a line feed's scroll at the bottom and the wrap at the right edge
+(for line mode), and the width of characters as the C library's `wcwidth()` gives it in a UTF-8 locale. The tests:
+`vt_keys` (colors, characters, the cursor, the title, every kind of key), `vt_lines` (line mode), `vt_early` (keys typed
+before the program reads one), `vt_erase` (Backspace as BS), `vt_resize`, `vt_scroll` (whole-screen scrolls, held
+updates), `vt_mouse` (also drags with the typeahead full or 0), `vt_streams` (`OutStd()`, `OutErr()` and an error's
+report on the screen), `vt_held` (the standard error's text while updates are held), `vt_signals`, `vt_run`,
+`vt_background` (a program started outside the foreground), and `dosui` (the sample, used with the arrows, F2, resizes).
+Job control in a shell (Ctrl+Z, then `kill %1`, which continues a stopped job in the background) is checked by hand
+under `bash` in a pseudo-terminal.
 
 ## Expected outputs
 

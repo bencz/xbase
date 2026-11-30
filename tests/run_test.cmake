@@ -1,7 +1,7 @@
 # COPY_FROM: the working folder emptied, then given a copy of that folder's sources and texts (a sample's: what a run
 # by hand left there, a table, is not copied), before the run.
 if(COPY_FROM)
-  if(NOT CMAKE_CURRENT_SOURCE_DIR MATCHES "/work/sample\\.[^/]+$")
+  if(NOT CMAKE_CURRENT_SOURCE_DIR MATCHES "/work/(sample|pty)\\.[^/]+$")
     message(FATAL_ERROR "a sample runs in its own folder under work/, not in ${CMAKE_CURRENT_SOURCE_DIR}")
   endif()
   file(GLOB stale LIST_DIRECTORIES true "*")

@@ -1,0 +1,7 @@
+screen 4 x 30, cursor 1, 10, shape 4
+ 0|ready
+ 1|keys 8 127
+ 2|
+ 3|
+modes: nowrap 1000 1002 1003 1006 paste title ""
+exit 0

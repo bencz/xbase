@@ -1,0 +1,8 @@
+cancel .T. .T. .T. .F. 
+off        302 
+with block        302 
+
+block 
+zwait z 
+cancel .T. 
+before 

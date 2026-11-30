@@ -445,6 +445,37 @@ foreach(out ${XB_SAMPLE_CASES})
     WORKING_DIRECTORY ${workdir})
 endforeach()
 
+# Terminal tests (docs/testing.md#terminal-tests), on POSIX systems (the VT driver's): xbpty runs a program in a
+# pseudo-terminal, following tests/pty/<name>.script, and its output is compared with <name>.out. The program is
+# tests/pty/<name>.prg, or the sample <name> (in a folder of its own that holds a copy of the sample's sources).
+if(UNIX)
+  add_executable(xbpty pty/harness.c)
+  xb_target_warnings(xbpty)
+  file(GLOB XB_PTY_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/pty/*.script)
+  foreach(script ${XB_PTY_TESTS})
+    get_filename_component(name ${script} NAME_WE)
+    set(copy "")
+    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/pty/${name}.prg)
+      set(obj ${CMAKE_CURRENT_BINARY_DIR}/pty_${name}.o)
+      xb_compile_prg(${CMAKE_CURRENT_SOURCE_DIR}/pty/${name}.prg ${obj})
+      add_executable(pty_${name} ${obj})
+      set_target_properties(pty_${name} PROPERTIES LINKER_LANGUAGE C)
+      target_link_libraries(pty_${name} PRIVATE xbrt)
+      set(exe $<TARGET_FILE:pty_${name}>)
+    else()
+      set(exe ${CMAKE_CURRENT_BINARY_DIR}/samples/${name}${CMAKE_EXECUTABLE_SUFFIX})
+      set(copy -DCOPY_FROM=${PROJECT_SOURCE_DIR}/samples/${name})
+    endif()
+    set(workdir ${CMAKE_CURRENT_BINARY_DIR}/work/pty.${name})
+    file(MAKE_DIRECTORY ${workdir})
+    add_test(NAME pty.${name}
+      COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:xbpty>;${script};${exe}"
+              -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/pty/${name}.out -DEXPECTED_RC=0 ${copy}
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
+      WORKING_DIRECTORY ${workdir})
+  endforeach()
+endif()
+
 endif()
 
 # A test that hangs or loops must fail quickly instead of exhausting the machine.

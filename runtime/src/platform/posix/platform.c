@@ -21,6 +21,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #if defined(__FreeBSD__) || defined(__DragonFly__)
 #include <pthread_np.h>
 #endif
@@ -31,8 +32,10 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/ioctl.h>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 #if defined(__APPLE__)
@@ -818,17 +821,224 @@ int xb_os_disk_free(int drive, int64_t *bytes, int32_t *err) {
   return 1;
 }
 
-/* poll() for the time (whole milliseconds, rounded up, at most INT_MAX), then one read(). */
+/* The terminal, while the VT driver has it: the modes found and the two it sets, the pipe the signals' handlers wake a
+ * wait for input through, what they tell (XB_TTY_*), the bytes that set the output's modes and put them back, and the
+ * signals' dispositions found. What a handler reads is set before the handlers are installed or by single stores. */
+static struct {
+  volatile sig_atomic_t open, mode, changed;
+  struct termios found, keysModes, rawModes;
+  int wake[2];
+  uint32_t events;
+  const char *volatile enter, *volatile stop, *volatile end;
+} tty = {.wake = {-1, -1}};
+
+/* The signals that end the program, after which the terminal is put back; then those that stop it, continue it and
+ * tell a new size. Each is handled only where the program found its default action (an ignored one stays ignored,
+ * another program's handler, a debugger's or a sanitizer's, stays), and found again at the end. */
+static const int kEndSignals[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGILL, SIGABRT, SIGFPE, SIGSEGV, SIGBUS};
+static const int kOtherSignals[] = {SIGTSTP, SIGCONT, SIGWINCH};
+#define END_SIGNALS (sizeof kEndSignals / sizeof kEndSignals[0])
+#define TTY_SIGNALS (END_SIGNALS + sizeof kOtherSignals / sizeof kOtherSignals[0])
+static struct sigaction ttyFound[TTY_SIGNALS];
+static int ttyHandled[TTY_SIGNALS];
+
+/* Writes a whole string to the standard output: async-signal-safe. */
+static void tty_write(const char *text) {
+  if (!text) return;
+  size_t n = 0;
+  while (text[n]) ++n;
+  while (n) {
+    ssize_t w = write(1, text, n);
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) return;
+    text += w;
+    n -= (size_t)w;
+  }
+}
+
+static const struct termios *tty_modes(int mode) {
+  return mode == XB_TTY_RAW ? &tty.rawModes : mode == XB_TTY_KEYS ? &tty.keysModes : &tty.found;
+}
+
+/* The input's modes as found, after `text` (async-signal-safe; SIGTTOU is held off in the handlers, so a program in
+ * the background puts them back too). A sequence the program's output was in the middle of is cancelled first (CAN). */
+static void tty_put_back(const char *text) {
+  if (text) tty_write("\x18");
+  tty_write(text);
+  if (tty.changed) tcsetattr(0, TCSADRAIN, &tty.found);
+}
+
+/* The terminal taken again after a stop, when the program is in its foreground (continued in the background it waits
+ * for its turn there: the shell's `fg` continues it again); whether it was. */
+static int tty_take_again(void) {
+  if (tcgetpgrp(0) != getpgrp()) return 0;
+  if (tty.changed) tcsetattr(0, TCSADRAIN, tty_modes(tty.mode));
+  tty_write(tty.enter);
+  return 1;
+}
+
+static void tty_tell(uint32_t event) {
+  xb_atomic_or32(&tty.events, event, XB_RELEASE);
+  char b = 1;
+  ssize_t w = write(tty.wake[1], &b, 1);
+  (void)w; /* a full pipe already wakes the wait */
+}
+
+static void on_end_signal(int sig) {
+  if (tty.open) {
+    tty.open = 0;
+    tty_put_back(tty.end);
+  }
+  raise(sig); /* the handler was reset (SA_RESETHAND): the signal's own action ends the program */
+}
+
+static void on_stop(int sig) {
+  int saved = errno;
+  tty_put_back(tty.stop);
+  struct sigaction dfl, mine;
+  memset(&dfl, 0, sizeof dfl);
+  dfl.sa_handler = SIG_DFL;
+  sigemptyset(&dfl.sa_mask);
+  sigaction(sig, &dfl, &mine);
+  sigset_t s;
+  sigemptyset(&s);
+  sigaddset(&s, sig);
+  sigprocmask(SIG_UNBLOCK, &s, NULL);
+  raise(sig); /* stopped here until SIGCONT */
+  sigprocmask(SIG_BLOCK, &s, NULL);
+  sigaction(sig, &mine, NULL);
+  if (tty_take_again()) tty_tell(XB_TTY_CONTINUED);
+  errno = saved;
+}
+
+static void on_continue(int sig) {
+  (void)sig;
+  int saved = errno;
+  if (tty_take_again()) tty_tell(XB_TTY_CONTINUED);
+  errno = saved;
+}
+
+static void on_resize(int sig) {
+  (void)sig;
+  int saved = errno;
+  tty_tell(XB_TTY_RESIZED);
+  errno = saved;
+}
+
+static void tty_at_exit(void) {
+  if (!tty.open) return;
+  tty.open = 0;
+  tty_put_back(tty.end);
+}
+
+static int tty_signal(size_t k) { return k < END_SIGNALS ? kEndSignals[k] : kOtherSignals[k - END_SIGNALS]; }
+
+/* A signal's handler, where its default action was found: `ends` one that ends the program (reset to the signal's
+ * own action as it runs), else one after which the calls it interrupted go on. */
+static void tty_handle(size_t k, void (*handler)(int), int ends) {
+  struct sigaction a;
+  memset(&a, 0, sizeof a);
+  a.sa_handler = handler;
+  a.sa_flags = ends ? (int)SA_RESETHAND : SA_RESTART;
+  sigemptyset(&a.sa_mask);
+  sigaddset(&a.sa_mask, SIGTTOU); /* the modes are set even from the background */
+  ttyHandled[k] = sigaction(tty_signal(k), NULL, &ttyFound[k]) == 0 && !(ttyFound[k].sa_flags & SA_SIGINFO) &&
+                  ttyFound[k].sa_handler == SIG_DFL && sigaction(tty_signal(k), &a, NULL) == 0;
+}
+
+/* Sets the input's modes from a thread of the program, which a SIGTTOU would stop were the program not in the
+ * terminal's foreground (blocked meanwhile: the system then sets them without one). */
+static void tty_set(const struct termios *modes) {
+  sigset_t ttou, was;
+  sigemptyset(&ttou);
+  sigaddset(&ttou, SIGTTOU);
+  pthread_sigmask(SIG_BLOCK, &ttou, &was);
+  tcsetattr(0, TCSADRAIN, modes);
+  pthread_sigmask(SIG_SETMASK, &was, NULL);
+}
+
+int xb_platform_tty_open(void) {
+  if (tty.open || !isatty(0) || !isatty(1) || tcgetpgrp(0) != getpgrp() || tcgetattr(0, &tty.found) != 0) return 0;
+  if (tty.wake[0] < 0) {
+    if (pipe(tty.wake) != 0) return 0;
+    for (int k = 0; k < 2; ++k) {
+      fcntl(tty.wake[k], F_SETFL, fcntl(tty.wake[k], F_GETFL) | O_NONBLOCK);
+      fcntl(tty.wake[k], F_SETFD, FD_CLOEXEC);
+    }
+    atexit(tty_at_exit);
+  }
+  tty.keysModes = tty.found;
+  tty.keysModes.c_iflag &= ~(tcflag_t)(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON);
+  tty.keysModes.c_lflag &= ~(tcflag_t)(ECHO | ECHONL | ICANON | IEXTEN);
+  tty.keysModes.c_cflag = (tty.keysModes.c_cflag & ~(tcflag_t)(CSIZE | PARENB)) | CS8;
+  tty.keysModes.c_cc[VMIN] = 1;
+  tty.keysModes.c_cc[VTIME] = 0;
+  tty.rawModes = tty.keysModes;
+  tty.rawModes.c_lflag &= ~(tcflag_t)ISIG;
+  tty.mode = XB_TTY_FOUND;
+  tty.changed = 0;
+  tty.enter = tty.stop = tty.end = NULL;
+  tty.open = 1;
+  for (size_t k = 0; k < TTY_SIGNALS; ++k)
+    tty_handle(k, k < END_SIGNALS ? on_end_signal : tty_signal(k) == SIGTSTP ? on_stop
+                                                    : tty_signal(k) == SIGCONT ? on_continue
+                                                                               : on_resize,
+               k < END_SIGNALS);
+  return 1;
+}
+
+void xb_platform_tty_close(void) {
+  if (!tty.open) return;
+  for (size_t k = 0; k < TTY_SIGNALS; ++k)
+    if (ttyHandled[k]) sigaction(tty_signal(k), &ttyFound[k], NULL);
+  tty.open = 0;
+  if (tty.changed) tty_set(&tty.found);
+}
+
+void xb_platform_tty_mode(int mode, const char *enter, const char *stop, const char *end) {
+  if (!tty.open) return;
+  tty.enter = enter;
+  tty.stop = stop;
+  tty.end = end;
+  if (mode != XB_TTY_FOUND) tty.changed = 1;
+  tty.mode = mode;
+  if (tty.changed) tty_set(tty_modes(mode));
+}
+
+int xb_platform_tty_size(int32_t *rows, int32_t *cols) {
+  struct winsize w;
+  if (ioctl(1, TIOCGWINSZ, &w) != 0 || !w.ws_row || !w.ws_col) return 0;
+  *rows = w.ws_row;
+  *cols = w.ws_col;
+  return 1;
+}
+
+int xb_platform_tty_erase(void) {
+  cc_t erase = tty.found.c_cc[VERASE];
+  return erase && erase != _POSIX_VDISABLE ? erase : 0x7F;
+}
+
+int xb_platform_tty_stderr(void) { return isatty(2); }
+
+unsigned xb_platform_tty_events(void) { return xb_atomic_xchg32(&tty.events, 0, XB_ACQUIRE); }
+
+/* poll() for the time (whole milliseconds, rounded up, at most INT_MAX), then one read(). While the VT driver has the
+ * terminal, a signal's handler wakes the wait through its pipe (0 then). */
 int64_t xb_os_input_read(void *buf, size_t n, int64_t ns) {
-  struct pollfd in = {0, POLLIN, 0};
+  struct pollfd in[2] = {{0, POLLIN, 0}, {tty.wake[0], POLLIN, 0}};
   int64_t ms = ns <= 0 ? 0 : (ns + XB_NS_PER_MS - 1) / XB_NS_PER_MS;
   if (ms > INT_MAX) ms = INT_MAX;
   int ready;
   do {
-    ready = poll(&in, 1, (int)ms);
+    ready = poll(in, tty.wake[0] >= 0 ? 2 : 1, (int)ms);
   } while (ready < 0 && errno == EINTR);
   if (ready < 0) return -1;
-  if (ready == 0) return 0;
+  if (tty.wake[0] >= 0 && (in[1].revents & POLLIN)) {
+    char drain[16];
+    while (read(tty.wake[0], drain, sizeof drain) > 0) {
+    }
+  }
+  if (ready == 0 || !(in[0].revents & (POLLIN | POLLHUP | POLLERR))) return 0;
   ssize_t got;
   do {
     got = read(0, buf, n);

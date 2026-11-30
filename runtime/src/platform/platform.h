@@ -270,6 +270,32 @@ void xb_platform_sleep_ms(uint32_t ms);
  * them; their count, 0 when none came in that time, -1 when the input has ended (or fails). A blocking operation. */
 int64_t xb_platform_input_read(void *buf, size_t n, int64_t ns);
 
+/* The terminal the program runs in, for the VT driver (term/vt.c). xb_platform_tty_open: whether the standard input
+ * and output are both a terminal this platform's VT driver can use, with the program in its foreground (one started
+ * in the background leaves it alone); when so it is taken until xb_platform_tty_close: a signal that ends the program
+ * (or exit()) puts the terminal back as it was found first, SIGTSTP puts it back while the program is stopped and
+ * takes it again when it continues, SIGWINCH tells of a new size (each handled only where the program found the
+ * signal's default action); each wakes a wait for the input (xb_platform_input_read returns 0 then) and is told by
+ * xb_platform_tty_events. */
+int xb_platform_tty_open(void);
+void xb_platform_tty_close(void);
+/* The input's modes: as found; the keys as typed (no echo, no line editing, a carriage return kept), but those that
+ * make signals (Ctrl+C) making them; raw (no signal from a key either). */
+enum { XB_TTY_FOUND, XB_TTY_KEYS, XB_TTY_RAW };
+/* The input's mode, and the bytes (static strings, NULL: none) written when the program continues after a stop
+ * (`enter`: the output's modes), when it stops (`stop`: them put back) and when a signal or exit() ends it (`end`). */
+void xb_platform_tty_mode(int mode, const char *enter, const char *stop, const char *end);
+/* The terminal's size in rows and columns: 0 when it does not tell. */
+int xb_platform_tty_size(int32_t *rows, int32_t *cols);
+/* The byte the terminal's Backspace sends, as its modes found say (DEL, 127, when they say none). */
+int xb_platform_tty_erase(void);
+/* Whether the standard error is a terminal too. */
+int xb_platform_tty_stderr(void);
+#define XB_TTY_RESIZED 1u   /* the size changed */
+#define XB_TTY_CONTINUED 2u /* the program continued after it was stopped: the screen is to be shown again */
+/* What happened since the last call (XB_TTY_*). */
+unsigned xb_platform_tty_events(void);
+
 /* The system's own wait on an address (Linux's futex, Windows' WaitOnAddress), where it has one: XB_PLATFORM_ADDR_WAIT
  * is 1 there, and the parking lot (core/sync.c) sleeps on it; elsewhere on condition variables. xb_platform_addr_wait
  * sleeps while the 32-bit value at `addr` is `expected`, until xb_platform_addr_wake of the address wakes the thread

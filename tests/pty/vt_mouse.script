@@ -1,0 +1,36 @@
+size 16 40
+expect ready
+keys \e[<0;11;4M\e[<0;11;4m
+expect 1003 at
+keys \e[<2;1;1M\e[<2;1;1m
+expect 1005 at
+keys \e[<0;6;6M
+expect dragging
+keys \e[<32;8;7M
+expect drag 6,7
+keys \e[<32;10;9M
+expect drag 8,9
+keys \e[<0;10;9m
+expect dropped 8,9
+expect 1003 at 8,9
+keys \e[<0;2;12M\e[<0;2;12m\e[<0;2;12M\e[<0;2;12m
+expect 1006 at
+keys \e[<0;6;6M
+expect drag 5,5
+keys aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+settle
+keys \e[<0;7;6m
+expect dropped 5,6
+expect keys 50
+keys T
+expect typeahead 0
+keys \e[<0;6;6M
+expect drag 5,5
+keys \e[<32;9;7M\e[<32;9;8M
+expect drag 7,8
+keys \e[<0;9;8m
+expect dropped 7,8
+keys q
+keys \e[<0;3;3M\e[<0;3;3mz
+end
+screen

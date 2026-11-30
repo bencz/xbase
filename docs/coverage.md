@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 261 of 551 done. Commands (`std.ch` families): 114 of 157 done.
+Functions: 275 of 551 done. Commands (`std.ch` families): 114 of 157 done.
 
 ## Statements (grammar)
 
@@ -107,11 +107,11 @@ constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDA
 **FErase**, **FError**, **File**, **FOpen**, **FRead**, **FReadStr**, **FRename**, **FSeek**, *FSetDevMod*, **FWrite**,
 **GetEnv**, *IsDisk*, **MemoRead**, **MemoWrit** ([runtime.md](runtime.md#files))
 
-### Screen, keyboard, mouse and UI (43 of 124 done)
+### Screen, keyboard, mouse and UI (56 of 124 done)
 
 Built on one terminal interface (screen model of character and color cells, cursor; the keyboard's queue) with drivers
-([terminal.md](terminal.md)): plain standard output (pipes, tests, servers) and a dump of the screen for tests, done;
-xbase's own terminal driver (Linux, macOS, BSD) and the Windows console, planned. The driver is chosen when the program
+([terminal.md](terminal.md)): plain standard output (pipes, tests, servers), a dump of the screen for tests and xbase's
+own terminal driver (Linux, macOS, BSD), done; the Windows console, planned. The driver is chosen when the program
 starts or by a runtime switch on the command line, never by an environment variable.
 
 *Accelerator*, *AChoice*, *Alert*, *ApplyDefau*, *Browse*, *ButtnDefCo*, *CheckBox*, *CheckDefCo*, **Col**,
@@ -119,16 +119,16 @@ starts or by a runtime switch on the command line, never by an environment varia
 **DispCount**, **DispEnd**, **DispOut**, **DispOutAt**, *EraseGetMsg*, **GetActive**, **GetApplyKey**, *GetClrBack*,
 *GetClrFore*, *GetClrPair*, **GetDoSetKey**, **GetNew**, *GetPairLen*, *GetPairPos*, **GetPostValidate**,
 **GetPreValidate**, **GetReader**, *GUIApplyKey*, *GUIPostValidate*, *GUIPreValidate*, *GUIReader*, *HitTest*,
-**Inkey**, *IsQuick*, *IsShortcut*, **LastKey**, *ListBDefCo*, *ListBox*, **MaxCol**, **MaxRow**, *MCol*, *MDblClk*,
-*MemoEdit*, *MenuDefCol*, *MenuItem*, *MenuModal*, *MHide*, *MLeftDown*, *MPresent*, *MRestState*, *MRightDown*, *MRow*,
-*MSaveState*, *MSetBounds*, *MSetCursor*, *MSetPos*, *MShow*, **NextKey**, **OutErr**, **OutStd**, *PCol*, *Popup*,
-*PRow*, *PushButton*, **QOut**, **QQOut**, *RadGrDefCo*, *RadioButton*, *RadioGroup*, *RadItDefCo*, **RangeCheck**,
-**ReadExit**, **ReadFormat**, **ReadInsert**, **ReadKill**, **ReadModal**, *ReadStats*, **ReadUpdated**, **ReadVar**,
-**Row**, **Scroll**, *ScrollBar*, **SetBlink**, *SetClrPair*, **SetColor**, **SetCursor**, **SetKey**, **SetPos**,
-*SetPosBS*, *SetPRC*, *ShowGetMsg*, *ShowMsg*, *TApplyKey*, *TBAddCol*, *TBApplyKey*, *TBBBlock*, *TBClose*,
-*TBColumnNew*, *TBCreate*, *TBDelCol*, *TBDisplay*, *TBEditCell*, *TBFBlock*, *TBGoBot*, *TBGoTop*, *TBInsCol*,
-*TBModal*, *TBMouse*, *TBReader*, *TBrowseNew*, *TBSBlock*, *TBSkip*, **Updated**, *_CHECKBOX_*, *_LISTBOX_*,
-*_PUSHBUTT_*, *_RADIOGRP_*
+**Inkey**, *IsQuick*, *IsShortcut*, **LastKey**, *ListBDefCo*, *ListBox*, **MaxCol**, **MaxRow**, **MCol**, **MDblClk**,
+*MemoEdit*, *MenuDefCol*, *MenuItem*, *MenuModal*, **MHide**, **MLeftDown**, **MPresent**, **MRestState**,
+**MRightDown**, **MRow**, **MSaveState**, **MSetBounds**, **MSetCursor**, **MSetPos**, **MShow**, **NextKey**,
+**OutErr**, **OutStd**, *PCol*, *Popup*, *PRow*, *PushButton*, **QOut**, **QQOut**, *RadGrDefCo*, *RadioButton*,
+*RadioGroup*, *RadItDefCo*, **RangeCheck**, **ReadExit**, **ReadFormat**, **ReadInsert**, **ReadKill**, **ReadModal**,
+*ReadStats*, **ReadUpdated**, **ReadVar**, **Row**, **Scroll**, *ScrollBar*, **SetBlink**, *SetClrPair*, **SetColor**,
+**SetCursor**, **SetKey**, **SetPos**, *SetPosBS*, *SetPRC*, *ShowGetMsg*, *ShowMsg*, *TApplyKey*, *TBAddCol*,
+*TBApplyKey*, *TBBBlock*, *TBClose*, *TBColumnNew*, *TBCreate*, *TBDelCol*, *TBDisplay*, *TBEditCell*, *TBFBlock*,
+*TBGoBot*, *TBGoTop*, *TBInsCol*, *TBModal*, *TBMouse*, *TBReader*, *TBrowseNew*, *TBSBlock*, *TBSkip*, **Updated**,
+*_CHECKBOX_*, *_LISTBOX_*, *_PUSHBUTT_*, *_RADIOGRP_*
 
 ### Errors (3 of 4 done)
 
@@ -146,7 +146,7 @@ starts or by a runtime switch on the command line, never by an environment varia
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
 **Stuff**, **Upper**, *Word*
 
-### Language, settings and runtime (32 of 94 done)
+### Language, settings and runtime (33 of 94 done)
 
 *AltD*, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
 *cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers*, *CLIPPER520*, *CLIPPER530*, **Days**,
@@ -155,9 +155,10 @@ starts or by a runtime switch on the command line, never by an environment varia
 **FieldType**, *FieldWBlock*, *FKLabel*, *FKMax*, **Get**, **GetE**, *IOUSR_Register*, *IOUSR_SetError*, *IsAffirm*,
 **IsColor**, *IsDefColor*, *IsNegative*, *MakeDir*, *Memory*, **MemVarBlock**, *MMiddleDown*, *NationMsg*, *NetName*,
 *NoSnow*, *OS*, **Pad**, **PCount**, **ProcFile**, **ProcLine**, **ProcName**, **PValue**, *rddInfo*, *ReadKey*,
-**RestScreen**, **SaveScreen**, **Secs**, **Set**, *SetCancel*, **SetMode**, *SetTypeahead*, *SIXCDX*, *sx_ClearOrder*,
-*sx_FindRec*, *SYMBOL*, *SYSINIT*, *TBColumn*, *TBrowse*, *TBrowseDB*, *Tone*, *TopBar*, **Trim**, **TString**,
-**Type**, **ValType**, *Version*, *_eInstVar*, *_GetNumCol*, *_IsGraphic*, *_NatMsgVer*, *_NatSortVer*, *_SetVideoMode*
+**RestScreen**, **SaveScreen**, **Secs**, **Set**, **SetCancel**, **SetMode**, *SetTypeahead*, *SIXCDX*,
+*sx_ClearOrder*, *sx_FindRec*, *SYMBOL*, *SYSINIT*, *TBColumn*, *TBrowse*, *TBrowseDB*, *Tone*, *TopBar*, **Trim**,
+**TString**, **Type**, **ValType**, *Version*, *_eInstVar*, *_GetNumCol*, *_IsGraphic*, *_NatMsgVer*, *_NatSortVer*,
+*_SetVideoMode*
 
 ## xbase functions
 

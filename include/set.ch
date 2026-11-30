@@ -19,6 +19,7 @@
 #define _SET_SOFTSEEK   9
 #define _SET_UNIQUE     10
 #define _SET_DELETED    11
+#define _SET_CANCEL     12
 #define _SET_TYPEAHEAD  14
 #define _SET_CONSOLE    17
 #define _SET_ALTERNATE  18

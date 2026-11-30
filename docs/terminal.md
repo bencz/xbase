@@ -1,10 +1,11 @@
 # Terminal
 
 The screen, the keyboard and the mouse: everything a full-screen program uses (`@ SAY`, `CLS`, `Inkey`, `SaveScreen`,
-`SetColor`, `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`). The screen model, the keyboard's queue, the
-console's destinations, the Stream and Dump drivers and the screen's, the keyboard's and the console's functions exist
-(`runtime/src/term/`, `runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c`, `keyboard.prg` and `console.c`); the rest
-is the plan the work follows, each part marked planned until it is done.
+`SetColor`, `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`). The screen model, the keyboard's queue and the
+decoding of a terminal's keys, the mouse, the console's destinations, the Stream, Dump and VT drivers, `GET` and `READ`,
+and the screen's, the keyboard's, the mouse's and the console's functions exist (`runtime/src/term/`,
+`runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c`, `keyboard.prg`, `mouse.c`, `console.c`, `get.prg` and
+`getsys.prg`); the rest is the plan the work follows, each part marked planned until it is done.
 
 Goals: Clipper's behavior on every platform; programs that adapt to the size of the terminal or window while they run
 (`MaxRow()` and `MaxCol()` follow it, and a resize reaches the program as an event); exact text and colors in any
@@ -16,8 +17,8 @@ terminal in use today; output that tests can check; no library a program must ca
    width: 1, or 2 for wide characters, whose second cell continues the first; a combining mark that follows it) and a
    color attribute (foreground and background, 16 colors each, as Clipper's); the cursor; the current colors
    (`SetColor`: standard, enhanced, border, background, unselected; `ColorSelect`); the cursor's shape (`SetCursor`);
-   the depth of held updates (`DispBegin`, `DispEnd`, `DispCount`: a terminal driver, planned, shows the screen once it
-   is 0 again). Every screen function of the language works on the model only, never on a driver: `DevPos`, `DevOut`,
+   the depth of held updates (`DispBegin`, `DispEnd`, `DispCount`: the VT driver shows the screen once it is 0
+   again). Every screen function of the language works on the model only, never on a driver: `DevPos`, `DevOut`,
    `DevOutPict`, `DispOut`, `DispOutAt`, `Scroll`, `DispBox`, `SaveScreen`, `RestScreen`, `SetPos`, `Row`, `Col`,
    `MaxRow`, `MaxCol`, `SetMode`, and `?`/`QOut` on the screen (at the cursor, scrolling the screen at its bottom). So
    every driver shows the same thing. The model is one for the program, under a lock of its own held only for an
@@ -26,15 +27,16 @@ terminal in use today; output that tests can check; no library a program must ca
    a ring in storage: a scroll of the whole screen, as the console's past the bottom row, blanks one row and turns the
    ring (200,000 lines of `?` on the Stream driver take about 1.5 times as long as when the console was the standard
    output alone).
-2. **Events** (portable C, `term/keys.c`): one queue of keys (Clipper's `Inkey` codes), the device's other events
-   (mouse events with Clipper 5.3's codes and event masks, resizes), the `KEYBOARD` command's keys first
-   ([Keys and events](#keys-and-events)); `Inkey`, `NextKey` and `LastKey` read it, the wait states run the `SET KEY`
-   blocks. The mouse's functions (`MRow`, `MCol`, `MPresent` and the others) are planned with the VT driver, the
-   first that has a mouse.
-3. **Drivers** (`term/drivers.c`): the only code that touches the operating system's terminal or window. A driver opens
-   and closes the device, tells its size, shows the cells that changed and the cursor, and gives its input with a
-   timeout (bytes, which the queue decodes, and events).
-   The interface is small, so drivers are easy to add.
+2. **Events** (portable C, `term/keys.c`, `term/decode.c`, `term/mouse.c`): one queue of keys (Clipper's `Inkey`
+   codes), the device's other events (mouse events with Clipper 5.3's codes and event masks, resizes), the `KEYBOARD`
+   command's keys first ([Keys and events](#keys-and-events)); `Inkey`, `NextKey` and `LastKey` read it, the wait
+   states run the `SET KEY` blocks; the mouse's state and functions ([The mouse](#the-mouse)).
+3. **Drivers** (`term/drivers.c`, `term/vt.c`): the only code that touches the operating system's terminal or window,
+   through the platform layer (`platform.h`: `xb_platform_tty_*`, `xb_platform_input_read`). A driver (`xb_term_driver`
+   in `term/screen.h`) opens the device when the program starts, takes the console's text, shows the model's changes
+   and the cursor, gives its input with a timeout (bytes, which the queue decodes), asks the device for a size, gives
+   the device back while `RUN` runs, shows a title, and ends; each function may be absent. A device's new size comes
+   through `xb_term_resized`. The interface is small, so drivers are easy to add.
 4. **The library in xBase** (`runtime/src/rtl/*.prg`): the `GET` class and `READ` (done:
    [GET and READ](#get-and-read)); planned: `Alert`, `AChoice`, `MemoEdit`, `TBrowse` and `TBColumn`, `dbEdit`, menus:
    written over layers 1 and 2.
@@ -44,18 +46,19 @@ terminal in use today; output that tests can check; no library a program must ca
 | Driver | Where | What |
 |---|---|---|
 | Stream | everywhere | No screen: the console's output (`?`, `QOut`) goes to standard output as the program wrote it, a stream (pipes, files, servers, tests of plain output). Screen functions keep the model and show nothing. The keys come from the standard input. |
-| VT | Linux, macOS, BSD | Planned. xbase's own: the terminal in raw mode (`termios`) and the ECMA-48/xterm sequences: cursor addressing, 16 colors (`SGR`), the alternate screen, cursor shape and visibility, mouse (`SGR` mode 1006), bracketed paste; keys decoded from xterm's sequences with modifiers (Ctrl, Alt, Shift with arrows, Home, End, PgUp, PgDn, Ins, Del, F1 to F12). |
+| VT | Linux, macOS, BSD | xbase's own ([The VT driver](#the-vt-driver)): the terminal's keys in raw mode (`termios`) and the ECMA-48/xterm sequences: cursor addressing, 16 colors (`SGR`), cursor shape and visibility, the mouse (`SGR` reports, mode 1006), bracketed paste; keys decoded from xterm's sequences with modifiers (Ctrl, Alt, Shift with arrows, Home, End, PgUp, PgDn, Ins, Del, F1 to F12); the size from the terminal, a new one as `K_RESIZE`. |
 | Console | Windows | Planned. The console API: input records (`ReadConsoleInputW`: keys with their modifiers, mouse, buffer resize events) and cell output. |
-| Dump | everywhere | For tests: the screen in memory, written as text when the program ends (and by `__ScreenDump()`): `screen <rows> x <cols>, cursor <row>, <col>`, each row's characters after its number and a bar (UTF-8, trailing blanks left out, a control character as its Unicode picture, `␉` for `Chr(9)`), then, after `colors`, each row whose attributes are not all `W/N` (07) as runs of attribute and count (`1F*3 07*77`). The keys come from the standard input (a test's `.in` file) and `KEYBOARD`; a form feed (Ctrl+L) in the input is no key but a snapshot: the screen written so when the program comes to it, as it asks for the next key. |
+| Dump | everywhere | For tests: the screen in memory, written as text when the program ends (and by `__ScreenDump()`): `screen <rows> x <cols>, cursor <row>, <col>`, each row's characters after its number and a bar (UTF-8, trailing blanks left out, a control character as its Unicode picture, `␉` for `Chr(9)`), then, after `colors`, each row whose attributes are not all `W/N` (07) as runs of attribute and count (`1F*3 07*77`). The keys come from the standard input (a test's `.in` file) and `KEYBOARD`, the mouse's reports too (`MPresent()` is `.T.`); a form feed (Ctrl+L) in the input is no key but a snapshot: the screen written so when the program comes to it, as it asks for the next key. |
 | Window | later, a library | A window of its own (Windows; X11 and Wayland), drawing the cells with a font; resizable, which reaches the program as a resize like a terminal's. |
 
 The Stream, VT, Console and Dump drivers are (or will be) part of the runtime (they need nothing outside the C library);
 the Window driver is a library in `libs/` ([architecture.md](architecture.md#libraries-written-in-xbase)), which
-registers itself with the terminal layer when a program links it. The driver is chosen when the program starts: the VT
-or Console driver when standard input and output are a terminal, the Stream driver otherwise (until those exist, the
-Stream driver always); a Clipper-style runtime switch on the command line, which the program does not see, chooses
-another (`//TERM:STREAM`, `//TERM:DUMP`; planned `//TERM:VT`, `//TERM:CONSOLE`; a name of no driver changes nothing).
-Never an environment variable.
+registers itself with the terminal layer when a program links it. The driver is chosen when the program starts
+(`xb_term_open`): the VT driver when standard input and output are both a terminal on a system that has it, the
+Stream driver otherwise (on Windows always, until the Console driver exists); a Clipper-style runtime switch on the
+command line, which the program does not see, chooses another (`//TERM:STREAM`, `//TERM:DUMP`, `//TERM:VT`, which
+falls back to the Stream driver where there is no terminal; planned `//TERM:CONSOLE`; a name of no driver changes
+nothing). Never an environment variable.
 
 ## Output on the screen
 
@@ -104,8 +107,68 @@ program a dependency:
 The risk of our own driver is a terminal that does not follow the xterm conventions. The ones in use today do: the
 Linux console, xterm, VTE terminals (GNOME Terminal and others), Konsole, kitty, Alacritty, WezTerm, foot, iTerm2,
 macOS Terminal, tmux, GNU screen, and Windows Terminal (through ConPTY, for programs run under WSL or SSH). Where one
-differs (the Linux console has fewer keys and no mouse), a small table chosen by `TERM` covers it; a reader of the
-compiled terminfo entry can be added later if a terminal ever needs it.
+differs, the decoder knows its forms too (the Linux console's F1 to F5, rxvt's Home and End); no setting of the
+environment is read.
+
+## The VT driver
+
+`term/vt.c`, over the platform's terminal (`xb_platform_tty_*` in `platform.h`: `termios`, `TIOCGWINSZ` and the
+signals in `platform/posix/platform.c`; Windows has none, its console gets a driver of its own). The terminal is taken
+to read UTF-8 and to follow xterm's sequences; the driver sends only what the Linux console has too. A program started
+outside the terminal's foreground (`program &`) leaves the terminal alone: it gets the Stream driver.
+
+- **Line mode.** The program starts in line mode: the console's text goes to the terminal as the program writes it, as
+  the Stream driver's does, at once and in UTF-8 (a single-byte codepage's characters converted), and the terminal keeps
+  its own modes; a `Chr(8)` blanks the cells the model's console blanks (one column or both of a wide character, at a
+  line's start the last of the line before, and the last column where the terminal's cursor waits after writing it), and
+  `OutStd()` and `OutErr()` go to the terminal as the console's text does. A program that only writes through the
+  console (`?`, `ACCEPT`, `WAIT`, `LIST`) stays so, as a command-line tool does: its lines follow the shell's and stay
+  after it ends.
+- **The whole terminal.** The first time the program writes on the screen otherwise (`@ SAY`, `CLS`, `SetPos`,
+  `Scroll`, a box, `RestScreen`), the driver takes the whole terminal: a new line for each row moves the shell's lines
+  up into the terminal's scrollback, its modes are set (no wrap at the right edge; the mouse's reports of buttons,
+  drags and moves in SGR's form; bracketed paste), and from then on it shows the model. After each change of the model
+  (none while `DispBegin()` holds the updates) it compares the model with what the terminal shows and sends only what
+  changed: the model marks the rows each operation changes, and in each of them the driver sends the cells from the
+  first that changed to the last, a run of cells of one attribute after its `SGR`; a scroll of the whole screen (the
+  console's past the bottom row, `Scroll()` of the whole screen) as the terminal's own (lines deleted or inserted at
+  the top), after which only the rows that came in are drawn. It draws under the output lock, so the outputs of
+  threads never mix.
+- **The standard output and error.** While the driver has the whole terminal, what `OutStd()` and `OutErr()` write
+  (and an error's report, `Cancelled at:`, the runtime's own messages, in UTF-8) goes on the screen at the cursor as
+  the console's text does (when the standard error is the terminal too), so the terminal and the model stay one, as on
+  DOS, where both wrote on the one screen; it shows at once, with what `DispBegin()` held, and so does the last screen
+  when the program ends.
+- **No alternate screen.** As a DOS screen did, the terminal keeps the program's last screen when it ends, the cursor
+  where the program left it (on a line of its own when it was not at a line's start), and an error's report, written
+  on it, stays visible with it. An alternate screen would take both away when the program ends.
+- **Characters.** A cell's character as UTF-8, the mark after it; a wide character takes two columns (the cursor is
+  placed again after it, should the terminal count it otherwise); the control characters as DOS showed them (CP437's
+  pictures: `Chr(1)` ☺, `Chr(16)` ►, `Chr(30)` ▲, `Chr(127)` ⌂), `Chr(0)` a blank, the C1 controls (U+0080 to
+  U+009F, which a terminal would obey) as U+FFFD.
+- **Colors.** Clipper's 16 by 16 as the terminal's 16 ANSI colors (`SGR` 30 to 37 and 90 to 97, 40 to 47 and 100 to
+  107; blue and red trade places between the two orders), in the terminal's own palette; a background's `*` with
+  `SetBlink( .T. )` as `SGR` 5 (blinking) over the dark color, with `SetBlink( .F. )` as the bright background.
+- **The cursor.** At the model's cursor while `SetCursor()` is not 0 and it lies on the screen (one past the last
+  column: in the last), hidden otherwise; its shape by DECSCUSR: an underline for `SC_NORMAL`, a block for
+  `SC_INSERT`, `SC_SPECIAL1` and `SC_SPECIAL2`.
+- **Keys.** From the start the terminal gives the keys as typed (no echo, no line editing, no flow control, a carriage
+  return kept), so a key typed before the program reads one is the program's as it was typed, while Ctrl+C still ends
+  a program that reads no key; from the first key read the input is raw (no signal from Ctrl+C, Ctrl+Z or Ctrl+\
+  either), so Clipper's keys reach the program (Ctrl+C is `K_PGDN`, Ctrl+S `K_LEFT`, Ctrl+Z `K_CTRL_LEFT`), until it
+  ends. Backspace is the byte the terminal's modes say it sends (its erase character, DEL by default). In line mode
+  the console's text goes out at once, and a prompt shows before the keys are read. The escape sequences are decoded as
+  [Keys and events](#keys-and-events) says; Alt+C ends the program (`SetCancel()`).
+- **Size.** The model takes the terminal's size when the program starts and each new one (SIGWINCH), with a `K_RESIZE`
+  in the queue; the screen is drawn anew after every SIGWINCH (a terminal reflows its lines its own way, even when its
+  size comes back to the one it had) ([Size and resizing](#size-and-resizing)). `SetMode()` of another size is `.F.` (a
+  terminal keeps its size), of the one it has `.T.`.
+- **Title.** `WindowTitle()` as xterm's title (OSC 2), its characters in UTF-8 and the control characters (C0, DEL,
+  C1) left out; the terminal's own kept on its title stack and given back at the end (the program's stays while it is
+  stopped). `WindowResizable()` changes nothing on a terminal.
+- **`RUN`.** While the command runs the terminal is as it was found (the cursor at the model's), and it is taken again
+  after it; what the command wrote stays, as on DOS, until the program writes in its rows, which are then drawn whole
+  (the command may have scrolled the terminal).
 
 ## Size and resizing
 
@@ -118,8 +181,8 @@ compiled terminfo entry can be added later if a terminal ever needs it.
   handle resizes already use), which comes with
   the keys (`INKEY_KEYBOARD`, the mask at the start), so a program waiting with `Inkey( 0 )` learns of it; a wait
   state (`WAIT`, `ACCEPT`) passes over it. A program redraws itself from `MaxRow()` and `MaxCol()`, as in the example
-  of a program that adapts to any size of at least 80 by 24. The drivers that have a size of their own (VT, Console,
-  Window), which put it in the queue, are planned.
+  of a program that adapts to any size of at least 80 by 24 (the DOSUI sample). The VT driver has a size of its own;
+  the Console and Window drivers, planned, will too.
 - `SetMode( nRows, nCols )` asks the device for a size; terminals that cannot change it say so (`.F.`).
 
 ## Characters, colors and codepages
@@ -155,7 +218,7 @@ compiled terminfo entry can be added later if a terminal ever needs it.
   the string is empty), the standard pair selected after it. `SET COLOR TO <spec>` and `SET COLOUR TO` take the text as
   written (a `&` macro in it substituted when the program runs); `SET COLOR TO` alone gives the defaults.
 - `SetBlink( [lBlink] )` tells (and sets) whether `*` blinks or brightens the background: the attribute stays the
-  same (a terminal driver, planned, shows it so). `IsColor()` is `.T.`.
+  same (the VT driver shows it so). `IsColor()` is `.T.`.
 
 ## Frames and saved screens
 
@@ -198,19 +261,32 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
   it has (`SET TYPEAHEAD` does not limit them); xbase's own, where Clipper takes strings only: a number puts that code
   (so a program can put `K_F2`), an array its strings and numbers in order. `CLEAR TYPEAHEAD` drops the keys waiting.
   A 0 is no key: a look that does not wait (`NextKey()`, `Inkey()`) drops it and sees 0, a wait passes over it.
-- The device's input is read while the program asks for a key (nothing reads it in between). Its bytes are keys as a
-  terminal sends them: the end of a line (a carriage return, a line feed, or both) is `K_ENTER`; in UTF-8 each byte of
-  a character is a key, one after the other (`Chr()` of each gives the character back, as in Clipper's codepages); in
-  a single-byte codepage a UTF-8 character is its byte there (no key when it has none), and a byte of no UTF-8
-  character is itself (and so are the bytes of one the input ends inside of, or that a whole read of 50 ms leaves
-  unfinished); a 0 byte is no key. Escape sequences (the cursor and function keys of a terminal) are the VT
-  driver's, planned. The Stream and Dump drivers read the standard input (keys from a pipe or a file, as the tests give
-  them); once it has ended, only a `KEYBOARD` (another thread's) brings keys. A program that reads the standard input
-  itself (`FRead( 0, ... )`) may miss the bytes the queue read already.
-- `SET TYPEAHEAD TO <n>` (`Set( _SET_TYPEAHEAD )`): the size of the device's buffer, 50 at the start: 0, or 50 to
-  4096 (a number below 50 brought up to it, one above 4096 down, as Clipper keeps them); setting it drops the keys
-  waiting. With 0 a byte is read only when a key is asked for. The device's bytes past the buffer wait in the system's
-  (an event that finds it full, a resize, a mouse's, is lost).
+- The device's input is read while the program asks for a key (nothing reads it in between; `MLeftDown()` and
+  `MRightDown()` read a terminal's too). In UTF-8 each byte of a character is a key, one after the other (`Chr()` of
+  each gives the character back, as in Clipper's codepages); in a single-byte codepage a UTF-8 character is its byte
+  there (no key when it has none), and a byte of no UTF-8 character is itself (and so are the bytes of one the input
+  ends inside of, or that 50 ms leave unfinished); a 0 byte is no key. The Stream and Dump drivers read the standard
+  input (keys from a pipe or a file, as the tests give them), the VT driver the terminal's; once the input has ended,
+  only a `KEYBOARD` (another thread's) brings keys. A program that reads the standard input itself (`FRead( 0, ... )`)
+  may miss the bytes the queue read already.
+- The bytes are decoded (`term/decode.c`) as a terminal sends its keys. From a terminal (the VT driver's) a carriage
+  return is Enter and a line feed Ctrl+Enter, Backspace's byte (the terminal's erase character, DEL or BS) is `K_BS`
+  and the other of DEL and BS `K_CTRL_BS`, Escape with a key at once is Alt with that key (as terminals send Alt), and
+  two Escapes are two (Alt+Escape, sent alike, is not told apart); from a stream (a pipe, a
+  file) the end of a line (a carriage return, a line feed, or both) is `K_ENTER` and Escape followed by a byte is both
+  keys. The escape sequences make keys from either: the cursor and editing keys and F1 to F12 in their CSI and SS3
+  forms (VT220's numbers, xterm's letters, rxvt's Home and End, the Linux console's F1 to F5), with a modifier
+  parameter (Alt, and Meta as Alt, before Ctrl before Shift: Clipper's code for each); keys named by their code (CSI
+  u, xterm's `CSI 27 ; m ; code ~`): Alt with a letter, a digit, `=`, Enter, Tab, Backspace or Escape, Ctrl with a
+  letter, Enter or Tab, a character past ASCII as its UTF-8 bytes; Shift+Tab (`CSI Z`); bracketed paste as text (its
+  line ends as Enter, an Escape in it dropped, its end waited for however long it takes); the mouse's reports
+  ([The mouse](#the-mouse)). A sequence of no key is dropped whole (one longer than 48 bytes too); a control byte or
+  DEL inside one cuts it short and is a key itself (an Escape the start of the next). The start of a sequence waits 50
+  ms for the rest, counted from when the program read it: a lone Escape is `K_ESC` after it.
+- `SET TYPEAHEAD TO <n>` (`Set( _SET_TYPEAHEAD )`): the size of the device's buffer, 50 at the start: 0, or 50 to 4096
+  (a number below 50 brought up to it, one above 4096 down, as Clipper keeps them); setting it drops the keys waiting.
+  With 0 a byte is read only when a key is asked for (with room for the events one byte can make). The device's bytes
+  past the buffer wait in the system's (an event that finds it full, a resize, a mouse's, is lost).
 - `Inkey( [nSeconds], [nMask] )` takes the next event and keeps it for `LastKey()`, waiting up to `nSeconds` (in
   fractions too) for one; 0 or a negative number waits until one comes, no number not at all; it returns 0 when none
   came, or when a `QUIT` (another thread's) came first. `NextKey( [nMask] )` gives the next event without taking it
@@ -229,6 +305,12 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
   sets a block that calls the procedure, `SET KEY <n> TO` takes it away. While the program never set F1's, F1 runs a
   function `Help()` the program has, as in Clipper. `SET FUNCTION <n> TO <c>` (1 to 10 the keys F1 to F10, 11 to 20 with
   Shift, 21 to 30 with Ctrl, 31 to 40 with Alt) sets a block that puts `<c>` in the queue as `KEYBOARD` does.
+- `SetCancel( [lCancel] )` (`Set( _SET_CANCEL )`, the program's): while it is `.T.` (at the start) the device's Alt+C
+  ends the program when the program comes to it in the queue (`Inkey()`, `NextKey()`, a wait state, a mask that passes
+  over it), unless `SetKey()` gave Alt+C a block: the line `Cancelled at: NAME (line)` after a blank one on the
+  standard error, NAME and line those of the function that asked for the key, and exit code 1, as Clipper's. A
+  `KEYBOARD`'s Alt+C is a key. The device is read only while the program asks for keys: a program that computes sees
+  Alt+C when it asks for one (Clipper's sees it at any time).
 - `WAIT [<prompt>] [TO <var>]` shows a new line and the prompt (by default the language's "Press any key to
   continue...", `LANG_WAIT`), then takes a key, function keys passed over, and gives the character it types, shown
   (a UTF-8 character whole), or `Chr( 0 )` for another key. `ACCEPT [<prompt>] TO <var>` shows a new line and the
@@ -237,6 +319,45 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
   echo is one `Chr(8)`), other keys do nothing; the text has no
   limit (Clipper's is 255 characters). `INPUT [<prompt>] TO <var>` runs the text `ACCEPT` took as a macro, unless it
   is empty (`__AcceptStr()` gives it).
+
+## The mouse
+
+The mouse's events come in the keyboard's queue with Clipper 5.3's codes (`K_MOUSEMOVE`, `K_LBUTTONDOWN`,
+`K_LBUTTONUP`, `K_RBUTTONDOWN`, `K_RBUTTONUP`, `K_LDBLCLK`, `K_RDBLCLK`), which count only for an event mask that has
+them (`INKEY_KEYBOARD` alone at the start: [Keys and events](#keys-and-events)). They are decoded from the terminal's
+reports (SGR's, which the VT driver asks for; X10's are understood too, a release that names no button releasing the
+one down), from any driver's input, so tests give them to the Dump driver. The state is the program's
+(`term/mouse.c`); the rules were checked against CA-Clipper 5.3:
+
+- A move right after another in the queue is one move, at the last cell. A second press of a button in the same cell,
+  less than `MDblClk()` milliseconds (168 at the start, as Clipper's) after the first, is `K_LDBLCLK` or `K_RDBLCLK`,
+  and a third a press again; the time is when the program read the reports (a terminal tells no other), so two
+  presses that waited unread while the program was busy count as close together. The middle button, the wheel and the
+  buttons past the fifth make no event (the mouse moves to their cell).
+- `MRow()` and `MCol()`: the cell of the mouse event `Inkey()` or `NextKey()` returned last, or of the report read
+  after it, within the bounds. `MLeftDown()` and `MRightDown()`: whether the button is down, as the last report read
+  says; they read a terminal first, without waiting, all it has (the events past the typeahead lost, as keys typed
+  past it are), so a loop over them follows a drag (and `MRow()` and `MCol()` with it) whatever is typed meanwhile. A
+  stream (a pipe, a file) is not read ahead so, which would pass the events the program took.
+- `MPresent()`: whether the driver has a mouse (the VT driver; the Dump driver, whose input may hold reports).
+- `MSetPos( nRow, nCol )` sets the cell `MRow()` and `MCol()` give, within the bounds (NIL). `MSetBounds( [nTop],
+  [nLeft], [nBottom], [nRight] )` keeps the mouse in a part of the screen (NIL): the position is brought within it,
+  and so is every report; a top below the bottom or a left past the right changes nothing; with none given, the whole
+  screen. A new size of the screen makes the bounds the whole screen again.
+- `MSetCursor( [lVisible] )` gives whether the pointer is shown (`.F.` at the start) and sets it when a logical is
+  given. `MShow( [nShape] | [nCol, nRow, [lPixels]] )` and `MHide()` (`llibg.ch`'s in Clipper 5.3) show and hide it:
+  `MShow()` returns the shape before the call (`LLM_CURSOR_ARROW`, -1, at the start; -1 to -9 set one) and takes a
+  position in cells (in pixels, with `lPixels`, it is not used); `MHide()` returns NIL. A terminal shows its own
+  pointer: the visibility and the shape are kept for the program.
+- `MDblClk( [nMilliseconds] )` returns the double-click time after the call: a number sets it (a negative one 0, a
+  fraction cut), another value changes nothing. `MSaveState()` returns the position, the visibility and the bounds as
+  a string (`XBMOUSE` and the numbers), which `MRestState( cState )` puts back (NIL); a string it did not make changes
+  nothing.
+- xbase does better than Clipper 5.3 where its mouse goes wrong: a negative position is 0 (Clipper's wraps to the
+  last cell), a fraction is cut (Clipper's gives 0), the bounds not given are 0, 0, `MaxRow()` and `MaxCol()` as
+  Clipper's documentation says (Clipper's leaves out a call that gives some of them), the bounds stay within the
+  screen (Clipper's lets the mouse past it), and a string `MRestState()` does not know is passed over (Clipper's
+  halts).
 
 ## The console's destinations
 
@@ -328,18 +449,31 @@ checked against CA-Clipper 5.3, key by key (`tests/run/get_*.prg`).
 
 ## Restoring the terminal
 
-The VT driver puts the terminal back as it found it (mode, alternate screen, cursor, mouse reporting) when the program
-ends in any way (`QUIT`, an unrecoverable error, a fatal error, a signal that ends it), and around `Ctrl+Z`
-(`SIGTSTP`/`SIGCONT`) and `RUN` of an external command.
+The VT driver puts the terminal back as it found it (its input's modes; the wrap at the right edge, the mouse's
+reports, bracketed paste, the colors, the cursor's shape and visibility, the title) when the program ends in any way:
+at its end (`QUIT`, the last line, an error that ends it), through `exit()` (a fatal error), and on a signal that ends
+it (SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGILL, SIGABRT, SIGFPE, SIGSEGV, SIGBUS: the platform's handler writes the
+bytes that put the modes back, a CAN first to end a sequence the program's output was in the middle of, and restores
+the input's, then the signal's own action follows; from the background too). SIGTSTP (Ctrl+Z before the program reads
+a key, another process's after it, when Ctrl+Z is a key) gives it back while the program is stopped and takes it
+again when it continues in the terminal's foreground, the screen drawn anew (continued in the background, as `kill %1`
+or `bg` does, it waits for `fg`, whose SIGCONT takes it), as SIGCONT draws it anew; `RUN` gives it back while its
+command runs. A signal is handled so only
+where the program found its default action: one the shell made ignored stays ignored, and a debugger's or a
+sanitizer's handler stays; the dispositions found are put back at the end. The input's modes are set (and put back)
+with SIGTTOU held off, so no change of them ever stops the program.
 
 ## Tests
 
 - The Dump driver checks the model: what `@ SAY`, `Scroll`, `DispBox`, `SaveScreen`/`RestScreen`, colors and `?` leave
   on the screen, with keys from `KEYBOARD`.
-- The VT driver is checked through a pseudo-terminal: a test harness (C, part of the tests) runs a program in a pty,
-  types keys as a terminal sends them, changes the pty's size (which sends `SIGWINCH`), and replays the program's
-  output in a small terminal emulator of its own to compare the screen it shows. The Console driver gets the same
-  through ConPTY on Windows.
+- The decoding of keys and of the mouse's reports is checked through the Stream and Dump drivers' input
+  (`keyboard_sequences`, `mouse_events`, `mouse_functions`, `set_cancel`).
+- The VT driver is checked through a pseudo-terminal (`tests/pty`, [testing.md](testing.md#terminal-tests)): a
+  harness (`xbpty`, C) runs a program in a pty, types keys as a terminal sends them, changes the pty's size (which
+  sends `SIGWINCH`) and sends signals, and replays the program's output in a small terminal emulator of its own whose
+  screen, colors and modes the test compares; the DOSUI sample is used there as in a terminal. The Console driver is
+  to get the same through ConPTY on Windows.
 
 ## Order of the work
 
@@ -352,8 +486,8 @@ ends in any way (`QUIT`, an unrecoverable error, a fatal error, a signal that en
    owner chooses: the printer (`SET PRINTER`, `SET DEVICE TO PRINTER`, `SET MARGIN`, `EJECT`, `PRow`, `PCol`,
    `SetPRC`, `IsPrinter`, the `TO PRINTER` clauses), whose destination where no printer device exists is to be
    decided.
-3. The VT driver and its pty tests, with the terminal's escape sequences as keys, the mouse and its functions, and
-   resizes.
+3. Done: the VT driver and its pty tests, the terminal's escape sequences as keys, the mouse and its functions,
+   resizes, `SetCancel()`.
 4. The Console driver.
 5. Done: `GET`/`READ` ([GET and READ](#get-and-read)). Planned: `Alert`, `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`,
    menus, in xBase.
@@ -365,8 +499,8 @@ What Clipper has no form for is a function of xbase's own, the program's (one fo
 setting before the call, with a `SET` command over it in `std.ch`: `WindowTitle( [cTitle] )` the title of the window
 or the terminal (`""` at the start; `SET WINDOW TITLE TO <c>`), `WindowResizable( [lOn] )` whether the user may change
 its size (`.F.` at the start; `SET WINDOW RESIZABLE ON | OFF | (<x>)`). A driver that has no such thing keeps the
-value and does nothing with it, as the Stream and Dump drivers do (the VT driver, planned, sends the title as the xterm
-title sequence). Planned: `WindowFont( [cName], [nSize] )`, for the Window driver.
+value and does nothing with it, as the Stream and Dump drivers do (the VT driver shows the title as xterm's:
+[The VT driver](#the-vt-driver)). Planned: `WindowFont( [cName], [nSize] )`, for the Window driver.
 
 ## The native GUI (later)
 

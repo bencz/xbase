@@ -1,0 +1,21 @@
+size 10 30
+expect lines
+resize 12 34
+expect setmode
+screen
+modes
+keys x
+expect size 12x34
+screen
+resize 8 20
+expect size 8x20
+screen
+resize 14 40
+expect size 14x40
+screen
+resize 10 30
+resize 14 40
+settle
+screen
+keys q
+end

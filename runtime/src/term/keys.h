@@ -21,6 +21,17 @@ int32_t xb_keys_take(struct xb_ctx *ctx, int32_t mask, int64_t deadline);
 /* NextKey(): the next event of the kinds in `mask`, left in the queue (the KEYBOARD's first key even when it is 0); the
  * device's input read once, without waiting. */
 int32_t xb_keys_peek(struct xb_ctx *ctx, int32_t mask);
+/* A terminal's input read once, without waiting, all there is, its events put in the queue (those past the typeahead
+ * lost), so that MLeftDown() and MRightDown() see the mouse as the terminal last reported it. A stream's (a pipe's, a
+ * file's) is not: reading it would read ahead of the events the program took. */
+void xb_keys_poll(struct xb_ctx *ctx);
+/* An event of the device's that comes as no bytes (a driver's K_RESIZE), put in the queue. */
+void xb_keys_event(int32_t code);
+/* SetCancel(): whether Alt+C from the device ends the program (xb_error_cancel), before the call; then `on` (1, 0;
+ * -1: unchanged). xb_keys_cancel_key: whether SetKey() gave Alt+C a block, which it then runs instead. */
+int xb_keys_cancel(int on);
+void xb_keys_cancel_key(int held);
+
 /* LastKey(): the last event taken (0 before any). */
 int32_t xb_keys_last(void);
 

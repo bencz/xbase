@@ -1,0 +1,9 @@
+size 6 30
+expect ready
+modes
+keys \r
+expect key
+screen
+modes
+keys x
+end

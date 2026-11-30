@@ -4,11 +4,14 @@
  * sees another thread's KEYBOARD at once). */
 #include "term/keys.h"
 
+#include "term/decode.h"
+#include "term/mouse.h"
 #include "term/screen.h"
 
 #include "xbrt_int.h"
 
 #include "core/codepage.h"
+#include "core/error.h"
 #include "core/sync.h"
 #include "platform/atomic.h"
 #include "rtl/flows.h"
@@ -18,30 +21,30 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* A form feed in the Dump driver's input: no key, but the screen written when the program comes to it (a test's
- * snapshot, xb_term_dump). */
-#define SNAPSHOT INT32_MIN
-
 /* SET TYPEAHEAD's sizes: the default and the least but 0, and the most. */
 #define TYPEAHEAD_LEAST 50
 #define TYPEAHEAD_MOST 4096
 /* How long one read of the device waits at most: a reader looks at the clock, the queue and a QUIT this often. */
 #define READ_SLICE_NS (50 * XB_NS_PER_MS)
 
+/* A device's event: its code, and where the mouse was for a mouse event. */
+typedef struct event {
+  int32_t code, row, col;
+} event;
+
 static struct {
   uint32_t lock, stamp;
   int32_t *text; /* KEYBOARD's keys, from `textAt` to `textLen` */
   size_t textLen, textAt, textCap;
-  int32_t *ring; /* the device's events, `ringLen` of them from `ringHead`, in `ringCap` slots (ring_size()) */
+  event *ring; /* the device's events, `ringLen` of them from `ringHead`, in `ringCap` slots (ring_size()) */
   uint32_t ringCap, ringHead, ringLen;
   int32_t typeahead, mask, last;
   int reading, ended; /* a thread reads the device; its input has ended */
-  /* The decoding of the device's bytes: a carriage return was the last byte (a line feed after it adds nothing); the
-   * start of a UTF-8 character read for a single-byte codepage. */
-  int afterReturn;
-  unsigned char partial[4];
-  size_t partialLen;
-} keys = {.typeahead = TYPEAHEAD_LEAST, .mask = INKEY_KEYBOARD};
+  xb_decoder decoder;
+  /* SetCancel(): Alt+C from the device ends the program when the program comes to it in the queue, unless SetKey()
+   * gave it a block (`cancelKey`). */
+  int cancel, cancelKey;
+} keys = {.typeahead = TYPEAHEAD_LEAST, .mask = INKEY_KEYBOARD, .cancel = 1};
 
 static void lock(void) { xb_word_lock(&keys.lock); }
 static void unlock(void) { xb_word_unlock(&keys.lock); }
@@ -57,27 +60,44 @@ static void *grown(void *p, size_t bytes) {
 }
 
 /* The device's buffer: the typeahead, or with 0 (no keys typed ahead: a byte read only when the buffer is empty) room
- * for the keys that byte can make (those of an unfinished character before it, and itself). */
-#define RING_LEAST 4
-static uint32_t ring_size(void) { return keys.typeahead > 0 ? (uint32_t)keys.typeahead : RING_LEAST; }
+ * for the events that byte can make. */
+static uint32_t ring_size(void) { return keys.typeahead > 0 ? (uint32_t)keys.typeahead : XB_DECODE_MOST_EVENTS; }
 
-/* The keys waiting dropped, and the bytes of a character not yet whole. */
+/* The keys waiting dropped, and the bytes of a sequence or a character not yet whole. */
 static void drop_locked(void) {
   keys.textLen = keys.textAt = 0;
   keys.ringHead = keys.ringLen = 0;
-  keys.partialLen = 0;
+  xb_decode_drop(&keys.decoder);
 }
 
-/* A device's event, unless the buffer is full (it is lost then, as a key typed past the typeahead). */
-static void push_locked(int32_t code) {
+static event *ring_at(uint32_t k) { return &keys.ring[(keys.ringHead + k) % keys.ringCap]; }
+
+/* The device's events up to the k-th taken from the queue. */
+static void consume_locked(uint32_t k) {
+  keys.ringHead = (keys.ringHead + k + 1) % keys.ringCap;
+  keys.ringLen -= k + 1;
+}
+
+/* A device's event, unless the buffer is full (it is lost then, as a key typed past the typeahead). A move of the
+ * mouse right after another replaces it. */
+static void push_locked(int32_t code, int32_t row, int32_t col) {
   if (keys.ringCap != ring_size()) {
     keys.ring = grown(keys.ring, ring_size() * sizeof *keys.ring);
     keys.ringCap = ring_size();
     keys.ringHead = keys.ringLen = 0;
   }
+  if (code == K_MOUSEMOVE && keys.ringLen && ring_at(keys.ringLen - 1)->code == K_MOUSEMOVE) {
+    *ring_at(keys.ringLen - 1) = (event){code, row, col};
+    return;
+  }
   if (keys.ringLen == keys.ringCap) return;
-  keys.ring[(keys.ringHead + keys.ringLen) % keys.ringCap] = code;
+  *ring_at(keys.ringLen) = (event){code, row, col};
   ++keys.ringLen;
+}
+
+static void emit(void *sink, int32_t code, int32_t row, int32_t col) {
+  (void)sink;
+  push_locked(code, row, col);
 }
 
 /* The events of each kind of an event mask: a mouse's by its button, the others with the keys. */
@@ -94,11 +114,12 @@ static int32_t kind_of(int32_t code) {
   }
 }
 
-/* The next event of the mask, into `*code` (1), or 0 for none: taken (`take`: the device's events of other kinds before
+/* The next event of the mask, into `*e` (1), or 0 for none: taken (`take`: the device's events of other kinds before
  * it dropped) or only looked at. A KEYBOARD's 0 is no key: a look that does not wait drops it and sees 0 (1, code 0),
  * one that waits passes over it. A snapshot taken sets `*snapshot` (0 returned: the caller writes the screen and looks
- * again); a look passes over it. */
-static int next_locked(int32_t mask, int take, int waits, int32_t *code, int *snapshot) {
+ * again); a look passes over it. The device's Alt+C, reached while SetCancel() is on and it has no block, is taken
+ * with what comes before it and sets `*cancel` (0 returned). */
+static int next_locked(int32_t mask, int take, int waits, event *e, int *snapshot, int *cancel) {
   while (keys.textAt < keys.textLen) {
     int32_t c = keys.text[keys.textAt];
     if (!c) {
@@ -107,92 +128,54 @@ static int next_locked(int32_t mask, int take, int waits, int32_t *code, int *sn
     } else if (take) {
       ++keys.textAt;
     }
-    *code = c;
+    *e = (event){c, 0, 0};
     return 1;
   }
   for (uint32_t k = 0; k < keys.ringLen; ++k) {
-    int32_t c = keys.ring[(keys.ringHead + k) % keys.ringCap];
-    if (c == SNAPSHOT && take) {
-      keys.ringHead = (keys.ringHead + k + 1) % keys.ringCap;
-      keys.ringLen -= k + 1;
+    event x = *ring_at(k);
+    if (x.code == K_ALT_C && keys.cancel && !keys.cancelKey) {
+      consume_locked(k);
+      *cancel = 1;
+      return 0;
+    }
+    if (x.code == XB_KEY_SNAPSHOT && take) {
+      consume_locked(k);
       *snapshot = 1;
       return 0;
     }
-    if (c == SNAPSHOT || !(kind_of(c) & mask)) continue;
-    if (take) {
-      keys.ringHead = (keys.ringHead + k + 1) % keys.ringCap;
-      keys.ringLen -= k + 1;
-    }
-    *code = c;
+    if (x.code == XB_KEY_SNAPSHOT || !(kind_of(x.code) & mask)) continue;
+    if (take) consume_locked(k);
+    *e = x;
     return 1;
   }
   if (take) keys.ringLen = 0;
   return 0;
 }
 
-/* The bytes of an unfinished or invalid UTF-8 character, each a key of its own. */
-static void flush_partial_locked(void) {
-  for (size_t k = 0; k < keys.partialLen; ++k) push_locked(keys.partial[k]);
-  keys.partialLen = 0;
-}
-
-/* The device's bytes as keys (`cp` the codepage of the program reading them): the end of a line (a carriage return, a
- * line feed, or both) is K_ENTER; in UTF-8 every byte is a key; in a single-byte codepage a UTF-8 character is its byte
- * there (no key when it has none), and a byte of no UTF-8 character is itself. A 0 byte is no key. Escape sequences
- * are planned with the VT driver. */
-static void decode_locked(const xb_codepage *cp, const unsigned char *bytes, size_t n, int snapshots) {
-  if (!cp->chars && keys.partialLen) flush_partial_locked(); /* held for a single-byte codepage before UTF-8's */
-  for (size_t i = 0; i < n; ++i) {
-    unsigned char b = bytes[i];
-    if (keys.partialLen && (b & 0xC0u) != 0x80u) flush_partial_locked();
-    if (b == '\n' && keys.afterReturn) {
-      keys.afterReturn = 0;
-      continue;
-    }
-    keys.afterReturn = b == '\r';
-    if (b == '\f' && snapshots) {
-      push_locked(SNAPSHOT);
-    } else if (b == '\r' || b == '\n') {
-      push_locked(K_ENTER);
-    } else if (!b) {
-      continue;
-    } else if (cp->chars && (keys.partialLen || (b >= 0xC2u && b <= 0xF4u))) { /* a UTF-8 character's byte */
-      keys.partial[keys.partialLen++] = b;
-      size_t want = keys.partial[0] >= 0xF0u ? 4 : keys.partial[0] >= 0xE0u ? 3 : 2;
-      if (keys.partialLen < want) continue;
-      size_t used;
-      uint32_t c = xb_cp_decode(xb_codepage_utf8(), (const char *)keys.partial, want, 0, &used);
-      char out[4];
-      if (c == 0xFFFDu || used != want) {
-        flush_partial_locked();
-      } else {
-        keys.partialLen = 0;
-        if (xb_cp_encode(cp, c, out) == 1) push_locked((unsigned char)out[0]);
-      }
-    } else {
-      push_locked(b);
-    }
-  }
-}
-
-/* Reads the device once, waiting up to `ns`, as the thread that reads it (`keys.reading` set): its keys put in the
- * queue, as many bytes as its buffer has room for read (the rest wait in the system's); whether bytes came. The bytes
- * of a character not yet whole become keys of their own when the input ends, or when a whole slice brings no more. */
-static int read_device(const xb_codepage *cp, int64_t ns) {
+/* Reads the device once, waiting up to `ns`, as the thread that reads it (`keys.reading` set): its events put in the
+ * queue, as many bytes as its buffer has room for read (the rest wait in the system's), or with `all` (a look at the
+ * mouse's buttons, which must see the device's latest report) all there are, the events past the buffer lost; whether
+ * bytes came. The bytes of a sequence or a character not yet whole become keys of their own when the input ends, or
+ * once their time is up (xb_decode_hold_left) and the device was read. */
+static int read_device(const xb_codepage *cp, int64_t ns, int all) {
   unsigned char bytes[256];
   lock();
-  size_t room = ring_size() - keys.ringLen, held = keys.partialLen;
-  if (!keys.typeahead) room = keys.ringLen ? 0 : 1; /* no keys typed ahead: a byte when one is needed */
+  size_t room = ring_size() - keys.ringLen, held = xb_decode_held_events(&keys.decoder);
+  if (all) room = sizeof bytes;
+  else if (!keys.typeahead) room = keys.ringLen ? 0 : 1; /* no keys typed ahead: a byte when one is needed */
   else room = room > held ? room - held : 0;
   unlock();
   if (room > sizeof bytes) room = sizeof bytes;
   int64_t got = room ? xb_term_input(bytes, room, ns) : 0;
-  int snapshots = xb_term_snapshots();
+  int64_t now = xb_platform_monotonic_ns();
   lock();
   keys.reading = 0;
+  keys.decoder.keyboard = xb_term_keyboard();
+  keys.decoder.erase = xb_term_erase();
+  keys.decoder.snapshots = xb_term_snapshots();
   if (got < 0) keys.ended = 1;
-  else decode_locked(cp, bytes, (size_t)got, snapshots);
-  if (got < 0 || (got == 0 && ns >= READ_SLICE_NS)) flush_partial_locked();
+  else xb_decode(&keys.decoder, cp, bytes, (size_t)got, now, emit, NULL);
+  if (got < 0 || (room && xb_decode_hold_left(&keys.decoder, now) <= 0)) xb_decode_flush(&keys.decoder, cp, emit, NULL);
   stamp_locked();
   unlock();
   wake();
@@ -210,26 +193,35 @@ static int32_t next(xb_ctx *ctx, int32_t mask, int take, int64_t deadline) {
     int64_t now = xb_platform_monotonic_ns();
     int over = deadline >= 0 && now >= deadline;
     lock();
-    int32_t code;
-    int snapshot = 0;
-    if (next_locked(mask, take, !over, &code, &snapshot)) {
-      if (take && code) keys.last = code;
+    event e;
+    int snapshot = 0, cancel = 0;
+    if (next_locked(mask, take, !over, &e, &snapshot, &cancel)) {
+      if (take && e.code) keys.last = e.code;
+      if (xb_mouse_is_event(e.code)) xb_mouse_at(e.row, e.col);
       unlock();
-      return code;
+      return e.code;
     }
     if (snapshot) {
       unlock();
       xb_term_dump();
       continue;
     }
+    if (cancel) {
+      unlock();
+      xb_error_cancel(ctx);
+      return 0;
+    }
     uint32_t stamp = xb_atomic_load32(&keys.stamp, XB_RELAXED);
     int ended = keys.ended;
     int read = !keys.reading && !ended && !(over && readOnce);
     if (read) keys.reading = 1;
+    int64_t holdLeft = xb_decode_hold_left(&keys.decoder, now);
     unlock();
     if (read) {
       int64_t left = deadline < 0 ? READ_SLICE_NS : deadline - now;
-      if (!read_device(cp, left < 0 ? 0 : left < READ_SLICE_NS ? left : READ_SLICE_NS)) readOnce = 1;
+      if (left > READ_SLICE_NS) left = READ_SLICE_NS;
+      if (left > holdLeft) left = holdLeft; /* the bytes held become keys when their time is up */
+      if (!read_device(cp, left < 0 ? 0 : left, 0)) readOnce = 1;
       continue;
     }
     if (over) return 0;
@@ -243,6 +235,37 @@ static int32_t next(xb_ctx *ctx, int32_t mask, int take, int64_t deadline) {
 int32_t xb_keys_take(xb_ctx *ctx, int32_t mask, int64_t deadline) { return next(ctx, mask, 1, deadline); }
 
 int32_t xb_keys_peek(xb_ctx *ctx, int32_t mask) { return next(ctx, mask, 0, 0); }
+
+void xb_keys_poll(xb_ctx *ctx) {
+  if (!xb_term_keyboard()) return;
+  lock();
+  int read = !keys.reading && !keys.ended;
+  if (read) keys.reading = 1;
+  unlock();
+  if (read) read_device(xb_codepage_of(ctx), 0, 1);
+}
+
+void xb_keys_event(int32_t code) {
+  lock();
+  push_locked(code, 0, 0);
+  stamp_locked();
+  unlock();
+  wake();
+}
+
+int xb_keys_cancel(int on) {
+  lock();
+  int was = keys.cancel;
+  if (on >= 0) keys.cancel = on;
+  unlock();
+  return was;
+}
+
+void xb_keys_cancel_key(int held) {
+  lock();
+  keys.cancelKey = held;
+  unlock();
+}
 
 int32_t xb_keys_last(void) {
   lock();

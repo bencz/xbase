@@ -1,0 +1,69 @@
+screen 8 x 20, cursor 7, 15, shape 4
+ 0|row 3
+ 1|row 4
+ 2|row 5
+ 3|row 6
+ 4|row 7
+ 5|line          1
+ 6|line          2
+ 7|line          3
+colors
+ 0|70*5 07*15
+ 1|1F*5 07*15
+ 2|70*5 07*15
+ 3|1F*5 07*15
+ 4|70*5 07*15
+modes: nowrap 1000 1002 1003 1006 paste title ""
+screen 8 x 20, cursor 7, 15, shape 4
+ 0|
+ 1|
+ 2|row 3
+ 3|row 4
+ 4|row 5
+ 5|row 6
+ 6|row 7
+ 7|line          1
+colors
+ 2|70*5 07*15
+ 3|1F*5 07*15
+ 4|70*5 07*15
+ 5|1F*5 07*15
+ 6|70*5 07*15
+modes: nowrap 1000 1002 1003 1006 paste title ""
+screen 8 x 20, cursor 7, 15, shape 4
+ 0|row 3
+ 1|row 4
+ 2|row 5
+ 3|row 6
+ 4|row 7
+ 5|line          1
+ 6|
+ 7|
+colors
+ 0|70*5 07*15
+ 1|1F*5 07*15
+ 2|70*5 07*15
+ 3|1F*5 07*15
+ 4|70*5 07*15
+modes: nowrap 1000 1002 1003 1006 paste title ""
+screen 8 x 20, cursor 1, 10, shape 4
+ 0|
+ 1| after all
+ 2|
+ 3|
+ 4|
+ 5|
+ 6|
+ 7|
+modes: nowrap 1000 1002 1003 1006 paste title ""
+screen 8 x 20, cursor 1, 10, shape 4
+ 0|
+ 1| after all
+ 2|
+ 3|
+ 4|
+ 5|
+ 6|
+ 7|
+modes: nowrap 1000 1002 1003 1006 paste title ""
+exit 0

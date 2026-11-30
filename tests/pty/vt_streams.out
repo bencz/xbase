@@ -1,0 +1,22 @@
+screen 8 x 40, cursor 3, 11, shape 4
+ 0|row 2
+ 1|row 3
+ 2|row 4
+ 3|row 5     x
+ 4|row 6
+ 5|std 7
+ 6|err
+ 7|
+modes: nowrap 1000 1002 1003 1006 paste title ""
+exit 1
+screen 8 x 40, cursor 6, 0, shape 0
+ 0|row 2
+ 1|row 3
+ 2|row 4
+ 3|row 5     x
+ 4|Error BASE/1081  Argument error: +
+ 5|Called from MAIN(17)
+ 6|err
+ 7|
+modes: wrap title ""
+input: as a shell has it

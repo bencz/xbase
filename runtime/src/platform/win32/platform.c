@@ -768,6 +768,30 @@ static int64_t console_read(HANDLE in, void *buf, size_t n, int64_t ns) {
   }
 }
 
+/* The VT driver's terminal is not Windows' (its console has a driver of its own, docs/terminal.md#drivers). */
+int xb_platform_tty_open(void) { return 0; }
+
+void xb_platform_tty_close(void) {}
+
+void xb_platform_tty_mode(int mode, const char *enter, const char *stop, const char *end) {
+  (void)mode;
+  (void)enter;
+  (void)stop;
+  (void)end;
+}
+
+int xb_platform_tty_size(int32_t *rows, int32_t *cols) {
+  (void)rows;
+  (void)cols;
+  return 0;
+}
+
+int xb_platform_tty_erase(void) { return 0x7F; }
+
+int xb_platform_tty_stderr(void) { return 0; }
+
+unsigned xb_platform_tty_events(void) { return 0; }
+
 /* By the handle's kind: a console's key presses (console_read); a pipe looked at (PeekNamedPipe) every PIPE_LOOK_MS
  * until it holds bytes or the time is over (a broken one has ended; one the system cannot look into, as Wine's pipes
  * of the host, is read, which waits for bytes); a file read at once. */

@@ -12,14 +12,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { WHOLE, WIDE_FIRST, WIDE_SECOND };
+enum { WHOLE = XB_CELL_WHOLE, WIDE_FIRST = XB_CELL_WIDE_FIRST, WIDE_SECOND = XB_CELL_WIDE_SECOND };
 
-typedef struct cell {
-  uint32_t ch;
-  uint32_t mark; /* a character of no width that follows it (a combining accent), 0: none */
-  uint8_t attr;
-  uint8_t part;  /* WHOLE, or a half of a wide character */
-} cell;
+typedef xb_screen_cell cell;
 
 /* SetColor()'s defaults: W/N,N/W,N/N,N/N,N/W. */
 #define XB_DEFAULT_COLORS {{XB_ATTR_STANDARD, 0}, {XB_ATTR_INVERSE, 0}, {0, 0}, {0, 0}, {XB_ATTR_INVERSE, 0}}
@@ -44,6 +39,13 @@ static struct {
   int blink;                 /* SetBlink() */
   int32_t held;              /* DispBegin()'s depth */
   int shape;                 /* SetCursor() */
+  /* What a driver that shows the screen reads (xb_screen_read): a count of the changes, the whole-screen scrolls up
+   * (down: less), whether the program wrote on the screen other than through the console, and the rows of storage
+   * whose cells changed since (one flag a row: a turn of the ring moves none). */
+  uint32_t version;
+  int64_t scrolled;
+  int direct;
+  uint8_t *dirty;
 } screen = {.markRow = -1, .colors = XB_DEFAULT_COLORS, .blink = 1, .shape = 1};
 
 static const xb_color kDefaultColors[XB_COLORS] = XB_DEFAULT_COLORS;
@@ -62,6 +64,23 @@ static cell *row_cells(int32_t row) {
 }
 
 static cell *at(int32_t row, int32_t col) { return row_cells(row) + col; }
+
+/* Rows `from` to `to` (within the screen) changed. */
+static void changed_rows(int32_t from, int32_t to) {
+  if (from < 0) from = 0;
+  for (int32_t r = from; r <= to && r < screen.rows; ++r) {
+    int32_t stored = r + screen.top;
+    screen.dirty[stored >= screen.rows ? stored - screen.rows : stored] = 1;
+  }
+}
+
+/* The flags of the rows changed, for `rows` rows, all set (a new screen). */
+static void all_changed(int32_t rows) {
+  uint8_t *dirty = realloc(screen.dirty, (size_t)rows);
+  if (!dirty) xb_gc_fatal("out of memory");
+  memset(dirty, 1, (size_t)rows);
+  screen.dirty = dirty;
+}
 
 /* `n` blanks from `c`, at most a row of them: copied from the row of blanks (made again for another attribute or a
  * wider screen). */
@@ -85,7 +104,15 @@ static void ensure(void) {
   if (!screen.cells) xb_gc_fatal("out of memory");
   screen.rows = XB_SCREEN_ROWS;
   screen.cols = XB_SCREEN_COLS;
+  all_changed(screen.rows);
   for (int32_t r = 0; r < screen.rows; ++r) fill(row_cells(r), (size_t)screen.cols, XB_ATTR_STANDARD);
+}
+
+/* Under the lock: the screen changed (`direct`: other than through the console), which a driver shows once the lock is
+ * let go (xb_term_refresh). */
+static void touch_locked(int direct) {
+  ++screen.version;
+  if (direct) screen.direct = 1;
 }
 
 /* In columns `from` to `to` of a row: a half of a wide character whose other half is gone becomes a blank. */
@@ -109,6 +136,7 @@ static void cut_edges(int32_t row, int32_t left, int32_t right) {
  * goes on it. */
 static void put(int32_t row, int32_t col, uint32_t ch, int width, unsigned attr) {
   int32_t last = col + width - 1;
+  changed_rows(row, row);
   cut_edges(row, col, last);
   *at(row, col) = (cell){ch, 0, (uint8_t)attr, width == 2 ? WIDE_FIRST : WHOLE};
   if (width == 2) *at(row, last) = (cell){0, 0, (uint8_t)attr, WIDE_SECOND};
@@ -130,6 +158,7 @@ static void add_mark(uint32_t ch) {
   if (screen.markRow < 0) return;
   cell *x = at(screen.markRow, screen.markCol);
   if (!x->mark) x->mark = ch; /* one mark a character: later ones go */
+  changed_rows(screen.markRow, screen.markRow);
 }
 
 static void scroll_locked(int32_t top, int32_t left, int32_t bottom, int32_t right, int32_t rows, int32_t cols,
@@ -141,6 +170,9 @@ static void scroll_locked(int32_t top, int32_t left, int32_t bottom, int32_t rig
   if (top > bottom || left > right) return;
   int32_t height = bottom - top + 1;
   size_t width = (size_t)(right - left + 1);
+  int whole = top == 0 && bottom == screen.rows - 1 && cols == 0 && left == 0 && right == screen.cols - 1 &&
+              rows < height && rows > -height && rows != 0;
+  if (!whole) changed_rows(top, bottom); /* a turn of the ring changes only the rows that come in blank */
   if (rows == 0 && cols == 0) {
     for (int32_t r = top; r <= bottom; ++r) {
       cut_edges(r, left, right);
@@ -155,7 +187,9 @@ static void scroll_locked(int32_t top, int32_t left, int32_t bottom, int32_t rig
       int32_t n = rows > 0 ? rows : -rows;
       int32_t from = rows > 0 ? 0 : screen.rows - n; /* the rows that come back blank at the other end */
       for (int32_t r = from; r < from + n; ++r) fill(row_cells(r), width, attr);
+      changed_rows(from, from + n - 1);
       screen.top = (int32_t)(((int64_t)screen.top + rows + screen.rows) % screen.rows);
+      screen.scrolled += rows;
     } else if (rows > 0) {
       for (int32_t r = top; r <= bottom - rows; ++r) memcpy(row_cells(r), row_cells(r + rows), width * sizeof(cell));
       for (int32_t r = bottom - rows + 1; r <= bottom; ++r) fill(row_cells(r), width, attr);
@@ -192,7 +226,9 @@ static void new_line(void) {
   if (++screen.row < screen.rows) return;
   screen.row = screen.rows - 1;
   fill(row_cells(0), (size_t)screen.cols, selected_attr());
+  changed_rows(0, 0);
   if (++screen.top == screen.rows) screen.top = 0;
+  ++screen.scrolled;
 }
 
 /* The length of `s` up to the UTF-8 character it ends inside of (all of it when it ends with a whole one). */
@@ -273,6 +309,7 @@ void xb_screen_console(const xb_codepage *cp, const char *text, size_t len) {
     cell *line = row_cells(screen.row);
     int32_t col = screen.col;
     uint8_t attr = (uint8_t)selected_attr();
+    changed_rows(screen.row, screen.row);
     size_t k = at_byte;
     for (; k < whole && col < screen.cols && plain_byte((unsigned char)text[k]); ++k, ++col) {
       if (line[col].part != WHOLE) cut_edges(screen.row, col, col);
@@ -285,6 +322,7 @@ void xb_screen_console(const xb_codepage *cp, const char *text, size_t len) {
     if (col >= screen.cols) new_line();
   }
   free(joined);
+  touch_locked(0);
   unlock();
 }
 
@@ -305,7 +343,9 @@ void xb_screen_say(const xb_codepage *cp, const char *text, size_t len, unsigned
     else screen.markRow = -1;
     screen.col = next < screen.cols ? (int32_t)next : screen.cols;
   }
+  touch_locked(1);
   unlock();
+  xb_term_refresh();
 }
 
 size_t xb_screen_colors(const char *spec, size_t len, char *was) {
@@ -364,8 +404,11 @@ void xb_screen_select_color(int64_t n) {
 int xb_screen_blink(int on) {
   lock();
   int was = screen.blink;
-  if (on >= 0) screen.blink = on;
+  int changes = on >= 0 && on != was;
+  if (changes) screen.blink = on;
+  if (changes) touch_locked(0);
   unlock();
+  if (changes) xb_term_refresh();
   return was;
 }
 
@@ -380,7 +423,9 @@ void xb_screen_set_cursor(int32_t row, int32_t col) {
   lock();
   screen.row = row;
   screen.col = col;
+  touch_locked(1);
   unlock();
+  xb_term_refresh(); /* the terminal's cursor moves too */
 }
 
 void xb_screen_size(int32_t *rows, int32_t *cols) {
@@ -406,9 +451,11 @@ int xb_screen_set_size(int32_t rows, int32_t cols) {
   screen.rows = rows;
   screen.cols = cols;
   screen.top = 0;
+  all_changed(rows);
   for (int32_t r = 0; r < rows; ++r) repair_span(r, cols - 1, cols - 1);
   if (screen.row >= rows) screen.row = rows - 1;
   if (screen.col >= cols) screen.col = cols - 1;
+  touch_locked(0);
   unlock();
   return 1;
 }
@@ -418,7 +465,9 @@ void xb_screen_scroll(int32_t top, int32_t left, int32_t bottom, int32_t right, 
   lock();
   ensure();
   scroll_locked(top, left, bottom, right, rows, cols, attr);
+  touch_locked(1);
   unlock();
+  xb_term_refresh();
 }
 
 /* A rectangle's corners sorted: top above bottom, left before right. */
@@ -453,7 +502,9 @@ void xb_screen_box(int32_t top, int32_t left, int32_t bottom, int32_t right, con
       put(r, c, xb_cp_width(ch) == 1 ? ch : ' ', 1, attr);
     }
   }
+  touch_locked(1);
   unlock();
+  xb_term_refresh();
 }
 
 /* The rectangle's corners sorted and brought within the screen. */
@@ -570,6 +621,7 @@ void xb_screen_restore(int32_t top, int32_t left, int32_t bottom, int32_t right,
   within(&top, &left, &bottom, &right);
   int32_t width = right - left + 1;
   size_t cells = (size_t)width * (size_t)(bottom - top + 1);
+  changed_rows(top, bottom);
   for (int32_t r = top; r <= bottom; ++r) cut_edges(r, left, right);
   for (size_t k = 0; k < cells; ++k) { /* bytes past the string's end are zeros */
     size_t n;
@@ -589,8 +641,10 @@ void xb_screen_restore(int32_t top, int32_t left, int32_t bottom, int32_t right,
     x->part = d[13];
   }
   for (int32_t r = top; r <= bottom; ++r) repair_span(r, left > 0 ? left - 1 : 0, right);
+  touch_locked(1);
   unlock();
   xb_buffer_free(&data);
+  xb_term_refresh();
 }
 
 int32_t xb_screen_hold(int32_t by) {
@@ -599,15 +653,60 @@ int32_t xb_screen_hold(int32_t by) {
   screen.held = held < 0 ? 0 : held > INT32_MAX ? INT32_MAX : (int32_t)held;
   int32_t now = screen.held;
   unlock();
+  if (!now && by) xb_term_refresh(); /* what the updates held changed shows */
   return now;
 }
 
 int xb_screen_cursor_shape(int shape) {
   lock();
   int was = screen.shape;
-  if (shape >= 0) screen.shape = shape;
+  int changes = shape >= 0 && shape != was;
+  if (changes) {
+    screen.shape = shape;
+    touch_locked(0);
+  }
   unlock();
+  if (changes) xb_term_refresh();
   return was;
+}
+
+void xb_screen_read(xb_screen_frame *f, xb_screen_view *v, int whole) {
+  lock();
+  ensure();
+  f->rows = screen.rows;
+  f->cols = screen.cols;
+  f->row = screen.row;
+  f->col = screen.col;
+  f->shape = screen.shape;
+  f->blink = screen.blink;
+  f->direct = screen.direct;
+  f->held = screen.held;
+  f->version = screen.version;
+  f->scrolled = screen.scrolled;
+  if (v) {
+    size_t n = (size_t)screen.rows * (size_t)screen.cols;
+    if (n > v->cap) {
+      xb_screen_cell *grown = realloc(v->cells, n * sizeof(xb_screen_cell));
+      if (!grown) xb_gc_fatal("out of memory");
+      v->cells = grown;
+      v->cap = n;
+    }
+    if ((size_t)screen.rows > v->rowsCap) {
+      uint8_t *grown = realloc(v->changed, (size_t)screen.rows);
+      if (!grown) xb_gc_fatal("out of memory");
+      v->changed = grown;
+      v->rowsCap = (size_t)screen.rows;
+    }
+    for (int32_t r = 0; r < screen.rows; ++r) {
+      int32_t stored = r + screen.top;
+      if (stored >= screen.rows) stored -= screen.rows;
+      v->changed[r] = (uint8_t)(whole || screen.dirty[stored]);
+      if (v->changed[r])
+        memcpy(v->cells + (size_t)r * (size_t)screen.cols, row_cells(r), (size_t)screen.cols * sizeof(xb_screen_cell));
+    }
+    memset(screen.dirty, 0, (size_t)screen.rows);
+  }
+  unlock();
 }
 
 static void put_text(xb_buffer *out, const char *text) { xb_buffer_put(out, text, strlen(text)); }

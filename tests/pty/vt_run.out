@@ -1,0 +1,20 @@
+screen 6 x 30, cursor 4, 5, shape 4
+ 0|before
+ 1|
+ 2|from the command
+ 3|
+ 4|after
+ 5|
+colors
+ 0|1F*6 07*24
+modes: nowrap 1000 1002 1003 1006 paste title ""
+input: raw
+screen 6 x 30, cursor 0, 14, shape 4
+ 0|row 0     done
+ 1|row 1
+ 2|row 2
+ 3|row 3
+ 4|row 4
+ 5|row 5
+modes: nowrap 1000 1002 1003 1006 paste title ""
+exit 0

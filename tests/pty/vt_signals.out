@@ -1,0 +1,34 @@
+screen 6 x 20, cursor 2, 9, shape 0
+ 0|
+ 1|
+ 2|  waiting
+ 3|
+ 4|
+ 5|
+colors
+ 2|07*2 1F*7 07*11
+modes: wrap title "signals"
+input: as a shell has it
+screen 6 x 20, cursor 3, 5, shape 4
+ 0|
+ 1|
+ 2|  waiting
+ 3|  key
+ 4|
+ 5|
+colors
+ 2|07*2 1F*7 07*11
+modes: nowrap 1000 1002 1003 1006 paste title "signals"
+input: raw
+signal 15
+screen 6 x 20, cursor 3, 5, shape 0
+ 0|
+ 1|
+ 2|  waiting
+ 3|  key
+ 4|
+ 5|
+colors
+ 2|07*2 1F*7 07*11
+modes: wrap title ""
+input: as a shell has it

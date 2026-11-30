@@ -30,6 +30,10 @@ int xb_error(xb_ctx *ctx, xb_item *result, int32_t gencode, int32_t subcode, con
 int xb_error_in(xb_ctx *ctx, const char *frame, xb_item *result, int32_t gencode, int32_t subcode,
                 const char *operation, uint32_t flags, uint32_t argc, const xb_item *args);
 
+/* Alt+C (SetCancel()): the line "Cancelled at: NAME (line)" on the standard error, after a blank one, and the
+ * program ends with exit code 1. */
+void xb_error_cancel(xb_ctx *ctx);
+
 /* BASE/9032 Memory low (XB_CODE_MEMORY) raised inside `function` for a size the program chose that no memory holds; the
  * error block's value, if it returns, is the function's result. */
 void xb_error_memory(xb_ctx *ctx, xb_item *ret, const char *function, uint32_t argc, const xb_item *argv);

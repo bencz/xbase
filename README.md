@@ -240,7 +240,7 @@ build/compiler/xbc samples/hello/hello.xbprj --out-dir=out     # out/hello
 build/compiler/xbc libs/cli/cli.xbprj --out-dir=out/cli          # out/cli/libcli.a and cli.xbm
 build/compiler/xbc samples/wordfreq/wordfreq.xbprj --out-dir=out -Lout
 out/wordfreq -n 5 samples/wordfreq/sample.txt
-build/compiler/xbc samples/dosui/dosui.xbprj --out-dir=out     # a full-screen register: GET, READ, DBF
+build/compiler/xbc samples/dosui/dosui.xbprj --out-dir=out     # a full-screen register: GET, READ, DBF, resizing
 ```
 
 The build compiles the libraries of `libs/` into `build/libs/` (`-Lbuild/libs`), and an install puts them where its

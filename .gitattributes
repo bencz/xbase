@@ -4,3 +4,4 @@
 tests/run/keyboard_input.in binary
 tests/run/keyboard_cp850.in binary
 tests/samples/dosui.in binary
+tests/run/keyboard_sequences.in binary

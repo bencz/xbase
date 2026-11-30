@@ -171,6 +171,10 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
       if (value && xb_is_number(value) && xb_num_to_i64(value) >= 0)
         xb_settings_own(ctx)->get.message = xb_clamp_i32(xb_num_to_i64(value));
       break;
+    case _SET_CANCEL: /* the program's keyboard: one for every thread */
+      xb_set_logical(ret, xb_keys_cancel(-1));
+      if (value) xb_keys_cancel(set_logical(value, ret->v.l));
+      break;
     case _SET_TYPEAHEAD: /* the program's keyboard: one for every thread */
       xb_set_int(ret, xb_keys_typeahead(-1));
       if (value && xb_is_number(value)) xb_keys_typeahead(xb_clamp_i32(xb_num_to_i64(value))); /* negative: kept */

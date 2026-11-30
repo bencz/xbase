@@ -51,9 +51,12 @@ add_library(xbrt STATIC
   src/rdd/field.c
   src/term/color.c
   src/term/console.c
+  src/term/decode.c
   src/term/drivers.c
   src/term/keys.c
+  src/term/mouse.c
   src/term/screen.c
+  src/term/vt.c
   src/rtl/agen.c
   src/rtl/arrays.c
   src/rtl/channels.c
@@ -64,6 +67,7 @@ add_library(xbrt STATIC
   src/rtl/files.c
   src/rtl/hashes.c
   src/rtl/keyboard.c
+  src/rtl/mouse.c
   src/rtl/lang.c
   src/rtl/memfile.c
   src/rtl/memoline.c

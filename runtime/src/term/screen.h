@@ -32,28 +32,71 @@ size_t xb_color_write(const xb_color *c, char out[XB_COLOR_TEXT]);
 /* The five pairs of SetColor(), in its order. */
 enum { XB_COLOR_STANDARD, XB_COLOR_ENHANCED, XB_COLOR_BORDER, XB_COLOR_BACKGROUND, XB_COLOR_UNSELECTED, XB_COLORS };
 
+/* A cell of the screen: a character (a Unicode code point) with the mark that may follow it (a combining accent; 0:
+ * none) and its color attribute. A wide character takes two cells: its first holds it, its second continues it. */
+enum { XB_CELL_WHOLE, XB_CELL_WIDE_FIRST, XB_CELL_WIDE_SECOND };
+typedef struct xb_screen_cell {
+  uint32_t ch, mark;
+  uint8_t attr, part;
+} xb_screen_cell;
+
 /* The screen when no driver tells another size: Clipper's. */
 #define XB_SCREEN_ROWS 25
 #define XB_SCREEN_COLS 80
 
-/* A driver (term/drivers.c): what shows the model. `console` receives the console's text as the program wrote it,
- * in its codepage, under the output lock (NULL: the console shows on the screen only); `input` reads the device's
- * bytes for the keys (term/keys.c), as xb_term_input says (NULL: no input); `end` runs when the program ends. */
+/* A driver (term/drivers.c): what shows the model. Each function may be NULL (nothing to do). `open` takes the device
+ * when the program starts (0: it cannot be had, and the Stream driver is used); `console` receives the console's text
+ * as the program wrote it, in its codepage, under the output lock, and puts it on the model too (1) or leaves that to
+ * the caller (0); `show` shows the model's changes, under the output lock; `stream` takes the text written to the
+ * standard output or error (`err`) when the device shows it (1; 0: it is written to the stream), under the output
+ * lock; `input` reads the device's bytes for the keys (term/keys.c), as xb_term_input says; `erase` tells the byte its
+ * Backspace sends (DEL without it); `set_size` asks the device for a size (SetMode: without it the model takes any);
+ * `suspend` gives the device back to the system while another program runs (RUN) and takes it again; `title` shows a
+ * title (UTF-8, no control character), under the output lock; `end` runs when the program ends. */
 typedef struct xb_term_driver {
   const char *name;
-  void (*console)(const char *text, size_t len);
+  int (*open)(void);
+  int (*console)(const struct xb_codepage *cp, const char *text, size_t len);
+  void (*show)(void);
+  int (*stream)(const struct xb_codepage *cp, int err, const char *text, size_t len);
   int64_t (*input)(void *buf, size_t n, int64_t ns);
+  int (*erase)(void);
+  int (*set_size)(int32_t rows, int32_t cols);
+  void (*suspend)(int suspended);
+  void (*title)(const char *title);
   void (*end)(void);
   int snapshots; /* a form feed in the input writes the screen (xb_term_dump) when the program comes to it */
+  int keyboard;  /* the input is a terminal's keys (term/decode.h) */
+  int mouse;     /* the device has a mouse (MPresent()) */
 } xb_term_driver;
 
-/* Chooses the driver of a name (the //TERM: runtime option; a name of no driver changes nothing), and ends it, once,
- * when the program ends (the console's files closed first: term/console.h). */
+/* The //TERM: runtime option: the driver of that name, when the program starts (a name of no driver changes nothing).
+ * xb_term_open opens the driver chosen (by default the VT driver when the standard input and output are a terminal,
+ * else the Stream driver), xb_term_end ends it, once, when the program ends (the console's files closed first:
+ * term/console.h). */
 void xb_term_start(const char *name);
+void xb_term_open(void);
 void xb_term_end(void);
 
+/* After the model changed (term/screen.c, out of its lock and of the output lock): the driver shows it. */
+void xb_term_refresh(void);
+/* The device changed its size (a driver's): the model takes it (term/screen.c), the mouse's bounds follow, and a
+ * K_RESIZE comes in the queue. */
+void xb_term_resized(int32_t rows, int32_t cols);
+/* SetMode(): the size asked of the driver; 0 when it cannot be had. */
+int xb_term_set_mode(int32_t rows, int32_t cols);
+/* RUN: the device given back to the system while another program runs (1), and taken again (0). */
+void xb_term_suspend(int suspended);
+/* Whether the driver's input is a terminal's keys, the byte its Backspace sends, and whether it has a mouse. */
+int xb_term_keyboard(void);
+int xb_term_erase(void);
+int xb_term_mouse(void);
+/* Text for the standard output or error (`err`), in codepage `cp`, under the output lock: on the device's screen when
+ * the driver shows it there (the VT driver's while it has the whole terminal), else written to the stream. */
+void xb_term_stream_locked(const struct xb_codepage *cp, int err, const char *text, size_t len);
+
 /* The console's output on the screen (term/console.c sends it while SET CONSOLE is on), under the output lock, which
- * keeps the writes of threads whole and in order: the driver's console gets the bytes, then the model. */
+ * keeps the writes of threads whole and in order: the driver's console gets the bytes, and the model. */
 void xb_term_screen_locked(const struct xb_codepage *cp, const char *text, size_t len);
 
 /* The driver's input, for the keys: up to `n` bytes into `buf` once some are there, waiting up to `ns` nanoseconds (0:
@@ -64,10 +107,10 @@ int64_t xb_term_input(void *buf, size_t n, int64_t ns);
 int xb_term_snapshots(void);
 
 /* WindowTitle() and WindowResizable(): the title of the window or the terminal, malloc'ed ("" at the start), and
- * whether the user may change its size (.F. at the start), before the call; then the title `title` (`len` bytes;
- * NULL: unchanged), resizing `on` (1, 0; -1: unchanged). The program's; a driver shows them where it has such a thing
- * (the Stream and Dump drivers have none). */
-char *xb_term_title(const char *title, size_t len);
+ * whether the user may change its size (.F. at the start), before the call; then the title `title` (`len` bytes in
+ * codepage `cp`; NULL: unchanged), resizing `on` (1, 0; -1: unchanged). The program's; a driver shows them where it has
+ * such a thing (the Stream and Dump drivers have none). */
+char *xb_term_title(const struct xb_codepage *cp, const char *title, size_t len);
 int xb_term_resizable(int on);
 
 /* The screen as text on the standard output (xb_screen_dump), for tests: the Dump driver's, __ScreenDump(). */
@@ -143,6 +186,24 @@ int32_t xb_screen_hold(int32_t by);
 /* SetCursor(): the cursor's shape (0 none, 1 normal, 2 insert, 3 and 4 special), before `shape` (-1: unchanged;
  * another, normal) sets it. */
 int xb_screen_cursor_shape(int shape);
+
+/* The screen as a driver shows it (xb_screen_read): its size, the cursor and its shape, SetBlink(), DispBegin()'s
+ * depth, whether the program wrote on it other than through the console, a count of its changes, and the rows the
+ * whole screen scrolled up (down: less) since the start. With a view, the rows that changed since the last read into
+ * its cells (`whole`: every row), row by row, each row's flag in `changed`; the view grows as needed. */
+typedef struct xb_screen_frame {
+  int32_t rows, cols, row, col, held;
+  int shape, blink, direct;
+  uint32_t version;
+  int64_t scrolled;
+} xb_screen_frame;
+typedef struct xb_screen_view {
+  xb_screen_cell *cells;
+  size_t cap;
+  uint8_t *changed;
+  size_t rowsCap;
+} xb_screen_view;
+void xb_screen_read(xb_screen_frame *f, xb_screen_view *v, int whole);
 
 /* The screen as text into `out`: its size and the cursor, each row's characters (UTF-8, trailing blanks left out, a
  * control character as its Unicode picture), then the rows whose colors are not all W/N, as runs of attribute*count. */

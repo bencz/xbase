@@ -1,0 +1,16 @@
+size 6 20
+expect waiting
+signal TSTP
+settle
+screen
+modes
+signal CONT
+settle
+keys x
+expect key
+screen
+modes
+signal TERM
+end
+screen
+modes

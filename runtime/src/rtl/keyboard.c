@@ -30,6 +30,20 @@ void xbf_NEXTKEY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_int(ret, xb_keys_peek(ctx, mask_arg(argc, argv, 0)));
 }
 
+/* SetCancel( [lCancel] ): whether Alt+C ends the program (.T. at the start), before the call; then lCancel when it is
+ * a logical. */
+void xbf_SETCANCEL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_set_logical(ret, xb_keys_cancel(argc && argv[0].type == XB_T_LOGICAL ? argv[0].v.l : -1));
+}
+
+/* __CancelKey( lHeld ): SetKey()'s word on Alt+C, whether it has a block (which runs instead of the cancel). */
+void xbf___CANCELKEY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_set_nil(ret);
+  xb_keys_cancel_key(argc && argv[0].type == XB_T_LOGICAL && argv[0].v.l);
+}
+
 /* LastKey(): the last event Inkey() or a wait state took. */
 void xbf_LASTKEY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
