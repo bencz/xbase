@@ -19,6 +19,8 @@ static xb_settings *settings_new(const xb_settings *from, const char *fmt, size_
   } else {
     memset(s, 0, sizeof *s);
     s->epoch = 1900;
+    s->get.escape = s->get.intensity = s->get.scoreboard = 1; /* Clipper's: the others off, no message row */
+    memcpy(s->get.delimchars, "::", 3);
   }
   s->refs = 1;
   memcpy(s->date_format, fmt, len); /* `fmt` may be `from`'s own: copied before `from` may go */
@@ -104,6 +106,7 @@ typedef struct env_sets {
   int exact, fixed, century, deleted, shared, softseek, unique;
   const struct xb_codepage *codepage;
   const struct xb_rdd *rddDefault;
+  xb_get_settings get;
 } env_sets;
 
 enum { SNAP_SETS, SNAP_DATE_FORMAT, SNAP_ERROR_BLOCK, SNAP_LANGUAGE, SNAP_MEMVARS, SNAP_COUNT_ };
@@ -115,7 +118,7 @@ void xb_env_capture(xb_ctx *ctx, xb_item *r) {
   xb_set_array(r, a);
   env_sets sets = {ctx->set_decimals, st->epoch,       st->set_exact,    st->set_fixed, st->century,
                    st->set_deleted,  st->set_shared,  st->set_softseek, st->set_unique, st->codepage,
-                   st->rddDefault};
+                   st->rddDefault, st->get};
   xb_set_str(&xb_array_items(a)[SNAP_SETS], xb_str_new((const char *)&sets, sizeof sets));
   xb_gc_write(a);
   st = ctx->env->settings; /* an allocation may have collected: the settings stay (no collection frees them) */
@@ -156,6 +159,7 @@ static void restore_settings(xb_ctx *ctx, xb_env *env, const xb_item *snapshot) 
   st->set_unique = sets.unique;
   st->codepage = sets.codepage;
   st->rddDefault = sets.rddDefault;
+  st->get = sets.get;
 }
 
 void xb_env_restore(xb_ctx *ctx, const xb_item *snapshot) {

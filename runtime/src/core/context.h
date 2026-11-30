@@ -17,6 +17,14 @@ typedef struct xb_bindings xb_bindings;
  * environments that inherited them, read in place by all, and never changed while shared: an environment that changes
  * one takes a copy of its own first (xb_settings_own), so a function suspended at a thousand places costs its caller's
  * settings once. */
+/* The settings GET, READ and the menus read (Set( _SET_BELL ) to Set( _SET_MCENTER ), set.ch): logicals, the
+ * delimiters of a GET (two characters, UTF-8 bytes or a codepage's, NUL-terminated) and the message row of a menu. */
+typedef struct xb_get_settings {
+  int bell, confirm, escape, insert, exit, intensity, scoreboard, delimiters, wrap, mcenter;
+  int32_t message;
+  char delimchars[9];
+} xb_get_settings;
+
 typedef struct xb_settings {
   uint32_t refs;            /* the environments using it (atomic: they may end on other threads) */
   int      set_exact;
@@ -29,6 +37,7 @@ typedef struct xb_settings {
   int      set_softseek;   /* SET SOFTSEEK: a SEEK that finds nothing stops on the next key */
   int      set_unique;     /* SET UNIQUE: orders made keep one entry per key */
   const struct xb_rdd *rddDefault; /* the default driver (NULL: DBFNTX) */
+  xb_get_settings get;
   char     date_format[];   /* SET DATE FORMAT picture, NUL-terminated */
 } xb_settings;
 

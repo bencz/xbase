@@ -1444,8 +1444,13 @@ Conventions:
   in front when the picture has no `Y`) and the picture in upper case. `_SET_LANGUAGE` takes a language's name
   ([Languages](#languages)), `_SET_CODEPAGE` a codepage's ([Codepages](#codepages)). `_SET_TYPEAHEAD`,
   `_SET_EVENTMASK`, `_SET_CONSOLE`, `_SET_ALTERNATE` and `_SET_ALTFILE` are the program's, not an environment's
-  ([terminal.md](terminal.md#keys-and-events), [terminal.md](terminal.md#the-consoles-destinations)). Other values
-  change nothing.
+  ([terminal.md](terminal.md#keys-and-events), [terminal.md](terminal.md#the-consoles-destinations)). The settings
+  `GET`, `READ` and the menus read (`xb_get_settings`) are Clipper's: `_SET_BELL`, `_SET_CONFIRM`, `_SET_ESCAPE`
+  (`.T.` at the start), `_SET_INSERT`, `_SET_EXIT`, `_SET_INTENSITY` (`.T.`), `_SET_SCOREBOARD` (`.T.`),
+  `_SET_DELIMITERS`, `_SET_WRAP` and `_SET_MCENTER` take a logical or `ON`/`OFF`; `_SET_DELIMCHARS` (`"::"`) the
+  first two characters of a string (in the codepage; one character twice; an empty string changes nothing; the
+  reference returns the new value, xbase the one before as every setting does); `_SET_MESSAGE` (0) a number from 0,
+  cut to an integer. Other values change nothing.
 - `__GcCollect( [lYoung] )`, `__GcMemory()`: see [Garbage collector](#garbage-collector). `__MemNamesInUse( [lLetGo] )`:
   see [Memory variables](#memory-variables). `__dbPageCache( [nBudget] )`: see [rdd.md](rdd.md#performance).
 - `AScan( a, xSearch, [nStart], [nCount] )` returns the position of the first element of the range equal to `xSearch`

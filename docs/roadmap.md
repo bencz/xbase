@@ -64,7 +64,7 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
 
 ### Commands, statements and headers
 
-- `std.ch` has 98 of 157 command families ([coverage.md](coverage.md#commands-stdch)); most of the rest need the
+- `std.ch` has 107 of 157 command families ([coverage.md](coverage.md#commands-stdch)); most of the rest need the
   terminal layer below (GET/READ, menus, printing).
 - `TEXT ... ENDTEXT` and `TEXT TO FILE` are done ([preprocessor.md](preprocessor.md#text-blocks),
   [terminal.md](terminal.md#the-consoles-destinations)); `TEXT TO PRINTER` comes with the printer

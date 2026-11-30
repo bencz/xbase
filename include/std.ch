@@ -241,6 +241,31 @@
 #command SET COLOR TO ( <c> )          => SetColor( <c> )
 #command SET COLOUR TO [<*spec*>]      => SET COLOR TO [<spec>]
 
+/* The settings GET, READ and the menus read; SET TALK, a dBASE command, does nothing. */
+#command SET BELL <x:ON,OFF,&>         => Set( _SET_BELL, <(x)> )
+#command SET BELL (<x>)                => Set( _SET_BELL, <x> )
+#command SET CONFIRM <x:ON,OFF,&>      => Set( _SET_CONFIRM, <(x)> )
+#command SET CONFIRM (<x>)             => Set( _SET_CONFIRM, <x> )
+#command SET ESCAPE <x:ON,OFF,&>       => Set( _SET_ESCAPE, <(x)> )
+#command SET ESCAPE (<x>)              => Set( _SET_ESCAPE, <x> )
+#command SET INTENSITY <x:ON,OFF,&>    => Set( _SET_INTENSITY, <(x)> )
+#command SET INTENSITY (<x>)           => Set( _SET_INTENSITY, <x> )
+#command SET SCOREBOARD <x:ON,OFF,&>   => Set( _SET_SCOREBOARD, <(x)> )
+#command SET SCOREBOARD (<x>)          => Set( _SET_SCOREBOARD, <x> )
+#command SET DELIMITERS <x:ON,OFF,&>   => Set( _SET_DELIMITERS, <(x)> )
+#command SET DELIMITERS (<x>)          => Set( _SET_DELIMITERS, <x> )
+#command SET DELIMITERS TO <c>         => Set( _SET_DELIMCHARS, <c> )
+#command SET DELIMITERS TO DEFAULT     => Set( _SET_DELIMCHARS, "::" )
+#command SET DELIMITERS TO             => Set( _SET_DELIMCHARS, "::" )
+#command SET WRAP <x:ON,OFF,&>         => Set( _SET_WRAP, <(x)> )
+#command SET WRAP (<x>)                => Set( _SET_WRAP, <x> )
+#command SET MESSAGE TO <n> [<cent: CENTER, CENTRE>] => Set( _SET_MESSAGE, <n> ) ; Set( _SET_MCENTER, <.cent.> )
+#command SET MESSAGE TO                => Set( _SET_MESSAGE, 0 ) ; Set( _SET_MCENTER, .F. )
+#command SET TALK <*x*>                =>
+#command SET WINDOW TITLE TO <c>       => WindowTitle( <c> )
+#command SET WINDOW RESIZABLE <x:ON,OFF,&> => WindowResizable( Upper( <(x)> ) == "ON" )
+#command SET WINDOW RESIZABLE (<x>)    => WindowResizable( <x> )
+
 /* The keyboard (docs/terminal.md#keys-and-events). INPUT runs what was typed as a macro, unless it is empty. */
 #command KEYBOARD <c>                  => __Keyboard( <c> )
 #command CLEAR TYPEAHEAD               => __Keyboard()

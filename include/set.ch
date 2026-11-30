@@ -23,6 +23,18 @@
 #define _SET_CONSOLE    17
 #define _SET_ALTERNATE  18
 #define _SET_ALTFILE    19
+#define _SET_BELL       26 /* the settings of GET, READ and the menus, from _SET_BELL to _SET_MCENTER */
+#define _SET_CONFIRM    27
+#define _SET_ESCAPE     28
+#define _SET_INSERT     29
+#define _SET_EXIT       30
+#define _SET_INTENSITY  31
+#define _SET_SCOREBOARD 32
+#define _SET_DELIMITERS 33
+#define _SET_DELIMCHARS 34
+#define _SET_WRAP       35
+#define _SET_MESSAGE    36
+#define _SET_MCENTER    37
 #define _SET_EVENTMASK  39
 
 #define _SET_LANGUAGE   200 /* the language of the runtime's texts: "EN" (the default), "PT", "ES" */

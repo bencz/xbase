@@ -4,6 +4,7 @@
 #include "core/codepage.h"
 #include "term/screen.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /* A position argument (xb_num_arg) held within 32 bits; `dflt` when it is no number. */
@@ -290,4 +291,21 @@ void xbf___SCREENCELLS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
     for (size_t at = 0, n; at < len; at += n) cells += xb_cp_width(xb_cp_decode(cp, p, len, at, &n));
   }
   xb_set_int(ret, cells);
+}
+
+/* WindowTitle( [cTitle] ): the title of the window or the terminal before the call ("" at the start), then cTitle's
+ * (term/screen.h). */
+void xbf_WINDOWTITLE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  int given = argc > 0 && argv[0].type == XB_T_STRING;
+  char *was = xb_term_title(given ? xb_str_data(argv[0].v.s) : NULL, given ? argv[0].v.s->len : 0);
+  xb_set_str(ret, xb_str_new(was ? was : "", was ? strlen(was) : 0));
+  free(was);
+}
+
+/* WindowResizable( [lOn] ): whether the user may change the size of the window or the terminal (.F. at the start),
+ * before the call; then lOn. */
+void xbf_WINDOWRESIZABLE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_set_logical(ret, xb_term_resizable(argc > 0 && argv[0].type == XB_T_LOGICAL ? argv[0].v.l != 0 : -1));
 }

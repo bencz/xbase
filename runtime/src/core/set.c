@@ -4,6 +4,7 @@
 #include "set.ch"
 
 #include "core/codepage.h"
+#include "core/numeric.h"
 #include "term/console.h"
 #include "term/keys.h"
 #include "rtl/language.ch"
@@ -24,6 +25,39 @@ static int set_logical(const xb_item *v, int old) {
     if (c0 == 'o' && c1 == 'f' && c2 == 'f') return 0;
   }
   return old;
+}
+
+/* A logical setting of GET, READ and the menus, by its number. */
+static int *get_flag(xb_settings *s, int64_t which) {
+  switch (which) {
+  case _SET_BELL: return &s->get.bell;
+  case _SET_CONFIRM: return &s->get.confirm;
+  case _SET_ESCAPE: return &s->get.escape;
+  case _SET_INSERT: return &s->get.insert;
+  case _SET_EXIT: return &s->get.exit;
+  case _SET_INTENSITY: return &s->get.intensity;
+  case _SET_SCOREBOARD: return &s->get.scoreboard;
+  case _SET_DELIMITERS: return &s->get.delimiters;
+  case _SET_WRAP: return &s->get.wrap;
+  default: return &s->get.mcenter;
+  }
+}
+
+/* _SET_DELIMCHARS's new value from `text`: its first two characters (in the codepage), one character twice; an empty
+ * string leaves the old one. */
+static void set_delimiters(xb_ctx *ctx, const char *text, size_t len) {
+  const xb_codepage *cp = xb_codepage_of(ctx);
+  size_t one = xb_cp_offset(cp, text, len, 1), two = xb_cp_offset(cp, text, len, 2);
+  if (!len || two >= sizeof ctx->env->settings->get.delimchars) return;
+  char *d = xb_settings_own(ctx)->get.delimchars;
+  if (two == one) { /* one character: twice */
+    memcpy(d, text, one);
+    memcpy(d + one, text, one);
+    d[2 * one] = '\0';
+  } else {
+    memcpy(d, text, two);
+    d[two] = '\0';
+  }
 }
 
 static int is_year(char c) { return xb_ascii_lower(c) == 'y'; }
@@ -111,6 +145,32 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
                                   argc > 2 && argv[2].type == XB_T_LOGICAL && argv[2].v.l);
       break;
     }
+    case _SET_BELL:
+    case _SET_CONFIRM:
+    case _SET_ESCAPE:
+    case _SET_INSERT:
+    case _SET_EXIT:
+    case _SET_INTENSITY:
+    case _SET_SCOREBOARD:
+    case _SET_DELIMITERS:
+    case _SET_WRAP:
+    case _SET_MCENTER: {
+      int was = *get_flag(ctx->env->settings, which);
+      xb_set_logical(ret, was);
+      if (value && set_logical(value, was) != was) *get_flag(xb_settings_own(ctx), which) = !was;
+      break;
+    }
+    case _SET_DELIMCHARS: {
+      const char *d = ctx->env->settings->get.delimchars;
+      xb_set_str(ret, xb_str_new(d, strlen(d)));
+      if (value && value->type == XB_T_STRING) set_delimiters(ctx, xb_str_data(value->v.s), value->v.s->len);
+      break;
+    }
+    case _SET_MESSAGE: /* a row from 0 (0: none); a negative number or another value leaves it */
+      xb_set_int(ret, ctx->env->settings->get.message);
+      if (value && xb_is_number(value) && xb_num_to_i64(value) >= 0)
+        xb_settings_own(ctx)->get.message = xb_clamp_i32(xb_num_to_i64(value));
+      break;
     case _SET_TYPEAHEAD: /* the program's keyboard: one for every thread */
       xb_set_int(ret, xb_keys_typeahead(-1));
       if (value && xb_is_number(value)) xb_keys_typeahead(xb_clamp_i32(xb_num_to_i64(value))); /* negative: kept */

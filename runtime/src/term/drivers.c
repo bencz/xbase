@@ -6,9 +6,11 @@
 #include "term/console.h"
 
 #include "core/codepage.h"
+#include "core/sync.h"
 #include "xbrt_int.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void stream_console(const char *text, size_t len) { fwrite(text, 1, len, stdout); }
@@ -19,6 +21,39 @@ static const xb_term_driver *const kDrivers[] = {&kStream, &kDump};
 
 static const xb_term_driver *driver = &kStream;
 static int ended;
+
+/* WindowTitle()'s and WindowResizable()'s values, under their word lock. */
+static struct {
+  uint32_t lock;
+  char *title; /* NULL: "" */
+  int resizable;
+} window;
+
+char *xb_term_title(const char *title, size_t len) {
+  xb_word_lock(&window.lock);
+  char *was = window.title;
+  if (title) {
+    window.title = malloc(len + 1);
+    if (!window.title) xb_gc_fatal("out of memory");
+    memcpy(window.title, title, len);
+    window.title[len] = '\0';
+  } else if (was) {
+    size_t n = strlen(was);
+    was = malloc(n + 1);
+    if (!was) xb_gc_fatal("out of memory");
+    memcpy(was, window.title, n + 1);
+  }
+  xb_word_unlock(&window.lock);
+  return was;
+}
+
+int xb_term_resizable(int on) {
+  xb_word_lock(&window.lock);
+  int was = window.resizable;
+  if (on >= 0) window.resizable = on;
+  xb_word_unlock(&window.lock);
+  return was;
+}
 
 void xb_term_start(const char *name) {
   for (size_t k = 0; k < sizeof kDrivers / sizeof kDrivers[0]; ++k)

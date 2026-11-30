@@ -60,6 +60,13 @@ void xb_term_screen_locked(const struct xb_codepage *cp, const char *text, size_
  * operation. The Stream and Dump drivers read the standard input. */
 int64_t xb_term_input(void *buf, size_t n, int64_t ns);
 
+/* WindowTitle() and WindowResizable(): the title of the window or the terminal, malloc'ed ("" at the start), and
+ * whether the user may change its size (.F. at the start), before the call; then the title `title` (`len` bytes;
+ * NULL: unchanged), resizing `on` (1, 0; -1: unchanged). The program's; a driver shows them where it has such a thing
+ * (the Stream and Dump drivers have none). */
+char *xb_term_title(const char *title, size_t len);
+int xb_term_resizable(int on);
+
 /* The screen as text on the standard output (xb_screen_dump), for tests: the Dump driver's, __ScreenDump(). */
 void xb_term_dump(void);
 

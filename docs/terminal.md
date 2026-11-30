@@ -307,11 +307,12 @@ ends in any way (`QUIT`, an unrecoverable error, a fatal error, a signal that en
 
 ## Settings without a Clipper form
 
-What Clipper has no form for (the title of the window or terminal, whether a window may be resized, its font) is a
-function of xbase's own (`WindowTitle( [cTitle] )`, `WindowResizable( [lOn] )`, `WindowFont( [cName], [nSize] )`, each
-returning the setting before the call), with a `SET` command over each in `std.ch` (`SET WINDOW TITLE TO <c>`, ...).
-A driver that has no such thing keeps the value and does nothing with it (a terminal's title goes through the xterm
-title sequence).
+What Clipper has no form for is a function of xbase's own, the program's (one for every thread), returning the
+setting before the call, with a `SET` command over it in `std.ch`: `WindowTitle( [cTitle] )` the title of the window
+or the terminal (`""` at the start; `SET WINDOW TITLE TO <c>`), `WindowResizable( [lOn] )` whether the user may change
+its size (`.F.` at the start; `SET WINDOW RESIZABLE ON | OFF | (<x>)`). A driver that has no such thing keeps the
+value and does nothing with it, as the Stream and Dump drivers do (the VT driver, planned, sends the title as the xterm
+title sequence). Planned: `WindowFont( [cName], [nSize] )`, for the Window driver.
 
 ## The native GUI (later)
 

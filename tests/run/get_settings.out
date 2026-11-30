@@ -1,0 +1,31 @@
+        26 .F. 
+        27 .F. 
+        28 .T. 
+        29 .F. 
+        30 .F. 
+        31 .T. 
+        32 .T. 
+        33 .F. 
+        34 :: 
+        35 .F. 
+        36          0 
+        37 .F. 
+bell .F. .T. 
+bell 5 .T. .T. 
+d1 :: [] 
+d2 [] [] 
+d3 [] ab 
+d4 ab ab 
+d5 ab qq 
+d6 qq «» 
+d7 «» éé 
+m1          0          3 
+m3          3          2 
+m4          2          2 
+delimiters to :: 
+delimiters <> .T. 
+message center          5 .T. 
+message to          0 .F. 
+commands .T. .T. .F. .F. .F. .T. 
+window [] .F. 
+window set DOSUI other .T. .F. .F. 
