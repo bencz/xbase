@@ -1,6 +1,11 @@
 # Dump test: what xbc writes for a source with --dump-<DUMP>=file (DUMP xir: the xIR, with the inferred types when
-# TYPES is set; DUMP ast: the syntax tree after the AST passes) must equal the expected file.
+# TYPES is set; DUMP ast: the syntax tree after the AST passes), with the xbc options of ARGS (a file, one a line,
+# when it exists), must equal the expected file.
 set(flags --dump-${DUMP}=${OUT}.${DUMP})
+if(ARGS AND EXISTS ${ARGS})
+  file(STRINGS ${ARGS} options)
+  list(APPEND flags ${options})
+endif()
 if(TYPES)
   list(APPEND flags --dump-xir-types)
 endif()

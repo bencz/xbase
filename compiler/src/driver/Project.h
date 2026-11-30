@@ -38,6 +38,7 @@ struct Project {
   std::vector<std::string> includes; // likewise
   std::vector<std::string> libDirs;  // likewise
   std::vector<std::string> defines, libs, system;
+  std::vector<std::string> cflags;   // the C compiler's options for its C sources
 };
 
 // The options of a project file (`options`, which may name the target, so they are read before the rest).
@@ -63,7 +64,9 @@ struct ModuleFile {
   // The runtime's module file only: how its programs are linked.
   std::string linker;                  // the C compiler driver (gnu style) or link (msvc style)
   bool msvc = false;
-  std::vector<std::string> linkFlags;
+  std::vector<std::string> flags;      // the C compiler's when it links, and when it compiles a program's C sources
+  std::vector<std::string> linkFlags;  // only when it links (link's with the MSVC tools)
+  std::vector<std::string> includes;   // the folders of xbrt.h and the standard headers, for those C sources
 };
 
 // A module file's settings (format XB_MODULE_FILE_FORMAT); its names (library, functions, libraries used) are names.

@@ -1,0 +1,4 @@
+# A program with C sources of its own, which uses a library with C sources (cnative): built with
+# -L<build>/tests/projects.
+sources = uses_cnative.prg twice.c
+libs = cnative

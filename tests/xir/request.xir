@@ -1,4 +1,5 @@
 module REQUEST
+  request UPPER native
   request ELSEWHERE extern
   request OTHER extern
 

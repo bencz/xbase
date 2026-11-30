@@ -115,7 +115,10 @@ compilation reads ([projects.md](projects.md), done):
   The runtime's module file tells `xbc` how to link (the C compiler driver or `link`, the target's flags, the system
   libraries).
 - Symbols: a library's public function is `xbx_<LIBRARY>$<NAME>` (`XB_XBLIB_FUNC_PREFIX`), so it clashes neither with
-  the program's functions nor with another library's.
+  the program's functions nor with another library's; its functions written in C are `xbn_<NAME>_in_<LIBRARY>`.
+- C sources: a program or a library may have C sources (its functions written in C to the xBase calling convention,
+  a terminal driver), compiled by `xbc` with the C compiler the runtime's module file names, into the program or the
+  library's archive ([projects.md](projects.md#c-sources)).
 - Linking: `xbc` runs the system's linker driver (`cc`/`clang`/`gcc`, or `link.exe`) with the object, the libraries'
   archives, the runtime's and the system libraries. An embedded LLD (self-contained, linking for other targets) may
   replace it later.
@@ -147,10 +150,9 @@ Planned:
   that inherits the driver's base class and that the runtime calls through an adapter. The terminal's registry and its
   interface in `xbrt.h` and its xBase base class are done ([terminal.md](terminal.md#drivers-written-in-c)); the
   database drivers are a table in the runtime (`rdd/area.c`) until the SQL engines.
-- Qualified names (`<library>::Name()`) for a name two libraries declare; C sources in a library (its `NATIVE`
-  functions); shared libraries (`.so`, `.dll`, `.dylib`), which need the runtime as a shared library too (one
-  collector, context and symbol table per process), the public functions exported (Windows), and modules that
-  register when a library is loaded after the program started.
+- Qualified names (`<library>::Name()`) for a name two libraries declare; shared libraries (`.so`, `.dll`, `.dylib`),
+  which need the runtime as a shared library too (one collector, context and symbol table per process), the public
+  functions exported (Windows), and modules that register when a library is loaded after the program started.
 
 ### Classes
 

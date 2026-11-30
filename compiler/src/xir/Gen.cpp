@@ -19,6 +19,11 @@ std::unique_ptr<Module> Generator::run(const xb::Module &ast) {
     Callee c;
     c.name = r.name;
     c.library = r.library;
+    if (r.decl && r.decl->native) {
+      c.native = true;
+      c.byref = r.decl->refMask();
+      c.reserved = r.decl->reserved;
+    }
     mod_->requests.push_back(std::move(c));
   }
   for (size_t i = 0; i < ast.statics.size(); ++i) {
@@ -210,10 +215,14 @@ void Generator::genBody(const FuncDecl &f, Function *fn, Function *byRef, const 
         if (!d.table) continue;
         v->table = true;
         v->name = d.name;
-        for (const ExprPtr &x : static_cast<const ArrayLitExpr &>(*d.init).elems)
-          v->items.push_back(x->kind == ExprKind::Number    ? cur_.b->number(static_cast<const NumberExpr &>(*x))
-                             : x->kind == ExprKind::Logical ? cur_.b->logical(static_cast<const LogicalExpr &>(*x).value)
-                                                            : cur_.b->nil());
+        for (const ExprPtr &x : static_cast<const ArrayLitExpr &>(*d.init).elems) {
+          if (x->kind == ExprKind::Number)
+            v->items.push_back(cur_.b->number(static_cast<const NumberExpr &>(*x)));
+          else if (x->kind == ExprKind::Logical)
+            v->items.push_back(cur_.b->logical(static_cast<const LogicalExpr &>(*x).value));
+          else
+            v->items.push_back(cur_.b->nil());
+        }
       }
   Builder &b = *cur_.b;
   b.setBlock(fn->addBlock("entry"));

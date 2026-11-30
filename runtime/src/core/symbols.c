@@ -10,11 +10,11 @@ static xb_names names;
 static xb_symbol_entry *entries; /* by number */
 static uint32_t entryCap;
 
-static void add(const char *name, xb_func fn, int native, uint32_t byref, int reserved, uint32_t level) {
-  size_t len = strlen(name);
-  xb_symbol_entry entry = {{name, fn, (uint32_t)native, byref}, len, reserved, level};
+static void add(xb_funcref ref, int reserved, uint32_t level) {
+  size_t len = strlen(ref.name);
+  xb_symbol_entry entry = {ref, len, reserved, level};
   uint32_t before = names.count;
-  uint32_t id = xb_names_add(&names, name, len);
+  uint32_t id = xb_names_add(&names, ref.name, len);
   if (names.count == before) { /* there already: the first function of the highest level stays */
     if (level > entries[id].level) entries[id] = entry;
     return;
@@ -30,12 +30,12 @@ static void add(const char *name, xb_func fn, int native, uint32_t byref, int re
 }
 
 void xb_symbols_add(const xb_symbol *symbols, uint32_t n, uint32_t level) {
-  for (uint32_t k = 0; k < n; ++k) add(symbols[k].name, symbols[k].fn, 0, 0, 0, level);
+  for (uint32_t k = 0; k < n; ++k) add(symbols[k].ref, symbols[k].reserved != 0, level);
 }
 
 void xb_symbols_seal(void) {
   for (uint32_t k = 0; k < xb_runtime_symbol_count; ++k)
-    add(xb_runtime_symbols[k].name, xb_runtime_symbols[k].fn, 1, xb_runtime_symbols[k].byref,
+    add((xb_funcref){xb_runtime_symbols[k].name, xb_runtime_symbols[k].fn, 1, xb_runtime_symbols[k].byref},
         xb_runtime_symbols[k].reserved, 0);
 }
 

@@ -53,10 +53,10 @@ static inline uint8_t *xb_array_cards(const xb_array *a) {
 }
 
 /* The forms of an array's elements (xb_array in xbrt.h, where the form each new array starts in is told), bits of its
- * state byte; xb_array_items gives the elements of any array as items, turning one of a compact form into one of items first, in
- * place (it allocates nothing, so it may run anywhere). C code reads and writes elements in place through it, unless
- * it handles the forms itself (types/array.c, the collector). A shared array always holds items (xb_share turns it
- * before another thread can reach it), so only a local one ever changes form. */
+ * state byte; xb_array_items gives the elements of any array as items, turning one of a compact form into one of items
+ * first, in place (it allocates nothing, so it may run anywhere). C code reads and writes elements in place through it,
+ * unless it handles the forms itself (types/array.c, the collector). A shared array always holds items (xb_share turns
+ * it before another thread can reach it), so only a local one ever changes form. */
 static inline uint32_t xb_elems_of_state(uint8_t state) {
   return (state >> XB_GC_STATE_ELEMS_SHIFT) & XB_GC_STATE_ELEMS_MASK;
 }

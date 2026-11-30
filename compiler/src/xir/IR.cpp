@@ -44,7 +44,8 @@ bool hasDirectEntry(const Function &f) {
 }
 
 bool isEvalCall(const Instruction &i) {
-  return i.op == Op::Call && !i.callee.function && i.callee.native && i.callee.name == "EVAL" && !i.hasRest() &&
+  return i.op == Op::Call && !i.callee.function && i.callee.runtimeNative() && i.callee.name == "EVAL" &&
+         !i.hasRest() &&
          !i.operands().empty();
 }
 

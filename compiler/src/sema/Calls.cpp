@@ -24,7 +24,7 @@ void CallResolver::run(Module &m) {
       continue;
     }
     if (d.abbrev) abbreviable_.push_back(&d);
-    if (d.fold && !foldable_(d.name))
+    if (d.fold && (!d.runtimeNative() || !foldable_(d.name)))
       diag_.error(d.loc, "FOLD: the compiler cannot evaluate '" + d.name + "'");
   }
   for (auto &f : m.funcs) {
@@ -40,10 +40,10 @@ void CallResolver::run(Module &m) {
   for (Request &r : m.requests) {
     if (funcs_.count(r.name)) continue;
     const ExternDecl *d = findExtern(r.name, r.loc);
-    if (d && d->native) continue;
     if (d) {
       r.name = d->name;
       r.library = d->library;
+      r.decl = d;
     }
     if (requested.insert(r.name).second) requests.push_back(std::move(r));
   }

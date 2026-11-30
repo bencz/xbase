@@ -197,7 +197,7 @@ else()
   endif()
 endif()
 separate_arguments(XB_LINKER_FLAGS NATIVE_COMMAND "${CMAKE_EXE_LINKER_FLAGS}")
-set(XB_BUILD_FLAGS ${XB_INSTALLED_FLAGS} ${XB_BUILD_FLAGS} ${XB_LINKER_FLAGS})
+set(XB_BUILD_FLAGS ${XB_INSTALLED_FLAGS} ${XB_BUILD_FLAGS})
 # A list as the module file's words: each quoted, so that one may hold blanks.
 function(xb_module_words out)
   set(words "")
@@ -207,8 +207,11 @@ function(xb_module_words out)
   set(${out} "${words}" PARENT_SCOPE)
 endfunction()
 xb_module_words(XB_SYSTEM_WORDS ${XB_RUNTIME_SYSTEM_LIBS})
-function(xb_runtime_module_file out archive linker)
+# `flags` go to the C compiler when it links and when it compiles C sources, `linkflags` only when it links.
+function(xb_runtime_module_file out archive linker includes linkflags)
   xb_module_words(flags ${ARGN})
+  xb_module_words(includes ${includes})
+  xb_module_words(linkflags ${linkflags})
   file(GENERATE OUTPUT ${out} CONTENT
 "# The module file of the xbase runtime, written by its build (docs/projects.md): how programs link with it.
 format = ${XB_MODULE_FILE_FORMAT}
@@ -219,18 +222,24 @@ archive = ${archive}
 linker = ${linker}
 style = ${XB_LINK_STYLE}
 flags =${flags}
+linkflags =${linkflags}
 system =${XB_SYSTEM_WORDS}
+include =${includes}
 ")
 endfunction()
+# The folders a program's or a library's C source includes xbrt.h and the standard headers (inkey.ch) from.
 xb_runtime_module_file($<TARGET_FILE_DIR:xbrt>/${XB_RUNTIME_MODULE}.xbm $<TARGET_FILE_NAME:xbrt> ${XB_LINKER}
+                       "${CMAKE_CURRENT_SOURCE_DIR}/include;${PROJECT_SOURCE_DIR}/include" "${XB_LINKER_FLAGS}"
                        ${XB_BUILD_FLAGS})
 file(RELATIVE_PATH XB_ARCHIVE_FROM_MODULES /prefix/${XB_INSTALL_MODULES} /prefix/${XB_INSTALL_LIB})
 if(XB_ARCHIVE_FROM_MODULES)
   string(REGEX REPLACE "/+$" "" XB_ARCHIVE_FROM_MODULES ${XB_ARCHIVE_FROM_MODULES})
   string(APPEND XB_ARCHIVE_FROM_MODULES /)
 endif()
+file(RELATIVE_PATH XB_INCLUDE_FROM_MODULES /prefix/${XB_INSTALL_MODULES} /prefix/${XB_INSTALL_INCLUDE})
 xb_runtime_module_file(${CMAKE_CURRENT_BINARY_DIR}/install/${XB_RUNTIME_MODULE}.xbm
-                       ${XB_ARCHIVE_FROM_MODULES}$<TARGET_FILE_NAME:xbrt> ${XB_INSTALLED_LINKER} ${XB_INSTALLED_FLAGS})
+                       ${XB_ARCHIVE_FROM_MODULES}$<TARGET_FILE_NAME:xbrt> ${XB_INSTALLED_LINKER}
+                       ${XB_INCLUDE_FROM_MODULES} "" ${XB_INSTALLED_FLAGS})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/install/${XB_RUNTIME_MODULE}.xbm DESTINATION ${XB_INSTALL_MODULES})
 
 # The package's runtime library and the C headers a NATIVE function written in C includes.

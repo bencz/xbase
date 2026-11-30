@@ -1,0 +1,2 @@
+# A project of C sources alone: no program or library of xbase.
+sources = twice.c

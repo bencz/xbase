@@ -347,10 +347,11 @@ void CodeGen::keepReferences(const std::vector<Constant *> &symbols, const std::
   appendToCompilerUsed(mod_, {table});
 }
 
-// A function of the runtime (NATIVE), of an xbase library, or of another module of the program (of the library, for
-// one of its modules).
+// A function of the runtime (NATIVE), of an xbase library (written in xBase, or in C: NATIVE LIBRARY), or of another
+// module of the program (of the library, for one of its modules).
 Function *CodeGen::externFunction(const xir::Callee &c) {
-  std::string sym = c.native              ? XB_RUNTIME_FUNC_PREFIX + c.name
+  std::string sym = c.runtimeNative()     ? XB_RUNTIME_FUNC_PREFIX + c.name
+                    : c.native           ? XB_XBLIB_NATIVE_PREFIX + c.name + XB_XBLIB_NATIVE_INFIX + c.library
                     : !c.library.empty() ? xblibSymbol(c.library, c.name)
                     : libraryFunctions_.count(c.name) ? xblibSymbol(library_, c.name)
                                                       : XB_PROGRAM_FUNC_PREFIX + c.name;
@@ -1106,13 +1107,23 @@ void CodeGen::genModuleRegistration(const xir::Module &m) {
     table = new GlobalVariable(mod_, ty, true, GlobalValue::PrivateLinkage, ConstantArray::get(ty, procs),
                                "xb.module.procs");
   }
-  // The public functions by name (xb_symbol: name, function), for lookups at run time.
-  auto *symTy = StructType::get(ctx_, {ptrTy_, ptrTy_});
+  // The functions by name, for lookups at run time (xb_symbol: { { name, function, native, byref }, reserved }): the
+  // public ones, and the requested ones written in C, which no module of theirs registers.
+  auto *refTy = StructType::get(ctx_, {ptrTy_, ptrTy_, i32_, i32_});
+  auto *symTy = StructType::get(ctx_, {refTy, i32_});
   std::vector<Constant *> symbols;
-  for (auto &f : m.functions)
-    if (f->kind == xir::Function::Kind::Program && !f->internal && !runtimeLibrary_)
-      symbols.push_back(ConstantStruct::get(
-          symTy, {b_.CreateGlobalString(f->name, ".xb.symname", 0, &mod_), functions_.at(f.get())}));
+  auto symbol = [&](const std::string &name, Constant *fn, bool native, uint32_t byref, bool reserved) {
+    Constant *ref = ConstantStruct::get(refTy, {messageName(name), fn, ConstantInt::get(i32_, native ? 1 : 0),
+                                                ConstantInt::get(i32_, byref)});
+    symbols.push_back(ConstantStruct::get(symTy, {ref, ConstantInt::get(i32_, reserved ? 1 : 0)}));
+  };
+  if (!runtimeLibrary_) {
+    for (auto &f : m.functions)
+      if (f->kind == xir::Function::Kind::Program && !f->internal)
+        symbol(f->name, functions_.at(f.get()), false, 0, false);
+    for (const xir::Callee &c : m.requests)
+      if (c.native) symbol(c.name, externFunction(c), true, c.byref, c.reserved);
+  }
   Constant *symbolTable = ConstantPointerNull::get(ptrTy_);
   if (!symbols.empty()) {
     auto *ty = ArrayType::get(symTy, symbols.size());

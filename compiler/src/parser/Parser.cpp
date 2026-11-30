@@ -888,11 +888,6 @@ std::optional<ExternDecl> Parser::parseExtern() {
     endOfStmt();
     return std::nullopt;
   }
-  if (d.native && !d.library.empty()) {
-    diag_.error(d.loc, "a NATIVE function is the runtime's: it belongs to no LIBRARY");
-    endOfStmt();
-    return std::nullopt;
-  }
   if (d.args && !d.native) {
     diag_.error(d.loc, "ARGS and PARAMS are for NATIVE functions (an xBase function cannot reach its caller's frame)");
     endOfStmt();

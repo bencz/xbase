@@ -155,7 +155,7 @@ TypeSet argumentTypes(const Instruction &i, const TypeInfo &t) {
 
 // Int( x ) of one argument (the runtime's), not spread from an array.
 bool intCall(const Instruction &i) {
-  return i.op == Op::Call && !i.callee.function && i.callee.native && i.callee.name == "INT" &&
+  return i.op == Op::Call && !i.callee.function && i.callee.runtimeNative() && i.callee.name == "INT" &&
          i.operands().size() == 1 && !i.hasRest();
 }
 

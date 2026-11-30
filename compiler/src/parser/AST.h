@@ -558,6 +558,8 @@ struct ExternDecl {
   // native function otherwise receives the value; an xBase function always
   // receives the reference.
   bool takesRef(size_t k) const { return !native || (k < byRef.size() ? byRef[k] : restByRef); }
+  // A runtime function written in C (a library's C function, NATIVE LIBRARY, is none, whatever its name).
+  bool runtimeNative() const { return native && library.empty(); }
   // The positions that take references as a mask (xb_refs_take in xbrt.h: bit 31 is the `@...`).
   uint32_t refMask() const {
     uint32_t m = !native || restByRef ? 1u << 31 : 0;
@@ -569,7 +571,7 @@ struct ExternDecl {
 
 // Len( x ) of the runtime's Len (its EXTERN declaration), one argument, not a function reference.
 inline bool runtimeLen(const CallExpr &c) {
-  return c.callee && c.callee->name == "LEN" && c.args.size() == 1 && !c.reference;
+  return c.callee && c.callee->runtimeNative() && c.callee->name == "LEN" && c.args.size() == 1 && !c.reference;
 }
 
 // EXTERNAL name (REQUEST in std.ch): a function the program must link in
@@ -578,6 +580,7 @@ struct Request {
   SourceLoc loc;
   std::string name;              // upper-cased
   std::string library;           // the xbase library that declares it (sema/Calls), else none
+  const ExternDecl *decl = nullptr; // its declaration (sema/Calls): one written in C registers by name (Do())
 };
 
 struct Module {

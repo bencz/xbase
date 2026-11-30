@@ -7,10 +7,10 @@
 #include <string.h>
 
 /* Each stripe on a cache line of its own, one word: the writers' lock in its low bits (LOCK_*, below at lock_slow;
- * LOCK_HELD while a writer works) and the sequence count above them (LOCK_SEQ_ONE more at each release), so that taking
- * the lock and releasing it are a read-modify-write each. A reader reads while the lock is not held and checks the whole
- * word unchanged after (a writer changed it: the lock taken, the count moved). Objects are XB_GC_ALIGN-aligned and at
- * least two of those apart. */
+ * LOCK_HELD while a writer works) and the sequence count above them (LOCK_SEQ_ONE more at each release), so that
+ * taking the lock and releasing it are a read-modify-write each. A reader reads while the lock is not held and checks
+ * the whole word unchanged after (a writer changed it: the lock taken, the count moved). Objects are
+ * XB_GC_ALIGN-aligned and at least two of those apart. */
 #define STRIPES 1024u
 #define SPINS 64u
 typedef struct stripe {
@@ -135,7 +135,8 @@ void xb_seq_lock(const void *obj) {
   }
   if (spins == SPINS) lock_slow(s);
   /* The lock taken (readers wait or read again) is seen before any write that follows, plain stores too (a hash's
-   * words, xb_seq_read_valid's readers on weak memory: ARM, POWER): a reader that sees a write sees the word changed. */
+   * words, xb_seq_read_valid's readers on weak memory: ARM, POWER): a reader that sees a write sees the word
+   * changed. */
   xb_atomic_fence(XB_RELEASE);
 }
 

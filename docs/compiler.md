@@ -93,7 +93,10 @@ Statements:
   the source may never call them (they are reached by name, `Do()`): a function of another module is referenced from
   the object (a table kept with `llvm.compiler.used`, `xb.module.requests`), so the linker brings in the library member
   that defines it or reports it missing; the module's own functions and the runtime's (which are always linked in)
-  need nothing. `EXTERNAL FUNCTION` is the declaration of [Calls](#calls).
+  need nothing. A requested function written in C (`NATIVE`: a program's, a library's or the runtime's) also joins the
+  module's functions by name (`xb.module.symbols`), since no module of its own registers it: `Do()` and macros then
+  find it by name, at the module's level, and pass it references only where its declaration takes them.
+  `EXTERNAL FUNCTION` is the declaration of [Calls](#calls).
 - `ANNOUNCE name`, anywhere in the module, makes `name` a public procedure of the module, so that `REQUEST name`
   elsewhere links the module in: an empty procedure (it returns `NIL`) unless the module defines a public function of
   that name; a `STATIC` one is an error, and a second `ANNOUNCE` in the module is ignored with a warning.
@@ -317,9 +320,9 @@ the value of an argument written `@x`. An xBase function always receives the ref
 |---|---|
 | `RESERVED` | the program cannot define a function of this name (Clipper's predefined functions) |
 | `CHECKED` | the argument count is checked at compile time, between the required and all parameters |
-| `NATIVE` | written in C to the xBase calling convention: the call goes to `xbf_NAME`; without it the declaration names an xBase function of another module (`xbp_NAME`), or of a library (`LIBRARY`) |
+| `NATIVE` | written in C to the xBase calling convention: the call goes to `xbf_NAME` (a runtime function, or a program's own C function); with `LIBRARY name`, to a C function of that xbase library, `xbn_NAME_in_LIBRARY` ([projects.md](projects.md#c-sources)), which no rule, fast path or carried body of the runtime takes for the runtime's function of that name (`xir::Callee::runtimeNative`); without it the declaration names an xBase function of another module (`xbp_NAME`), or of a library (`LIBRARY`) |
 | `ABBREV n` | calls may abbreviate the name to its first `n` or more letters (the keyword rule, `keywordMatches`) |
-| `LIBRARY name` | a public function of the xbase library `name` (`ExternDecl::library`, `xir::Callee::library`, `Request::library`): the call, the function reference and the `REQUEST` go to `xbx_NAME$FUNCTION` ([projects.md](projects.md)); the declarations a program gets from the libraries it uses are such; two declarations of one name for different libraries conflict; not with `NATIVE` |
+| `LIBRARY name` | a public function of the xbase library `name` (`ExternDecl::library`, `xir::Callee::library`, `Request::library`): the call, the function reference and the `REQUEST` go to `xbx_NAME$FUNCTION` ([projects.md](projects.md)); the declarations a program gets from the libraries it uses are such; two declarations of one name for different libraries conflict; with `NATIVE`, a function of the library written in C |
 | `FOLD` | calls with constant arguments are evaluated at compile time (see [Constant folding](#constant-folding)) |
 | `RESULT type` | the type of what a call that raises no error returns (`ExternDecl::result`, `xir::Callee::result`): type inference counts it ([xir.md](xir.md#types)); a type is `NIL`, `LOGICAL`, `INTEGER`, `DOUBLE`, `NUMERIC` (an integer or a double), `STRING`, `DATE`, `ARRAY`, `HASH`, `BLOCK`, `OBJECT`, `SYMBOL`, or several joined by `\|`, each named once (`NUMERIC` holds `INTEGER`), or `ANY` alone, any value (as no `AS`; `ValueType`, `Parser::parseValueType`); `INTEGER RANGE lo TO hi` (a `RESULT`'s only) holds the integers from lo to hi, which the inference's ranges take where no error substitutes the value |
 | `TOTAL` | (with a `RESULT`) a call whose arguments are of their parameters' `AS` types (the required ones passed, none past them, no `...`) raises no error: its result has the `RESULT` type with no `subst.check` (`totalCall` in `xir/Types.cpp`); an error block may substitute any value for another call's. `tests/platform/declarations.c` calls every `NATIVE` function with a `RESULT` over a matrix of values of its parameters' types, where a `TOTAL` one raises no error, then of any type, where every call that raises none gives a value of its `RESULT` type, within its `RANGE` |
@@ -1027,8 +1030,8 @@ branch on it, or on the "or" of several, is likely (`classTest`). `stampSources`
   when a destination is also a source); machine parameters (`bool`, `i64`) become PHIs.
 - A module with `STATIC`s gets an internal global `xb.statics` (an array of NIL items) and its initialization
   function; every module gets a global constructor `xb.module.register` that calls `xb_module_register` before
-  `main` with them, its `INIT` and `EXIT` procedures (`xb.module.procs`) and its public functions by name
-  (`xb.module.symbols`, `xb_symbol`). `CodeGen::run` adds
+  `main` with them, its `INIT` and `EXIT` procedures (`xb.module.procs`) and its functions by name
+  (`xb.module.symbols`, `xb_symbol`: its public functions and the requested ones written in C). `CodeGen::run` adds
   one module to the LLVM module; several modules share it.
 - `CodeGen::finish` adds `xb_app_main( ctx, argc, argv )` (unless `--no-entry`), which checks the ABI and calls
   `xb_program_run` with the start function (see [Sources and modules](#sources-and-modules)) and the command-line

@@ -1,0 +1,2 @@
+# A program with a C source of its own (twice.c), and no library.
+sources = uses_twice.prg twice.c

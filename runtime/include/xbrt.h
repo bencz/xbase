@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 70u
+#define XB_ABI_VERSION 71u
 
 /* [ABI] item type tags */
 typedef enum xb_type {
@@ -371,9 +371,16 @@ typedef void (*xb_direct)(void);
  * '$', the function's name, so that neither the program's functions nor another library's clash with them; and its
  * stamp, xbx_LIBRARY$source$HASH (HASH the FNV-1a 64 of its sources), which every program compiled with it requires. */
 #define XB_XBLIB_FUNC_PREFIX "xbx_"
+/* [ABI] A function of an xbase library written in C to the xBase calling convention, which the library's xBase code
+ * declares EXTERN FUNCTION NAME( ... ) NATIVE LIBRARY LIBRARY: this prefix, the function's name, this infix, the
+ * library's name (both upper-cased: the lower-case infix never stands inside either); its C source names it with
+ * XB_LIBRARY_NATIVE( LIBRARY, NAME ). */
+#define XB_XBLIB_NATIVE_PREFIX "xbn_"
+#define XB_XBLIB_NATIVE_INFIX "_in_"
+#define XB_LIBRARY_NATIVE(library, name) xbn_##name##_in_##library
 /* The format of a module file (.xbm, docs/projects.md), which xbc reads and writes and the runtime's build writes for
  * the runtime. */
-#define XB_MODULE_FILE_FORMAT 1
+#define XB_MODULE_FILE_FORMAT 2
 
 /* [ABI] Whether a class of the program answers the messages to values of type t before the runtime's own class of the
  * type (a SCALAR CLASS of the program, or a class ClassAssociate() associated with the type): 0 while the runtime's
@@ -667,20 +674,17 @@ int32_t  xb_args_rest(xb_ctx *ctx, xb_item *dst, xb_item *rest, uint32_t n, uint
  * (module by module, each module's in order), also after a QUIT, a BREAK or
  * an error that ended the program. A request to unwind stops the
  * initializations, ErrorSys() and the INIT procedures (the start function does
- * not run) and the EXIT procedures. `symbols` are the module's public
- * functions, by upper-cased name, for lookups by name at run time (Do()). */
+ * not run) and the EXIT procedures. `symbols` (xb_symbol) are the module's
+ * functions by upper-cased name, for lookups by name at run time (Do()). */
 typedef void (*xb_module_init)(xb_ctx *ctx);
-typedef struct xb_symbol {
-  const char *name;
-  xb_func fn;
-} xb_symbol;
 /* [ABI] What a function reference designates (@Name(), an XB_T_SYMBOL item's
- * v.p): the function's upper-cased name, its entry, and whether it is a
- * runtime function (written in C), which receives references only where
- * `byref` has a bit (bit k: argument k, the last bit for the rest); a compiled
- * function receives them all. Compiled code emits one, constant, for each
- * function it references; the symbol table holds one for each name (macros).
- * xb_funcref_call calls it with arguments, as Eval(), Do() and :exec() do. */
+ * v.p): the function's upper-cased name, its entry, and whether it is
+ * written in C (the runtime's, a program's or a library's), which receives
+ * references only where `byref` has a bit (bit k: argument k, the last bit
+ * for the rest); a compiled function receives them all. Compiled code emits
+ * one, constant, for each function it references; the symbol table holds one
+ * for each name (macros). xb_funcref_call calls it with arguments, as Eval(),
+ * Do() and :exec() do. */
 typedef struct xb_funcref {
   const char *name;
   xb_func fn;
@@ -688,6 +692,12 @@ typedef struct xb_funcref {
   uint32_t byref;
 } xb_funcref;
 void xb_funcref_call(xb_ctx *ctx, xb_item *ret, const xb_funcref *f, uint32_t argc, xb_item *argv);
+/* [ABI] A module's function by name: its public functions, and the functions written in C it requests (REQUEST, which
+ * a macro or Do() then finds by name), `reserved` for one declared RESERVED. */
+typedef struct xb_symbol {
+  xb_funcref ref;
+  uint32_t reserved;
+} xb_symbol;
 /* The arguments the function receives as references (bits, as `byref`). */
 static inline uint32_t xb_funcref_refs(const xb_funcref *f) { return f->native ? f->byref : UINT32_MAX; }
 /* [ABI] The name of a memory variable a module uses (PRIVATE, PUBLIC,

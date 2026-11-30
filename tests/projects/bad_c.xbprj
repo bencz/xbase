@@ -1,0 +1,3 @@
+# A program whose C source does not compile: the C compiler's messages, and xbc fails. Built for the build's target
+# (bad_c.args), whose runtime names the C compiler.
+sources = bad_c.prg bad_c.c

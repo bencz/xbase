@@ -1,0 +1,3 @@
+# A test library whose terminal driver is written in C (driver.c), registered by its INIT procedure.
+type = library
+sources = cterm.prg driver.c
