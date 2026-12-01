@@ -446,6 +446,7 @@ EXTERN FUNCTION SetKey( nKey, [bAction] ) NATIVE
 // (docs/terminal.md#drivers-written-in-xbase)
 EXTERN FUNCTION TerminalDriver() NATIVE
 EXTERN FUNCTION TerminalDevice() NATIVE
+EXTERN FUNCTION ConsoleDevice() NATIVE
 EXTERN FUNCTION TerminalInUse() NATIVE
 
 // The mouse (docs/terminal.md#the-mouse)
@@ -529,6 +530,19 @@ EXTERN FUNCTION __TtyErrorIsTerminal() NATIVE
 EXTERN FUNCTION __TtyEvents() NATIVE
 EXTERN FUNCTION __TtyRead( [nMilliseconds] ) NATIVE
 EXTERN FUNCTION __TtyWrite( cBytes ) NATIVE
+EXTERN FUNCTION __ConsoleOpen() NATIVE
+EXTERN FUNCTION __ConsoleClose() NATIVE
+EXTERN FUNCTION __ConsoleRaw() NATIVE
+EXTERN FUNCTION __ConsoleSuspend() NATIVE
+EXTERN FUNCTION __ConsoleResume() NATIVE
+EXTERN FUNCTION __ConsoleHome() NATIVE
+EXTERN FUNCTION __ConsoleSize() NATIVE
+EXTERN FUNCTION __ConsoleResize( nRows, nCols ) NATIVE
+EXTERN FUNCTION __ConsoleRead( [nMilliseconds] ) NATIVE
+EXTERN FUNCTION __ConsoleCells( nRow, nCol, aCells, cAttrs ) NATIVE
+EXTERN FUNCTION __ConsoleCursor( nRow, nCol, nSize ) NATIVE
+EXTERN FUNCTION __ConsoleTitle( cTitle ) NATIVE
+EXTERN FUNCTION __ConsoleText( cText ) NATIVE
 EXTERN FUNCTION __TextRestore() NATIVE
 EXTERN FUNCTION __TextSave( cFile ) NATIVE
 EXTERN FUNCTION __TypeFile( cFile, [lPrint], [cToFile] ) NATIVE

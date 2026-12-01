@@ -474,3 +474,20 @@ int64_t xb_platform_input_read(void *buf, size_t n, int64_t ns) {
   xb_sleeping_run(run_input_read, &a);
   return a.r;
 }
+
+typedef struct os_console_read {
+  xb_console_event *events;
+  size_t n;
+  int64_t ns, r;
+} os_console_read;
+
+static void run_console_read(void *p) {
+  os_console_read *a = p;
+  a->r = xb_os_console_read(a->events, a->n, a->ns);
+}
+
+int64_t xb_platform_console_read(xb_console_event *events, size_t n, int64_t ns) {
+  os_console_read a = {events, n, ns, -1};
+  xb_sleeping_run(run_console_read, &a);
+  return a.r;
+}

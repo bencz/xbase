@@ -1,0 +1,38 @@
+
+a                a
+Shift+A          A
+AltGr+Q (@)      @
+e acute          <C3><A9>
+z three times    zzz
+U+1F600          <F0><9F><98><80>
+Up               ^[[1;1A
+Ctrl+Right       ^[[1;5C
+Alt+Home         ^[[1;3H
+Alt+keypad 7     
+Alt+keypad char  <C3><A9>
+Shift+F1         ^[[1;2P
+Shift+F5         ^[[15;2~
+Ctrl+F12         ^[[24;5~
+Del              ^[[3;1~
+PgDn             ^[[6;1~
+Enter            ^[[13;1u
+Escape           ^[[27;1u
+Shift+Tab        ^[[9;2u
+Backspace        ^[[127;1u
+Ctrl+C           ^[[99;5u
+Alt+X            ^[[120;3u
+Alt+5            ^[[53;3u
+Alt+F (Cyrillic) ^[[102;3u
+Alt+1 (AZERTY)   ^[[49;3u
+Ctrl+Alt+A       ^[[97;7u
+Ctrl+5           
+Shift alone      
+left pressed     ^[[<0;6;3M
+dragged          ^[[<32;7;4M
+left let go      ^[[<0;7;4m
+moved            ^[[<35;8;5M
+right pressed    ^[[<2;8;5M
+right let go     ^[[<2;8;5m
+wheel up         ^[[<64;1;1M
+wheel down       ^[[<65;1;1M
+size             

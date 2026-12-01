@@ -288,10 +288,52 @@ void xb_platform_tty_mode(int mode, const char *enter, const char *stop, const c
 int xb_platform_tty_size(int32_t *rows, int32_t *cols);
 /* The byte the terminal's Backspace sends, as its modes found say (DEL, 127, when they say none). */
 int xb_platform_tty_erase(void);
-/* Whether the standard error is a terminal too. */
+/* Whether the standard error is the terminal too (on Windows: the console the Console driver took). */
 int xb_platform_tty_stderr(void);
 /* What happened since the last call (terminal.ch's TERM_TTY_RESIZED, TERM_TTY_CONTINUED). */
 unsigned xb_platform_tty_events(void);
+
+/* The name of the driver opened when nothing chose another (libs/gt registers it; else the Stream): the platform's
+ * terminal's, "VT" on POSIX systems, "CONSOLE" on Windows. */
+const char *xb_platform_terminal_driver(void);
+
+/* The Windows console, for the Console driver (ConsoleDevice, rtl/terminal.c); on other platforms none (open fails).
+ * xb_platform_console_open: whether the standard input and output are both the console, which is taken: its input
+ * reports keys, the mouse and its buffer's size (quick edit off, Ctrl+C the system's until xb_platform_console_raw),
+ * its output reads UTF-8 and xterm's sequences (where the console has them); xb_platform_console_close, the
+ * program's end (exit(), Ctrl+C, Ctrl+Break, the window closed) and xb_platform_console_suspend (RUN) give its modes,
+ * output codepage, cursor and title back as they were found, xb_platform_console_resume takes it again as the
+ * program had it. The screen's cells are counted from home: the buffer's cell where the window's top left was at
+ * the last xb_platform_console_home (the open's), so that a window moved over the buffer changes nothing drawn. */
+int xb_platform_console_open(void);
+void xb_platform_console_close(void);
+void xb_platform_console_suspend(void);
+void xb_platform_console_resume(void);
+void xb_platform_console_raw(void);
+void xb_platform_console_home(void);
+/* The window's size: 0 when there is no console. */
+int xb_platform_console_size(int32_t *rows, int32_t *cols);
+/* The window (and its buffer when smaller) made that size: whether it is now (else nothing changed). */
+int xb_platform_console_resize(int32_t rows, int32_t cols);
+/* An input event (terminal.ch's TERM_CONSOLE_*, its elements TERM_EVENT_*). */
+typedef struct xb_console_event {
+  int32_t kind, key, chr, state, repeat, row, col, buttons, flags;
+} xb_console_event;
+/* Up to `n` events once some are there, waiting up to `ns` nanoseconds (0: not at all): their count (0 while the
+ * console is given back: RUN's command reads it), -1 when the console fails. A blocking operation: a wait. */
+int64_t xb_platform_console_read(xb_console_event *events, size_t n, int64_t ns);
+/* `n` cells of row `row` from column `col`: each a character of the Basic Multilingual Plane and an attribute (the
+ * color in the low byte, Clipper's and the console's alike; XB_CONSOLE_LEADING or XB_CONSOLE_TRAILING for the halves
+ * of a wide character). A blocking operation. */
+#define XB_CONSOLE_LEADING 0x0100
+#define XB_CONSOLE_TRAILING 0x0200
+void xb_platform_console_cells(int32_t row, int32_t col, const uint16_t *chars, const uint16_t *attrs, int32_t n);
+/* The cursor at a cell, its size a percent of the cell (0: hidden). A blocking operation. */
+void xb_platform_console_cursor(int32_t row, int32_t col, int32_t size);
+/* The window's title, UTF-8. */
+void xb_platform_console_title(const char *utf8);
+/* UTF-8 text written at the console's cursor as a stream's (new lines scroll the buffer). A blocking operation. */
+void xb_platform_console_text(const char *utf8, size_t len);
 
 /* The system's own wait on an address (Linux's futex, Windows' WaitOnAddress), where it has one: XB_PLATFORM_ADDR_WAIT
  * is 1 there, and the parking lot (core/sync.c) sleeps on it; elsewhere on condition variables. xb_platform_addr_wait

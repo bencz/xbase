@@ -209,3 +209,80 @@ RETURN __TtyRead( nMilliseconds )
 // Writes cBytes to it at once, whole.
 METHOD Write( cBytes ) CLASS TerminalDevice
 RETURN __TtyWrite( cBytes )
+
+// ConsoleDevice: the Windows console, for a terminal driver written in xBase (the gt library's Console driver); on
+// other platforms Open() fails. The screen's rows and columns are counted from home: the console's cell where the
+// window's top left was at the last Home() (Open()'s), whatever the window shows of the console since.
+CLASS ConsoleDevice
+   EXPORTED:
+   METHOD Open()
+   METHOD Close()
+   METHOD Raw()
+   METHOD Suspend()
+   METHOD Resume()
+   METHOD Home()
+   METHOD Size()
+   METHOD Resize( nRows, nCols )
+   METHOD Read( nMilliseconds )
+   METHOD Cells( nRow, nCol, aCells, cAttrs )
+   METHOD Cursor( nRow, nCol, nSize )
+   METHOD Title( cTitle )
+   METHOD Text( cText )
+ENDCLASS
+
+// Takes the console: whether it could (the standard input and output both the console). Its input then reports keys,
+// the mouse and the size of its buffer, Ctrl+C still the system's (until Raw()), and its output reads UTF-8 and
+// xterm's sequences (where the console has them); Close() and the program's end in any way give its modes, codepage,
+// cursor and title back as they were found.
+METHOD Open() CLASS ConsoleDevice
+RETURN __ConsoleOpen()
+
+METHOD Close() CLASS ConsoleDevice
+RETURN __ConsoleClose()
+
+// Ctrl+C a key like the others.
+METHOD Raw() CLASS ConsoleDevice
+RETURN __ConsoleRaw()
+
+// The console given back as it was found while RUN's command runs (Read() then finds nothing), taken again as the
+// program had it (its modes, its title).
+METHOD Suspend() CLASS ConsoleDevice
+RETURN __ConsoleSuspend()
+
+METHOD Resume() CLASS ConsoleDevice
+RETURN __ConsoleResume()
+
+// The screen's cells counted from the window's top left as it is now.
+METHOD Home() CLASS ConsoleDevice
+RETURN __ConsoleHome()
+
+// The window's size, { nRows, nCols }, NIL without a console.
+METHOD Size() CLASS ConsoleDevice
+RETURN __ConsoleSize()
+
+// The window (and its buffer when smaller) made that size: whether it is now (else nothing changed).
+METHOD Resize( nRows, nCols ) CLASS ConsoleDevice
+RETURN __ConsoleResize( nRows, nCols )
+
+// Its input events once some are there, waiting up to nMilliseconds (0: not at all): each an array of terminal.ch's
+// TERM_EVENT_* elements, by kind (TERM_CONSOLE_*), the mouse's cell counted from home; { } when none came (or the
+// console is given back), NIL when the console fails.
+METHOD Read( nMilliseconds ) CLASS ConsoleDevice
+RETURN __ConsoleRead( nMilliseconds )
+
+// Cells of row nRow from column nCol: each element of aCells a cell's text ("" the second half of the wide character
+// before it), each byte of cAttrs its color attribute (Clipper's and the console's alike).
+METHOD Cells( nRow, nCol, aCells, cAttrs ) CLASS ConsoleDevice
+RETURN __ConsoleCells( nRow, nCol, aCells, cAttrs )
+
+// The cursor at a cell, its size a percent of the cell (0: hidden).
+METHOD Cursor( nRow, nCol, nSize ) CLASS ConsoleDevice
+RETURN __ConsoleCursor( nRow, nCol, nSize )
+
+// The window's title.
+METHOD Title( cTitle ) CLASS ConsoleDevice
+RETURN __ConsoleTitle( cTitle )
+
+// Text written at the console's cursor as a stream's (new lines scroll it), whole.
+METHOD Text( cText ) CLASS ConsoleDevice
+RETURN __ConsoleText( cText )

@@ -32,5 +32,6 @@ char *xb_os_cwd(int32_t *err);
 int xb_os_chdir(const char *path, int32_t *err);
 int xb_os_disk_free(int drive, int64_t *bytes, int32_t *err);
 int64_t xb_os_input_read(void *buf, size_t n, int64_t ns);
+int64_t xb_os_console_read(xb_console_event *events, size_t n, int64_t ns);
 
 #endif

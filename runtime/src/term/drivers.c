@@ -1,7 +1,7 @@
 /* The terminal drivers (docs/terminal.md#drivers): the registry by name, the driver in use, and the runtime's own
  * driver, Stream: the console's text to the standard output as it was written (no screen shows: the screen functions
- * keep the model), the keys from the standard input. The others are libraries' (libs/gt: VT, Dump). A driver that
- * starts with the line output (term/lines.c) has it until it takes the whole screen. */
+ * keep the model), the keys from the standard input. The others are libraries' (libs/gt: VT, Console, Dump). A driver
+ * that starts with the line output (term/lines.c) has it until it takes the whole screen. */
 #include "term/screen.h"
 
 #include "term/console.h"
@@ -33,9 +33,6 @@ static int stream_console(const xb_codepage *cp, const char *text, size_t len) {
 
 static const xb_term_driver kStream = {.name = "STREAM", .console = stream_console, .input = xb_platform_input_read};
 static const xb_term_driver *const kBuiltIn[] = {&kStream};
-
-/* The driver opened when nothing chose another, by name: a terminal's (libs/gt registers it), else the Stream. */
-#define DEFAULT_DRIVER "VT"
 
 /* The drivers by name, under a word lock: the runtime's, each replaced by one registered under its name, then the
  * others registered; the default one registered, if any; the name //TERM: gave. */
@@ -280,7 +277,7 @@ void xb_term_open(xb_ctx *ctx) {
   openedOnce = 1;
   xb_word_lock(&registry.lock);
   const xb_term_driver *want = registry.chosen ? find_locked(registry.chosen, NULL) : NULL;
-  if (!want) want = registry.preferred ? registry.preferred : find_locked(DEFAULT_DRIVER, NULL);
+  if (!want) want = registry.preferred ? registry.preferred : find_locked(xb_platform_terminal_driver(), NULL);
   const xb_term_driver *fallback = find_locked(kStream.name, NULL);
   if (!want) want = fallback;
   xb_word_unlock(&registry.lock);

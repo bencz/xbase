@@ -1923,7 +1923,13 @@ services below, which tasks will be built on too ([concurrency.md](concurrency.m
   size (`TIOCGWINSZ`), its erase character, whether the standard error is a terminal too, the handlers of the signals
   that end the program (the terminal put back first, then the signal's own action), of SIGTSTP and SIGCONT, and of
   SIGWINCH (each only where its default action was found, the dispositions found put back at the end), and an `atexit`
-  handler; Windows has none (its console is to have a driver of its own). Each object is made by its `init` function,
+  handler; Windows has none. The driver opened when nothing chose another, by name (`xb_platform_terminal_driver`:
+  `VT` on POSIX systems, `CONSOLE` on Windows). The Windows console the Console driver uses (`xb_platform_console_open`,
+  `_close`, `_raw`, `_size`, `_resize`, `_read`, `_cells`, `_cursor`, `_title`, `_text`, which `ConsoleDevice` gives a
+  driver written in xBase; its events `terminal.ch`'s `TERM_CONSOLE_*` and `TERM_EVENT_*`;
+  [terminal.md](terminal.md#the-console-driver)): the standard input and output both the console, their modes, output
+  codepage, cursor and title found and given back (at the end too, an `atexit` handler), its input records, its
+  window's cells, cursor, size and title; elsewhere it does not open. Each object is made by its `init` function,
   which fails only for lack of memory or system objects, and freed by its `destroy` function. None of these locks is
   recursive: the thread holding one never asks for it again, not even for a second read lock, which would wait behind a
   waiting writer.

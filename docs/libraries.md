@@ -42,9 +42,12 @@ shares one value.
 
 ## gt
 
-The terminal's drivers, written in xBase over the runtime's `TerminalDriver` and `TerminalDevice`
+The terminal's drivers, written in xBase over the runtime's `TerminalDriver`, `TerminalDevice` and `ConsoleDevice`
 ([terminal.md](terminal.md#the-drivers-in-the-gt-library)), which every program links: `VtDriver` (`libs/gt/vt/`,
 with `VtScreen`, what the terminal shows and the rows to draw, and `VtSequences`, the bytes it sends), the terminal's
-driver the runtime opens when nothing chose another, and `DumpDriver` (`libs/gt/dump/`), the screen written as text
-for tests (`//TERM:DUMP`). Its `INIT` procedure (`libs/gt/gt.prg`) registers them as `VT` and `DUMP`, each giving way
-to a driver another registered under its name.
+driver the runtime opens on POSIX systems when nothing chose another; `ConsoleDriver` (`libs/gt/console/`, with
+`ConsoleKeys`, the console's input events as a terminal's bytes), the Windows console's, the default there
+([terminal.md](terminal.md#the-console-driver)); `DumpDriver` (`libs/gt/dump/`), the screen written as text for tests
+(`//TERM:DUMP`); and `CellText` (`libs/gt/celltext.prg`), what the drivers share. Its `INIT` procedure
+(`libs/gt/gt.prg`) registers them as `VT`, `CONSOLE` and `DUMP`, each giving way to a driver another registered under
+its name. Its tests (`libs/gt/tests/`) are the library tests of [testing.md](testing.md).

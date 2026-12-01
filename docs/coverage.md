@@ -169,8 +169,8 @@ monotonic clock, for timing), the bit functions **BitAnd**, **BitOr**, **BitXor*
 **CharAsc**, **CharAt**, **CharChr**, **CharLeft**, **CharLen**, **CharRight**, **CharSubStr** and **CPConvert** (see
 [runtime.md](runtime.md#codepages)), the window's **WindowTitle** and **WindowResizable**
 ([terminal.md](terminal.md#settings-without-a-clipper-form)), the class **TerminalDriver**, the base of a terminal
-driver written in xBase, the class **TerminalDevice**, the terminal such a driver uses, and **TerminalInUse**, the
-driver in use ([terminal.md](terminal.md#drivers-written-in-xbase)).
+driver written in xBase, the classes **TerminalDevice** and **ConsoleDevice**, the terminal and the Windows console
+such a driver uses, and **TerminalInUse**, the driver in use ([terminal.md](terminal.md#drivers-written-in-xbase)).
 
 Math, from the CA-Tools library ([runtime.md](runtime.md#functions)): **ACos**, **ASin**, **ATan**, **Atn2**,
 **Ceiling**, **Cos**, **Cosh**, **Cot**, **DToR**, **Fact**, **Floor**, **Log10**, **Pi**, **RToD**, **Sign**,

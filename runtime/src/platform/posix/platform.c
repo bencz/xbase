@@ -1022,6 +1022,61 @@ int xb_platform_tty_stderr(void) { return isatty(2); }
 
 unsigned xb_platform_tty_events(void) { return xb_atomic_xchg32(&tty.events, 0, XB_ACQUIRE); }
 
+const char *xb_platform_terminal_driver(void) { return "VT"; }
+
+/* Windows' console has no counterpart here: its driver does not open (the VT driver serves the terminal). */
+int xb_platform_console_open(void) { return 0; }
+
+void xb_platform_console_close(void) {}
+
+void xb_platform_console_suspend(void) {}
+
+void xb_platform_console_resume(void) {}
+
+void xb_platform_console_raw(void) {}
+
+void xb_platform_console_home(void) {}
+
+int xb_platform_console_size(int32_t *rows, int32_t *cols) {
+  (void)rows;
+  (void)cols;
+  return 0;
+}
+
+int xb_platform_console_resize(int32_t rows, int32_t cols) {
+  (void)rows;
+  (void)cols;
+  return 0;
+}
+
+int64_t xb_os_console_read(xb_console_event *events, size_t n, int64_t ns) {
+  (void)events;
+  (void)n;
+  (void)ns;
+  return -1;
+}
+
+void xb_platform_console_cells(int32_t row, int32_t col, const uint16_t *chars, const uint16_t *attrs, int32_t n) {
+  (void)row;
+  (void)col;
+  (void)chars;
+  (void)attrs;
+  (void)n;
+}
+
+void xb_platform_console_cursor(int32_t row, int32_t col, int32_t size) {
+  (void)row;
+  (void)col;
+  (void)size;
+}
+
+void xb_platform_console_title(const char *utf8) { (void)utf8; }
+
+void xb_platform_console_text(const char *utf8, size_t len) {
+  (void)utf8;
+  (void)len;
+}
+
 /* poll() for the time (whole milliseconds, rounded up, at most INT_MAX), then one read(). While the VT driver has the
  * terminal, a signal's handler wakes the wait through its pipe (0 then). */
 int64_t xb_os_input_read(void *buf, size_t n, int64_t ns) {

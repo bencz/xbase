@@ -1,6 +1,6 @@
-/* The natives of TerminalDriver and TerminalDevice (rtl/terminal.prg, docs/terminal.md#drivers-written-in-xbase):
- * a driver's registration, the screen's frame and changed rows it shows, the events it posts; the terminal's
- * functions. */
+/* The natives of TerminalDriver, TerminalDevice and ConsoleDevice (rtl/terminal.prg,
+ * docs/terminal.md#drivers-written-in-xbase): a driver's registration, the screen's frame and changed rows it shows,
+ * the events it posts; the terminal's and the Windows console's functions. */
 #include "xbrt_int.h"
 
 #include "core/codepage.h"
@@ -203,7 +203,7 @@ typedef struct mode_change {
 } mode_change;
 
 /* A copy of a string argument, malloc'ed; NULL for another value. */
-static char *mode_text(uint32_t argc, const xb_item *argv, uint32_t k) {
+static char *string_copy(uint32_t argc, const xb_item *argv, uint32_t k) {
   if (k >= argc || argv[k].type != XB_T_STRING) return NULL;
   size_t len = argv[k].v.s->len;
   char *p = malloc(len + 1);
@@ -233,7 +233,7 @@ void xbf___TTYMODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
   int64_t mode = argc && xb_is_number(&argv[0]) ? xb_num_to_i64(&argv[0]) : TERM_TTY_FOUND;
   mode_change c = {mode == TERM_TTY_KEYS || mode == TERM_TTY_RAW ? (int)mode : TERM_TTY_FOUND,
-                   {mode_text(argc, argv, 1), mode_text(argc, argv, 2), mode_text(argc, argv, 3)}};
+                   {string_copy(argc, argv, 1), string_copy(argc, argv, 2), string_copy(argc, argv, 3)}};
   xb_blocking_run(change_mode, &c);
   xb_set_nil(ret);
 }
@@ -312,5 +312,205 @@ void xbf___TTYWRITE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_buffer_put(&copy, xb_str_data(argv[0].v.s), argv[0].v.s->len);
   tty_write w = {copy.p, copy.len};
   xb_blocking_run(write_output, &w);
+  xb_buffer_free(&copy);
+}
+
+/* ConsoleDevice (rtl/terminal.prg): the Windows console, for the Console driver, over the platform's functions
+ * (platform.h: xb_platform_console_*); on other platforms it does not open. */
+
+/* __ConsoleOpen(), __ConsoleClose(), __ConsoleRaw(): the console taken (whether it could be: the standard input and
+ * output both the console), given back as it was found, and its Ctrl+C a key from then on. */
+void xbf___CONSOLEOPEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_set_logical(ret, xb_platform_console_open());
+}
+
+void xbf___CONSOLECLOSE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_platform_console_close();
+  xb_set_nil(ret);
+}
+
+void xbf___CONSOLERAW(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_platform_console_raw();
+  xb_set_nil(ret);
+}
+
+/* __ConsoleSuspend(), __ConsoleResume(): the console given back as it was found while RUN's command runs (its reads
+ * then find nothing), and taken again as the program had it. __ConsoleHome(): the screen's cells counted from the
+ * window's top left as it is now. */
+void xbf___CONSOLESUSPEND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_platform_console_suspend();
+  xb_set_nil(ret);
+}
+
+void xbf___CONSOLERESUME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_platform_console_resume();
+  xb_set_nil(ret);
+}
+
+void xbf___CONSOLEHOME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_platform_console_home();
+  xb_set_nil(ret);
+}
+
+/* __ConsoleSize(): the window's size, { nRows, nCols }, NIL without a console. __ConsoleResize( nRows, nCols ): the
+ * window made that size, whether it is now. */
+void xbf___CONSOLESIZE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  int32_t rows, cols;
+  if (!xb_platform_console_size(&rows, &cols)) {
+    xb_set_nil(ret);
+    return;
+  }
+  xb_item size[2];
+  xb_set_int(&size[0], rows);
+  xb_set_int(&size[1], cols);
+  xb_array_new(ctx, ret, 2, size);
+}
+
+void xbf___CONSOLERESIZE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  int32_t rows, cols;
+  xb_set_logical(ret, int32_arg(argc, argv, 0, &rows) && int32_arg(argc, argv, 1, &cols) &&
+                          xb_platform_console_resize(rows, cols));
+}
+
+/* __ConsoleRead( nMilliseconds ): the console's input events once some are there, waiting up to nMilliseconds (0: not
+ * at all; a wait, xb_platform_console_read), each an array of terminal.ch's TERM_EVENT_* elements: { } when none came
+ * (or the console is given back), NIL when the console fails. */
+void xbf___CONSOLEREAD(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_console_event events[32];
+  int64_t ms = argc && xb_is_number(&argv[0]) ? xb_num_to_i64(&argv[0]) : 0;
+  int64_t ns = ms <= 0 ? 0 : ms > INT64_MAX / XB_NS_PER_MS ? INT64_MAX : ms * XB_NS_PER_MS;
+  int64_t got = xb_platform_console_read(events, sizeof events / sizeof events[0], ns);
+  if (got < 0) {
+    xb_set_nil(ret);
+    return;
+  }
+  xb_array_new(ctx, ret, 0, NULL);
+  xb_item event;
+  xb_set_nil(&event);
+  xb_gc_root_push(ctx, &event);
+  for (int64_t k = 0; k < got; ++k) {
+    const xb_console_event *e = &events[k];
+    int32_t fields[TERM_EVENT_LEN] = {e->kind, e->key, e->chr, e->state, e->repeat, e->row, e->col, e->buttons,
+                                      e->flags};
+    xb_item elems[TERM_EVENT_LEN];
+    for (int f = 0; f < TERM_EVENT_LEN; ++f) xb_set_int(&elems[f], fields[f]);
+    xb_array_new(ctx, &event, TERM_EVENT_LEN, elems);
+    xb_array_append(ctx, ret->v.p, &event);
+  }
+  xb_gc_root_pop(ctx, 1);
+}
+
+typedef struct console_cells {
+  int32_t row, col, n;
+  uint16_t *chars, *attrs;
+} console_cells;
+
+static void write_cells(void *p) {
+  const console_cells *c = p;
+  xb_output_lock();
+  xb_platform_console_cells(c->row, c->col, c->chars, c->attrs, c->n);
+  xb_output_unlock();
+}
+
+/* __ConsoleCells( nRow, nCol, aCells, cAttrs ): cells of a row of the screen from a column: each element of aCells a
+ * cell's text (its first character shown: one past U+FFFF as U+FFFD; "" the second half of the wide character before
+ * it), each byte of cAttrs its color attribute (7, W/N, past its end). A blocking operation, under the output lock. */
+void xbf___CONSOLECELLS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_set_nil(ret);
+  int32_t row, col;
+  if (!int32_arg(argc, argv, 0, &row) || !int32_arg(argc, argv, 1, &col) || argc < 4 ||
+      argv[2].type != XB_T_ARRAY || argv[3].type != XB_T_STRING)
+    return;
+  size_t n = xb_array_length(argv[2].v.p), nattrs = argv[3].v.s->len;
+  if (!n || n > INT32_MAX) return;
+  console_cells c = {row, col, (int32_t)n, malloc(n * sizeof(uint16_t)), malloc(n * sizeof(uint16_t))};
+  if (!c.chars || !c.attrs) xb_gc_fatal("out of memory");
+  const unsigned char *attrs = (const unsigned char *)xb_str_data(argv[3].v.s);
+  for (size_t k = 0; k < n; ++k) {
+    xb_item cell;
+    int text = xb_array_get(argv[2].v.p, k, &cell) && cell.type == XB_T_STRING;
+    uint32_t code = ' ';
+    size_t len = 0;
+    c.attrs[k] = k < nattrs ? attrs[k] : 7;
+    if (text && !cell.v.s->len && k > 0) { /* a wide character's second half */
+      c.chars[k] = c.chars[k - 1];
+      c.attrs[k - 1] |= XB_CONSOLE_LEADING;
+      c.attrs[k] |= XB_CONSOLE_TRAILING;
+      continue;
+    }
+    if (text && cell.v.s->len) code = xb_cp_decode(xb_codepage_utf8(), xb_str_data(cell.v.s), cell.v.s->len, 0, &len);
+    c.chars[k] = (uint16_t)(code > 0xFFFF ? 0xFFFD : code);
+  }
+  xb_blocking_run(write_cells, &c);
+  free(c.chars);
+  free(c.attrs);
+}
+
+static void move_cursor(void *p) {
+  const int32_t *c = p;
+  xb_output_lock();
+  xb_platform_console_cursor(c[0], c[1], c[2]);
+  xb_output_unlock();
+}
+
+/* __ConsoleCursor( nRow, nCol, nSize ): the cursor at a cell of the screen, its size a percent of the cell (0:
+ * hidden). A blocking operation, under the output lock. */
+void xbf___CONSOLECURSOR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  int32_t c[3];
+  if (int32_arg(argc, argv, 0, &c[0]) && int32_arg(argc, argv, 1, &c[1]) && int32_arg(argc, argv, 2, &c[2]))
+    xb_blocking_run(move_cursor, c);
+  xb_set_nil(ret);
+}
+
+/* __ConsoleTitle( cTitle ): the window's title (UTF-8). */
+void xbf___CONSOLETITLE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  char *title = string_copy(argc, argv, 0);
+  if (title) xb_platform_console_title(title);
+  free(title);
+  xb_set_nil(ret);
+}
+
+static void write_text(void *p) {
+  const tty_write *w = p;
+  xb_output_lock();
+  xb_platform_console_text(w->p, w->len);
+  xb_output_unlock();
+}
+
+/* __ConsoleText( cText ): UTF-8 text written at the console's cursor as a stream's, whole, under the output lock; a
+ * blocking operation. */
+void xbf___CONSOLETEXT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_set_nil(ret);
+  if (!argc || argv[0].type != XB_T_STRING || !argv[0].v.s->len) return;
+  char in_place[XB_TEXT_IN_PLACE];
+  xb_buffer copy = {in_place, 0, sizeof in_place, 0}; /* the string may move while the write blocks */
+  xb_buffer_put(&copy, xb_str_data(argv[0].v.s), argv[0].v.s->len);
+  tty_write w = {copy.p, copy.len};
+  xb_blocking_run(write_text, &w);
   xb_buffer_free(&copy);
 }

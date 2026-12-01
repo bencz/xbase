@@ -22,12 +22,14 @@ CLASS VtScreen
    METHOD DrawCursor( aFrame )
    HIDDEN:
    VAR oSeq
+   VAR oText
    VAR aChars // per row, its cells' text as the terminal shows them (NIL: not known)
    VAR aAttrs // per row, its cells' attributes (a byte each)
 ENDCLASS
 
 METHOD New( oSequences ) CLASS VtScreen
    ::oSeq := oSequences
+   ::oText := CellText():New()
    ::aChars := {}
    ::aAttrs := {}
 RETURN Self
@@ -119,7 +121,7 @@ METHOD DrawRow( nRow, aChars, cAttrs ) CLASS VtScreen
          cOut += ::oSeq:Color( nAttr, ::lBlink )
          nAttrNow := nAttr
       ENDIF
-      cOut += IIf( ::oSeq:Plain( cCell ), cCell, ::oSeq:Glyph( cCell ) )
+      cOut += ::oText:Shown( cCell )
       IF nCol + 2 <= nLast .AND. aChars[ nCol + 1 ] == ""
          cOut += ::oSeq:MoveTo( nRow, nCol + 1 ) // the terminal may think the wide character narrower
       ENDIF

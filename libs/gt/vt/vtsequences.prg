@@ -1,7 +1,6 @@
 // VtSequences: the bytes the VT driver sends a terminal of xterm's kind (ECMA-48 with xterm's private modes, which the
 // Linux console has too): the modes of the whole terminal, the title, cursor moves, Clipper's colors as SGR, clearing
-// and scrolling the screen, the cursor's shapes and visibility, and the pictures DOS showed for the control
-// characters (docs/terminal.md#the-vt-driver).
+// and scrolling the screen, the cursor's shapes and visibility (docs/terminal.md#the-vt-driver).
 #include "vt.ch"
 
 CLASS VtSequences
@@ -24,27 +23,9 @@ CLASS VtSequences
    METHOD Scroll( nBy )
    METHOD Shape( nShape )
    METHOD CursorOn( lOn )
-   METHOD Plain( cCell )
-   METHOD Glyph( cCell )
-   METHOD Utf8( nCode )
-   HIDDEN:
-   VAR aControls
-   VAR cDel
-   VAR cC1
 ENDCLASS
 
-// The pictures DOS shows for the control characters (CP437's glyphs), by code; 0x7F's is the house, and the C1
-// controls (U+0080 to U+009F, which a terminal would obey) show as U+FFFD.
-#define GLYPH_DEL 0x2302
-#define GLYPH_C1  0xFFFD
-// The first byte of a C1 control's UTF-8 form.
-#define C1_LEAD   0xC2
-
 METHOD New() CLASS VtSequences
-   LOCAL aCodes := { 0x0020, 0x263A, 0x263B, 0x2665, 0x2666, 0x2663, 0x2660, 0x2022, 0x25D8, 0x25CB, 0x25D9, ;
-                     0x2642, 0x2640, 0x266A, 0x266B, 0x263C, 0x25BA, 0x25C4, 0x2195, 0x203C, 0x00B6, 0x00A7, ;
-                     0x25AC, 0x21A8, 0x2191, 0x2193, 0x2192, 0x2190, 0x221F, 0x2194, 0x25B2, 0x25BC }, n
-
    ::cFullEnter := VT_CSI + "?7l" + VT_CSI + "?1000h" + VT_CSI + "?1002h" + VT_CSI + "?1003h" + VT_CSI + "?1006h" + ;
                    VT_CSI + "?2004h"
    ::cFullLeave := VT_CSI + "0m" + VT_CSI + "?2004l" + VT_CSI + "?1006l" + VT_CSI + "?1003l" + VT_CSI + "?1002l" + ;
@@ -53,12 +34,6 @@ METHOD New() CLASS VtSequences
    ::cTitlePop := VT_CSI + "23;2t"
    ::cReset := VT_CSI + "0m"
    ::cClear := ::cReset + VT_CSI + "H" + VT_CSI + "2J"
-   ::aControls := Array( Len( aCodes ) )
-   FOR n := 1 TO Len( aCodes )
-      ::aControls[ n ] := ::Utf8( aCodes[ n ] )
-   NEXT
-   ::cDel := ::Utf8( GLYPH_DEL )
-   ::cC1 := ::Utf8( GLYPH_C1 )
 RETURN Self
 
 // What puts the terminal back at the end of the program, by its mode (VT_LINES, VT_FULL) and whether a title was
@@ -104,35 +79,3 @@ RETURN VT_CSI + IIf( nShape == 1, "4", "2" ) + " q"
 // The cursor shown or hidden.
 METHOD CursorOn( lOn ) CLASS VtSequences
 RETURN VT_CSI + IIf( lOn, "?25h", "?25l" )
-
-// Whether a cell's text shows as it is: no control character (C0, DEL, C1), whose picture Glyph() gives.
-METHOD Plain( cCell ) CLASS VtSequences
-   LOCAL nFirst := Asc( cCell )
-RETURN nFirst >= 32 .AND. nFirst != 127 .AND. nFirst != C1_LEAD
-
-// A cell's text (its character in UTF-8, the mark after it, as TerminalDriver:Changes() gives it) as the terminal
-// shows it: a control character as its picture, Chr( 0 ) as a blank.
-METHOD Glyph( cCell ) CLASS VtSequences
-   LOCAL nFirst := Asc( cCell )
-
-   DO CASE
-   CASE nFirst < 32
-      RETURN ::aControls[ nFirst + 1 ] + SubStr( cCell, 2 )
-   CASE nFirst == 127
-      RETURN ::cDel + SubStr( cCell, 2 )
-   CASE nFirst == C1_LEAD .AND. Len( cCell ) >= 2 .AND. Asc( SubStr( cCell, 2, 1 ) ) <= 0x9F
-      RETURN ::cC1 + SubStr( cCell, 3 )
-   ENDCASE
-RETURN cCell
-
-// A code point's UTF-8 bytes (up to U+FFFF), whatever SET CODEPAGE says: the terminal reads UTF-8 (the runtime's
-// conversions go to and from the program's codepage).
-METHOD Utf8( nCode ) CLASS VtSequences
-   DO CASE
-   CASE nCode < 0x80
-      RETURN Chr( nCode )
-   CASE nCode < 0x800
-      RETURN Chr( 0xC0 + BitShr( nCode, 6 ) ) + Chr( 0x80 + BitAnd( nCode, 0x3F ) )
-   ENDCASE
-RETURN Chr( 0xE0 + BitShr( nCode, 12 ) ) + Chr( 0x80 + BitAnd( BitShr( nCode, 6 ), 0x3F ) ) + ;
-   Chr( 0x80 + BitAnd( nCode, 0x3F ) )

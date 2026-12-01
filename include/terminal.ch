@@ -1,6 +1,6 @@
 /* terminal.ch - what a terminal driver written in xBase (a class that inherits TerminalDriver) or in C (xbrt.h) uses
- * besides inkey.ch (docs/terminal.md#drivers): the mouse's reports a driver posts, and the elements of the screen's
- * frame (TerminalDriver:Frame(), :Changes()).
+ * besides inkey.ch (docs/terminal.md#drivers): the mouse's reports a driver posts, the elements of the screen's frame
+ * (TerminalDriver:Frame(), :Changes()), and the devices' modes and events (TerminalDevice, ConsoleDevice).
  *
  * Only #define lines and C comments: the runtime (C) includes this same file, so the values are defined once. */
 
@@ -40,5 +40,20 @@
 #define TERM_FRAME_VERSION  9  /* a count of the screen's changes */
 #define TERM_FRAME_SCROLLED 10 /* the rows the whole screen scrolled up (down: less) since the start */
 #define TERM_FRAME_LEN      10
+
+/* An input event of the Windows console (ConsoleDevice:Read()): an array of these elements, by its kind */
+#define TERM_CONSOLE_KEY   1 /* a key pressed, or a character an Alt+keypad entry made */
+#define TERM_CONSOLE_MOUSE 2 /* the mouse moved, a button changed, the wheel turned */
+#define TERM_CONSOLE_SIZE  3 /* the console's buffer changed size: the window's may have */
+#define TERM_EVENT_KIND    1 /* TERM_CONSOLE_* */
+#define TERM_EVENT_KEY     2 /* a key's virtual key code (the system's VK_*) */
+#define TERM_EVENT_CHAR    3 /* the character it types (a code point), 0: none */
+#define TERM_EVENT_STATE   4 /* the modifiers and locks down (the system's control key state bits) */
+#define TERM_EVENT_REPEAT  5 /* how many times the key repeated */
+#define TERM_EVENT_ROW     6 /* the mouse's cell in the console's window, from 0 */
+#define TERM_EVENT_COL     7
+#define TERM_EVENT_BUTTONS 8 /* the buttons down (the system's bits; the wheel's turn in the high word) */
+#define TERM_EVENT_FLAGS   9 /* what the mouse did (the system's event flags: moved, double click, wheeled) */
+#define TERM_EVENT_LEN     9
 
 #endif /* XB_TERMINAL_CH */

@@ -5,8 +5,11 @@
 #define _WIN32_WINNT 0x0602
 #include "platform/os.h"
 
+#include "platform/atomic.h"
+
 #include <fcntl.h>
 #include <io.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -721,6 +724,23 @@ int xb_os_disk_free(int drive, int64_t *bytes, int32_t *err) {
 /* How often a pipe the standard input is is looked at for bytes. */
 #define PIPE_LOOK_MS 10
 
+/* A UTF-16 unit of a key: 1 with the code point in *code once it completes one (a high surrogate waits in *high for
+ * its pair; a low one without it is none). */
+static int console_unit(WCHAR unit, WCHAR *high, uint32_t *code) {
+  if (unit >= 0xD800 && unit < 0xDC00) {
+    *high = unit;
+    return 0;
+  }
+  if (unit >= 0xDC00 && unit < 0xE000) {
+    if (!*high) return 0;
+    *code = 0x10000u + (((uint32_t)*high - 0xD800u) << 10) + ((uint32_t)unit - 0xDC00u);
+  } else {
+    *code = unit;
+  }
+  *high = 0;
+  return 1;
+}
+
 /* A console's characters as UTF-8, read from its input records (the presses of keys: releases, the mouse, focus and
  * size events passed over), so that a wait for one ends on time; the bytes of a character that did not fit wait for
  * the next read, and a high surrogate for its pair. One thread at a time reads (term/keys.c). */
@@ -749,20 +769,17 @@ static int64_t console_read(HANDLE in, void *buf, size_t n, int64_t ns) {
     INPUT_RECORD r;
     DWORD got = 0;
     if (!ReadConsoleInputW(in, &r, 1, &got)) return -1;
-    if (!got || r.EventType != KEY_EVENT || !r.Event.KeyEvent.bKeyDown || !r.Event.KeyEvent.uChar.UnicodeChar) continue;
-    WCHAR pair[2] = {r.Event.KeyEvent.uChar.UnicodeChar, 0};
-    int units = 1;
-    if (pair[0] >= 0xD800 && pair[0] < 0xDC00) {
-      consoleHigh = pair[0];
+    uint32_t code;
+    if (!got || r.EventType != KEY_EVENT || !r.Event.KeyEvent.bKeyDown || !r.Event.KeyEvent.uChar.UnicodeChar ||
+        !console_unit(r.Event.KeyEvent.uChar.UnicodeChar, &consoleHigh, &code))
       continue;
-    }
-    if (pair[0] >= 0xDC00 && pair[0] < 0xE000) {
-      if (!consoleHigh) continue;
-      pair[1] = pair[0];
-      pair[0] = consoleHigh;
+    WCHAR pair[2] = {(WCHAR)code, 0};
+    int units = 1;
+    if (code > 0xFFFF) {
+      pair[0] = (WCHAR)(0xD800 + ((code - 0x10000) >> 10));
+      pair[1] = (WCHAR)(0xDC00 + ((code - 0x10000) & 0x3FF));
       units = 2;
     }
-    consoleHigh = 0;
     int len = WideCharToMultiByte(CP_UTF8, 0, pair, units, consoleHeld, (int)sizeof consoleHeld, NULL, NULL);
     consoleHeldLen = len > 0 ? (size_t)len : 0;
   }
@@ -788,9 +805,260 @@ int xb_platform_tty_size(int32_t *rows, int32_t *cols) {
 
 int xb_platform_tty_erase(void) { return 0x7F; }
 
-int xb_platform_tty_stderr(void) { return 0; }
 
 unsigned xb_platform_tty_events(void) { return 0; }
+
+const char *xb_platform_terminal_driver(void) { return "CONSOLE"; }
+
+/* The console the Console driver took (xb_platform_console_open): its handles; its modes, output codepage, cursor and
+ * title as found at the first open, given back at the end (and while RUN's command runs: suspend); the title the
+ * program set, shown again on resume; whether Ctrl+C is a key; the buffer's cell of the screen's top left (home); a
+ * high surrogate of a key waiting for its pair. One thread at a time reads (term/keys.c), one writes (the output
+ * lock); `taken`, which the reader looks at while the program's thread suspends, is atomic. */
+static struct {
+  HANDLE in, out;
+  DWORD inMode, outMode;
+  UINT outCp;
+  CONSOLE_CURSOR_INFO cursor;
+  WCHAR found[1024], title[1024];
+  int opened, titled, raw;
+  uint32_t taken;
+  COORD origin;
+  WCHAR high;
+} console;
+
+static int console_taken(void) { return (int)xb_atomic_load32(&console.taken, XB_ACQUIRE); }
+
+/* The console's modes, codepage, cursor and title as found (quick edit too: ENABLE_EXTENDED_FLAGS applies it). */
+static void console_give_back(void) {
+  if (!console_taken()) return;
+  xb_atomic_store32(&console.taken, 0, XB_RELEASE);
+  SetConsoleMode(console.in, console.inMode | ENABLE_EXTENDED_FLAGS);
+  SetConsoleMode(console.out, console.outMode);
+  SetConsoleOutputCP(console.outCp);
+  SetConsoleCursorInfo(console.out, &console.cursor);
+  if (console.titled) SetConsoleTitleW(console.found);
+}
+
+/* The program's modes: keys, the mouse and the buffer's size reported, quick edit off, Ctrl+C a key once raw; the
+ * output reading UTF-8 and xterm's sequences (the line output's, docs/terminal.md#the-line-output), where the console
+ * has them; the program's title. */
+static void console_take(void) {
+  DWORD in = ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
+  if (!console.raw) in |= ENABLE_PROCESSED_INPUT;
+  SetConsoleMode(console.in, in);
+  if (!SetConsoleMode(console.out, console.outMode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING))
+    SetConsoleMode(console.out, console.outMode | ENABLE_PROCESSED_OUTPUT);
+  SetConsoleOutputCP(CP_UTF8);
+  if (console.titled) SetConsoleTitleW(console.title);
+  xb_atomic_store32(&console.taken, 1, XB_RELEASE);
+}
+
+/* Ctrl+C before the program reads a key, Ctrl+Break, the window closed, the session ending: the console given back,
+ * then the system's own action (the program ends). */
+static BOOL WINAPI console_ctrl(DWORD event) {
+  (void)event;
+  console_give_back();
+  return FALSE;
+}
+
+int xb_platform_console_open(void) {
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE), out = GetStdHandle(STD_OUTPUT_HANDLE);
+  DWORD inMode, outMode;
+  CONSOLE_CURSOR_INFO cursor;
+  if (in == NULL || in == INVALID_HANDLE_VALUE || out == NULL || out == INVALID_HANDLE_VALUE ||
+      !GetConsoleMode(in, &inMode) || !GetConsoleMode(out, &outMode) || !GetConsoleCursorInfo(out, &cursor))
+    return 0;
+  if (!console.opened) {
+    console.opened = atexit(console_give_back) == 0;
+    SetConsoleCtrlHandler(console_ctrl, TRUE);
+  }
+  console.in = in;
+  console.out = out;
+  console.inMode = inMode;
+  console.outMode = outMode;
+  console.outCp = GetConsoleOutputCP();
+  console.cursor = cursor;
+  if (!GetConsoleTitleW(console.found, sizeof console.found / sizeof console.found[0])) console.found[0] = 0;
+  console.titled = console.raw = 0;
+  console.high = 0;
+  console_take();
+  xb_platform_console_home();
+  return 1;
+}
+
+void xb_platform_console_close(void) { console_give_back(); }
+
+void xb_platform_console_suspend(void) { console_give_back(); }
+
+void xb_platform_console_resume(void) {
+  if (console.in && !console_taken()) console_take();
+}
+
+void xb_platform_console_raw(void) {
+  console.raw = 1;
+  if (console_taken()) console_take();
+}
+
+void xb_platform_console_home(void) {
+  CONSOLE_SCREEN_BUFFER_INFO b;
+  if (console_taken() && GetConsoleScreenBufferInfo(console.out, &b))
+    console.origin = (COORD){b.srWindow.Left, b.srWindow.Top};
+}
+
+int xb_platform_console_size(int32_t *rows, int32_t *cols) {
+  CONSOLE_SCREEN_BUFFER_INFO b;
+  if (!console_taken() || !GetConsoleScreenBufferInfo(console.out, &b)) return 0;
+  *rows = b.srWindow.Bottom - b.srWindow.Top + 1;
+  *cols = b.srWindow.Right - b.srWindow.Left + 1;
+  return 1;
+}
+
+/* The window shrunk to what fits both sizes, the buffer as wide as the window will be (no horizontal scroll) and at
+ * least as high, then the window grown to its size: each step valid whatever the sizes before. A size past the
+ * largest window the console can show changes nothing; one it does not take after all puts the buffer and the window
+ * back as they were. */
+int xb_platform_console_resize(int32_t rows, int32_t cols) {
+  CONSOLE_SCREEN_BUFFER_INFO b;
+  if (!console_taken() || rows <= 0 || cols <= 0 || !GetConsoleScreenBufferInfo(console.out, &b)) return 0;
+  COORD largest = GetLargestConsoleWindowSize(console.out);
+  if (rows > largest.Y || cols > largest.X) return 0;
+  SHORT top = b.srWindow.Top, nowRows = (SHORT)(b.srWindow.Bottom - top + 1);
+  SHORT nowCols = (SHORT)(b.srWindow.Right - b.srWindow.Left + 1);
+  SMALL_RECT small = {0, top, (SHORT)((cols < nowCols ? cols : nowCols) - 1),
+                      (SHORT)(top + (rows < nowRows ? rows : nowRows) - 1)};
+  SetConsoleWindowInfo(console.out, TRUE, &small);
+  COORD buffer = {(SHORT)cols, b.dwSize.Y > rows ? b.dwSize.Y : (SHORT)rows};
+  SetConsoleScreenBufferSize(console.out, buffer);
+  if (top + rows > buffer.Y) top = (SHORT)(buffer.Y - rows);
+  SMALL_RECT window = {0, top, (SHORT)(cols - 1), (SHORT)(top + rows - 1)};
+  SetConsoleWindowInfo(console.out, TRUE, &window);
+  int32_t r, c;
+  if (xb_platform_console_size(&r, &c) && r == rows && c == cols) return 1;
+  SMALL_RECT least = {b.srWindow.Left, b.srWindow.Top, b.srWindow.Left, b.srWindow.Top};
+  SetConsoleWindowInfo(console.out, TRUE, &least);
+  SetConsoleScreenBufferSize(console.out, b.dwSize);
+  SetConsoleWindowInfo(console.out, TRUE, &b.srWindow);
+  return 0;
+}
+
+/* An input record as an event (0: none): a key pressed, or a character an Alt+keypad entry makes when Alt is let go
+ * (its key up), a surrogate pair's halves joined; the mouse in the screen's cells (from home); the buffer's new
+ * size. */
+static int console_event(const INPUT_RECORD *r, xb_console_event *e) {
+  memset(e, 0, sizeof *e);
+  switch (r->EventType) {
+  case KEY_EVENT: {
+    const KEY_EVENT_RECORD *k = &r->Event.KeyEvent;
+    uint32_t code = 0;
+    if (!k->bKeyDown && !(k->wVirtualKeyCode == VK_MENU && k->uChar.UnicodeChar)) return 0;
+    if (k->uChar.UnicodeChar && !console_unit(k->uChar.UnicodeChar, &console.high, &code)) return 0;
+    e->kind = TERM_CONSOLE_KEY;
+    e->key = k->bKeyDown ? k->wVirtualKeyCode : 0;
+    e->chr = (int32_t)code;
+    e->state = k->bKeyDown ? (int32_t)k->dwControlKeyState : 0;
+    e->repeat = k->wRepeatCount ? k->wRepeatCount : 1;
+    return 1;
+  }
+  case MOUSE_EVENT: {
+    const MOUSE_EVENT_RECORD *m = &r->Event.MouseEvent;
+    e->kind = TERM_CONSOLE_MOUSE;
+    e->row = m->dwMousePosition.Y - console.origin.Y;
+    e->col = m->dwMousePosition.X - console.origin.X;
+    e->buttons = (int32_t)m->dwButtonState;
+    e->flags = (int32_t)m->dwEventFlags;
+    e->state = (int32_t)m->dwControlKeyState;
+    return 1;
+  }
+  case WINDOW_BUFFER_SIZE_EVENT: e->kind = TERM_CONSOLE_SIZE; return 1;
+  default: return 0;
+  }
+}
+
+/* While the console is given back (RUN's command has it) nothing is read: the time waited, no event. */
+int64_t xb_os_console_read(xb_console_event *events, size_t n, int64_t ns) {
+  int64_t deadline = xb_platform_monotonic_ns() + (ns > 0 ? ns : 0);
+  INPUT_RECORD records[64];
+  for (;;) {
+    int64_t left = deadline - xb_platform_monotonic_ns();
+    if (!console_taken()) {
+      if (left > 0) Sleep(wait_ms(left));
+      return 0;
+    }
+    DWORD waiting = 0;
+    if (!GetNumberOfConsoleInputEvents(console.in, &waiting)) return -1;
+    if (!waiting) {
+      if (left <= 0) return 0;
+      DWORD ms = wait_ms(left);
+      if (WaitForSingleObject(console.in, ms < 50 ? ms : 50) == WAIT_FAILED) return -1; /* looks at `taken` again */
+      continue;
+    }
+    DWORD got = 0;
+    size_t want = n < 64 ? n : 64;
+    if (!ReadConsoleInputW(console.in, records, (DWORD)want, &got)) return -1;
+    size_t made = 0;
+    for (DWORD k = 0; k < got; ++k) made += (size_t)console_event(&records[k], &events[made]);
+    if (made) return (int64_t)made;
+  }
+}
+
+void xb_platform_console_cells(int32_t row, int32_t col, const uint16_t *chars, const uint16_t *attrs, int32_t n) {
+  if (!console_taken() || n <= 0 || n > SHRT_MAX) return;
+  CHAR_INFO in_place[256], *cells = n <= 256 ? in_place : malloc((size_t)n * sizeof *cells);
+  if (!cells) return;
+  for (int32_t k = 0; k < n; ++k) {
+    WORD attr = attrs[k] & 0xFF;
+    if (attrs[k] & XB_CONSOLE_LEADING) attr |= COMMON_LVB_LEADING_BYTE;
+    if (attrs[k] & XB_CONSOLE_TRAILING) attr |= COMMON_LVB_TRAILING_BYTE;
+    cells[k].Char.UnicodeChar = chars[k];
+    cells[k].Attributes = attr;
+  }
+  SHORT left = (SHORT)(console.origin.X + col), top = (SHORT)(console.origin.Y + row);
+  SMALL_RECT region = {left, top, (SHORT)(left + n - 1), top};
+  WriteConsoleOutputW(console.out, cells, (COORD){(SHORT)n, 1}, (COORD){0, 0}, &region);
+  if (cells != in_place) free(cells);
+}
+
+void xb_platform_console_cursor(int32_t row, int32_t col, int32_t size) {
+  if (!console_taken()) return;
+  CONSOLE_CURSOR_INFO info = {size > 0 && size <= 100 ? (DWORD)size : console.cursor.dwSize, size > 0};
+  SetConsoleCursorInfo(console.out, &info);
+  COORD at = {(SHORT)(console.origin.X + col), (SHORT)(console.origin.Y + row)};
+  if (size > 0) SetConsoleCursorPosition(console.out, at);
+}
+
+/* UTF-8 as UTF-16 into `out` (at most `room` units, ended by 0): its units, 0 for none. */
+static int console_wide(const char *utf8, size_t len, WCHAR *out, int room) {
+  int units = len && len < INT_MAX ? MultiByteToWideChar(CP_UTF8, 0, utf8, (int)len, NULL, 0) : 0;
+  if (units <= 0 || units >= room) return 0;
+  MultiByteToWideChar(CP_UTF8, 0, utf8, (int)len, out, units);
+  out[units] = 0;
+  return units;
+}
+
+void xb_platform_console_title(const char *utf8) {
+  int room = (int)(sizeof console.title / sizeof console.title[0]);
+  if (!console_wide(utf8, strlen(utf8), console.title, room)) console.title[0] = 0;
+  console.titled = 1;
+  if (console_taken()) SetConsoleTitleW(console.title);
+}
+
+/* The standard error is the terminal too when it is the console the Console driver took (a process has one). */
+int xb_platform_tty_stderr(void) {
+  HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
+  DWORD mode;
+  return console_taken() && err != NULL && err != INVALID_HANDLE_VALUE && GetConsoleMode(err, &mode);
+}
+
+void xb_platform_console_text(const char *utf8, size_t len) {
+  if (!console_taken() || !len || len >= INT_MAX) return;
+  int units = MultiByteToWideChar(CP_UTF8, 0, utf8, (int)len, NULL, 0);
+  WCHAR *w = units > 0 ? malloc((size_t)units * sizeof *w) : NULL;
+  DWORD put;
+  if (w && MultiByteToWideChar(CP_UTF8, 0, utf8, (int)len, w, units) == units)
+    WriteConsoleW(console.out, w, (DWORD)units, &put, NULL);
+  free(w);
+}
 
 /* By the handle's kind: a console's key presses (console_read); a pipe looked at (PeekNamedPipe) every PIPE_LOOK_MS
  * until it holds bytes or the time is over (a broken one has ended; one the system cannot look into, as Wine's pipes
