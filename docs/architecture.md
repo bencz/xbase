@@ -134,8 +134,8 @@ Planned:
 - Optimizing across a library's boundary: a library's module file carries its modules' xIR, which programs and other
   libraries compiled with it run in place, as they run the runtime's carried sources, and from which they know what
   its functions return; each body run in place is covered by the library's stamp, so a mismatch is a link error, never
-  a silent difference (done, [projects.md](projects.md#bodies)). Planned: sends to objects of a library's classes
-  resolved in the program, as sends to its own classes are.
+  a silent difference; the library's classes are known to the program, which makes their objects and resolves sends to
+  them as to its own classes' (done, [projects.md](projects.md#bodies)).
 - Replaceable drivers (terminal drivers, database drivers): a program never assumes which one is active. Compiled code
   may call a driver directly only behind a guard on the active driver's identity, as it calls the runtime's classes of
   built-in types behind `xb_scalar_replaced` ([xir.md](xir.md#passes)). Linking a library is all it takes to change

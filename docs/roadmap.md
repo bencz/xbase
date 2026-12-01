@@ -198,8 +198,8 @@ in the phases of [concurrency.md](concurrency.md#phases).
   xBase.
 - Libraries written in xBase ([architecture.md](architecture.md#libraries-written-in-xbase)): project files, libraries
   with module files, stamps, the link step, builds per target and bodies run in place across libraries (their xIR in
-  the module file) are done ([projects.md](projects.md)); next, sends to a library's classes resolved in the program,
-  guarded calls into replaceable drivers, qualified names, then shared libraries. A library's native code comes
+  the module file, its classes known to the program) are done ([projects.md](projects.md)); next, guarded calls into
+  replaceable drivers, qualified names, then shared libraries. A library's native code comes
   through the FFI, never from C that `xbc` compiles.
 - GC: free blocks returned to the operating system; statepoints and evacuation in the Immix heap
   ([xir.md](xir.md#phases)).

@@ -86,6 +86,8 @@ struct Inlined {
   std::vector<Var *> captures;
   std::vector<std::pair<size_t, Value *>> captured;
   std::vector<Value *> startArgs; // the start's block parameters' arguments: constants (a versioning test's edge)
+  // A body of a module compiled elsewhere (`from`) inlined into module `to`: the classes it names renumbered.
+  const Module *from = nullptr, *to = nullptr;
 };
 
 // The public function a call names of a module compiled elsewhere, and its module: a carried runtime source's (a
@@ -134,6 +136,7 @@ void inlineCall(Function &f, Instruction *call, const Inlined &in) {
     return c ? copyConstant(f, *c) : v;
   });
   useBodyVars(body, vars);
+  if (in.from && in.to) remapClasses(body, *in.from, *in.to);
   BasicBlock *handler = at->unwind, *pad = unwindBody(f, callee, body, handler);
   Builder builder(&f);
   for (auto [orig, copy] : body.pairs) {
@@ -294,6 +297,8 @@ std::optional<Inlined> functionOf(const Module &m, const Function &f, const Inst
   const Module *from = nullptr;
   if (!callee && (call.callee.native || !call.callee.library.empty()))
     std::tie(callee, from) = libraryFunction(m, call.callee);
+  else if (callee && callee->carried) // a method a send resolved to, or a function a body inlined before calls
+    from = ownerOf(m, callee);
   if (!inlinableCall(call) || !callee || callee == &f || callee->kind != Function::Kind::Program ||
       callee->startup || isResumable(*callee) || recursive(*callee))
     return std::nullopt;
@@ -325,9 +330,9 @@ std::optional<Inlined> functionOf(const Module &m, const Function &f, const Inst
   bool passesBlock = std::any_of(call.operands().begin(), call.operands().end(),
                                  [](const Value *v) { return asInstruction(v, Op::MakeBlock); });
   if (!inlinable(*callee, body, passesBlock ? kMaxFunctionWithBlockInstructions : kMaxFunctionInstructions) ||
-      ((from || callee->carried) && !selfContained(body)))
+      ((from || callee->carried) && (!from || !selfContained(body, *from, m))))
     return std::nullopt;
-  return Inlined{callee, std::move(body), start, 0, {}, {}, std::move(startArgs)};
+  return Inlined{callee, std::move(body), start, 0, {}, {}, std::move(startArgs), from, &m};
 }
 
 // Inlines the calls found while the function stays within kMaxCallerInstructions (an Eval's block that nothing else

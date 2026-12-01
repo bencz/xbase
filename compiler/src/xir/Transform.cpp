@@ -156,16 +156,31 @@ void removeTrivialParams(std::vector<BlockParam *> &placed, const Predecessors &
   }
 }
 
-bool selfContained(const std::vector<BasicBlock *> &body) {
+bool selfContained(const std::vector<BasicBlock *> &body, const Module &from, const Module &to) {
   auto isStatic = [](const Var *v) { return v && v->kind == Var::Kind::Static; };
+  bool classes = !from.xblibrary.empty();
   for (const BasicBlock *b : body)
-    for (auto &i : b->insts)
+    for (auto &i : b->insts) {
+      if (i->classIndex >= 0 || i->op == Op::ClassNew) {
+        ClassRef r = classAt(from, i->classIndex);
+        if (!classes || !r.module || classIndexIn(to, r.module, r.index) < 0) return false;
+      }
       if (isStatic(i->var) || std::any_of(i->captures.begin(), i->captures.end(), isStatic) ||
-          i->op == Op::ClassNew || i->classIndex >= 0 || i->op == Op::MakeBlock ||
+          i->op == Op::MakeBlock ||
           (i->callee.function && (!i->callee.function->carried || !i->callee.function->paramTypes.empty() ||
                                   !i->callee.function->paramClasses.empty())))
         return false;
+    }
   return true;
+}
+
+void remapClasses(const BlockCopy &copy, const Module &from, const Module &to) {
+  for (auto [orig, made] : copy.pairs)
+    if (made->kind() == Value::Kind::Instruction)
+      if (auto *i = static_cast<Instruction *>(made); i->classIndex >= 0) {
+        ClassRef r = classAt(from, i->classIndex);
+        i->classIndex = classIndexIn(to, r.module, r.index);
+      }
 }
 
 bool heldUnseen(const Value *v) { return asConstant(v) || asInstruction(v, Op::MakeBlock); }

@@ -295,12 +295,12 @@ std::string CodeGen::librarySymbol(const std::string &module, const std::string 
 // carried runtime source's library symbol, an xbase library's public or internal one).
 Function *CodeGen::functionOf(const xir::Function *f) {
   if (auto it = functions_.find(f); it != functions_.end()) return it->second;
-  auto lib = carriedModule_.find(f);
-  if (!f->carried || lib == carriedModule_.end()) {
+  const xir::Module *owner = f->carried ? xir::ownerOf(*module_, f) : nullptr;
+  if (!owner) {
     diag_.error({}, "internal compiler error: function " + f->name + " of no module");
     return functions_[f] = declare(*f);
   }
-  const xir::Module &l = *lib->second;
+  const xir::Module &l = *owner;
   bool isPublic = f->kind == xir::Function::Kind::Program && !f->internal;
   std::string sym = l.xblibrary.empty() ? librarySymbol(l.name, f->name)
                     : isPublic          ? xblibSymbol(l.xblibrary, f->name)
@@ -391,8 +391,7 @@ void CodeGen::run(const xir::Module &m) {
   }
   collectMemvars(m);
   moduleName_ = m.name;
-  for (const xir::Module *l : m.library)
-    for (auto &f : l->functions) carriedModule_[f.get()] = l;
+  module_ = &m;
   stampSources(m);
   for (auto &f : m.functions)
     if (!f->plainBody) functions_[f.get()] = declare(*f); // a NAME.plain body has its direct entry alone
@@ -418,7 +417,11 @@ void CodeGen::genClasses(const xir::Module &m) {
   auto *methodTy = methodDefTy_;
   auto *defTy = classDefTy_;
   auto *ty = ArrayType::get(defTy, m.classes.size());
-  classTable_ = new GlobalVariable(mod_, ty, false, GlobalValue::InternalLinkage, nullptr, "xb.module.classes");
+  // A library's, exported: a program running its bodies in place names its classes (class.new, object.is, a send's).
+  classTable_ = library_.empty()
+                    ? new GlobalVariable(mod_, ty, false, GlobalValue::InternalLinkage, nullptr, "xb.module.classes")
+                    : new GlobalVariable(mod_, ty, false, GlobalValue::ExternalLinkage, nullptr,
+                                         xblibInternalSymbol(library_, moduleName_, "classes"));
   auto name = [&](const std::string &s) { return b_.CreateGlobalString(s, ".xb.classname", 0, &mod_); };
   // A constant array of `ty` holding `elems`, or a null pointer when there are none.
   auto table = [&](Type *ety, const std::vector<Constant *> &elems, const char *label) -> Constant * {
@@ -426,19 +429,6 @@ void CodeGen::genClasses(const xir::Module &m) {
     auto *aty = ArrayType::get(ety, elems.size());
     return new GlobalVariable(mod_, aty, true, GlobalValue::PrivateLinkage, ConstantArray::get(aty, elems), label);
   };
-  classVarCounts_.assign(m.classes.size(), 0);
-  for (size_t k = 0; k < m.classes.size(); ++k) {
-    uint32_t n = 0;
-    const xir::Module::Class *c = &m.classes[k];
-    for (size_t depth = 0; c && depth <= m.classes.size(); ++depth) {
-      n += uint32_t(c->vars.size());
-      if (c->parents.empty()) {
-        classVarCounts_[k] = n;
-        break;
-      }
-      c = c->parents.size() == 1 && c->parents[0].local >= 0 ? &m.classes[size_t(c->parents[0].local)] : nullptr;
-    }
-  }
   std::vector<Constant *> defs;
   for (const xir::Module::Class &c : m.classes) {
     std::vector<Constant *> parents, interfaces, vars, classVars, methods, friendClasses, friendFunctions;
@@ -482,11 +472,30 @@ void CodeGen::genClasses(const xir::Module &m) {
   classTable_->setInitializer(ConstantArray::get(ty, defs));
 }
 
-// The xb_class_def of class `index` of the module.
+uint32_t CodeGen::knownVarCount(const xir::Module &m, size_t index) {
+  uint32_t n = 0;
+  const xir::Module::Class *c = &m.classes[index];
+  for (size_t depth = 0; c && depth <= m.classes.size(); ++depth) {
+    n += uint32_t(c->vars.size());
+    if (c->parents.empty()) return n;
+    c = c->parents.size() == 1 && c->parents[0].local >= 0 ? &m.classes[size_t(c->parents[0].local)] : nullptr;
+  }
+  return 0;
+}
+
+GlobalVariable *CodeGen::libraryClasses(const xir::Module &owner) {
+  std::string sym = xblibInternalSymbol(owner.xblibrary, owner.name, "classes");
+  if (GlobalVariable *gv = mod_.getNamedGlobal(sym)) return gv;
+  auto *ty = ArrayType::get(classDefTy_, owner.classes.size());
+  return new GlobalVariable(mod_, ty, false, GlobalValue::ExternalLinkage, nullptr, sym);
+}
+
 Constant *CodeGen::classDef(int32_t index) {
+  xir::ClassRef r = xir::classAt(*module_, index);
+  GlobalVariable *table = r.module == module_ ? classTable_ : libraryClasses(*r.module);
   return ConstantExpr::getInBoundsGetElementPtr(
-      classTable_->getValueType(), classTable_,
-      ArrayRef<Constant *>{ConstantInt::get(i32_, 0), ConstantInt::get(i32_, (uint64_t)index)});
+      table->getValueType(), table,
+      ArrayRef<Constant *>{ConstantInt::get(i32_, 0), ConstantInt::get(i32_, (uint64_t)r.index)});
 }
 
 // The module's memory variables: one xb_memvar per name its functions use, in
@@ -877,9 +886,9 @@ Constant *CodeGen::procOf(const xir::Function &f) {
   Constant *flags = ConstantInt::get(i32_, (f.readsArgs ? XB_PROC_ARGS : 0) | (f.hidden ? XB_PROC_HIDDEN : 0) |
                                                (f.method ? XB_PROC_METHOD : 0));
   Constant *file = f.runtime ? ConstantPointerNull::get(ptrTy_) : file_;
-  if (auto lib = carriedModule_.find(&f); !f.runtime && lib != carriedModule_.end()) { // a library's: its file
-    Constant *&libFile = carriedFiles_[lib->second];
-    if (!libFile) libFile = b_.CreateGlobalString(lib->second->file, ".xb.file", 0, &mod_);
+  if (const xir::Module *lib = f.carried && !f.runtime ? xir::ownerOf(*module_, &f) : nullptr) { // a library's file
+    Constant *&libFile = carriedFiles_[lib];
+    if (!libFile) libFile = b_.CreateGlobalString(lib->file, ".xb.file", 0, &mod_);
     file = libFile;
   }
   Constant *init = ConstantStruct::get(ty, {name, nparams, flags, file, ConstantPointerNull::get(ptrTy_)});

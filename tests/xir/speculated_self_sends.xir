@@ -1,0 +1,86 @@
+module SPECULATED_SELF_SENDS
+
+function MEASURE params 1 {
+  $f0 = frame 0 "O"
+entry:
+  %0 = params.ref $f0
+  cond_br %0, byref, body
+byref:
+  %2 = call.forward MEASURE.byref
+  ret %2
+body:
+  %4 = load $f0 move
+  %5 = object.is 0 %4
+  cond_br %5, body.2.resolved, body.2
+body.2:
+  %7 = send TOTAL %4
+  br body.2(%7)
+body.2(%9: item):
+  ret %9
+body.2.resolved:
+  inline.enter TPAIR:TOTAL %4
+  %12 = object.get 0 %4
+  %13 = object.get 1 %4
+  %14 = binary add %12, %13
+  inline.leave
+  br body.2(%14)
+}
+
+function TPAIR:TOTAL internal params 1 method {
+  $f0 = frame 0 "SELF"
+entry:
+  %0 = params.ref $f0
+  cond_br %0, byref, body
+byref:
+  %2 = call.forward TPAIR:TOTAL.byref
+  ret %2
+body:
+  %4 = load $f0 move
+  %5 = send FIRST from 0 %4
+  %6 = send LAST from 0 %4
+  %7 = binary add %5, %6
+  ret %7
+}
+
+function TPAIR params 0 {
+entry:
+  %0 = class.new 0
+  ret %0
+}
+
+function TPAIR:(INIT) internal params 0 {
+entry:
+  %0 = array 1:w10, 2:w10
+  ret %0
+}
+
+function MEASURE.byref internal params 1 {
+  $f0 = frame 0 "O"
+entry:
+  %0 = load $f0 maybe_ref
+  %1 = object.is 0 %0
+  cond_br %1, entry.2.resolved, entry.2
+entry.2:
+  %3 = send TOTAL %0
+  br entry.2(%3)
+entry.2(%5: item):
+  ret %5
+entry.2.resolved:
+  inline.enter TPAIR:TOTAL %0
+  %8 = object.get 0 %0
+  %9 = object.get 1 %0
+  %10 = binary add %8, %9
+  inline.leave
+  br entry.2(%10)
+}
+
+function TPAIR:TOTAL.byref internal params 1 method {
+  $f0 = frame 0 "SELF"
+entry:
+  %0 = load $f0 maybe_ref
+  %1 = send FIRST from 0 %0
+  %2 = load $f0 maybe_ref
+  %3 = send LAST from 0 %2
+  %4 = binary add %1, %3
+  ret %4
+}

@@ -37,3 +37,22 @@ RETURN ProcName() + " " + ProcFile() + ":" + LTrim( Str( ProcLine() ) )
 // public Hook() of its own, runs this body in place.
 FUNCTION Hooked()
 RETURN Hook()
+
+// A class whose objects a program makes and sends messages to: run in place there once its class is known (made by
+// the class function, New answered by the runtime, Init), its methods called or inlined, its variables read in place.
+CLASS Rect
+   VAR nWidth
+   VAR nHeight
+   METHOD Init( nWidth, nHeight )
+   METHOD Area() INLINE ::nWidth * ::nHeight
+   METHOD Grow( n )
+ENDCLASS
+
+METHOD Init( nWidth, nHeight ) CLASS Rect
+   ::nWidth := nWidth
+   ::nHeight := nHeight
+RETURN Self
+
+METHOD Grow( n ) CLASS Rect
+   ::nWidth += n
+RETURN Self

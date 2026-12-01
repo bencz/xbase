@@ -10,10 +10,11 @@
 
 namespace xb::xir {
 
-// The module's classes as the runtime sees them once they are prepared: each class's line and what a message reaches,
-// by the runtime's own rules (xbclass.h), on xb_class_def descriptions made from Module::classes. A class whose line
-// reaches a class found by name when the program runs (a parent of another module, or one not declared) has no known
-// line: nothing about its messages is known.
+// The classes the module's code names (classAt: its own, then those of the xbase libraries' modules it was given) as
+// the runtime sees them once they are prepared: each class's line and what a message reaches, by the runtime's own
+// rules (xbclass.h), on xb_class_def descriptions made from their Module::Class. A class whose line reaches a class
+// found by name when the program runs (a parent of another module, or one not declared) has no known line: nothing
+// about its messages is known.
 class ClassModel {
 public:
   explicit ClassModel(const Module &m);
@@ -36,8 +37,10 @@ public:
   // class of the line (which would make it a cast).
   bool answersByDefault(int32_t k, const std::string &message) const;
   int32_t indexOf(const xb_class_def *d) const;
-  // The method a member names, a function of the module.
+  // The method a member names, a function of the module or of a library's module.
   Function *method(const xb_member &m) const;
+  // What declares class `k`.
+  const Module::Class &declaration(int32_t k) const;
   // The slot of an instance variable member in an object of class `k`.
   uint32_t slot(int32_t k, const xb_member &m) const;
 
@@ -52,6 +55,7 @@ private:
     bool known = false;
   };
   bool kindOf(int32_t k, const xb_class_def *x) const;
+  int32_t parentOf(int32_t k, const Module::Class::Parent &p) const;
   void buildLine(int32_t k, std::vector<int32_t> &visiting);
 
   const Module &module_;
@@ -76,11 +80,15 @@ public:
     auto it = classes_.find(v);
     return it == classes_.end() ? kNoClass : it->second;
   }
+  // The class of `v` where block `b` runs: its own, or the one a test reaching `b` only when it holds (the way taken
+  // when `object.is` of `v` is true, which dominates `b`) tells.
+  int32_t at(const Value *v, const BasicBlock *b) const;
 
 private:
   int32_t compute(const Function &f, const Instruction &i) const;
   bool merge(const Value *v, int32_t c);
 
+  const CFG &cfg_;
   const ClassModel &model_;
   std::unordered_map<const Value *, int32_t> classes_;
 };

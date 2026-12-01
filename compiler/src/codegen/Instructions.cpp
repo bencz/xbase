@@ -776,7 +776,7 @@ void CodeGen::emit(const xir::Instruction &i) {
     values_[&i] = phi;
     break;
   }
-  case Op::ObjectIs: { // an object whose class is the module's class `classIndex`: its xb_class_def's `runtime`
+  case Op::ObjectIs: { // an object whose class is class `classIndex` (classDef): its xb_class_def's `runtime`
     Value *item = addr(ops[0]);
     Value *isObject = b_.CreateICmpEQ(typeOf(ops[0], item), ConstantInt::get(i32_, XB_T_OBJECT));
     BasicBlock *from = b_.GetInsertBlock(), *object = newBlock("object.is"), *done = newBlock("object.is.done");
@@ -982,9 +982,10 @@ void CodeGen::emit(const xir::Instruction &i) {
   }
 }
 
-// An object of the module's class `i.classIndex`: made here, in the thread's hole, when the class publishes how
-// (xb_class_make in xbrt.h: an object that takes nothing but its memory) and the object fits; else by
-// xb_class_instance, which prepares the class (its first object), runs what an object takes, or allocates elsewhere.
+// An object of class `i.classIndex` (classDef: the module's, or a library's): made here, in the thread's hole, when
+// the class publishes how (xb_class_make in xbrt.h: an object that takes nothing but its memory) and the object fits;
+// else by xb_class_instance, which prepares the class (its first object), runs what an object takes, or allocates
+// elsewhere.
 // Nothing collects between the allocation and the store of the object into its home.
 void CodeGen::emitClassNew(const xir::Instruction &i) {
   Value *def = classDef(i.classIndex);
@@ -996,7 +997,8 @@ void CodeGen::emitClassNew(const xir::Instruction &i) {
   b_.SetInsertPoint(ready);
   Value *nvars = loadFrom(i32_, b_.CreateStructGEP(classMakeTy_, make, ClassMakeVars), Mem::Unknown, "nvars");
   // A count the compiler knows makes the copy of the model one of known size, inline; the published one must agree.
-  if (uint32_t known = classVarCounts_.at(size_t(i.classIndex))) {
+  xir::ClassRef ofClass = xir::classAt(*module_, i.classIndex);
+  if (uint32_t known = knownVarCount(*ofClass.module, (size_t)ofClass.index)) {
     BasicBlock *agrees = newBlock("new.count");
     Value *count = ConstantInt::get(i32_, known);
     branchLikely(b_.CreateICmpEQ(nvars, count), agrees, slow);

@@ -81,19 +81,27 @@ back at `async.restore` (`isSuspension` names both terminators for the passes).
 ## Classes
 
 Now: a `send` from a method (or a codeblock it makes) names the method's class (`classIndex`, printed `from n`; `super
-n` for `Super:message`), which decides what the message reaches at run time; `class.new` makes an object of a class of
-the module (`Module::classes`). Each `send` is lowered with a polymorphic inline cache of its own, which the runtime
-fills ([runtime.md](runtime.md#classes)). `object.get` and `object.set` (an instance variable's slot in `index`) read
-and assign a variable of an object whose class is known, which `resolve-sends` makes of sends (Passes).
+n` for `Super:message`), which decides what the message reaches at run time; `class.new` makes an object of a class the
+module names. A module names classes by number (`classAt` in `IR.*`): its own (`Module::classes`), then those of the
+modules of xbase libraries it was given (`Module::library`, each module's in order), so that a library's body run in
+place (`inline-functions`, `fuse-generators`) names the library's classes too: their numbers in the library's code are
+renumbered in the caller's (`remapClasses`), and the code generator reaches such a class's `xb_class_def` in the table
+the library's module exports (`xbx_LIBRARY$MODULE$classes`). Each `send` is lowered with a polymorphic inline cache of
+its own, which the runtime fills ([runtime.md](runtime.md#classes)). `object.get` and `object.set` (an instance
+variable's slot in `index`) read and assign a variable of an object whose class is known, which `resolve-sends` makes of
+sends (Passes).
 
-`ClassModel` (`ClassModel.*`) sees the module's classes as the runtime does once they are prepared: it describes each
-as an `xb_class_def` and applies the runtime's own rules (`xbclass.h`, `runtime/src/types/members.c`, compiled into
-`xbc` too): a class's line, what a message reaches (also from a method of a class, and `Super:`), the scope a sender
-needs, an instance variable's slot. A class whose line reaches a class found by name when the program runs (another
-module's, or one not declared) has no known line. `ClassInfo` gives the class of the values of a function that hold
-objects of one such class: what `class.new` makes, what a `New` without a method of the class's own returns (Init
-runs, the object comes back), a parameter of a copy typed for it (`Function::paramClasses`), a block parameter all of
-whose arguments hold objects of one class.
+`ClassModel` (`ClassModel.*`) sees the classes the module names as the runtime does once they are prepared (a library's
+class's line within its module): it describes each as an `xb_class_def` and applies the runtime's own rules
+(`xbclass.h`, `runtime/src/types/members.c`, compiled into `xbc` too): a class's line, what a message reaches (also from
+a method of a class, and `Super:`), the scope a sender needs, an instance variable's slot. A class whose line reaches a
+class found by name when the program runs (another module's, or one not declared) has no known line. `ClassInfo` gives
+the class of the values of a function that hold objects of one such class: what `class.new` makes, what a `New` without
+a method of the class's own returns (Init runs, the object comes back), a parameter of a copy typed for it
+(`Function::paramClasses`), a block parameter all of whose arguments hold objects of one class; and where a block runs
+only when `object.is` of a value is true (the way it takes dominates the block: `ClassInfo::at`), that value's class
+there, so that the sends of a method inlined in a version `speculate-sends` made reach their members without a test of
+their own.
 
 ## Types
 
@@ -408,25 +416,25 @@ result. Implemented (`xir/passes/`):
   overflow's double goes on in the copy), so the loop computes with integers in registers; one whose ranges cannot
   overflow (`fits`) needs none.
 - `resolve-sends`, after `fold-constants`: a `send` (without `...`, not one an AWAIT fuses) to an object whose class
-  `ClassInfo` knows, and a `Super` send of a method to its own `Self` that reaches a method (its parameter 0, which only
-  loads read, `onlyLoaded`: the runtime finds a `Super` member from the method's class alone, `Self` being of it or of a
-  subclass, and a value that is no object whatever class its type has now; a variable's slot is the object's class's,
-  which only the runtime knows), and a method's send to its own `Self` (not `Super`) that reaches one thing whatever
-  `Self`'s class is (`sealed`): any send in a method of a `FINAL` class, which has no subclass (its class exactly), and
-  a send that reaches a `FINAL` method from the method's class (no subclass that makes objects declares it again:
-  `xb_class_check`; `New` there is left to the runtime), reaches what `ClassModel` finds for it from the send's class
-  (`classIndex`) and `Super`: a method becomes a `call` of its function (which `inline-functions` may then inline: a
-  method is inlined like a function, with its frame shown), an instance variable read an `object.get` (the arguments
-  ignored, as the runtime does) and one assigned with one argument that is no reference an `object.set` of its slot.
-  `New` that no member of the line answers nor names is what the runtime answers itself (`newByInit`): the class's
-  `Init` sent from the class with the arguments, a `call` of that method when the class reaches it (its result unused),
-  nothing when no member answers `Init`; the send's value is the object (`object_creation`: 0.35 of the cycles before).
-  Anything else stays a send: a class variable, a cast, `New` whose `Init` is a variable or a member only a friend
-  reaches, `Init` without a method, a message no member answers, a member whose scope the sender reaches only as a
-  friend (the runtime checks friends), a line not known. The classes' methods are optimized before the other functions
-  (`calleesFirst`), so that a call a send became inlines an optimized body. In the runtime's classes, `ARRAY:Count`'s
-  `::Super:Count( b )` becomes a call of `Enumerable:Count`, so that `a:Count( {| v | ... } )` runs in place too
-  (`resolve-scalar-sends`).
+  `ClassInfo` knows there (also from an `object.is` that dominates it), and a `Super` send of a method to its own `Self`
+  that reaches a method (its parameter 0, which only loads read, `onlyLoaded`: the runtime finds a `Super` member from
+  the method's class alone, `Self` being of it or of a subclass, and a value that is no object whatever class its type
+  has now; a variable's slot is the object's class's, which only the runtime knows), and a method's send to its own
+  `Self` (not `Super`) that reaches one thing whatever `Self`'s class is (`sealed`): any send in a method of a `FINAL`
+  class, which has no subclass (its class exactly), and a send that reaches a `FINAL` method from the method's class (no
+  subclass that makes objects declares it again: `xb_class_check`; `New` there is left to the runtime), reaches what
+  `ClassModel` finds for it from the send's class (`classIndex`) and `Super`: a method becomes a `call` of its function
+  (which `inline-functions` may then inline: a method is inlined like a function, with its frame shown), an instance
+  variable read an `object.get` (the arguments ignored, as the runtime does) and one assigned with one argument that is
+  no reference an `object.set` of its slot. `New` that no member of the line answers nor names is what the runtime
+  answers itself (`newByInit`): the class's `Init` sent from the class with the arguments, a `call` of that method when
+  the class reaches it (its result unused), nothing when no member answers `Init`; the send's value is the object
+  (`object_creation`: 0.35 of the cycles before). Anything else stays a send: a class variable, a cast, `New` whose
+  `Init` is a variable or a member only a friend reaches, `Init` without a method, a message no member answers, a member
+  whose scope the sender reaches only as a friend (the runtime checks friends), a line not known. The classes' methods
+  are optimized before the other functions (`calleesFirst`), so that a call a send became inlines an optimized body. In
+  the runtime's classes, `ARRAY:Count`'s `::Super:Count( b )` becomes a call of `Enumerable:Count`, so that `a:Count( {|
+  v | ... } )` runs in place too (`resolve-scalar-sends`).
 - `resolve-scalar-sends`, after `resolve-sends` (`ScalarSends.cpp`): a send to a value whose types (as the type
   inference knows them) include built-in types whose class of the runtime (a `SCALAR CLASS` of a carried source:
   `ARRAY`, `CHARACTER`, `HASH`, ... and `Enumerable` they inherit) answers it with one method (the most such types;
@@ -442,19 +450,20 @@ result. Implemented (`xir/passes/`):
   and run the codeblocks in place: `a:Where( {| v | ... } ):Select( {| v | ... } ):Sum()` becomes one loop
   (`bench/primitives/iteration.prg`: 25 to 6 ns an element), and `s:ForEach( {| c, i | ... } )` a loop written in
   place.
-- `speculate-sends`, after `resolve-scalar-sends` (`ResolveSends.cpp`): a `send` (without `...`, not `Super`, not one
-  an AWAIT fuses, not kept by a version already: `dispatched`) to a value that may be an object whose class `ClassInfo`
-  does not know (made by a macro, read from an element or a parameter), when the classes of the module that answer it
-  (not `SCALAR` ones) all reach one method by `ClassModel`'s rules from the send's class, at most `kMaxSpeculated` of
-  them (or one class reaches an instance variable, read or assigned with one value that is no reference), is versioned
-  on the object's class: `object.is` of those classes (their "or": `not( and( not a, not b ) )`) right before it, and
-  the copy that runs then holds what `resolve-sends` makes of it (a call, inlined in later rounds; an `object.get` or
-  `object.set`), the other the send (`dispatched`), its value joined after (`joinDefinitions`). A class's members are
-  fixed once it is prepared, so an object of one of those classes, exactly, reaches that member whatever made it; any
-  other value (an object of another module's class, of a class whose line the compiler does not know, a value that is
-  no object) gets what the runtime finds. A method's sends to its own `Self` are left alone (`readsOwnSelf`): its body
-  stays small enough to be inlined where its class is known, and the sends of a body inlined where it is not are the
-  caller's, which this versions. `method_call_overhead`: 180 to 47 ms (its sends to an object a macro made).
+- `speculate-sends`, after `resolve-scalar-sends` (`ResolveSends.cpp`): a `send` (without `...`, not `Super`, not one an
+  AWAIT fuses, not kept by a version already: `dispatched`) to a value that may be an object whose class `ClassInfo`
+  does not know (made by a macro, read from an element or a parameter), when the classes the module names (its own and
+  its libraries', not `SCALAR` ones) that answer it all reach one method by `ClassModel`'s rules from the send's class,
+  at most `kMaxSpeculated` of them (or one class reaches an instance variable, read or assigned with one value that is
+  no reference), is versioned on the object's class: `object.is` of those classes (their "or": `not( and( not a, not b )
+  )`) right before it, and the copy that runs then holds what `resolve-sends` makes of it (a call, inlined in later
+  rounds; an `object.get` or `object.set`), the other the send (`dispatched`), its value joined after
+  (`joinDefinitions`). A class's members are fixed once it is prepared, so an object of one of those classes, exactly,
+  reaches that member whatever made it; any other value (an object of another module's class, of a class whose line the
+  compiler does not know, a value that is no object) gets what the runtime finds. A method's sends to its own `Self` are
+  left alone (`readsOwnSelf`): its body stays small enough to be inlined where its class is known, and the sends of a
+  body inlined where it is not are the caller's, which this versions. `method_call_overhead`: 180 to 47 ms (its sends to
+  an object a macro made).
 - `merge-reads` (`MergeReads.cpp`), after `speculate-sends`, and again right after `typed-continuations`, whose guards
   leave operators that cannot fail between reads: a read repeated with nothing between that could change what it reads
   gives the first one's value, and so does an operator that cannot fail (`TypeInfo::cannotFail`) repeated on the same
@@ -640,7 +649,7 @@ Phase 1 replaced the code generator without changing behavior or speed; the late
   operations (`async.new`, `async.restore`, `await.ready`, `await.value`, `await.wait`, `await.fuse`, `await.fused`, the
   terminator `async.suspend`), `append` (`var := var + value`, `xb_op_append`), `scalar.plain` (a value of one of the
   types of a mask whose classes of the runtime answer its messages: `resolve-scalar-sends`), `object.is` (an object of a
-  class of the module, exactly: `speculate-sends`), `has.operator` (an object whose class overloads an operator: the
+  class the module names, exactly: `speculate-sends`), `has.operator` (an object whose class overloads an operator: the
   left side of `.AND.` and `.OR.`, `Generator::genLogic`, which gives the operator the right side's value, evaluated
   in a block both ways share; `fold-constants` makes it false where the value cannot be an object, and the plain logic
   is then all that is left), `subst.check` and `subst.value` for typed continuations (the verifier keeps the check right

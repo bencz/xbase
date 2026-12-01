@@ -1,5 +1,6 @@
 // The bytes of xIR modules (Serialize.h). A header (the format's fingerprint; the modules compiled elsewhere the bodies
-// call: the runtime's carried ones with their stamps, other libraries' by their library), then each module: its
+// name, by a function they call or a class: the runtime's carried ones with their stamps, other libraries' by their
+// library), then each module: its
 // STATICs, its functions' headers (so that any instruction may name any of them), their bodies, its startup lists, its
 // requests and its classes. Numbers are LEB128 (signed ones
 // zigzagged), doubles their 8 bytes little-endian, strings their length then their bytes. A body is its constants,
@@ -22,7 +23,7 @@ namespace {
 // as numbers, the runtime's ABI and xbc's version (a reader of other ones reads none of it). Raise kRevision when the
 // layout below or the meaning of an operation or a field changes.
 constexpr const char *kMagic = "XBIR";
-constexpr uint64_t kRevision = 1;
+constexpr uint64_t kRevision = 2;
 // The flags of a function, in their order (functionFlags).
 constexpr unsigned kFunctionFlags = 12;
 
@@ -206,7 +207,7 @@ std::unique_ptr<Var> readVar(Reader &r, Function &owner) {
   return v;
 }
 
-// The modules being written, and the modules compiled elsewhere their bodies call (numbered as first named, so that
+// The modules being written, and the modules compiled elsewhere their bodies name (numbered as first named, so that
 // the header lists those alone).
 struct WriteState {
   std::unordered_map<const Function *, std::pair<uint32_t, uint32_t>> own; // function: module, index
@@ -240,6 +241,26 @@ void writeFunction(Writer &w, WriteState &st, const Function *f) {
   }
   if (st.error.empty()) st.error = "a body names the function " + f->name + " of no module it can name";
   w.u(0);
+}
+
+// A class the code names (Instruction::classIndex, Function::paramClasses), in its module's numbering (classAt): none,
+// or -2 for any class (0, the number), one of the module's (1, index), one of a module compiled elsewhere (2, its index
+// in the header, the class's index there).
+void writeClass(Writer &w, WriteState &st, const Module &m, int32_t k) {
+  ClassRef r = classAt(m, k);
+  if (!r.module) {
+    w.u(0);
+    w.s(k);
+  } else if (r.module == &m) {
+    w.u(1);
+    w.u((uint64_t)k);
+  } else {
+    auto [at, fresh] = st.otherIndex.emplace(r.module, (uint32_t)st.others.size());
+    if (fresh) st.others.push_back(r.module);
+    w.u(2);
+    w.u(at->second);
+    w.u((uint64_t)r.index);
+  }
 }
 
 // A variable an instruction names: none (0), one of its function's (1, index), one of its module's STATICs (2, index).
@@ -323,7 +344,7 @@ void writeBody(Writer &w, WriteState &st, const Module &m, const Function &f) {
       w.str(i->message);
       w.str(i->alias);
       w.u(i->index);
-      w.s(i->classIndex);
+      writeClass(w, st, m, i->classIndex);
       w.b(i->superSend);
       w.b(i->dispatched);
       writeFunction(w, st, i->blockFn);
@@ -359,7 +380,7 @@ void writeBody(Writer &w, WriteState &st, const Module &m, const Function &f) {
     }
 }
 
-void writeClass(Writer &w, WriteState &st, const Module::Class &c) {
+void writeClassDeclaration(Writer &w, WriteState &st, const Module::Class &c) {
   w.str(c.name);
   w.b(c.isStatic);
   w.b(c.scalar);
@@ -437,7 +458,7 @@ std::string writeModules(const std::vector<const Module *> &modules, std::string
       w.u(f->paramTypes.size());
       for (uint32_t t : f->paramTypes) w.u(t);
       w.u(f->paramClasses.size());
-      for (int32_t c : f->paramClasses) w.s(c);
+      for (int32_t c : f->paramClasses) writeClass(w, st, *m, c);
       w.u(f->vars.size());
       for (auto &v : f->vars) writeVar(w, *v);
     }
@@ -450,7 +471,7 @@ std::string writeModules(const std::vector<const Module *> &modules, std::string
     w.u(m->requests.size());
     for (const Callee &c : m->requests) writeCallee(w, st, c);
     w.u(m->classes.size());
-    for (const Module::Class &c : m->classes) writeClass(w, st, c);
+    for (const Module::Class &c : m->classes) writeClassDeclaration(w, st, c);
   }
   if (!st.error.empty()) {
     error = st.error;
@@ -484,6 +505,22 @@ bool plausibleVars(const Function &f) {
   return f.numParams <= frame;
 }
 
+// Whether every class the module's code names is one it may name (classAt), the read being done.
+bool classesNamed(const Module &m) {
+  auto named = [&](int32_t k) { return k < 0 || classAt(m, k).module; };
+  for (auto &f : m.functions) {
+    if (!std::all_of(f->paramClasses.begin(), f->paramClasses.end(), named)) return false;
+    for (auto &b : f->blocks)
+      for (auto &i : b->insts)
+        if (!named(i->classIndex) || (i->op == Op::ClassNew && i->classIndex < 0)) return false;
+  }
+  for (const Module::Class &c : m.classes)
+    for (const auto *list : {&c.parents, &c.interfaces})
+      for (const auto &p : *list)
+        if (p.local >= (int32_t)m.classes.size() || p.local < -1) return false;
+  return true;
+}
+
 struct ReadState {
   std::vector<std::unique_ptr<Module>> modules;
   // The modules compiled elsewhere the header names, in order (null when only the header is looked at), and whether
@@ -492,6 +529,15 @@ struct ReadState {
   bool runtime = false;
   bool unavailable = false; // a library's module named is not among `available`
   std::string error;
+  // The module being read: the numbers of the classes its code names are known once its own classes are read (they
+  // come last), so a class of another module is set then, and a number of its own checked then.
+  struct Pending {
+    int32_t *slot;
+    const Module *owner;
+    int32_t index;
+  };
+  std::vector<Pending> pending;
+  int32_t ownClasses = 0; // 1 + the highest number of its own classes named
 };
 
 Function *readFunction(Reader &r, ReadState &st) {
@@ -514,6 +560,47 @@ Function *readFunction(Reader &r, ReadState &st) {
   }
   r.fail();
   return nullptr;
+}
+
+// A class the code names into `slot` (see writeClass): -1 or -2 as it is, a number of the module's own once checked
+// against its classes, another module's set once the module's own classes are read (settleClasses).
+void readClass(Reader &r, ReadState &st, int32_t *slot) {
+  *slot = -1;
+  switch (r.u()) {
+  case 0: {
+    int64_t k = r.s();
+    if (k == -1 || k == -2) return (void)(*slot = (int32_t)k);
+    break;
+  }
+  case 1: {
+    uint64_t k = r.u();
+    if (k < (uint64_t)INT32_MAX) {
+      st.ownClasses = std::max(st.ownClasses, (int32_t)k + 1);
+      return (void)(*slot = (int32_t)k);
+    }
+    break;
+  }
+  case 2: {
+    uint64_t h = r.u(), k = r.u();
+    if (h < st.others.size() && st.others[h] && k < st.others[h]->classes.size())
+      return st.pending.push_back({slot, st.others[h], (int32_t)k});
+    break;
+  }
+  default: break;
+  }
+  r.fail();
+}
+
+// The module's own classes read: the numbers its code names checked, those of other modules' classes set.
+bool settleClasses(ReadState &st, const Module &m) {
+  bool ok = st.ownClasses <= (int32_t)m.classes.size();
+  for (const ReadState::Pending &p : st.pending) {
+    *p.slot = classIndexIn(m, p.owner, p.index);
+    ok = ok && *p.slot >= 0;
+  }
+  st.pending.clear();
+  st.ownClasses = 0;
+  return ok;
 }
 
 Var *readVarRef(Reader &r, Function &f, Module &m) {
@@ -599,7 +686,7 @@ void readBody(Reader &r, ReadState &st, Module &m, Function &f) {
       i->message = r.str();
       i->alias = r.str();
       i->index = (uint32_t)r.u();
-      i->classIndex = (int32_t)r.s();
+      readClass(r, st, &i->classIndex);
       i->superSend = r.b();
       i->dispatched = r.b();
       i->blockFn = readFunction(r, st);
@@ -650,7 +737,7 @@ void readBody(Reader &r, ReadState &st, Module &m, Function &f) {
   }
 }
 
-void readClass(Reader &r, ReadState &st, Module::Class &c) {
+void readClassDeclaration(Reader &r, ReadState &st, Module::Class &c) {
   c.name = r.str();
   c.isStatic = r.b();
   c.scalar = r.b();
@@ -741,6 +828,8 @@ std::vector<std::unique_ptr<Module>> readModules(std::string_view bytes, const s
     m->name = r.str();
     m->file = r.str();
     m->xblibrary = library;
+    for (const Module *l : st.others) // the numbering of the classes its code names: the header's modules
+      if (l) m->library.push_back(l);
     st.modules.push_back(std::move(m));
     Module &mod = *st.modules.back();
     // STATICs' items need a function to own their constants: the module's first (its functions are made after them).
@@ -760,8 +849,8 @@ std::vector<std::unique_ptr<Module>> readModules(std::string_view bytes, const s
       f->returnTypes = (uint32_t)r.u();
       size_t ntypes = r.count();
       for (size_t t = 0; t < ntypes && r.ok; ++t) f->paramTypes.push_back((uint32_t)r.u());
-      size_t nclasses = r.count();
-      for (size_t c = 0; c < nclasses && r.ok; ++c) f->paramClasses.push_back((int32_t)r.s());
+      f->paramClasses.resize(r.count()); // not resized again: readClass may set an element later
+      for (size_t c = 0; c < f->paramClasses.size() && r.ok; ++c) readClass(r, st, &f->paramClasses[c]);
       size_t nvars = r.count();
       for (size_t v = 0; v < nvars && r.ok; ++v) f->vars.push_back(readVar(r, *f));
       if (!plausibleVars(*f)) r.fail();
@@ -783,8 +872,9 @@ std::vector<std::unique_ptr<Module>> readModules(std::string_view bytes, const s
     size_t nclasses = r.count();
     for (size_t c = 0; c < nclasses && r.ok; ++c) {
       mod.classes.emplace_back();
-      readClass(r, st, mod.classes.back());
+      readClassDeclaration(r, st, mod.classes.back());
     }
+    if (r.ok && (!settleClasses(st, mod) || !classesNamed(mod))) r.fail();
   }
   if (!r.ok || !r.atEnd()) {
     error = "its bodies are damaged";

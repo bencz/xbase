@@ -3,8 +3,10 @@
 # loop and the Area() in it stay as bodies, so does the ASYNC function Later()'s entry (its task made in the program
 # with the library's resume function), the generator Evens()'s steps are fused into the FOR EACH over it, the others
 # fold to constants (Label()'s, "<x>", from the library's own Bracket(), not the program's), Bump() with a reference
-# runs its body for references; at -O0 it calls them. Both programs print EXPECTED. Then module files whose bodies
-# another xbc wrote, or damaged, are errors; a library whose bodies call one without bodies has none to run.
+# runs its body for references, shapes' class Rect is made in place and its messages resolved (where the object's
+# class is known; versioned on it where it is not), also in report's Framed(); at -O0 it calls them. Both programs
+# print EXPECTED. Then module files whose bodies another xbc wrote, or damaged, are errors; a library whose bodies
+# call one without bodies has none to run.
 # XBC, TARGET (xbc's target or empty), PROJECTS (the test projects' sources), LIBDIR (where the build put the test
 # libraries), EXPECTED, WORKDIR.
 set(dir ${WORKDIR}/cross_library)
@@ -43,7 +45,7 @@ foreach(level 2 0)
     message(FATAL_ERROR "-O${level}: the program printed\n${out}\nnot\n${expected}")
   endif()
 endforeach()
-foreach(name AREA SQUARES LABEL TOTAL TITLE LATER EVENS BUMP WHERE HOOKED VIASHAPES)
+foreach(name AREA SQUARES LABEL TOTAL TITLE LATER EVENS BUMP WHERE HOOKED VIASHAPES RECT FRAMED)
   expect(${dir}/program2.xir lacks "call ${name} library")
   expect(${dir}/program0.xir has "call ${name} library")
 endforeach()
@@ -52,6 +54,16 @@ foreach(name TOTAL AREA LATER BUMP.byref BUMP WHERE HOOKED VIASHAPES)
 endforeach()
 expect(${dir}/program2.xir has "async.new LATER.resume")
 expect(${dir}/program2.xir has "inline.enter EVENS.resume")
+# Rect's objects: made in place, Init, Area() and Grow() run in place; where the class is not known, versioned on it.
+foreach(name RECT:AREA RECT:GROW FRAMED)
+  expect(${dir}/program2.xir has "inline.enter ${name}")
+endforeach()
+expect(${dir}/program2.xir has "class.new ")
+expect(${dir}/program2.xir has "object.set ")
+expect(${dir}/program2.xir has "object.is ")
+expect(${dir}/program2.xir lacks "send (NEW|INIT|GROW|NWIDTH)")
+expect(${dir}/program0.xir has "send AREA")
+expect(${dir}/report.xir has "inline.enter RECT:AREA")
 expect(${dir}/program2.xir has "\"<x>\"")
 
 # shapes' module file with other bodies, beside its archive.

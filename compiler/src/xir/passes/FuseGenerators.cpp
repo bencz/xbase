@@ -39,7 +39,7 @@ struct Body {
   std::vector<Instruction *> yields;
 };
 
-bool resumableBody(const Function &r, Body &out) {
+bool resumableBody(const Module &m, const Function &r, Body &out) {
   if (r.readsParams || r.callsPrivates || r.vars.empty()) return false; // PCount() and `...`: Sema rejects them
   const Var *gen = r.vars.front().get();
   CFG cfg(r);
@@ -97,8 +97,9 @@ bool resumableBody(const Function &r, Body &out) {
     }
   }
   // A generator of a module compiled elsewhere runs in place only on what the runtime or the library exports of it.
+  const Module *from = r.carried ? ownerOf(m, &r) : nullptr;
   return !out.yields.empty() && instructionCount(out.blocks) <= kMaxGenerator &&
-         (!r.carried || selfContained(out.blocks));
+         (!r.carried || (from && selfContained(out.blocks, *from, m)));
 }
 
 // The FOR EACH loop a use of variable `v` at position `k` of block `b` belongs to: the nearest each.enter or each.leave
@@ -186,7 +187,7 @@ bool fusibleLoop(const Function &f, const Loops &loops, Instruction *make, EachL
   return true;
 }
 
-void fuse(Function &f, const EachLoop &l, Function &r, const Body &body) {
+void fuse(const Module &m, Function &f, const EachLoop &l, Function &r, const Body &body) {
   Builder builder(&f);
   std::vector<Value *> args(l.make->operands().begin(), l.make->operands().end());
 
@@ -230,6 +231,7 @@ void fuse(Function &f, const EachLoop &l, Function &r, const Body &body) {
   std::vector<uint32_t> states;
   std::vector<BasicBlock *> ends;
   useBodyVars(copy, vars);
+  if (const Module *from = r.carried ? ownerOf(m, &r) : nullptr) remapClasses(copy, *from, m);
   // In a BEGIN SEQUENCE (or a FOR EACH cleanup), the body unwinds through a block that leaves its frame, and its ways
   // out to the loop are blocks of their own that unwind where the loop does (unwindBody).
   BasicBlock *handler = l.header->unwind, *pad = unwindBody(f, r, copy, handler);
@@ -380,7 +382,7 @@ void fuse(Function &f, const EachLoop &l, Function &r, const Body &body) {
 
 } // namespace
 
-bool fuseGenerators(Function &f) {
+bool fuseGenerators(Module &m, Function &f) {
   bool changed = false;
   for (bool again = true; again && instructionCount(f) <= kMaxFunction;) {
     again = false;
@@ -391,8 +393,8 @@ bool fuseGenerators(Function &f) {
         if (i->op != Op::GenNew || !i->callee.function || i->callee.function == &f || !cfg.reachable(b.get())) continue;
         EachLoop l;
         Body body;
-        if (!fusibleLoop(f, loops, i.get(), l) || !resumableBody(*i->callee.function, body)) continue;
-        fuse(f, l, *i->callee.function, body);
+        if (!fusibleLoop(f, loops, i.get(), l) || !resumableBody(m, *i->callee.function, body)) continue;
+        fuse(m, f, l, *i->callee.function, body);
         again = changed = true;
         break;
       }

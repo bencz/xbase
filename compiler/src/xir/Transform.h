@@ -70,11 +70,16 @@ private:
 // that value; removing one may make others so. Removed ones become null in `placed`.
 void removeTrivialParams(std::vector<BlockParam *> &placed, const Predecessors &preds);
 
-// Whether `body`, of a function of a module compiled elsewhere (a carried runtime source's, an xbase library's), needs
-// nothing of its module in another one but its functions (which the runtime or the library exports:
+// Whether `body`, of a function of module `from` compiled elsewhere (a carried runtime source's, an xbase library's),
+// needs nothing of its module in another one, `to`, but its functions (which the runtime or the library exports:
 // XB_LIBRARY_FUNC_PREFIX, XB_XBLIB_FUNC_PREFIX; not a typed copy, of its parameters' types or classes, which another
-// build need not have made alike): no STATIC of it, none of its classes, no codeblock of it made.
-bool selfContained(const std::vector<BasicBlock *> &body);
+// build need not have made alike) and, for an xbase library's, its classes when `to` names them all (classIndexIn;
+// the library exports its classes' table): no STATIC of it, no codeblock of it made, no class of a runtime's module.
+bool selfContained(const std::vector<BasicBlock *> &body, const Module &from, const Module &to);
+
+// The classes the copied instructions name, numbered in `from`'s code, numbered for `to`'s (selfContained checked
+// that `to` names them).
+void remapClasses(const BlockCopy &copy, const Module &from, const Module &to);
 
 // A value whose hold by an inlined body (inline.enter) nothing can see: a constant, which holds nothing, or a
 // codeblock literal, which folding may leave unmade (the body then holds NIL in its place).

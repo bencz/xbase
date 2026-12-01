@@ -16,3 +16,13 @@ RETURN Hooked()
 
 FUNCTION Hook()
 RETURN "report's hook"
+
+// An object of shapes' class Rect, made and used here: run in place in report, and in a program that runs Framed();
+// report's own class Note comes first in its numbering, shapes' Rect after it.
+FUNCTION Framed( n )
+   LOCAL o := Rect():New( n, n + 1 ), oNote := Note():New()
+RETURN o:Grow( 1 ):Area() + oNote:nZero
+
+CLASS Note
+   VAR nZero INIT 0
+ENDCLASS

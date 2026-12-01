@@ -845,7 +845,8 @@ branch on it, or on the "or" of several, is likely (`classTest`). `stampSources`
   may change, are still read from the slot. With the direct entries, against neither (callgrind, x86-64): `fib` 10%
   fewer instructions, `qsort` 17%, `AEval` 15%; `matmul` 2% more (its inner loop has no calls, and the words of the
   outer loops' counters take registers there).
-- Classes ([runtime.md](runtime.md#classes)): a module emits an `xb_class_def` per class (`xb.module.classes`: its name,
+- Classes ([runtime.md](runtime.md#classes)): a module emits an `xb_class_def` per class (in `xb.module.classes`, in a
+  library exported as `xbx_LIBRARY$MODULE$classes`, where a program naming the library's classes reaches it: its name,
   its parents (each one's name, and its entry when the module has the class), its variables with their flags, its
   methods with their functions and flags, its INIT function, `XB_CLASS_STATIC` for a `STATIC CLASS`,
   `XB_CLASS_ABSTRACT`, `XB_CLASS_FINAL`, its interfaces) and an interface as one of `XB_CLASS_INTERFACE` (its methods
@@ -886,7 +887,7 @@ branch on it, or on the "or" of several, is likely (`classTest`). `stampSources`
   object fits (at most `XB_GC_SMALL_MAX` bytes with its header, room left in the hole the context's `tlab` points to):
   it moves the hole's cursor, adds to its `allocated`, writes the header (the hole's `birth` as its flags) and the
   object's class, count and variables (a copy of the model: of a size the compiler knows when the class's line is the
-  module's alone and single, `classVarCounts_`, the count published agreeing, else through `memcpy` of the count
+  class's module's alone and single, `knownVarCount`, the count published agreeing, else through `memcpy` of the count
   published), and a new empty array (the form of `NIL`s) for each slot whose initial value is one, right after the
   object in the same bump (`INIT {}`), once it has seen the model's arrays there are empty still; else it calls
   `xb_class_instance`, which prepares the class (its first object) and makes the others (a destructor to register, other

@@ -122,7 +122,7 @@ bool resolveScalarSends(Module &m, Function &f) {
   if (m.library.empty()) return false;
   RuntimeClasses classes(m);
   if (!classes.model) return false;
-  std::unique_ptr<ClassModel> own = m.classes.empty() ? nullptr : std::make_unique<ClassModel>(m);
+  std::unique_ptr<ClassModel> own = classCount(m) ? std::make_unique<ClassModel>(m) : nullptr;
   bool changed = false;
   for (bool again = true; again;) {
     again = false;

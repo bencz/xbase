@@ -6,17 +6,18 @@
 
 namespace xb::xir {
 
-ClassModel::ClassModel(const Module &m) : module_(m), classes_(m.classes.size()) {
-  for (size_t k = 0; k < m.classes.size(); ++k) { // every description in place first: parents point at them
-    const Module::Class &from = m.classes[k];
+ClassModel::ClassModel(const Module &m) : module_(m), classes_(classCount(m)) {
+  for (size_t k = 0; k < classes_.size(); ++k) { // every description in place first: parents point at them
+    const Module::Class &from = declaration((int32_t)k);
     Class &c = classes_[k];
     for (const auto &p : from.parents)
-      c.parents.push_back({p.name.c_str(), p.local >= 0 ? &classes_[(size_t)p.local].def : nullptr});
+      c.parents.push_back({p.name.c_str(), p.local >= 0 ? &classes_[(size_t)parentOf((int32_t)k, p)].def : nullptr});
     for (const auto &v : from.vars) c.vars.push_back({v.name.c_str(), v.flags});
     for (const auto &v : from.classVars) c.classVars.push_back({v.name.c_str(), v.flags});
     for (const auto &mt : from.methods) c.methods.push_back({mt.message.c_str(), nullptr, mt.flags, 0, nullptr, 0});
     for (const auto &p : from.interfaces)
-      c.interfaces.push_back({p.name.c_str(), p.local >= 0 ? &classes_[(size_t)p.local].def : nullptr});
+      c.interfaces.push_back({p.name.c_str(),
+                              p.local >= 0 ? &classes_[(size_t)parentOf((int32_t)k, p)].def : nullptr});
     c.def.name = from.name.c_str();
     c.def.parents = c.parents.data();
     c.def.nparents = (uint32_t)c.parents.size();
@@ -42,13 +43,14 @@ void ClassModel::buildLine(int32_t k, std::vector<int32_t> &visiting) {
   visiting.push_back(k);
   std::vector<const xb_class_def *> line{&c.def};
   bool known = true;
-  for (const auto &p : module_.classes[(size_t)k].parents) {
+  for (const auto &p : declaration(k).parents) {
     if (p.local < 0) {
       known = false;
       break;
     }
-    buildLine(p.local, visiting);
-    const Class &parent = classes_[(size_t)p.local];
+    int32_t parentIndex = parentOf(k, p);
+    buildLine(parentIndex, visiting);
+    const Class &parent = classes_[(size_t)parentIndex];
     if (!parent.known) {
       known = false;
       break;
@@ -138,7 +140,17 @@ bool ClassModel::answersByDefault(int32_t k, const std::string &message) const {
 
 Function *ClassModel::method(const xb_member &m) const {
   int32_t owner = indexOf(m.owner);
-  return owner < 0 ? nullptr : module_.classes[(size_t)owner].methods[m.index].fn;
+  return owner < 0 ? nullptr : declaration(owner).methods[m.index].fn;
+}
+
+const Module::Class &ClassModel::declaration(int32_t k) const {
+  ClassRef r = classAt(module_, k);
+  return r.module->classes[(size_t)r.index];
+}
+
+// A parent of class `k` of its own module (Parent::local, in that module's numbering), in the model's numbering.
+int32_t ClassModel::parentOf(int32_t k, const Module::Class::Parent &p) const {
+  return classIndexIn(module_, classAt(module_, k).module, p.local);
 }
 
 uint32_t ClassModel::slot(int32_t k, const xb_member &m) const {
@@ -147,7 +159,7 @@ uint32_t ClassModel::slot(int32_t k, const xb_member &m) const {
   return xb_line_area(l.data(), at) + m.index;
 }
 
-ClassInfo::ClassInfo(const Function &f, const CFG &cfg, const ClassModel &model) : model_(model) {
+ClassInfo::ClassInfo(const Function &f, const CFG &cfg, const ClassModel &model) : cfg_(cfg), model_(model) {
   for (bool changed = true; changed;) {
     changed = false;
     for (BasicBlock *b : cfg.order())
@@ -175,6 +187,21 @@ int32_t ClassInfo::compute(const Function &f, const Instruction &i) const {
     return kNoClass;
   default: return kNoClass;
   }
+}
+
+int32_t ClassInfo::at(const Value *v, const BasicBlock *b) const {
+  if (int32_t c = of(v); c != kNoClass) return c;
+  // Up the dominator tree, not to the entry (which the function's start reaches too): a block whose one way in is the
+  // true way of the test (not also its predecessor's unwind).
+  for (const BasicBlock *d = b; d && cfg_.idom(d); d = cfg_.idom(d)) {
+    const std::vector<BasicBlock *> &preds = cfg_.preds(d);
+    if (preds.size() != 1 || preds.front()->unwind == d) continue;
+    const Instruction *t = preds.front()->terminator();
+    const Instruction *is = t->op == Op::CondBr ? asInstruction(t->operand(0), Op::ObjectIs) : nullptr;
+    bool taken = is && is->operand(0) == v && t->targets[0].block == d && t->targets[1].block != d;
+    if (taken && model_.line(is->classIndex)) return is->classIndex;
+  }
+  return kNoClass;
 }
 
 // Joins `c` into what `v` holds: true when that changed.

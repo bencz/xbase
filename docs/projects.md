@@ -199,10 +199,11 @@ library returns is known (its declaration's `RESULT`: the types its `RETURN`s gi
   (`xbp_NAME`), also in a body another library runs in place, whatever that library defines. Two sources of a library
   that make one module name (`a/util.prg` and `b/util.prg`, both `UTIL`) are an error: a module scopes its symbols.
 - The bytes: a fingerprint (the layout's revision, the catalog of operations, the sizes of the other catalogs, the
-  runtime's ABI and `xbc`'s version: a reader of other ones reads none of it), the modules compiled elsewhere the
-  bodies call (the runtime's carried sources with their stamps, other libraries' by name), then each module: its
-  `STATIC`s, its functions, their constants, blocks, instructions and their data, its startup procedures, requests and
-  classes. The reader checks every number against its catalog and every reference against what it names.
+  runtime's ABI and `xbc`'s version: a reader of other ones reads none of it), the modules compiled elsewhere the bodies
+  name, by a function they call or a class (the runtime's carried sources with their stamps, other libraries' by name),
+  then each module: its `STATIC`s, its functions, their constants, blocks, instructions and their data, its startup
+  procedures, requests and classes. The reader checks every number against its catalog and every reference against what
+  it names. A class of another module the code names is set once the module's own classes are read (they come last).
 - Read: a library's modules are read once a module of an optimized compilation calls one of its functions (a program
   that calls none, such as one using the `gt` library only through the terminal, reads nothing), after the libraries
   it uses and the runtime's carried sources its bodies call, and given to every module after the runtime's carried
@@ -216,11 +217,14 @@ library returns is known (its declaration's `RESULT`: the types its `RETURN`s gi
   symbols, the public ones `xbx_LIBRARY$NAME` and the others (a `STATIC` function, a method, a typed copy)
   `xbx_LIBRARY$MODULE$NAME`, which a library's object exports (`CodeGen::declare`, `xblibInternalSymbol`); its frames
   show the library's source file. A body is inlined only when it needs nothing else of its module (`selfContained`: no
-  `STATIC`, no class of it, no codeblock made, no typed copy called). The program references the library's stamp, so
-  a body run in place from one build of the library never meets the object of another: the link fails, naming it.
-
-Planned: sends to the objects of a library's classes resolved in the program (their methods run in place), as sends to
-the module's own classes are.
+  `STATIC`, no codeblock made, no typed copy called). The program references the library's stamp, so a body run in
+  place from one build of the library never meets the object of another: the link fails, naming it.
+- The library's classes: the program's code names them after its own ([xir.md](xir.md#classes)), so it makes their
+  objects in place (the class function inlined: `class.new`), and resolves sends to them as to its own classes'
+  (`resolve-sends`, `speculate-sends`): a method becomes a call of the library's method, inlined when small, an
+  instance variable an `object.get` or `object.set` of its slot. A library's object exports each module's table of
+  classes (`xbx_LIBRARY$MODULE$classes`), which such code reaches; a library's body that names another library's
+  classes is written naming them by that library's module (the header), and read back in its own numbering.
 
 ## The link step
 

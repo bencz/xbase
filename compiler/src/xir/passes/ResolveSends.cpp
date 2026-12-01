@@ -1,10 +1,10 @@
-// A send to an object whose class is known exactly (a class of the module whose whole line is the module's, ClassInfo),
-// and a Super send of a method to its own Self (a method), reaches what the runtime would reach: found when compiling
-// by the runtime's own rules (xbclass.h, through ClassModel), a method becomes a call of its function, an instance
-// variable read or assigned an object.get or object.set of its slot.
+// A send to an object whose class is known exactly (a class the module names, its own or a library's, whose whole line
+// is its module's: ClassInfo), and a Super send of a method to its own Self (a method), reaches what the runtime would
+// reach: found when compiling by the runtime's own rules (xbclass.h, through ClassModel), a method becomes a call of
+// its function, an instance variable read or assigned an object.get or object.set of its slot.
 //
 // A send to an object whose class is not known (made by a macro, read from an array, a method's Self) reaches the same
-// when the object is of a class whose messages are resolved here: when the classes of the module that answer the
+// when the object is of a class whose messages are resolved here: when the classes the module names that answer the
 // message all reach one method (or one class reaches an instance variable), the send is versioned on the object's
 // class (`object.is`): the version for those classes reaches what resolving gives (a call the inliner may then run in
 // place), the other keeps the send (`dispatched`). A class's members are fixed once it is prepared, so an object of
@@ -38,8 +38,8 @@ namespace {
 // no object included: runtime.md). A variable's slot is the object's class's (the runtime's to find).
 // Whether send `i` to its method's own Self reaches one thing whatever the object's class: the method's class is FINAL,
 // or the message reaches a FINAL method from it.
-bool sealed(const Module &m, const ClassModel &model, const Instruction &i) {
-  if (m.classes[(size_t)i.classIndex].kind & XB_CLASS_FINAL) return true;
+bool sealed(const ClassModel &model, const Instruction &i) {
+  if (model.declaration(i.classIndex).kind & XB_CLASS_FINAL) return true;
   std::optional<xb_member> member = model.resolve(i.classIndex, i.classIndex, false, i.message);
   return member && member->kind == XB_MK_METHOD && (member->flags & XB_MEMBER_FINAL);
 }
@@ -112,27 +112,35 @@ bool newByInit(const ClassModel &model, int32_t c, BasicBlock *b, size_t k, bool
 // The classes a test of the receiver may take for a send, at most this many (a test each).
 constexpr size_t kMaxSpeculated = 8;
 
-// The classes of the module that make objects of their own (not SCALAR ones, whose values are no objects, nor ABSTRACT
-// ones and interfaces) that answer send `i` by resolving it to
-// what `*member` is set to: a method all of them reach, or an instance variable of the one class that reaches it;
-// none when the classes answering reach different members, or too many of them do.
+// The classes the module names that make objects of their own (not SCALAR ones, whose values are no objects, nor
+// ABSTRACT ones and interfaces) that answer send `i` by resolving it to what `*member` is set to: a method all of them
+// reach, or an instance variable of the one class that reaches it; none when the classes answering reach different
+// members, or too many of them do. The module's own classes first, as alone; the libraries' classes when none of its
+// own answers (one of them answering otherwise leaves the module's speculation as it was).
 std::vector<int32_t> answering(const Module &m, const ClassModel &model, const Instruction &i,
                                std::optional<xb_member> &member) {
-  std::vector<int32_t> out;
-  const Function *fn = nullptr;
-  for (int32_t c = 0; c < (int32_t)m.classes.size(); ++c) {
-    if (m.classes[(size_t)c].scalar || (m.classes[(size_t)c].kind & (XB_CLASS_ABSTRACT | XB_CLASS_INTERFACE)))
-      continue; // no objects of its own
-    std::optional<xb_member> reached = model.resolve(c, i.classIndex, false, i.message);
-    if (!reached) continue;
-    const Function *g = reached->kind == XB_MK_METHOD ? model.method(*reached) : nullptr;
-    if (!out.empty() && (!g || g != fn)) return {};
-    fn = g;
-    member = reached;
-    out.push_back(c);
-  }
-  if (out.size() > kMaxSpeculated) return {};
-  return out;
+  auto among = [&](int32_t from, int32_t to) {
+    std::vector<int32_t> out;
+    const Function *fn = nullptr;
+    for (int32_t c = from; c < to; ++c) {
+      const Module::Class &declared = model.declaration(c);
+      if (declared.scalar || (declared.kind & (XB_CLASS_ABSTRACT | XB_CLASS_INTERFACE)))
+        continue; // no objects of its own
+      std::optional<xb_member> reached = model.resolve(c, i.classIndex, false, i.message);
+      if (!reached) continue;
+      const Function *g = reached->kind == XB_MK_METHOD ? model.method(*reached) : nullptr;
+      if (!out.empty() && (!g || g != fn)) return std::vector<int32_t>{};
+      fn = g;
+      member = reached;
+      out.push_back(c);
+    }
+    return out.size() > kMaxSpeculated ? std::vector<int32_t>{} : out;
+  };
+  int32_t own = (int32_t)m.classes.size();
+  bool ownAnswers = false;
+  for (int32_t c = 0; c < own && !ownAnswers; ++c)
+    ownAnswers = model.resolve(c, i.classIndex, false, i.message).has_value();
+  return ownAnswers ? among(0, own) : among(own, (int32_t)classCount(m));
 }
 
 // Versions send `s` (at position `k` of block `b`) on the class of its receiver: the test goes right before it, and the
@@ -172,7 +180,7 @@ void version(Function &f, BasicBlock *b, size_t k, const std::vector<int32_t> &c
 } // namespace
 
 bool resolveSends(Module &m, Function &f) {
-  if (m.classes.empty()) return false;
+  if (!classCount(m)) return false;
   ClassModel model(m);
   CFG cfg(f);
   ClassInfo classes(f, cfg, model);
@@ -183,12 +191,12 @@ bool resolveSends(Module &m, Function &f) {
       Instruction &i = *b->insts[k];
       // An AWAIT fuses with the send right after it: the runtime hands it the method the send reaches.
       if (i.op != Op::Send || i.hasRest() || (k > 0 && b->insts[k - 1]->op == Op::AwaitFuse)) continue;
-      int32_t c = classes.of(i.operand(0));
+      int32_t c = classes.at(i.operand(0), b);
       bool fromMethod = c == kNoClass && i.superSend && i.classIndex >= 0 && readsOwnSelf(f, i.operand(0));
       if (fromMethod) c = i.classIndex;
       bool toSelf = c == kNoClass && !i.superSend && i.classIndex >= 0 &&
-                    !m.classes[(size_t)i.classIndex].scalar && readsOwnSelf(f, i.operand(0));
-      if (toSelf && sealed(m, model, i)) c = i.classIndex;
+                    !model.declaration(i.classIndex).scalar && readsOwnSelf(f, i.operand(0));
+      if (toSelf && sealed(model, i)) c = i.classIndex;
       else if (toSelf) continue;
       if (c == kNoClass) continue;
       std::optional<xb_member> member = model.resolve(c, i.classIndex, i.superSend, i.message);
@@ -212,7 +220,7 @@ bool resolveSends(Module &m, Function &f) {
 }
 
 bool speculateSends(Module &m, Function &f) {
-  if (m.classes.empty()) return false;
+  if (!classCount(m)) return false;
   ClassModel model(m);
   bool changed = false;
   for (bool again = true; again;) {
@@ -225,7 +233,7 @@ bool speculateSends(Module &m, Function &f) {
         Instruction &s = *b->insts[k];
         if (s.op != Op::Send || s.hasRest() || s.superSend || s.dispatched ||
             (k > 0 && b->insts[k - 1]->op == Op::AwaitFuse) ||
-            classes.of(s.operand(0)) != kNoClass || !(types.of(s.operand(0)) & typeBit(XB_T_OBJECT)) ||
+            classes.at(s.operand(0), b) != kNoClass || !(types.of(s.operand(0)) & typeBit(XB_T_OBJECT)) ||
             readsOwnSelf(f, s.operand(0)))
           continue;
         std::optional<xb_member> member;

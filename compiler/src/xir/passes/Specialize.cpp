@@ -248,7 +248,7 @@ bool specializeCalls(Module &m, Function &f, TypedCopies &copies, const std::fun
   TypeInfo types(cfg);
   std::optional<ClassModel> model;
   std::optional<ClassInfo> classes;
-  if (!m.classes.empty()) {
+  if (classCount(m)) {
     model.emplace(m);
     classes.emplace(f, cfg, *model);
   }
@@ -326,7 +326,7 @@ bool refineCopies(Module &m, TypedCopies &copies) {
   for (unsigned round = 0; round < kMaxRefineRounds && !settled; ++round) {
     bool changed = false;
     std::optional<ClassModel> model;
-    if (!m.classes.empty()) model.emplace(m);
+    if (classCount(m)) model.emplace(m);
     for (size_t fi = 0; fi < m.functions.size(); ++fi) { // the copies made meanwhile too
       Function &f = *m.functions[fi];
       bool calls = false; // a call that may go to a copy, else nothing to do

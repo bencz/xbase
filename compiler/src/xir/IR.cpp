@@ -245,6 +245,44 @@ Function *referenceBody(const Instruction &versioning) {
   return versioning.targets[0].block->insts.front()->callee.function;
 }
 
+ClassRef classAt(const Module &m, int32_t k) {
+  if (k < 0) return {};
+  if ((size_t)k < m.classes.size()) return {&m, k};
+  size_t at = (size_t)k - m.classes.size();
+  for (const Module *l : m.library) {
+    if (l->xblibrary.empty()) continue;
+    if (at < l->classes.size()) return {l, (int32_t)at};
+    at -= l->classes.size();
+  }
+  return {};
+}
+
+int32_t classIndexIn(const Module &m, const Module *owner, int32_t index) {
+  if (owner == &m) return index;
+  size_t at = m.classes.size();
+  for (const Module *l : m.library) {
+    if (l->xblibrary.empty()) continue;
+    if (l == owner) return (int32_t)(at + (size_t)index);
+    at += l->classes.size();
+  }
+  return -1;
+}
+
+const Module *ownerOf(const Module &m, const Function *f) {
+  if (m.owners.empty())
+    for (const Module *l : m.library)
+      for (auto &g : l->functions) m.owners.emplace(g.get(), l);
+  auto it = m.owners.find(f);
+  return it == m.owners.end() ? nullptr : it->second;
+}
+
+size_t classCount(const Module &m) {
+  size_t n = m.classes.size();
+  for (const Module *l : m.library)
+    if (!l->xblibrary.empty()) n += l->classes.size();
+  return n;
+}
+
 // Values are freed in an arbitrary order (blocks, then constants), so every
 // use is undone first: no destructor touches a value already freed.
 Function::~Function() {

@@ -433,10 +433,14 @@ private:
   llvm::FunctionCallee rtAgenNew_, rtAsyncYield_;
   llvm::FunctionCallee rtAwaitFuse_, rtAwaitFused_;
   llvm::GlobalVariable *classTable_ = nullptr; // the module's xb_class_def array, or null
+  const xir::Module *module_ = nullptr;        // the module being lowered
   void genClasses(const xir::Module &m);
-  // The variables an object of each class of the module has, when its line is the module's alone and single (each
+  // The xb_class_def array of an xbase library's module (its symbol, xblibInternalSymbol "classes"), declared here.
+  llvm::GlobalVariable *libraryClasses(const xir::Module &owner);
+  // The variables an object of class `index` of module `m` has, when its line is that module's alone and single (each
   // class of at most one parent: the sum along it), else 0: class.new copies a model of that many at once.
-  std::vector<uint32_t> classVarCounts_;
+  static uint32_t knownVarCount(const xir::Module &m, size_t index);
+  // The xb_class_def of class `index` the module's code names (xir::classAt: its own, or a library's).
   llvm::Constant *classDef(int32_t index);
   llvm::FunctionCallee rtMacroGet_, rtMacroSet_, rtMacroCall_, rtMacroSend_, rtMacroRef_, rtMacroPrivate_;
   llvm::FunctionCallee rtMacroPublic_, rtMacroText_;
@@ -543,7 +547,6 @@ private:
   uint32_t libraryLevel_ = 0;
   std::vector<std::pair<std::string, uint64_t>> libraryStamps_;            // requireLibraries
   std::set<std::string> requiredStamps_; // stamps the object references (stampSources), in a stable order
-  std::unordered_map<const xir::Function *, const xir::Module *> carriedModule_; // carried function -> its module
   std::unordered_map<const xir::Module *, llvm::Constant *> carriedFiles_; // an xbase library module's file name
   std::unordered_set<const xir::Instruction *> sharingLoads_;              // loads that end an `append`'s growth
   std::map<std::pair<const xir::BasicBlock *, const xir::BasicBlock *>, std::vector<const xir::Var *>>

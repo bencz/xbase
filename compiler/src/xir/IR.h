@@ -245,8 +245,8 @@ public:
                       // ObjectGet, ObjectSet: the instance variable's slot; FrameRelease: 1 + the parameter of
                       // blockFn whose LOCAL (parameter versioning) was set to NIL, 0 for any other variable;
                       // Truth: 1 for the operand of a .NOT. (Builder::truthOfNot)
-  // Send from a method: the index of its class in Module::classes (what the send may reach), -1 elsewhere, and
-  // whether it is Super:message; ClassNew: the class.
+  // Send from a method: its class, by the number the module's code names it with (classAt: what the send may reach),
+  // -1 elsewhere, and whether it is Super:message; ClassNew, ObjectIs: the class.
   int32_t classIndex = -1;
   bool superSend = false;
   bool dispatched = false; // a send kept for the runtime to dispatch where a version calls the method (ScalarSends)
@@ -389,8 +389,11 @@ public:
   // (driver/RuntimeLibrary.h), then the xbase libraries' (their module files' xIR, Serialize.h).
   std::vector<const Module *> library;
   // A module of an xbase library read from its module file: the library's name (its functions are reached by the
-  // library's symbols, XB_XBLIB_FUNC_PREFIX); empty for any other.
+  // library's symbols, XB_XBLIB_FUNC_PREFIX); empty for any other. Its `library` is then the modules its bytes name
+  // (Serialize.cpp), which number the classes its code names (classAt).
   std::string xblibrary;
+  // ownerOf's lookup, made on its first use (`library` is given before any pass runs and not changed after).
+  mutable std::unordered_map<const Function *, const Module *> owners;
   // FNV-1a 64 of the source's text, of a module of the runtime (xbc --runtime) or a carried one: its stamp, which a
   // program given the carried module requires the runtime to define (XB_LIBRARY_FUNC_PREFIX, CodeGen::sourceStamp).
   uint64_t sourceHash = 0;
@@ -422,5 +425,21 @@ public:
   };
   std::vector<Class> classes;
 };
+
+// The classes a module's code names by number (Instruction::classIndex, Function::paramClasses): its own, then those
+// of the modules of xbase libraries it was given (Module::library), each module's in order. A library's bodies run in
+// place elsewhere have theirs named in the caller's numbering (remapClasses).
+struct ClassRef {
+  const Module *module = nullptr; // null: no class of that number
+  int32_t index = -1;             // in that module's `classes`
+};
+ClassRef classAt(const Module &m, int32_t k);
+// The number class `index` of `owner` has in `m`'s code, or -1 when `m` was not given that module.
+int32_t classIndexIn(const Module &m, const Module *owner, int32_t index);
+// How many classes `m`'s code may name.
+size_t classCount(const Module &m);
+
+// The module compiled elsewhere (Module::library) that function `f` belongs to, or null.
+const Module *ownerOf(const Module &m, const Function *f);
 
 } // namespace xb::xir
