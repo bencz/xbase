@@ -1,0 +1,12 @@
+exit 0
+screen 8 x 40, cursor 6, 5, shape 0
+ 0|
+ 1|before
+ 2|isig
+ 3|icanon
+ 4|echo
+ 5|
+ 6|after
+ 7|
+modes: wrap title ""
+input: as a shell has it

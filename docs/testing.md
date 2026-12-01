@@ -52,7 +52,7 @@ standard input, output and error) and follows the script, one command a line (`#
 | `resize ROWS COLS` | Gives the terminal a new size; the program gets SIGWINCH. What a terminal shows after a resize is its own (it reflows its lines), so the emulator's screen is filled with `~`, which the program is to draw over. |
 | `signal NAME` | Sends `TSTP`, `CONT` or `TERM` to the terminal's foreground process group, the program's. The program runs in a process group of its own, in a session whose leader (a process of the harness's) waits for it and ends as it ends, so SIGTSTP stops it as it stops a shell's job. |
 | `screen` | Waits until the program writes nothing for 200 ms, then prints the screen as the emulator shows it: `screen R x C, cursor r, c` (`hidden` when the cursor is), `shape` (DECSCUSR's, 0 the terminal's default); each row's text after its number (as the Dump driver's); after `colors`, the rows whose cells are not all `W/N`, as runs of Clipper's attribute and count (the ANSI colors as Clipper's, the terminal's default as `W` on `N`, a bright background 0x80, a blinking one 0x80 and `b` after the attribute); `modes:` the wrap at the right edge, the mouse's reports (1000, 1002, 1003, 1006), bracketed paste, the title (with xterm's title stack); and, after `unknown:`, any sequence the emulator does not know. |
-| `modes` | Prints the terminal's input modes: raw, the keys as typed with the signals' keys on, or as a shell has them. |
+| `modes` | Prints the terminal's input modes: raw, the keys as typed with the signals' keys on, or as a shell has them. The program changes them when it reads its first key, which comes after the prompt it shows: a script looks at them once a key the program read has shown on the screen, never right after a prompt. |
 | `echo TEXT` | Prints the text. |
 | `end` | Waits, 10 seconds at most, for the program to end, and prints `exit N` (`signal N`, or `killed` when it had to be). |
 
@@ -64,7 +64,8 @@ lines deleted and inserted, `CSI G`, `SGR`, the private modes it sets, DECSCUSR,
 before the program reads one), `vt_erase` (Backspace as BS), `vt_resize`, `vt_scroll` (whole-screen scrolls, held
 updates), `vt_mouse` (also drags with the typeahead full or 0), `vt_streams` (`OutStd()`, `OutErr()` and an error's
 report on the screen), `vt_held` (the standard error's text while updates are held), `vt_signals`, `vt_run`,
-`vt_background` (a program started outside the foreground), and `dosui` (the sample, used with the arrows, F2, resizes).
+`vt_run_threads` (another thread's key read and title while `RUN`'s command has the terminal), `vt_background` (a
+program started outside the foreground), and `dosui` (the sample, used with the arrows, F2, resizes).
 Job control in a shell (Ctrl+Z, then `kill %1`, which continues a stopped job in the background) is checked by hand
 under `bash` in a pseudo-terminal.
 

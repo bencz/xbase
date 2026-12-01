@@ -78,8 +78,8 @@ METHOD Show( lForce ) CLASS VtDriver
    END
 RETURN NIL
 
-// The terminal's input raw from the first read (before a prompt shows, so no key typed after it is the line
-// discipline's): its bytes, after what its signals told.
+// The terminal's input raw from the first read (Ctrl+C the system's until then): its bytes, after what its signals
+// told.
 METHOD Input( nMilliseconds ) CLASS VtDriver
    LOCAL cBytes
 

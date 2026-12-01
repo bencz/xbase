@@ -1,8 +1,8 @@
 size 8 30
 expect name:
-modes
 keys abx\x7fc\x7fd\x7f\r
 expect press a key
+modes
 keys z
 expect 12345
 keys abcde\x7fyz\x7f\x7fw\r
