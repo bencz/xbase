@@ -584,6 +584,7 @@ FUNCTION Confirm( cMessage )
    LOCAL cScreen := SaveScreen( nT, nL, nT + 3, nL + 69 )
    LOCAL cColor := SetColor( C_ALERT )
 
+   @ nT, nL CLEAR TO nT + 3, nL + 69
    @ nT, nL TO nT + 3, nL + 69 DOUBLE
    @ nT + 1, nL + 2 SAY PadR( cMessage, 66 )
    @ nT + 2, nL + 2 SAY "[Y] Yes     [N] No"
@@ -612,6 +613,7 @@ PROCEDURE Notice( cMessage )
 
    cMessage := Left( cMessage, 62 )
 
+   @ nT, nL CLEAR TO nT + 4, nL + 63
    @ nT, nL TO nT + 4, nL + 63 DOUBLE
    @ nT + 2, nL + Int( ( 64 - Len( cMessage ) ) / 2 ) SAY cMessage
    @ nT + 3, nL + Int( ( 64 - Len( cPress ) ) / 2 ) SAY cPress
