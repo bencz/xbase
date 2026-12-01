@@ -1,10 +1,12 @@
 #pragma once
 
+#include "common/CTypes.h"
 #include "common/Diagnostics.h"
 
 #include <cctype>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -551,16 +553,17 @@ struct ExternDecl {
   std::vector<ValueType> paramTypes; // per parameter, its AS type (no tags: any value)
   bool total = false;            // TOTAL: a call whose arguments are of their parameters' types raises no error
   bool chooses = false;          // CHOOSES: a call that raises no error returns one of its arguments as it received it
-  std::vector<bool> byRef;       // NATIVE: per parameter, `@name`: receives a reference passed to it
+  std::vector<bool> byRef;       // NATIVE, C: per parameter, `@name`: receives a reference passed to it
   bool restByRef = false;        // NATIVE: `@...`: so do the arguments past the named parameters
+  std::optional<CSignature> c;   // EXTERN C FUNCTION: a C function (docs/ffi.md)
   static constexpr uint32_t kUnlimited = UINT32_MAX;
   // Whether argument `k` written `@x` reaches the function as a reference. A
-  // native function otherwise receives the value; an xBase function always
+  // native or C function otherwise receives the value; an xBase function always
   // receives the reference.
-  bool takesRef(size_t k) const { return !native || (k < byRef.size() ? byRef[k] : restByRef); }
+  bool takesRef(size_t k) const { return (!native && !c) || (k < byRef.size() ? byRef[k] : restByRef); }
   // The positions that take references as a mask (xb_refs_take in xbrt.h: bit 31 is the `@...`).
   uint32_t refMask() const {
-    uint32_t m = !native || restByRef ? 1u << 31 : 0;
+    uint32_t m = (!native && !c) || restByRef ? 1u << 31 : 0;
     for (uint32_t k = 0; k < 31; ++k)
       if (takesRef(k)) m |= 1u << k;
     return m;

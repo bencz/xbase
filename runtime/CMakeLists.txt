@@ -62,6 +62,7 @@ add_library(xbrt STATIC
   src/rtl/agen.c
   src/rtl/arrays.c
   src/rtl/channels.c
+  src/rtl/ffi.c
   src/rtl/waiters.c
   src/rtl/collections.c
   src/rtl/console.c
@@ -94,7 +95,7 @@ if(WIN32)
 else()
   target_sources(xbrt PRIVATE src/platform/posix/platform.c)
   find_package(Threads REQUIRED)
-  set(XB_RUNTIME_SYSTEM_LIBS m ${CMAKE_THREAD_LIBS_INIT})
+  set(XB_RUNTIME_SYSTEM_LIBS m ${CMAKE_THREAD_LIBS_INIT} ${CMAKE_DL_LIBS}) # libm; threads; dlopen (the FFI)
   # Atomic operations of every size the runtime uses (platform/atomic.h); a target without native ones for some size
   # (older ARM, some 32-bit systems) gets them from libatomic.
   include(CheckCSourceCompiles)

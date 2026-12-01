@@ -1,0 +1,340 @@
+// EXTERN C FUNCTION (docs/ffi.md): each C function a module calls gets a thunk of the xBase convention, xb.ffi.NAME,
+// which finds the C function (LIBRARY: once, through the runtime), turns the arguments into C values (rtl/ffi.c),
+// calls it with the target's C convention, and turns the result, and what C left in the `@` parameters, into xBase
+// values. Its body is made after the module's functions, apart from their line and frame state.
+#include "codegen/CodeGen.h"
+
+#include "xbrt.h" // type tags
+
+#include <llvm/Analysis/TargetLibraryInfo.h>
+#include <llvm/IR/Constants.h>
+
+using namespace llvm;
+
+namespace xb {
+
+// One thunk per name and signature: a library's body run in the program may call a C function of the name the
+// program declares otherwise (another type, another library), which gets a thunk of its own (xb.ffi.NAME.1, ...).
+Function *CodeGen::cFunction(const xir::Callee &c) {
+  for (auto &[f, sig] : cThunks_[c.name])
+    if (*sig == *c.c) return f;
+  Function *f = Function::Create(xbFuncTy_, GlobalValue::InternalLinkage, "xb.ffi." + c.name, mod_);
+  addAbiAttributes(f);
+  cThunks_[c.name].push_back({f, c.c});
+  cPending_.push_back({f, c.name, c.c});
+  return f;
+}
+
+void CodeGen::genCFunctions() {
+  line_ = 0;
+  while (!cPending_.empty()) {
+    CPending p = cPending_.back();
+    cPending_.pop_back();
+    genCThunk(p.thunk, p.name, *p.sig);
+  }
+}
+
+// The machine type of a C type on the target: INT is 32 bits, LONG the pointer's width but on Windows (32; Cygwin's is
+// LP64), SIZE_T and the INTPTR types the pointer's.
+Type *CodeGen::cType(CType t) {
+  Type *word = dl_.getIntPtrType(ctx_);
+  switch (t) {
+  case CType::Void: return Type::getVoidTy(ctx_);
+  case CType::Int8: case CType::UInt8: return i8_;
+  case CType::Int16: case CType::UInt16: case CType::Short: case CType::UShort: return i16_;
+  case CType::Int32: case CType::UInt32: case CType::Int: case CType::UInt: case CType::Bool: return i32_;
+  case CType::Int64: case CType::UInt64: case CType::LongLong: case CType::ULongLong: return i64_;
+  case CType::Long: case CType::ULong: {
+    const Triple &triple = mod_.getTargetTriple();
+    return triple.isOSWindows() && !triple.isWindowsCygwinEnvironment() ? i32_ : word;
+  }
+  case CType::SizeT: case CType::SSizeT: case CType::IntPtr: case CType::UIntPtr: return word;
+  case CType::Float: return Type::getFloatTy(ctx_);
+  case CType::Double: return Type::getDoubleTy(ctx_);
+  case CType::CString: case CType::WString: case CType::Buffer: case CType::Pointer: case CType::Count_: break;
+  }
+  return ptrTy_;
+}
+
+// STDCALL is 32-bit x86 Windows' convention; elsewhere it is the C one (64-bit Windows has one convention).
+static CallingConv::ID convention(const Triple &triple, bool stdcall) {
+  return stdcall && triple.getArch() == Triple::x86 && triple.isOSWindows() ? CallingConv::X86_StdCall : CallingConv::C;
+}
+
+// The extension the target's C convention asks of the caller for an integer narrower than 64 bits: always for 8 and
+// 16 bits, for 32 as the target says (ppc64, RISC-V, ...).
+void CodeGen::cExtensions(CallInst *call, const std::vector<CType> &params, const std::vector<Type *> &types) {
+  const Triple &triple = mod_.getTargetTriple();
+  for (unsigned k = 0; k < types.size(); ++k) {
+    auto *it = dyn_cast<IntegerType>(types[k]);
+    if (!it || it->getBitWidth() >= 64) continue;
+    bool isSigned = !isCUnsigned(params[k]);
+    Attribute::AttrKind ext = it->getBitWidth() < 32 ? (isSigned ? Attribute::SExt : Attribute::ZExt)
+                                                     : TargetLibraryInfo::getExtAttrForI32Param(triple, isSigned);
+    if (ext != Attribute::None) call->addParamAttr(k, ext);
+  }
+}
+
+// The address of a C function: a LIBRARY's, from the module's slot for it (the runtime finds it the first time: on
+// failure the error is raised and the code goes to `fail`), else the symbol the linker resolves.
+Value *CodeGen::cAddress(const std::string &symbol, const std::string &file, FunctionType *ty, bool stdcall,
+                         Value *ctx, Value *ret, Value *fnName, Value *argc, Value *argv, BasicBlock *fail) {
+  if (file.empty()) {
+    FunctionCallee callee = mod_.getOrInsertFunction(symbol, ty);
+    if (auto *f = dyn_cast<Function>(callee.getCallee()); f && f->getFunctionType() == ty)
+      f->setCallingConv(convention(mod_.getTargetTriple(), stdcall));
+    return callee.getCallee();
+  }
+  std::string slotName = "xb.ffi.slot." + file + "." + symbol;
+  GlobalVariable *slot = mod_.getNamedGlobal(slotName);
+  if (!slot)
+    slot = new GlobalVariable(mod_, ptrTy_, false, GlobalValue::InternalLinkage, ConstantPointerNull::get(ptrTy_),
+                              slotName);
+  // The names to look for (xb_ffi_symbol): a STDCALL function of 32-bit x86 Windows may be exported decorated with
+  // its arguments' bytes, by MinGW (name@8) or by MSVC (_name@8); the system's libraries export the plain name.
+  std::string names = symbol + '\0';
+  if (convention(mod_.getTargetTriple(), stdcall) == CallingConv::X86_StdCall) {
+    uint64_t bytes = 0;
+    for (Type *t : ty->params()) bytes += alignTo(dl_.getTypeAllocSize(t), 4);
+    std::string decorated = symbol + "@" + std::to_string(bytes);
+    names += decorated + '\0' + "_" + decorated + '\0';
+  }
+  LoadInst *kept = b_.CreateAlignedLoad(ptrTy_, slot, dl_.getPointerABIAlignment(0), "c.kept");
+  kept->setAtomic(AtomicOrdering::Acquire);
+  BasicBlock *from = b_.GetInsertBlock();
+  BasicBlock *find = newBlock("c.find"), *found = newBlock("c.found");
+  b_.CreateCondBr(b_.CreateIsNull(kept), find, found);
+  b_.SetInsertPoint(find);
+  Value *looked = b_.CreateCall(rtFfiSymbol_, {ctx, ret, slot, b_.CreateGlobalString(file, ".xb.cfile", 0, &mod_),
+                                               b_.CreateGlobalString(names, ".xb.csym", 0, &mod_), fnName, argc,
+                                               argv});
+  BasicBlock *lookedEnd = b_.GetInsertBlock();
+  b_.CreateCondBr(b_.CreateIsNull(looked), fail, found);
+  b_.SetInsertPoint(found);
+  PHINode *address = b_.CreatePHI(ptrTy_, 2, "c.address");
+  address->addIncoming(kept, from);
+  address->addIncoming(looked, lookedEnd);
+  return address;
+}
+
+// xb.ffi.release.OWNER( p ): calls OWNED BY's function on the pointer, for the runtime (xb_ffi_release); a BLOCKING
+// owner from a function of its own that xb_ffi_blocking runs. A LIBRARY's address is in the module's slot already: the
+// thunk that made the owned pointer found it first.
+Function *CodeGen::cRelease(const COwner &o) {
+  for (auto &[owner, f] : cReleases_)
+    if (owner == o) return f;
+  auto *ty = FunctionType::get(Type::getVoidTy(ctx_), {ptrTy_}, false);
+  Function *f = Function::Create(ty, GlobalValue::InternalLinkage, "xb.ffi.release." + o.name, mod_);
+  f->addFnAttr(Attribute::NoUnwind);
+  cReleases_.push_back({o, f});
+  IRBuilderBase::InsertPointGuard guard(b_);
+  Function *body = f; // what calls the owner
+  if (o.blocking) {
+    body = Function::Create(ty, GlobalValue::InternalLinkage, f->getName() + ".run", mod_);
+    body->addFnAttr(Attribute::NoUnwind);
+    b_.SetInsertPoint(BasicBlock::Create(ctx_, "entry", f));
+    b_.CreateCall(rtFfiBlocking_, {body, f->getArg(0)});
+    b_.CreateRetVoid();
+  }
+  b_.SetInsertPoint(BasicBlock::Create(ctx_, "entry", body));
+  Value *address;
+  if (o.file.empty()) {
+    address = mod_.getOrInsertFunction(o.symbol, ty).getCallee();
+  } else {
+    GlobalVariable *slot = mod_.getNamedGlobal("xb.ffi.slot." + o.file + "." + o.symbol);
+    LoadInst *kept = b_.CreateAlignedLoad(ptrTy_, slot, dl_.getPointerABIAlignment(0));
+    kept->setAtomic(AtomicOrdering::Acquire);
+    address = kept;
+  }
+  CallInst *call = b_.CreateCall(ty, address, {body->getArg(0)});
+  call->setCallingConv(convention(mod_.getTargetTriple(), o.stdcall));
+  b_.CreateRetVoid();
+  return f;
+}
+
+// The call itself; with BLOCKING, from a function of its own that xb_blocking_run runs (other threads, and the
+// collector, go on meanwhile), its address, arguments and result in a frame on the thunk's stack.
+Value *CodeGen::cCall(const CSignature &sig, FunctionType *ty, const std::vector<CType> &passedTypes, Value *address,
+                      const std::vector<Value *> &args) {
+  CallingConv::ID cc = convention(mod_.getTargetTriple(), sig.stdcall);
+  std::vector<Type *> paramTys(ty->param_begin(), ty->param_end());
+  if (!sig.blocking) {
+    CallInst *call = b_.CreateCall(ty, address, args);
+    call->setCallingConv(cc);
+    cExtensions(call, passedTypes, paramTys);
+    return call;
+  }
+  std::vector<Type *> fields{ptrTy_};
+  fields.insert(fields.end(), paramTys.begin(), paramTys.end());
+  bool gives = !ty->getReturnType()->isVoidTy();
+  if (gives) fields.push_back(ty->getReturnType());
+  StructType *frameTy = StructType::get(ctx_, fields);
+  Function *run = Function::Create(FunctionType::get(Type::getVoidTy(ctx_), {ptrTy_}, false),
+                                   GlobalValue::InternalLinkage, b_.GetInsertBlock()->getParent()->getName() + ".run",
+                                   mod_);
+  run->addFnAttr(Attribute::NoUnwind);
+  BasicBlock &entry = fn_->getEntryBlock();
+  Value *frame = IRBuilder<>(&entry, entry.getFirstInsertionPt()).CreateAlloca(frameTy, nullptr, "c.frame");
+  b_.CreateStore(address, b_.CreateStructGEP(frameTy, frame, 0));
+  for (unsigned k = 0; k < args.size(); ++k) b_.CreateStore(args[k], b_.CreateStructGEP(frameTy, frame, k + 1));
+  {
+    IRBuilderBase::InsertPointGuard guard(b_);
+    b_.SetInsertPoint(BasicBlock::Create(ctx_, "entry", run));
+    Value *in = run->getArg(0);
+    std::vector<Value *> loaded;
+    for (unsigned k = 0; k < args.size(); ++k)
+      loaded.push_back(b_.CreateLoad(paramTys[k], b_.CreateStructGEP(frameTy, in, k + 1)));
+    CallInst *call = b_.CreateCall(ty, b_.CreateLoad(ptrTy_, b_.CreateStructGEP(frameTy, in, 0)), loaded);
+    call->setCallingConv(cc);
+    cExtensions(call, passedTypes, paramTys);
+    if (gives) b_.CreateStore(call, b_.CreateStructGEP(frameTy, in, (unsigned)args.size() + 1));
+    b_.CreateRetVoid();
+  }
+  b_.CreateCall(rtFfiBlocking_, {run, frame});
+  return gives ? b_.CreateLoad(ty->getReturnType(), b_.CreateStructGEP(frameTy, frame, (unsigned)args.size() + 1))
+               : nullptr;
+}
+
+// The xBase value of the C value `v` of type `t`, into the item at `to`; a POINTER with an owner (its release
+// function and address, else null) becomes an owned pointer.
+void CodeGen::cGive(Value *ctx, Value *to, CType t, Value *v, Value *release, Value *owner) {
+  switch (t) {
+  case CType::Void: setNil(to); return;
+  case CType::Float: case CType::Double:
+    b_.CreateCall(rtFfiGiveDouble_, {ctx, to, b_.CreateFPExt(v, Type::getDoubleTy(ctx_))});
+    return;
+  case CType::Bool: b_.CreateCall(rtFfiGiveBool_, {to, v}); return;
+  case CType::CString: case CType::Buffer: b_.CreateCall(rtFfiGiveCString_, {to, v}); return;
+  case CType::WString: b_.CreateCall(rtFfiGiveWString_, {ctx, to, v}); return;
+  case CType::Pointer: {
+    Constant *none = ConstantPointerNull::get(ptrTy_);
+    b_.CreateCall(rtFfiGivePointer_, {to, v, release ? release : none, owner ? owner : none});
+    return;
+  }
+  default: {
+    bool isUnsigned = isCUnsigned(t);
+    Value *wide = isUnsigned ? b_.CreateZExt(v, i64_) : b_.CreateSExt(v, i64_);
+    b_.CreateCall(rtFfiGiveInt_, {to, wide, ConstantInt::get(i32_, isUnsigned)});
+    return;
+  }
+  }
+}
+
+void CodeGen::genCThunk(Function *thunk, const std::string &declared, const CSignature &sig) {
+  thunk->setUWTableKind(UWTableKind::Async);
+  fn_ = thunk;
+  fnExit_ = nullptr;
+  BasicBlock *entry = BasicBlock::Create(ctx_, "entry", thunk);
+  b_.SetInsertPoint(entry);
+  // The thunk's memory, in its entry block (static).
+  auto local = [&](Type *t, const char *name) {
+    IRBuilder<> at(entry, entry->getFirstInsertionPt());
+    return at.CreateAlloca(t, nullptr, name);
+  };
+  Value *ctx = thunk->getArg(0), *ret = thunk->getArg(1), *argc = thunk->getArg(2), *argv = thunk->getArg(3);
+  Value *fnName = b_.CreateGlobalString(declared, ".xb.cname", 0, &mod_);
+  std::vector<Type *> paramTys;
+  for (size_t k = 0; k < sig.params.size(); ++k)
+    paramTys.push_back(sig.out[k] && sig.params[k] != CType::Buffer ? ptrTy_ : cType(sig.params[k]));
+  auto *ty = FunctionType::get(cType(sig.result), paramTys, false);
+  // What an `@` parameter passes (a pointer to its cell) has the parameter's type for the extensions no more.
+  std::vector<CType> passedTypes = sig.params;
+  for (size_t k = 0; k < sig.params.size(); ++k)
+    if (paramTys[k] == ptrTy_) passedTypes[k] = CType::Pointer;
+
+  BasicBlock *fail = newBlock("c.fail");
+  // Memory the conversions made (copies of strings), freed after the call or the failure: null until then.
+  std::vector<Value *> scratch(sig.params.size(), nullptr);
+  for (size_t k = 0; k < sig.params.size(); ++k)
+    if (sig.params[k] == CType::CString || sig.params[k] == CType::Buffer || sig.params[k] == CType::WString) {
+      scratch[k] = local(ptrTy_, "c.scratch");
+      b_.CreateStore(ConstantPointerNull::get(ptrTy_), scratch[k]);
+    }
+  Value *address = cAddress(sig.symbol, sig.file, ty, sig.stdcall, ctx, ret, fnName, argc, argv, fail);
+  // The owners' addresses before anything is converted or called: a missing one fails the call first.
+  auto *releaseTy = FunctionType::get(Type::getVoidTy(ctx_), {ptrTy_}, false);
+  auto ownerOf = [&](const COwner &o) -> std::pair<Value *, Value *> {
+    if (o.name.empty()) return {nullptr, nullptr};
+    Value *at = cAddress(o.symbol, o.file, releaseTy, o.stdcall, ctx, ret, fnName, argc, argv, fail);
+    return {cRelease(o), at};
+  };
+  std::vector<std::pair<Value *, Value *>> owners;
+  for (size_t k = 0; k < sig.params.size(); ++k) owners.push_back(ownerOf(sig.owners[k]));
+  auto resultOwner = ownerOf(sig.resultOwner);
+
+  std::vector<Value *> args, cells(sig.params.size(), nullptr);
+  for (size_t k = 0; k < sig.params.size(); ++k) {
+    CType t = sig.params[k];
+    Value *index = ConstantInt::get(i32_, k);
+    Type *cty = cType(t);
+    Value *value, *status;
+    if (t == CType::Float || t == CType::Double) {
+      Value *tmp = local(Type::getDoubleTy(ctx_), "c.double");
+      status = b_.CreateCall(rtFfiDouble_, {ctx, ret, fnName, argc, argv, index, tmp});
+      value = b_.CreateFPTrunc(b_.CreateLoad(Type::getDoubleTy(ctx_), tmp), cty);
+    } else if (t == CType::Bool) {
+      Value *tmp = local(i32_, "c.bool");
+      status = b_.CreateCall(rtFfiBool_, {ctx, ret, fnName, argc, argv, index, tmp});
+      value = b_.CreateLoad(i32_, tmp);
+    } else if (cty != ptrTy_) {
+      Value *tmp = local(i64_, "c.int");
+      status = b_.CreateCall(rtFfiInt_, {ctx, ret, fnName, argc, argv, index, ConstantInt::get(i32_, isCUnsigned(t)),
+                                         tmp});
+      value = b_.CreateTrunc(b_.CreateLoad(i64_, tmp), cty);
+    } else {
+      Value *tmp = local(ptrTy_, "c.pointer");
+      if (t == CType::Pointer)
+        status = b_.CreateCall(rtFfiPointer_, {ctx, ret, fnName, argc, argv, index, address, tmp});
+      else if (t == CType::CString)
+        status = b_.CreateCall(rtFfiCString_, {ctx, ret, fnName, argc, argv, index,
+                                               ConstantInt::get(i32_, sig.blocking || sig.out[k]), tmp});
+      else
+        status = b_.CreateCall(t == CType::Buffer ? rtFfiBuffer_ : rtFfiWString_, {ctx, ret, fnName, argc, argv,
+                                                                                   index, tmp});
+      value = b_.CreateLoad(ptrTy_, tmp);
+      if (scratch[k])
+        b_.CreateStore(b_.CreateSelect(b_.CreateICmpEQ(status, ConstantInt::get(i32_, 2)), value,
+                                       ConstantPointerNull::get(ptrTy_)),
+                       scratch[k]);
+    }
+    BasicBlock *next = newBlock("c.arg");
+    b_.CreateCondBr(b_.CreateICmpEQ(status, ConstantInt::get(i32_, 0)), fail, next);
+    b_.SetInsertPoint(next);
+    if (sig.out[k] && t != CType::Buffer) { // C gets the address of a cell holding the value, and may change it
+      cells[k] = local(cty, "c.cell");
+      b_.CreateStore(value, cells[k]);
+      value = cells[k];
+    }
+    args.push_back(value);
+  }
+
+  Value *result = cCall(sig, ty, passedTypes, address, args);
+  Value *item = local(itemTy_, "c.out"); // what each `@` parameter's value goes through to its variable
+  for (size_t k = 0; k < sig.params.size(); ++k) {
+    if (!sig.out[k]) continue;
+    Value *index = ConstantInt::get(i32_, k);
+    if (sig.params[k] == CType::Buffer) {
+      b_.CreateCall(rtFfiOutBuffer_, {ctx, argc, argv, index, args[k]});
+      continue;
+    }
+    Value *left = b_.CreateLoad(cType(sig.params[k]), cells[k]);
+    if (owners[k].first) { // the owned pointer the variable holds stays, when C gave its address back
+      b_.CreateCall(rtFfiOutOwned_, {ctx, argc, argv, index, left, owners[k].first, owners[k].second});
+      continue;
+    }
+    cGive(ctx, item, sig.params[k], left, nullptr, nullptr);
+    b_.CreateCall(rtFfiOut_, {ctx, argc, argv, index, item});
+  }
+  cGive(ctx, ret, sig.result, result, resultOwner.first, resultOwner.second);
+  auto freeScratch = [&] {
+    for (Value *s : scratch)
+      if (s) b_.CreateCall(rtFfiFree_, {b_.CreateLoad(ptrTy_, s)});
+  };
+  freeScratch();
+  b_.CreateRetVoid();
+  b_.SetInsertPoint(fail); // the error raised, its result (a substituted value) in `ret`
+  freeScratch();
+  b_.CreateRetVoid();
+}
+
+} // namespace xb

@@ -149,6 +149,19 @@ private:
   llvm::Function *functionOf(const xir::Function *f);
   llvm::Function *declare(const xir::Function &f);
   llvm::Function *externFunction(const xir::Callee &c);
+  // EXTERN C FUNCTION's thunks (codegen/Ffi.cpp).
+  llvm::Function *cFunction(const xir::Callee &c);
+  void genCFunctions();
+  void genCThunk(llvm::Function *thunk, const std::string &declared, const CSignature &sig);
+  llvm::Type *cType(CType t);
+  void cExtensions(llvm::CallInst *call, const std::vector<CType> &params, const std::vector<llvm::Type *> &types);
+  llvm::Value *cAddress(const std::string &symbol, const std::string &file, llvm::FunctionType *ty, bool stdcall,
+                        llvm::Value *ctx, llvm::Value *ret, llvm::Value *fnName, llvm::Value *argc, llvm::Value *argv,
+                        llvm::BasicBlock *fail);
+  llvm::Function *cRelease(const COwner &o);
+  llvm::Value *cCall(const CSignature &sig, llvm::FunctionType *ty, const std::vector<CType> &passedTypes,
+                     llvm::Value *address, const std::vector<llvm::Value *> &args);
+  void cGive(llvm::Value *ctx, llvm::Value *to, CType t, llvm::Value *v, llvm::Value *release, llvm::Value *owner);
   void genFunction(const xir::Function &f);
   void genModuleRegistration(const xir::Module &m);
   void genRequests(const xir::Module &m);
@@ -425,6 +438,9 @@ private:
   llvm::FunctionCallee rtSwitchCheck_;
   llvm::FunctionCallee rtSwitchMatch_;
   llvm::FunctionCallee rtModuleRegister_, rtProgramRun_, rtGcRemember_, rtRefOf_, rtRefElem_;
+  llvm::FunctionCallee rtFfiSymbol_, rtFfiInt_, rtFfiDouble_, rtFfiBool_, rtFfiPointer_, rtFfiCString_, rtFfiBuffer_,
+      rtFfiWString_, rtFfiFree_, rtFfiGiveInt_, rtFfiGiveDouble_, rtFfiGiveBool_, rtFfiGivePointer_, rtFfiGiveCString_,
+      rtFfiGiveWString_, rtFfiOut_, rtFfiOutBuffer_, rtFfiOutOwned_, rtFfiBlocking_;
   llvm::FunctionCallee rtMvMark_, rtMvRelease_, rtMvGet_, rtMvSet_, rtMvRef_, rtMvPrivate_, rtMvPublic_, rtMvParam_;
   llvm::FunctionCallee rtMvField_, rtFieldGet_, rtFieldSet_;
   llvm::FunctionCallee rtSendFrom_, rtClassInstance_, rtClassesRegister_, rtObjectGet_, rtObjectSet_;
@@ -450,6 +466,17 @@ private:
 
   // state of the object (every module added)
   std::unordered_map<const xir::Function *, llvm::Function *> functions_;
+  // The C functions' thunks by name, each with its signature; those whose bodies genCFunctions has to make; the
+  // functions that call an owner, by owner.
+  std::unordered_map<std::string, std::vector<std::pair<llvm::Function *, std::shared_ptr<const CSignature>>>>
+      cThunks_;
+  struct CPending {
+    llvm::Function *thunk;
+    std::string name;
+    std::shared_ptr<const CSignature> sig;
+  };
+  std::vector<CPending> cPending_;
+  std::vector<std::pair<COwner, llvm::Function *>> cReleases_;
   // Functions with a direct entry (directEntries): their body, which takes the parameters as items in registers
   // (header and value word of each); functions_ holds their dynamic entry, a thunk (genThunk), but for a NAME.plain
   // body, which has none.

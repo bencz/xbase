@@ -185,11 +185,13 @@ bool Parser::atMemberStart() const {
 }
 
 // EXTERN[AL] FUNCTION: a declaration, at file level like FUNCTION.
-bool Parser::atExtern() const { return atStmtKw("EXTERNAL") && isKw(ahead(), "FUNCTION"); }
+bool Parser::atExtern() const {
+  return atStmtKw("EXTERNAL") && (isKw(ahead(), "FUNCTION") || (ahead().upper == "C" && isKw(ahead(2), "FUNCTION")));
+}
 
 // ANNOUNCE name, or EXTERNAL name, ...: anywhere in the module, at file level or in a function.
 bool Parser::atLinkDecl() const {
-  return (atStmtKw("ANNOUNCE") || (atStmtKw("EXTERNAL") && !isKw(ahead(), "FUNCTION"))) && ahead().kind == Tok::Ident;
+  return (atStmtKw("ANNOUNCE") || (atStmtKw("EXTERNAL") && !atExtern())) && ahead().kind == Tok::Ident;
 }
 
 void Parser::parseLinkDecl() {
@@ -702,8 +704,8 @@ std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error,
       {"DATE", 1u << XB_T_DATE},     {"ARRAY", 1u << XB_T_ARRAY},
       {"HASH", 1u << XB_T_HASH},     {"BLOCK", 1u << XB_T_BLOCK},
       {"CODEBLOCK", 1u << XB_T_BLOCK}, {"OBJECT", 1u << XB_T_OBJECT},
-      {"CLASS", 1u << XB_T_OBJECT},  {"SYMBOL", 1u << XB_T_SYMBOL}};
-  static const char *const anyNames[] = {"ANY", "USUAL", "ANYTYPE", "POINTER"};
+      {"CLASS", 1u << XB_T_OBJECT},  {"SYMBOL", 1u << XB_T_SYMBOL}, {"POINTER", 1u << XB_T_POINTER}};
+  static const char *const anyNames[] = {"ANY", "USUAL", "ANYTYPE"};
   auto integer = [&](int64_t &out) {
     bool minus = accept(Tok::Minus);
     if (!at(Tok::Number) || !cur().isInt) return false;
@@ -789,6 +791,7 @@ ValueType Parser::parseDeclaredType(bool alternatives) {
 // `@` before a parameter (or `...`) of a NATIVE function: it receives
 // references passed to it. A malformed declaration is reported once and skipped.
 std::optional<ExternDecl> Parser::parseExtern() {
+  if (ahead().upper == "C") return parseExternC();
   ExternDecl d;
   d.loc = cur().loc;
   auto fail = [&](const std::string &msg) -> std::optional<ExternDecl> {
@@ -908,6 +911,132 @@ std::optional<ExternDecl> Parser::parseExtern() {
     endOfStmt();
     return std::nullopt;
   }
+  endOfStmt();
+  return d;
+}
+
+// What a C function's result gives, for the type inference (a TypeSet: one bit per tag, and a range): NIL for VOID, an
+// integer in its type's range for one of a fixed width (a pointer-sized one, or an unsigned 64-bit one, may be past
+// INT64_MAX: then a double), a number, a logical, a string, a pointer or with OWNED BY an owned pointer (an object),
+// NIL for NULL.
+static ValueType cResultType(const CSignature &sig) {
+  auto bit = [](xb_type k) { return 1u << k; };
+  auto integer = [&](int64_t lo, int64_t hi) { return ValueType{bit(XB_T_INT), true, lo, hi}; };
+  switch (sig.result) {
+  case CType::Void: return {bit(XB_T_NIL)};
+  case CType::Float: case CType::Double: return {bit(XB_T_DOUBLE)};
+  case CType::Bool: return {bit(XB_T_LOGICAL)};
+  case CType::CString: case CType::WString: case CType::Buffer: return {bit(XB_T_STRING) | bit(XB_T_NIL)};
+  case CType::Pointer:
+    return {(sig.resultOwner.name.empty() ? bit(XB_T_POINTER) : bit(XB_T_OBJECT)) | bit(XB_T_NIL)};
+  case CType::Int8: return integer(INT8_MIN, INT8_MAX);
+  case CType::UInt8: return integer(0, UINT8_MAX);
+  case CType::Int16: case CType::Short: return integer(INT16_MIN, INT16_MAX);
+  case CType::UInt16: case CType::UShort: return integer(0, UINT16_MAX);
+  case CType::Int32: case CType::Int: return integer(INT32_MIN, INT32_MAX);
+  case CType::UInt32: case CType::UInt: return integer(0, UINT32_MAX);
+  default: return {bit(XB_T_INT) | (isCUnsigned(sig.result) ? bit(XB_T_DOUBLE) : 0u)};
+  }
+}
+
+// EXTERN C FUNCTION name( [@]p1 AS ctype, ... ) [AS ctype] [LIBRARY "file"] [NAME "symbol"] [CDECL | STDCALL]
+// [BLOCKING] [OWNED BY name] (docs/ffi.md): a C function, its parameters' and result's C types (common/CTypes.h).
+// Every argument may be left out (NIL: 0, NULL); `@` before a parameter: the variable's value goes in, C's comes back.
+std::optional<ExternDecl> Parser::parseExternC() {
+  ExternDecl d;
+  d.loc = cur().loc;
+  CSignature c;
+  auto fail = [&](const std::string &msg) -> std::optional<ExternDecl> {
+    diag_.error(cur().loc, msg + ", " + found());
+    skipToEndOfStmt();
+    endOfStmt();
+    return std::nullopt;
+  };
+  auto ownedBy = [&](COwner &owner) { // at OWNED
+    advance();
+    if (!at(Tok::Ident) || cur().upper != "BY") return false;
+    advance();
+    if (!at(Tok::Ident)) return false;
+    owner.name = cur().upper;
+    advance();
+    return true;
+  };
+  auto cType = [&](CType &out) {
+    if (!at(Tok::Ident) || (out = cTypeOf(cur().upper)) == CType::Count_) return false;
+    advance();
+    return true;
+  };
+  advance(); // EXTERN
+  advance(); // C
+  advance(); // FUNCTION
+  if (!at(Tok::Ident)) return fail("expected the function name");
+  d.name = cur().upper;
+  c.symbol = std::string(cur().text);
+  advance();
+  if (!accept(Tok::LParen)) return fail("expected '(' after the function name");
+  if (!accept(Tok::RParen)) {
+    while (true) {
+      bool out = accept(Tok::At);
+      if (out && d.maxArgs >= 31) // the references a call passes are a mask of 31 positions (ExternDecl::refMask)
+        return fail("an `@` parameter after the 31st of a C function");
+      if (at(Tok::Ellipsis)) return fail("a C function takes the parameters it declares ('...' is no C type)");
+      if (!at(Tok::Ident)) return fail("expected a parameter name");
+      advance();
+      if (!at(Tok::Ident) || cur().upper != "AS") return fail("a C function's parameter needs AS and its C type");
+      advance();
+      CType t;
+      if (!cType(t) || t == CType::Void) return fail("expected a C type");
+      COwner owner;
+      if (at(Tok::Ident) && cur().upper == "OWNED") {
+        if (!out || t != CType::Pointer) return fail("OWNED BY is for an `@` POINTER parameter or a POINTER result");
+        if (!ownedBy(owner)) return fail("expected OWNED BY and the C function that frees the pointer");
+      }
+      c.params.push_back(t);
+      c.out.push_back(out);
+      c.owners.push_back(std::move(owner));
+      d.byRef.push_back(out);
+      ++d.maxArgs;
+      if (accept(Tok::RParen)) break;
+      if (!accept(Tok::Comma)) return fail("expected ',' or ')'");
+    }
+  }
+  if (at(Tok::Ident) && cur().upper == "AS") {
+    advance();
+    if (!cType(c.result)) return fail("expected the result's C type");
+    if (c.result == CType::Buffer) return fail("BUFFER is a parameter's type (a result is a CSTRING)");
+  }
+  auto text = [&](std::string &to) {
+    advance();
+    if (!at(Tok::String) || cur().text.empty()) return false;
+    to = std::string(cur().text);
+    return true;
+  };
+  while (at(Tok::Ident)) {
+    const std::string &attr = cur().upper;
+    if (attr == "LIBRARY") {
+      if (!text(c.file)) return fail("LIBRARY needs the library's file, a string");
+    } else if (attr == "NAME") {
+      if (!text(c.symbol)) return fail("NAME needs the C symbol, a string");
+    } else if (attr == "CDECL") {
+      c.stdcall = false;
+    } else if (attr == "STDCALL") {
+      c.stdcall = true;
+    } else if (attr == "BLOCKING") {
+      c.blocking = true;
+    } else if (attr == "OWNED") {
+      if (c.result != CType::Pointer) return fail("OWNED BY is for an `@` POINTER parameter or a POINTER result");
+      if (!c.resultOwner.name.empty() || !ownedBy(c.resultOwner))
+        return fail("expected OWNED BY and the C function that frees the pointer");
+      continue;
+    } else {
+      return fail("unknown EXTERN C FUNCTION attribute");
+    }
+    advance();
+  }
+  if (!atEndOfStmt()) return fail("expected an EXTERN C FUNCTION attribute");
+  d.result = cResultType(c);
+  d.checked = true; // a C function takes the parameters it declares, no more
+  d.c = std::move(c);
   endOfStmt();
   return d;
 }

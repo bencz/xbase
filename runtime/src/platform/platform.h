@@ -293,6 +293,12 @@ int xb_platform_tty_stderr(void);
 /* What happened since the last call (terminal.ch's TERM_TTY_RESIZED, TERM_TTY_CONTINUED). */
 unsigned xb_platform_tty_events(void);
 
+/* A library loaded at run time (the FFI's LIBRARY "file", docs/ffi.md): its handle, or NULL with the system's reason
+ * in `why` (`n` bytes, NUL-terminated, UTF-8, without the file's name); a file name without a folder is looked for where the system looks. A symbol of
+ * it: its address, NULL when it has none. Libraries are never unloaded. */
+void *xb_platform_library_open(const char *file, char *why, size_t n);
+void *xb_platform_library_symbol(void *library, const char *name);
+
 /* The name of the driver opened when nothing chose another (libs/gt registers it; else the Stream): the platform's
  * terminal's, "VT" on POSIX systems, "CONSOLE" on Windows. */
 const char *xb_platform_terminal_driver(void);

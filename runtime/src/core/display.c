@@ -1,5 +1,8 @@
 #include "xbrt_int.h"
 
+#include <inttypes.h>
+#include <stdio.h>
+
 xb_str *xb_item_display(const xb_ctx *ctx, const xb_item *it) {
   switch ((xb_type)it->type) {
     case XB_T_NIL:
@@ -27,6 +30,11 @@ xb_str *xb_item_display(const xb_ctx *ctx, const xb_item *it) {
       memcpy(xb_str_buffer(s) + 1, name, n);
       memcpy(xb_str_buffer(s) + 1 + n, "()", 2);
       return s;
+    }
+    case XB_T_POINTER: { /* its address in hexadecimal */
+      char out[2 + 2 * sizeof(uintptr_t) + 1];
+      int n = snprintf(out, sizeof out, "0x%" PRIxPTR, (uintptr_t)it->v.p);
+      return xb_str_new(out, n > 0 ? (size_t)n : 0);
     }
     case XB_T_ARRAY:
     case XB_T_BLOCK:

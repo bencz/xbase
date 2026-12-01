@@ -65,41 +65,23 @@ STRUCTURE sockaddr_in
 ENDSTRUCTURE
 ```
 
-- The compiler generates the item-to-C conversions at the call site.
+- `EXTERN C FUNCTION` is done ([ffi.md](ffi.md)): a thunk per C function converts the items through the runtime's
+  helpers. Planned: the runtime's own C entry points declared the same way, the conversions generated at the call site
+  where the arguments' types are known, and `STRUCTURE`.
 - `PURE`/`INTRINSIC` allow constant folding and inlining.
-- For dynamic calls (`&cFunc`, `Do()`), each module emits a name-to-thunk table; thunks for C functions are generated
-  from the declarations as well.
+- For dynamic calls (`&cFunc`, `Do()`), each module emits a name-to-thunk table, with the thunks of its C functions;
+  today a macro or `Do()` does not find a C function.
 
 #### Where a C function comes from
 
-```xbase
-#ifdef __PLATFORM__WINDOWS
-EXTERN C FUNCTION MessageBox( hWnd AS POINTER, cText AS WSTRING, cTitle AS WSTRING, nType AS UINT ) AS INT ;
-   LIBRARY "user32.dll" NAME "MessageBoxW" STDCALL
-#else
-EXTERN C FUNCTION crc32( nCrc AS ULONG, pBuf AS POINTER, nLen AS UINT ) AS ULONG LIBRARY "libz.so.1"
-#endif
+`EXTERN C FUNCTION` with `LIBRARY`, `NAME`, `CDECL`/`STDCALL`, `BLOCKING` and `OWNED BY` is done
+([ffi.md](ffi.md)): the linker resolves a function without `LIBRARY`, and one with it is found at its first call, a
+missing library or symbol an error the program handles. Planned:
 
-LIBRARY "user32.dll"
-   EXTERN C FUNCTION ...
-ENDLIBRARY
-```
-
-- Without `LIBRARY`, the linker resolves the symbol (the C library, the runtime, libraries given to the link): a direct
-  call.
-- `LIBRARY "file"` loads the library at run time: the first call loads it and finds the symbol (through the platform
-  layer, `runtime/src/platform/<platform>/`: load a library, find a symbol, free a library), and the compiler keeps the
-  address in a global of the function for the next calls. A library or symbol that is missing is an xBase error (the
-  library and symbol named) that `BEGIN SEQUENCE` can catch, not a program that fails to start. The block form
-  `LIBRARY ... ENDLIBRARY` gives the library to every declaration inside it.
-- `NAME "symbol"`: the C symbol, when it differs from the xBase name (the `A`/`W` variants of the Windows API,
-  decorated names).
-- A calling convention (`CDECL`, `STDCALL`, ...) is applied by LLVM; it matters on 32-bit Windows (the Windows API is
-  `STDCALL`) and is the target's C convention everywhere else.
-- The library file differs per platform: the predefined target names (`__PLATFORM__WINDOWS`, ...,
-  [preprocessor.md](preprocessor.md#predefined-names)) choose it.
-- A link dependency of a module (`#pragma link "ws2_32"`) goes into the object where the format has a directive for
-  it (COFF), and otherwise to the linker through the driver.
+- the block form `LIBRARY "file" ... ENDLIBRARY`, which gives the library to every declaration inside it;
+- a link dependency of a module (`#pragma link "ws2_32"`), which goes into the object where the format has a directive
+  for it (COFF), and otherwise to the linker through the driver;
+- structures, unions and opaque structures, pointers to a type, and callbacks (C calling xBase functions).
 
 ### Libraries written in xBase
 

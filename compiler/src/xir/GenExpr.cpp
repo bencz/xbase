@@ -285,6 +285,7 @@ Callee Generator::calleeOf(const CallExpr &c) {
       callee.minArgs = c.callee->minArgs;
     }
     if (c.callee) callee.byref = c.callee->refMask();
+    if (c.callee && c.callee->c) callee.c = std::make_shared<const CSignature>(*c.callee->c);
   } else {
     callee.function = funcs_.at(c.name);
   }

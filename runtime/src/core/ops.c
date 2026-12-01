@@ -279,6 +279,8 @@ int xb_compare(const xb_ctx *ctx, const xb_item *a, const xb_item *b) {
     return (a->v.l != 0) - (b->v.l != 0);
   if (a->type == XB_T_DATE && b->type == XB_T_DATE)
     return (a->v.i > b->v.i) - (a->v.i < b->v.i);
+  if (a->type == XB_T_POINTER && b->type == XB_T_POINTER) /* by address, as C orders them */
+    return ((uintptr_t)a->v.p > (uintptr_t)b->v.p) - ((uintptr_t)a->v.p < (uintptr_t)b->v.p);
   return 2;
 }
 

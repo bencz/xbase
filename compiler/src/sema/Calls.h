@@ -27,6 +27,7 @@ public:
 
 private:
   const ExternDecl *findExtern(const std::string &name, SourceLoc loc) const;
+  void resolveOwners(Module &m);
   void call(CallExpr &c);
   void checkArgs(const CallExpr &c, const ExternDecl &d);
   void expr(Expr &e);

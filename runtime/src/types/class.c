@@ -616,7 +616,7 @@ static void perform(xb_ctx *ctx, xb_item *r, const member *m, uintptr_t slot, ui
       else *r = *(xb_item *)slot;
       return;
     case XB_MK_CLASS_SET: { /* a root: no barrier */
-      xb_args_values(ctx, argc, argv); /* the value, not a reference to it */
+      xb_args_values(ctx, 1, argc, argv); /* the value, not a reference to it */
       xb_set_nil(&nil);
       xb_item v = argc > 1 ? argv[1] : nil;
       if (xb_storage_is_shared()) {
@@ -630,7 +630,7 @@ static void perform(xb_ctx *ctx, xb_item *r, const member *m, uintptr_t slot, ui
     }
     case XB_MK_GET: xb_object_get(argv[0].v.p, (uint32_t)slot, r); return; /* arguments are ignored */
     case XB_MK_SET: {
-      xb_args_values(ctx, argc, argv); /* the value, not a reference to it */
+      xb_args_values(ctx, 1, argc, argv); /* the value, not a reference to it */
       if (argc < 2) xb_set_nil(&nil);
       const xb_item *v = argc > 1 ? &argv[1] : &nil;
       xb_object_put(argv[0].v.p, (uint32_t)slot, v);

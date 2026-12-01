@@ -184,6 +184,8 @@ struct Callee {
   // xb_funcref's): a native function's declared ones, every one for an xBase function. A call with `...` passes the
   // arguments on as they are there, references included; a send or an array literal passes their values.
   uint32_t byref = UINT32_MAX;
+  // A C function (EXTERN C FUNCTION, docs/ffi.md): what it takes and gives, where it comes from; null for any other.
+  std::shared_ptr<const CSignature> c;
 };
 
 // A branch destination with its arguments.

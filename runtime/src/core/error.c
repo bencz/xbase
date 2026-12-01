@@ -286,7 +286,13 @@ int xb_error_in(xb_ctx *ctx, const char *frame, xb_item *result, int32_t gencode
 
 int xb_error_described(xb_ctx *ctx, xb_item *result, int32_t gencode, int32_t subcode, const char *description,
                        const char *operation, uint32_t flags, uint32_t argc, const xb_item *args) {
-  const failure f = {NULL, NULL, description, gencode, subcode, operation, NULL, 0, flags, argc, args, 0, NULL};
+  return xb_error_in_described(ctx, NULL, result, gencode, subcode, description, operation, NULL, flags, argc, args);
+}
+
+int xb_error_in_described(xb_ctx *ctx, const char *frame, xb_item *result, int32_t gencode, int32_t subcode,
+                          const char *description, const char *operation, const char *filename, uint32_t flags,
+                          uint32_t argc, const xb_item *args) {
+  const failure f = {frame, NULL, description, gencode, subcode, operation, filename, 0, flags, argc, args, 0, NULL};
   return raise(ctx, &f, result) == 1;
 }
 

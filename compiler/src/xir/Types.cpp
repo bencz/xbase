@@ -68,12 +68,12 @@ TypeSet literalType(const Constant &c) {
 namespace {
 
 // Whether one operand type pair of `op` gives a result instead of an error
-// (core/ops.c): the comparisons take two numbers, strings, logicals or dates
+// (core/ops.c): the comparisons take two numbers, strings, logicals, dates or pointers
 // (xb_compare), = <> and == also NIL against anything, == also the same array,
 // block, object, hash or function reference type, and an array with an object; $ takes strings, or a key and a hash
 // (a hash with a hash may fail: one of more than one entry); the arithmetic follows kBinaryRules.
 bool pairWorks(BinOp op, TypeSet a, TypeSet b) {
-  const TypeSet comparable[] = {kNumberTypes, kString, kLogical, kDate};
+  const TypeSet comparable[] = {kNumberTypes, kString, kLogical, kDate, typeBit(XB_T_POINTER)};
   auto compares = [&] {
     for (TypeSet kind : comparable)
       if ((a & kind) && (b & kind)) return true;

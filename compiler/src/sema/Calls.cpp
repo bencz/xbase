@@ -8,6 +8,29 @@
 
 namespace xb {
 
+// OWNED BY's C functions, from the module's declarations: each one an EXTERN C FUNCTION of one POINTER parameter.
+void CallResolver::resolveOwners(Module &m) {
+  for (ExternDecl &d : m.externs) {
+    if (!d.c) continue;
+    auto resolve = [&](COwner &o) {
+      if (o.name.empty()) return;
+      auto it = externs_.find(o.name);
+      const ExternDecl *f = it == externs_.end() ? nullptr : it->second;
+      if (!f || !f->c || f->c->params.size() != 1 || f->c->params[0] != CType::Pointer || f->c->out[0]) {
+        diag_.error(d.loc, "OWNED BY " + o.name + ": no EXTERN C FUNCTION " + o.name +
+                               " that takes one POINTER (the pointer to free)");
+        return;
+      }
+      o.symbol = f->c->symbol;
+      o.file = f->c->file;
+      o.stdcall = f->c->stdcall;
+      o.blocking = f->c->blocking;
+    };
+    for (COwner &o : d.c->owners) resolve(o);
+    resolve(d.c->resultOwner);
+  }
+}
+
 void CallResolver::run(Module &m) {
   for (const ExternDecl &d : m.externs) {
     auto [it, fresh] = externs_.emplace(d.name, &d);
@@ -17,7 +40,7 @@ void CallResolver::run(Module &m) {
           p.checked != d.checked || p.fold != d.fold || p.args != d.args || p.params != d.params ||
           p.privates != d.privates || p.abbrev != d.abbrev || !(p.result == d.result) || p.paramTypes != d.paramTypes ||
           p.total != d.total || p.chooses != d.chooses || p.byRef != d.byRef || p.restByRef != d.restByRef ||
-          p.library != d.library) {
+          p.library != d.library || p.c != d.c) {
         diag_.error(d.loc, "EXTERN FUNCTION '" + d.name + "' conflicts with an earlier declaration");
         diag_.note(p.loc, "previous declaration is here");
       }
@@ -27,10 +50,13 @@ void CallResolver::run(Module &m) {
     if (d.fold && !foldable_(d.name))
       diag_.error(d.loc, "FOLD: the compiler cannot evaluate '" + d.name + "'");
   }
+  resolveOwners(m);
   for (auto &f : m.funcs) {
     const ExternDecl *d = findExtern(f->name, f->loc);
     if (d && d->reserved && !runtimeLibrary_)
       diag_.error(f->loc, "redefinition of predefined function " + d->name + " as '" + f->name + "'");
+    if (d && d->c && d->name == f->name)
+      diag_.error(f->loc, "'" + f->name + "' is declared an EXTERN C FUNCTION: a C function has no xBase body");
     if (f->startup == FuncDecl::Startup::None) funcs_.insert(f->name); // INIT and EXIT names are their own
   }
   // EXTERNAL names: the module's own functions and the runtime's (all of them are linked in) need nothing; a name
@@ -40,7 +66,7 @@ void CallResolver::run(Module &m) {
   for (Request &r : m.requests) {
     if (funcs_.count(r.name)) continue;
     const ExternDecl *d = findExtern(r.name, r.loc);
-    if (d && d->native) continue;
+    if (d && (d->native || d->c)) continue; // the runtime's, or a C function's thunk (each module makes its own)
     if (d) {
       r.name = d->name;
       r.library = d->library;

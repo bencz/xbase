@@ -362,7 +362,7 @@ std::vector<std::unique_ptr<xb::xir::Module>> loadRuntimeLibrary(const std::vect
 // neither defines nor declares stays the program's (xbp_NAME), wherever its body runs.
 void qualifyLibraryCalls(xb::xir::Module &m, const std::string &library, const std::vector<std::string> &functions) {
   auto qualify = [&](xb::xir::Callee &c) {
-    if (!c.function && !c.native && c.library.empty() &&
+    if (!c.function && !c.native && !c.c && c.library.empty() &&
         std::find(functions.begin(), functions.end(), c.name) != functions.end())
       c.library = library;
   };

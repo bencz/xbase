@@ -250,7 +250,7 @@ A declared name may be followed by `AS type`, as Harbour writes it, wherever Har
 `PRIVATE`, `PUBLIC`, `MEMVAR`, `FIELD` and `PARAMETERS` names, the parameters of functions, methods and codeblocks,
 class `VAR`s and `METHOD`s (`Parser::parseDeclaredType`). The type is EXTERN's vocabulary (`parseValueType`), with
 Harbour's names too: `CHARACTER` (`STRING`), `CODEBLOCK` (`BLOCK`), `CLASS name` (`OBJECT`), `ARRAY OF type`
-(`ARRAY`), `USUAL` and `ANYTYPE` (`ANY`), `POINTER` (any value: xbase has no pointers yet); `|` joins alternatives
+(`ARRAY`), `USUAL` and `ANYTYPE` (`ANY`), and `POINTER` (an address C gave: [ffi.md](ffi.md)); `|` joins alternatives
 except in a codeblock's parameters, which it ends. It is a hint, not a check (the language stays untyped, and Harbour
 ignores it too): the value a variable holds is never tested against it. Sema warns when a `LOCAL` or `STATIC` has a
 literal initializer of another type (`NIL` is none: no value yet). The types of a function's parameters, `LOCAL`s
@@ -327,6 +327,11 @@ the value of an argument written `@x`. An xBase function always receives the ref
 | `ARGS` | the function reads the arguments the function calling it received (`PCount()`): that function (or codeblock) keeps them in its frame (`FuncDecl::readsArgs`, `BlockExpr::readsArgs`, `xir::Function::readsArgs`; `args` in the xIR listing), as does one that runs a macro (`Sema::keepsArgs`) |
 | `PARAMS` | `ARGS`, and the function reads and writes the parameters of the function calling it (`PValue()`): that function keeps them in its frame slots, as written (no parameter versioning, no SSA values; `FuncDecl::readsParams`, `BlockExpr::readsParams`, `xir::Function::readsParams`); a function or codeblock that runs a macro is taken as calling one (the text may call `PValue()`) |
 | `PRIVATES` | the function creates PRIVATEs of the function calling it (`RESTORE`), or acts on those its activation created (`RELEASE ALL`): that function (or codeblock) takes a PRIVATE mark, ends them when it returns, and is never inlined, an activation of its own (`FuncDecl::callsPrivates`, `BlockExpr::callsPrivates`, `xir::Function::callsPrivates`; `privates` in the xIR listing) |
+
+`EXTERN C FUNCTION` declares a C function, with the C types of its parameters and result and where it comes from
+(`ExternDecl::c`, `Parser::parseExternC`; [ffi.md](ffi.md)): every argument may be left out, none passed past its
+parameters, a module may not define a function of its name, and its `OWNED BY` names another `EXTERN C FUNCTION` of one
+`POINTER` parameter (`CallResolver::resolveOwners`).
 
 `sema/Calls.*` resolves every call before the other passes. A function the module defines comes first (a name that is
 not `RESERVED` may be redefined); otherwise the call goes to the declaration with that name, or that it abbreviates; a

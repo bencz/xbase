@@ -808,6 +808,29 @@ int xb_platform_tty_erase(void) { return 0x7F; }
 
 unsigned xb_platform_tty_events(void) { return 0; }
 
+void *xb_platform_library_open(const char *file, char *why, size_t n) {
+  int32_t err = 0;
+  wchar_t *w = wide_path(file, &err);
+  HMODULE library = w ? LoadLibraryW(w) : NULL;
+  DWORD code = w ? GetLastError() : (DWORD)err;
+  free(w);
+  if (!library && n) { /* the system's text, in UTF-8, without its line end and final period */
+    wchar_t text[256];
+    DWORD len = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, code, 0, text,
+                               (DWORD)(sizeof text / sizeof text[0]), NULL);
+    while (len && (text[len - 1] == L'\r' || text[len - 1] == L'\n' || text[len - 1] == L'.')) --len;
+    text[len] = L'\0';
+    char *reason = len ? utf8_of(text) : NULL;
+    snprintf(why, n, "%s", reason ? reason : "cannot be loaded");
+    free(reason);
+  }
+  return (void *)library;
+}
+
+void *xb_platform_library_symbol(void *library, const char *name) {
+  return (void *)(uintptr_t)GetProcAddress((HMODULE)library, name);
+}
+
 const char *xb_platform_terminal_driver(void) { return "CONSOLE"; }
 
 /* The console the Console driver took (xb_platform_console_open): its handles; its modes, output codepage, cursor and

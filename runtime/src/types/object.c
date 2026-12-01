@@ -115,8 +115,8 @@ const xb_class_method *xb_class_method_of(const xb_class *cls, const char *name)
   return NULL;
 }
 
-void xb_args_values(xb_ctx *ctx, uint32_t argc, xb_item *argv) {
-  for (uint32_t k = 1; k < argc; ++k)
+void xb_args_values(xb_ctx *ctx, uint32_t first, uint32_t argc, xb_item *argv) {
+  for (uint32_t k = first; k < argc; ++k)
     if (argv[k].type == XB_T_CELL || argv[k].type == XB_T_REF) {
       xb_item value;
       xb_ref_get(ctx, &argv[k], &value);
@@ -141,7 +141,7 @@ int xb_runtime_member(const xb_class *cls, const char *message, size_t *member) 
 void xb_runtime_perform(xb_ctx *ctx, xb_item *r, size_t member, uint32_t argc, xb_item *argv) {
   const xb_class *cls = ((const xb_object *)argv[0].v.p)->cls;
   uint32_t k = (uint32_t)(member >> 2);
-  xb_args_values(ctx, argc, argv); /* the values: a runtime class's own members take no reference */
+  xb_args_values(ctx, 1, argc, argv); /* the values: a runtime class's own members take no reference */
   switch (member & 3) {
     case XB_RT_GET: xb_object_get(argv[0].v.p, k, r); return; /* arguments are ignored */
     case XB_RT_SET: {
@@ -173,7 +173,7 @@ void xb_op_send(xb_ctx *ctx, xb_item *r, const char *message, uint32_t argc, xb_
       xb_runtime_perform(ctx, r, member, argc, argv);
       return;
     }
-    xb_args_values(ctx, argc, argv);
+    xb_args_values(ctx, 1, argc, argv);
     if (xb_is_generator(&argv[0]) && xb_gen_message(ctx, r, message, argc, argv)) return; /* after its variables */
   }
   if (!xb_class_scalar_send(ctx, r, message, NULL, 0, argc, argv)) xb_object_message(ctx, r, message, argc, argv);
@@ -194,7 +194,7 @@ void xb_object_message(xb_ctx *ctx, xb_item *r, const char *message, uint32_t ar
       return;
     }
   }
-  xb_args_values(ctx, argc, argv); /* past :Exec, which passes them on: nothing else takes a reference */
+  xb_args_values(ctx, 1, argc, argv); /* past :Exec, which passes them on: nothing else takes a reference */
   if (!assign && strcmp(message, "CLASSNAME") == 0) {
     const char *cn = argv[0].type == XB_T_OBJECT ? ((const xb_object *)argv[0].v.p)->cls->name
                                                  : xb_type_class_name(argv[0].type);

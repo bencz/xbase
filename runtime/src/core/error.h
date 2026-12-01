@@ -66,9 +66,13 @@ void xb_error_call_lines(xb_ctx *ctx, const xb_item *error, xb_item *out);
  * request that unwinds to the task's end, which no sequence takes: 1; elsewhere nothing, 0. */
 int xb_error_fail_task(xb_ctx *ctx, const xb_item *value, const xb_item *calls);
 
-/* xb_error with a description of its own instead of the generic code's. */
+/* xb_error with a description of its own instead of the generic code's; xb_error_in_described also with the frame
+ * xb_error_in shows and a file name (NULL: none). */
 int xb_error_described(xb_ctx *ctx, xb_item *result, int32_t gencode, int32_t subcode, const char *description,
                        const char *operation, uint32_t flags, uint32_t argc, const xb_item *args);
+int xb_error_in_described(xb_ctx *ctx, const char *frame, xb_item *result, int32_t gencode, int32_t subcode,
+                          const char *description, const char *operation, const char *filename, uint32_t flags,
+                          uint32_t argc, const xb_item *args);
 
 /* An error the operation may retry (canRetry, `tries` the attempt, from 1;
  * no arguments): 1 when the error block returned .T. and the operation is to

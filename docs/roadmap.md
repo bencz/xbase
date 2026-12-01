@@ -193,9 +193,12 @@ in the phases of [concurrency.md](concurrency.md#phases).
 - Separate compilation: a declaration file generated per module, so modules check each other's calls.
 - Runtime entry points with LLVM attributes (`nounwind`, `willreturn`, memory effects, `nocapture`), so that LLVM's
   own passes see through them.
-- FFI: `EXTERN C FUNCTION` with types and structures, functions of libraries loaded at run time (`LIBRARY`, `NAME`,
-  calling conventions; [architecture.md](architecture.md#where-a-c-function-comes-from)), and runtime parts written in
-  xBase.
+- FFI ([ffi.md](ffi.md)): `EXTERN C FUNCTION` with the C scalar types, strings, buffers, pointers, `@` parameters,
+  libraries loaded at run time (`LIBRARY`, `NAME`, calling conventions), `BLOCKING` and `OWNED BY` is done. Next, in
+  order: the unsigned 64-bit integer type (an unsigned C result past 2^63 - 1 is a double until then); structures,
+  unions and opaque structures with pointers to a type and their fields
+  ([architecture.md](architecture.md#where-a-c-function-comes-from)); callbacks; a driver interface for work areas
+  written in xBase, with `libs/sqlite` and `libs/pgsql` on it.
 - Libraries written in xBase ([architecture.md](architecture.md#libraries-written-in-xbase)): project files, libraries
   with module files, stamps, the link step, builds per target and bodies run in place across libraries (their xIR in
   the module file, its classes known to the program) are done ([projects.md](projects.md)); next, guarded calls into
@@ -345,7 +348,8 @@ the benchmarks it moves, so that each one is of use on its own and no step waits
    `IMPLEMENTS` with their checks (compiled and at run time), `IDisposable`, direct calls of a method's sends to its
    own `Self` in a `FINAL` class or of `FINAL` methods.
 3. Machine types, shared by FFI and the optimizer: signed and unsigned integers of 8 to 64 bits, pointer-sized
-   integers, `FLOAT`, `DOUBLE`, `BOOL`, pointers to a type, structures and unions with nested structures, arrays
+   integers, `FLOAT`, `DOUBLE`, `BOOL` (as the FFI's parameter and result types, done: [ffi.md](ffi.md)), pointers to a
+   type, structures and unions with nested structures, arrays
    inside them, pointer fields, arrays of structures and function pointers, laid out by the target's data layout;
    memory owned by C or by the program; typed locals, parameters and runtime entry points that the compiler keeps in
    registers without checks.

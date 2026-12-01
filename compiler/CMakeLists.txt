@@ -76,6 +76,7 @@ add_executable(xbc
   src/xir/Verifier.cpp
   src/codegen/CodeGen.cpp
   src/codegen/FastPaths.cpp
+  src/codegen/Ffi.cpp
   src/codegen/FramePlan.cpp
   src/codegen/FrameSetup.cpp
   src/codegen/InlineCalls.cpp

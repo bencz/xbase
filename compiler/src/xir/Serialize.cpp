@@ -23,7 +23,7 @@ namespace {
 // as numbers, the runtime's ABI and xbc's version (a reader of other ones reads none of it). Raise kRevision when the
 // layout below or the meaning of an operation or a field changes.
 constexpr const char *kMagic = "XBIR";
-constexpr uint64_t kRevision = 2;
+constexpr uint64_t kRevision = 3;
 // The flags of a function, in their order (functionFlags).
 constexpr unsigned kFunctionFlags = 12;
 
@@ -38,11 +38,12 @@ uint64_t fnv(uint64_t h, std::string_view s) {
 uint64_t fingerprint() {
   uint64_t h = fnv(14695981039346656037ull, "xir " + std::to_string(kRevision));
   for (unsigned op = 0; op <= (unsigned)Op::Ret; ++op) h = fnv(h, std::string(opName((Op)op)) + '\n');
-  unsigned sizes[] = {(unsigned)BinOp::Shr,          (unsigned)UnOp::BitNot,        (unsigned)IntPred::Ge,
-                      (unsigned)Access::MaybeRef,    (unsigned)Type::Args,          (unsigned)Constant::Lit::I64,
-                      (unsigned)Var::Kind::Static,   (unsigned)Function::Kind::ModuleInit, kFunctionFlags,
-                      (unsigned)XB_T_COUNT_,         (unsigned)XB_ABI_VERSION,      (unsigned)XB_VERSION_MAJOR,
-                      (unsigned)XB_VERSION_MINOR,    (unsigned)XB_VERSION_PATCH};
+  unsigned sizes[] = {(unsigned)BinOp::Shr,         (unsigned)UnOp::BitNot,     (unsigned)IntPred::Ge,
+                      (unsigned)CType::Count_,      (unsigned)Access::MaybeRef, (unsigned)Type::Args,
+                      (unsigned)Constant::Lit::I64, (unsigned)Var::Kind::Static,
+                      (unsigned)Function::Kind::ModuleInit, kFunctionFlags,
+                      (unsigned)XB_T_COUNT_,        (unsigned)XB_ABI_VERSION,   (unsigned)XB_VERSION_MAJOR,
+                      (unsigned)XB_VERSION_MINOR,   (unsigned)XB_VERSION_PATCH};
   for (unsigned n : sizes) h = fnv(h, std::to_string(n) + ',');
   return h;
 }
@@ -292,6 +293,27 @@ void writeCallee(Writer &w, WriteState &st, const Callee &c) {
   w.b(c.chooses);
   w.u(c.minArgs);
   w.u(c.byref);
+  w.b(c.c != nullptr); // a C function's signature
+  if (!c.c) return;
+  auto owner = [&](const COwner &o) {
+    w.str(o.name);
+    w.str(o.symbol);
+    w.str(o.file);
+    w.b(o.stdcall);
+    w.b(o.blocking);
+  };
+  w.u(c.c->params.size());
+  for (size_t k = 0; k < c.c->params.size(); ++k) {
+    w.u((uint64_t)c.c->params[k]);
+    w.b(c.c->out[k]);
+    owner(c.c->owners[k]);
+  }
+  w.u((uint64_t)c.c->result);
+  owner(c.c->resultOwner);
+  w.str(c.c->symbol);
+  w.str(c.c->file);
+  w.b(c.c->stdcall);
+  w.b(c.c->blocking);
 }
 
 void writeBody(Writer &w, WriteState &st, const Module &m, const Function &f) {
@@ -637,6 +659,36 @@ Callee readCallee(Reader &r, ReadState &st) {
   c.chooses = r.b();
   c.minArgs = (uint32_t)r.u();
   c.byref = (uint32_t)r.u();
+  if (!r.b()) return c;
+  auto sig = std::make_shared<CSignature>();
+  auto owner = [&] {
+    COwner o;
+    o.name = r.str();
+    o.symbol = r.str();
+    o.file = r.str();
+    o.stdcall = r.b();
+    o.blocking = r.b();
+    return o;
+  };
+  size_t nparams = r.count();
+  for (size_t k = 0; k < nparams && r.ok; ++k) {
+    sig->params.push_back((CType)ranged(r, (uint64_t)CType::Count_ - 1));
+    sig->out.push_back(r.b());
+    sig->owners.push_back(owner());
+  }
+  sig->result = (CType)ranged(r, (uint64_t)CType::Count_ - 1);
+  sig->resultOwner = owner();
+  sig->symbol = r.str();
+  sig->file = r.str();
+  sig->stdcall = r.b();
+  sig->blocking = r.b();
+  // What the parser and sema let through, no more: a damaged signature is no call to make.
+  bool valid = sig->result != CType::Buffer && (sig->resultOwner.name.empty() || sig->result == CType::Pointer);
+  for (size_t k = 0; k < sig->params.size(); ++k)
+    valid = valid && sig->params[k] != CType::Void && (k < 31 || !sig->out[k]) &&
+            (sig->owners[k].name.empty() || (sig->out[k] && sig->params[k] == CType::Pointer));
+  if (!valid) r.fail();
+  c.c = std::move(sig);
   return c;
 }
 

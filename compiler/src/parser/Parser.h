@@ -59,6 +59,7 @@ private:
   // Parser.cpp: functions, declarations and blocks
   std::unique_ptr<FuncDecl> parseFunc();
   std::optional<ExternDecl> parseExtern();
+  std::optional<ExternDecl> parseExternC();
   std::optional<ValueType> parseValueType(bool ranges, std::string &error, bool alternatives = true);
   ValueType parseDeclaredType(bool alternatives = true);
   void parseLinkDecl();

@@ -53,9 +53,9 @@ static inline uint8_t *xb_array_cards(const xb_array *a) {
 }
 
 /* The forms of an array's elements (xb_array in xbrt.h, where the form each new array starts in is told), bits of its
- * state byte; xb_array_items gives the elements of any array as items, turning one of a compact form into one of items first, in
- * place (it allocates nothing, so it may run anywhere). C code reads and writes elements in place through it, unless
- * it handles the forms itself (types/array.c, the collector). A shared array always holds items (xb_share turns it
+ * state byte; xb_array_items gives the elements of any array as items, turning one of a compact form into one of
+ * items first, in place (it allocates nothing, so it may run anywhere). C code reads and writes elements in place
+ * through it, unless it handles the forms itself (types/array.c, the collector). A shared array always holds items (xb_share turns it
  * before another thread can reach it), so only a local one ever changes form. */
 static inline uint32_t xb_elems_of_state(uint8_t state) {
   return (state >> XB_GC_STATE_ELEMS_SHIFT) & XB_GC_STATE_ELEMS_MASK;
@@ -84,6 +84,13 @@ static inline size_t xb_size_sat(uint64_t n) { return n > SIZE_MAX ? SIZE_MAX : 
 /* CHARACTER:Split, and CHARACTER:StartsWith and EndsWith, given an argument that is no string. */
 #define XB_CODE_SPLIT 9033
 #define XB_CODE_AFFIX 9034
+/* The FFI's (rtl/ffi.c, docs/ffi.md), after the CA-Tools math functions' 9036 to 9053 (rtl/numbers.c): an argument of
+ * a type its C parameter does not take (EG_ARG), a library that cannot be loaded (EG_OPEN), a function it has not
+ * (EG_NOFUNC), an owned pointer released (EG_ARG). */
+#define XB_CODE_FFI_ARGUMENT 9054
+#define XB_CODE_FFI_LIBRARY  9055
+#define XB_CODE_FFI_SYMBOL   9056
+#define XB_CODE_FFI_RELEASED 9057
 
 /* The 0-based index of the 1-based position `n` in `a`, or -1 outside it. */
 static inline int64_t xb_array_index(const xb_array *a, int64_t n) {
@@ -162,10 +169,11 @@ static inline void xb_cell_put(xb_cell *c, const xb_item *v) {
  * the shared paths of cells, arrays and hashes: an element gone is the bound error, and then the reference's own
  * item is read, or written when no request to unwind is pending (a substituted value lands there). */
 void     xb_ref_get(xb_ctx *ctx, const xb_item *r, xb_item *dst);
-/* The arguments of a message (argv[1] on) that are references (an argument written @x), each replaced by the value it
- * designates: for what does not take references, an instance variable assigned or a method of the runtime's own
- * (a method compiled from xBase takes them, as a function does). */
-void     xb_args_values(xb_ctx *ctx, uint32_t argc, xb_item *argv);
+/* The arguments from argv[first] on that are references (an argument written @x), each replaced by the value it
+ * designates: a message's (from 1) for what does not take references, an instance variable assigned or a method of the
+ * runtime's own (a method compiled from xBase takes them, as a function does); a C function's (from 0) that an error
+ * shows (the Error object's Args holds values, never references). */
+void     xb_args_values(xb_ctx *ctx, uint32_t first, uint32_t argc, xb_item *argv);
 /* A reference's index and own item (a string's character, an enumerator's Current) when another thread may reach the
  * reference: a loop's, in a cell shared with a codeblock. */
 int64_t  xb_ref_index(const xb_ref *ref);

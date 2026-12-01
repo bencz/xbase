@@ -92,6 +92,25 @@ void CodeGen::initTypes() {
                                 "xb.nil");
   nilItem_->setAlignment(itemAlign_);
   rtCondError_ = rt("xb_cond_error", i32_, {ptrTy_, ptrTy_});
+  rtFfiSymbol_ = rt("xb_ffi_symbol", ptrTy_, {ptrTy_, ptrTy_, ptrTy_, ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_});
+  rtFfiInt_ = rt("xb_ffi_int", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, i32_, ptrTy_});
+  rtFfiDouble_ = rt("xb_ffi_double", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
+  rtFfiBool_ = rt("xb_ffi_bool", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
+  rtFfiPointer_ = rt("xb_ffi_pointer", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_, ptrTy_});
+  rtFfiCString_ = rt("xb_ffi_cstring", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, i32_, ptrTy_});
+  rtFfiBuffer_ = rt("xb_ffi_buffer", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
+  rtFfiWString_ = rt("xb_ffi_wstring", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
+  rtFfiFree_ = rt("xb_ffi_free", voidTy, {ptrTy_});
+  rtFfiGiveInt_ = rt("xb_ffi_give_int", voidTy, {ptrTy_, i64_, i32_});
+  rtFfiGiveDouble_ = rt("xb_ffi_give_double", voidTy, {ptrTy_, ptrTy_, Type::getDoubleTy(ctx_)});
+  rtFfiGiveBool_ = rt("xb_ffi_give_bool", voidTy, {ptrTy_, i32_});
+  rtFfiGivePointer_ = rt("xb_ffi_give_pointer", voidTy, {ptrTy_, ptrTy_, ptrTy_, ptrTy_});
+  rtFfiGiveCString_ = rt("xb_ffi_give_cstring", voidTy, {ptrTy_, ptrTy_});
+  rtFfiGiveWString_ = rt("xb_ffi_give_wstring", voidTy, {ptrTy_, ptrTy_, ptrTy_});
+  rtFfiOut_ = rt("xb_ffi_out", voidTy, {ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
+  rtFfiOutBuffer_ = rt("xb_ffi_out_buffer", voidTy, {ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
+  rtFfiOutOwned_ = rt("xb_ffi_out_owned", voidTy, {ptrTy_, i32_, ptrTy_, i32_, ptrTy_, ptrTy_, ptrTy_});
+  rtFfiBlocking_ = rt("xb_ffi_blocking", voidTy, {ptrTy_, ptrTy_});
   rtCondNot_ = rt("xb_cond_not", i32_, {ptrTy_, ptrTy_});
   if (auto *f = dyn_cast<Function>(rtCondNot_.getCallee())) f->addFnAttr(Attribute::Cold); // an error's path, nearly
   rtForTest_ = rt("xb_for_test", i32_, {ptrTy_, ptrTy_, ptrTy_, ptrTy_});
@@ -366,6 +385,7 @@ void CodeGen::keepReferences(const std::vector<Constant *> &symbols, const std::
 // A function of the runtime (NATIVE), of an xbase library, or of another module of the program (of the library, for
 // one of its modules).
 Function *CodeGen::externFunction(const xir::Callee &c) {
+  if (c.c) return cFunction(c);
   std::string sym = c.native              ? XB_RUNTIME_FUNC_PREFIX + c.name
                     : !c.library.empty() ? xblibSymbol(c.library, c.name)
                                          : XB_PROGRAM_FUNC_PREFIX + c.name;
@@ -404,6 +424,7 @@ void CodeGen::run(const xir::Module &m) {
   }
   genModuleRegistration(m); // its public functions go into the symbol table
   genRequests(m);
+  genCFunctions();
 }
 
 // The module's classes: an xb_class_def each (xbrt.h), in a table the runtime

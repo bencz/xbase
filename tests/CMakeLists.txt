@@ -78,6 +78,47 @@ foreach(t ${XB_RUN_TESTS})
   xb_add_run_test(${t})
 endforeach()
 
+# FFI tests (docs/ffi.md): tests/ffi/calls.prg calls the C functions of a test library (ffi/ffitest.c, built here),
+# which it loads at run time (LIBRARY: the generated ffitest.ch makes FT_FROM the library's LIBRARY clause) and
+# links (FT_FROM nothing); each variant built as xbc builds by default and with -O0, all four giving calls.out.
+add_library(xbffitest SHARED ffi/ffitest.c)
+xb_target_warnings(xbffitest)
+target_compile_options(xbffitest PRIVATE ${XB_TARGET_C_FLAGS}) # the programs' target, as the runtime's
+target_link_options(xbffitest PRIVATE ${XB_TARGET_C_FLAGS})
+set_target_properties(xbffitest PROPERTIES C_VISIBILITY_PRESET hidden)
+foreach(variant loaded linked)
+  set(dir ${CMAKE_CURRENT_BINARY_DIR}/ffi/${variant})
+  set(from "")
+  if(variant STREQUAL "loaded")
+    set(from FT_LIBRARY)
+  endif()
+  file(GENERATE OUTPUT ${dir}/ffitest.ch
+       CONTENT "#define FT_LIBRARY LIBRARY \"$<TARGET_FILE:xbffitest>\"\n#define FT_FROM ${from}\n")
+  foreach(level "" O0)
+    set(name ffi.${variant})
+    set(options "")
+    if(level)
+      set(name ffi0.${variant})
+      set(options -O0)
+    endif()
+    set(obj ${dir}/calls${level}.o)
+    xb_compile_prg(${CMAKE_CURRENT_SOURCE_DIR}/ffi/calls.prg ${obj} -I${dir} ${options})
+    set(target t_${variant}${level}_ffi)
+    add_executable(${target} ${obj})
+    set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+    xb_link_program(${target})
+    add_dependencies(${target} xbffitest)
+    if(variant STREQUAL "linked")
+      target_link_libraries(${target} PRIVATE xbffitest)
+    endif()
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/work/${name})
+    add_test(NAME ${name}
+      COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:${target}> -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/ffi/calls.out
+              -DEXPECTED_RC=0 -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
+      WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/work/${name})
+  endforeach()
+endforeach()
+
 # The tests of the compiler alone (preprocessor, errors, warnings, xIR, AST) compile for xbc's default target without
 # the build's default libraries, which are its own target's (another in a cross build): --no-default-libs.
 # Preprocessor tests: `xbc -E tests/pp/<name>.prg` must produce <name>.ppo.
@@ -205,6 +246,20 @@ xb_add_codegen_test(tbaa_heap_items x86_64-linux-gnu "store [^\n]*!tbaa .*!\"hea
 # target (the runtime computes it alike for other strings), in the header laid
 # out for the target.
 xb_add_codegen_test(x86_64_string_hash x86_64-linux-gnu "i32 239963683, i64 7, \\[8 x i8\\] c\"cliente" hashes)
+# C functions (tests/codegen/ffi_calls.prg): narrow integers extended as each target's convention asks (32-bit ones on
+# PowerPC 64, not on x86-64), LONG 32 bits on Windows but Cygwin, STDCALL on 32-bit Windows with the decorated names
+# a LIBRARY's function is looked for by.
+xb_add_codegen_test(ffi_ppc64_signext powerpc64-unknown-linux-gnu "call i64 @Widen32\\(i32 signext" codegen/ffi_calls)
+xb_add_codegen_test(ffi_x86_64_narrow x86_64-linux-gnu "call i32 @Narrow\\(i8 signext [^,]*, i16 zeroext"
+                    codegen/ffi_calls)
+xb_add_codegen_test(ffi_x86_64_i32 x86_64-linux-gnu "call i64 @Widen32\\(i32 %" codegen/ffi_calls)
+xb_add_codegen_test(ffi_long_linux x86_64-linux-gnu "call i64 @Longs\\(i64 " codegen/ffi_calls)
+xb_add_codegen_test(ffi_long_windows x86_64-pc-windows-msvc "call i32 @Longs\\(i32 " codegen/ffi_calls)
+xb_add_codegen_test(ffi_long_cygwin x86_64-pc-cygwin "call i64 @Longs\\(i64 " codegen/ffi_calls)
+xb_add_codegen_test(ffi_stdcall_i686 i686-pc-windows-gnu "call x86_stdcallcc i32 %c.address[.i]*\\(i32 " codegen/ffi_calls)
+xb_add_codegen_test(ffi_stdcall_names i686-pc-windows-gnu "c\"Std\\\\00Std@12\\\\00_Std@12\\\\00\\\\00\""
+                    codegen/ffi_calls)
+xb_add_codegen_test(ffi_stdcall_x86_64 x86_64-pc-windows-gnu "call i32 %c.address[.i]*\\(i32 " codegen/ffi_calls)
 # Calls, function references and REQUESTs of an xbase library's functions reach its symbols, on a 32-bit and a
 # big-endian target.
 xb_add_codegen_test(library_call_i686 i686-pc-linux-gnu "call void @\"xbx_GREET\\$TWICE\"" codegen/library_call)

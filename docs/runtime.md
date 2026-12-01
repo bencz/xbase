@@ -19,7 +19,8 @@ typedef struct xb_item {
 ```
 
 - Types: `NIL`, `LOGICAL`, `INT` (64-bit), `DOUBLE`, `STRING`, `ARRAY`, `BLOCK`, `OBJECT`, `HASH`, `DATE`, `SYMBOL` (a
-  function reference, see [Function references](#function-references)), and two kinds
+  function reference, see [Function references](#function-references)), `POINTER` (an address a C function gave, never
+  NULL, which the collector neither follows nor frees: [ffi.md](ffi.md#pointers)), and two kinds
   the language never shows, which designate another item (see [References](#references)): `CELL`, a variable in a cell,
   and `REF`, an element. An all-zero item is `NIL`.
 - Copying an item is a plain memory copy; there is no reference counting. Items are written as two 8-byte words, the
@@ -1499,7 +1500,8 @@ Conventions:
   functions and `CPConvert` have 9009 to 9015 ([Codepages](#codepages)), the thread and task functions 9016 to 9031
   ([concurrency.md](concurrency.md#threads)), a size no memory holds 9032 (`Memory low`), and the `CHARACTER` methods
   given an argument that is no string `Split` 9033, `StartsWith` and `EndsWith` 9034, a channel enumerator's
-  `MoveNextAsync` (and an asynchronous generator's) while another of its own waits 9035.
+  `MoveNextAsync` (and an asynchronous generator's) while another of its own waits 9035; the CA-Tools math functions
+  have 9036 to 9053, and a C function's call ([ffi.md](ffi.md#errors)) 9054 to 9057 (`XB_CODE_FFI_*`, `types/types.h`).
 - `Seconds()` gives the seconds since midnight, local time, to the millisecond, with SET DECIMALS decimals;
   `Time()` the local time as `"hh:mm:ss"`. `ElapsedMs()`, an xbase function, gives the milliseconds since the
   program started from a monotonic clock (`xb_program_elapsed_ms`), for timing: the difference of two calls.

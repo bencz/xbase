@@ -57,10 +57,10 @@ const char *accessName(Access a) {
   return "";
 }
 
-// An external function as listings show it: its name, `native` (the runtime's), `library L` (an xbase library's) or
-// `extern` (another module's).
+// An external function as listings show it: its name, `c` (a C function's), `native` (the runtime's), `library L` (an
+// xbase library's) or `extern` (another module's).
 std::string calleeName(const Callee &c) {
-  return c.name + (c.native ? " native" : !c.library.empty() ? " library " + c.library : " extern");
+  return c.name + (c.c ? " c" : c.native ? " native" : !c.library.empty() ? " library " + c.library : " extern");
 }
 
 std::string quoted(const std::string &s) {
@@ -265,6 +265,7 @@ private:
     case XB_T_HASH: return "hash";
     case XB_T_DATE: return "date";
     case XB_T_SYMBOL: return "symbol";
+    case XB_T_POINTER: return "pointer";
     case XB_T_COUNT_: break;
     }
     return "?";

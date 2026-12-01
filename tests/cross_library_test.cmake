@@ -4,7 +4,8 @@
 # with the library's resume function), the generator Evens()'s steps are fused into the FOR EACH over it, the others
 # fold to constants (Label()'s, "<x>", from the library's own Bracket(), not the program's), Bump() with a reference
 # runs its body for references, shapes' class Rect is made in place and its messages resolved (where the object's
-# class is known; versioned on it where it is not), also in report's Framed(); at -O0 it calls them. Both programs
+# class is known; versioned on it where it is not), also in report's Framed(), and Measure() calls the C function
+# strlen() with the library's declaration beside the program's own of another type; at -O0 it calls them. Both programs
 # print EXPECTED. Then module files whose bodies another xbc wrote, or damaged, are errors; a library whose bodies
 # call one without bodies has none to run.
 # XBC, TARGET (xbc's target or empty), PROJECTS (the test projects' sources), LIBDIR (where the build put the test
@@ -45,7 +46,7 @@ foreach(level 2 0)
     message(FATAL_ERROR "-O${level}: the program printed\n${out}\nnot\n${expected}")
   endif()
 endforeach()
-foreach(name AREA SQUARES LABEL TOTAL TITLE LATER EVENS BUMP WHERE HOOKED VIASHAPES RECT FRAMED)
+foreach(name AREA SQUARES LABEL TOTAL TITLE LATER EVENS BUMP WHERE HOOKED VIASHAPES RECT FRAMED MEASURE)
   expect(${dir}/program2.xir lacks "call ${name} library")
   expect(${dir}/program0.xir has "call ${name} library")
 endforeach()
@@ -65,6 +66,9 @@ expect(${dir}/program2.xir lacks "send (NEW|INIT|GROW|NWIDTH)")
 expect(${dir}/program0.xir has "send AREA")
 expect(${dir}/report.xir has "inline.enter RECT:AREA")
 expect(${dir}/program2.xir has "\"<x>\"")
+# Measure()'s call of strlen(), in place, beside the program's own strlen() (two thunks, each of its declaration's).
+expect(${dir}/program2.xir has "inline.enter MEASURE")
+expect(${dir}/program2.xir has "call STRLEN c")
 
 # shapes' module file with other bodies, beside its archive.
 file(GLOB built ${LIBDIR}/shapes/*)

@@ -15,6 +15,7 @@
 #include "platform/os.h"
 
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -1021,6 +1022,19 @@ int xb_platform_tty_erase(void) {
 int xb_platform_tty_stderr(void) { return isatty(2); }
 
 unsigned xb_platform_tty_events(void) { return xb_atomic_xchg32(&tty.events, 0, XB_ACQUIRE); }
+
+void *xb_platform_library_open(const char *file, char *why, size_t n) {
+  void *library = dlopen(file, RTLD_NOW | RTLD_LOCAL);
+  if (!library && n) {
+    const char *reason = dlerror();
+    size_t named = strlen(file); /* dlerror's text names the file first: the reason alone */
+    if (reason && strncmp(reason, file, named) == 0 && strncmp(reason + named, ": ", 2) == 0) reason += named + 2;
+    snprintf(why, n, "%s", reason ? reason : "cannot be loaded");
+  }
+  return library;
+}
+
+void *xb_platform_library_symbol(void *library, const char *name) { return dlsym(library, name); }
 
 const char *xb_platform_terminal_driver(void) { return "VT"; }
 

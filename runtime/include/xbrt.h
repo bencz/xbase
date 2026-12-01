@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 71u
+#define XB_ABI_VERSION 72u
 
 /* [ABI] item type tags */
 typedef enum xb_type {
@@ -52,11 +52,13 @@ typedef enum xb_type {
   XB_T_DATE    = 11,  /* v.i: Julian day number, 0 for the empty date  */
   XB_T_SYMBOL  = 12,  /* v.p: the xb_funcref of a function reference
                          (@Name()), static: never collected */
+  XB_T_POINTER = 13,  /* v.p: an address C gave (the FFI's POINTER, docs/ffi.md), never NULL (NULL is NIL); not
+                         collected, not followed */
   XB_T_COUNT_
 } xb_type;
 /* ValType() of each tag, by tag (a cell or a reference, which ValType never
  * sees, as NIL). */
-#define XB_TYPE_LETTERS "ULNNCABUUOHDS"
+#define XB_TYPE_LETTERS "ULNNCABUUOHDSP"
 /* [ABI] The `width` of a string item that is a memo field's value: ValType()
  * "M". Every copy of the item keeps it; a string made from it is plain. */
 #define XB_STR_MEMO 1u
@@ -690,6 +692,53 @@ typedef struct xb_funcref {
 void xb_funcref_call(xb_ctx *ctx, xb_item *ret, const xb_funcref *f, uint32_t argc, xb_item *argv);
 /* The arguments the function receives as references (bits, as `byref`). */
 static inline uint32_t xb_funcref_refs(const xb_funcref *f) { return f->native ? f->byref : UINT32_MAX; }
+
+/* [ABI] The FFI (docs/ffi.md, rtl/ffi.c): what the thunk the compiler makes of an EXTERN C FUNCTION calls. `fn` is
+ * the function's name as errors show it, `argc` and `argv` the thunk's own; argument `k` past `argc` is NIL, and one
+ * that is a reference gives the value it designates.
+ * xb_ffi_symbol: the address of a LIBRARY function, found once and kept in `*slot` (the library loaded the first
+ * time); NULL with the error raised (EG_OPEN, EG_NOFUNC) and its result in `ret` when there is none. `symbol` is the
+ * names to look for in order, each ended by a NUL, the list by an empty one (a STDCALL function's decorated names).
+ * The conversions of an argument, into `*out`: 1, or 2 when `*out` is memory the thunk gives to xb_ffi_free after
+ * the call (a copy of a string's bytes), or 0 with the argument error raised (its result in `ret`). NIL is 0, NULL or
+ * .F.; an integer type takes a number (a double toward zero), `is_unsigned` one up to 2^64 - 1; a DOUBLE or FLOAT a
+ * number; a BOOL a logical; a POINTER a POINTER or an owned pointer (the owner itself, `callee`, releases it: the
+ * collector does not); CSTRING, BUFFER and WSTRING a string or a POINTER, CSTRING the string's own bytes unless
+ * `copy` (a BLOCKING call's, a reference's) or a view's, BUFFER and WSTRING always a copy (WSTRING in UTF-16, from the
+ * codepage). No conversion allocates collected memory: no collection moves the bytes one gave before the call.
+ * xb_ffi_give_*: the xBase value of a C value, into `to` (an unsigned one past INT64_MAX a double; NULL is NIL). A
+ * pointer with a `release` becomes an owned pointer (an OwnedPointer object): `release(p)` calls the owner, at
+ * oPointer:Release() or once the collector finds the object unreachable, whichever comes first, and never twice.
+ * xb_ffi_out stores `v` into argument `k` when it is a reference (@); xb_ffi_out_buffer the bytes C left in a BUFFER's
+ * copy, as many as the string had; xb_ffi_out_owned the pointer C left in an `@` OWNED BY parameter, unless it is the
+ * address of the owned pointer the variable holds (C gave it back: one owner for one address).
+ * xb_ffi_blocking runs a BLOCKING call (`fn`, the thunk's, with its frame) as xb_blocking_run does (platform.h). */
+typedef void (*xb_ffi_release)(void *p);
+void *xb_ffi_symbol(xb_ctx *ctx, xb_item *ret, void **slot, const char *file, const char *symbol, const char *fn,
+                    uint32_t argc, xb_item *argv);
+int   xb_ffi_int(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
+                 uint32_t is_unsigned, int64_t *out);
+int   xb_ffi_double(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k, double *out);
+int   xb_ffi_bool(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k, int32_t *out);
+int   xb_ffi_pointer(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
+                     const void *callee, void **out);
+int   xb_ffi_cstring(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
+                     uint32_t copy, const char **out);
+int   xb_ffi_buffer(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k, char **out);
+int   xb_ffi_wstring(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
+                     uint16_t **out);
+void  xb_ffi_free(void *p);
+void  xb_ffi_give_int(xb_item *to, int64_t v, uint32_t is_unsigned);
+void  xb_ffi_give_double(xb_ctx *ctx, xb_item *to, double v);
+void  xb_ffi_give_bool(xb_item *to, int32_t v);
+void  xb_ffi_give_pointer(xb_item *to, void *p, xb_ffi_release release, const void *owner);
+void  xb_ffi_give_cstring(xb_item *to, const char *s);
+void  xb_ffi_give_wstring(xb_ctx *ctx, xb_item *to, const uint16_t *w);
+void  xb_ffi_out(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, const xb_item *v);
+void  xb_ffi_out_buffer(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, const char *bytes);
+void  xb_ffi_out_owned(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, void *p, xb_ffi_release release,
+                       const void *owner);
+void  xb_ffi_blocking(void (*fn)(void *), void *frame);
 /* [ABI] The name of a memory variable a module uses (PRIVATE, PUBLIC,
  * PARAMETERS, MEMVAR, M->, an undeclared name): one per name and module,
  * numbered by the runtime when the module registers (`memvars`). */
@@ -807,6 +856,7 @@ void     xb_mv_field(xb_ctx *ctx, xb_item *r, const xb_memvar *m, xb_field_cache
 #define XB_TYPE_NAME_DATE      "DATE"
 #define XB_TYPE_NAME_HASH      "HASH"
 #define XB_TYPE_NAME_SYMBOL    "SYMBOL"
+#define XB_TYPE_NAME_POINTER   "POINTER"
 /* The class name of a type's values (one of the above), or NULL for a tag no value shows (a cell, a reference) or an
  * object (its own class). */
 static inline const char *xb_type_class_name(uint32_t type) {
@@ -820,6 +870,7 @@ static inline const char *xb_type_class_name(uint32_t type) {
   case XB_T_DATE: return XB_TYPE_NAME_DATE;
   case XB_T_HASH: return XB_TYPE_NAME_HASH;
   case XB_T_SYMBOL: return XB_TYPE_NAME_SYMBOL;
+  case XB_T_POINTER: return XB_TYPE_NAME_POINTER;
   default: return NULL;
   }
 }

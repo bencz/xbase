@@ -1,0 +1,41 @@
+
+widen:         -5        250       -300      65000         -7 4000000000
+wrap:        -56        255         43          2         -2
+narrow:         -1        255         -2      65535          -2147483648 4294967295
+64: -9223372036854775808  9223372036854775807 .T. .T. .T.
+words:         -6         42          7
+nil:          0          0 .T. .F. .T.
+real:          1.50          2.25         16.00          0.00
+mix:        321.75
+len:          5         -1         -1          1        600        599
+give: hello U          5 word: word replaced kept
+buffer: ABC1D          5 .T. xy
+wide:          3          2          0          0 ação € 𝄞 .T. U
+pointer: P         42 .F. .T.         -1 .T. .T.          1
+address: 0x1234 0x1235 POINTER .T. .F. .T. .F. .T. .F. U
+owned: O OWNEDPOINTER          7 .F. collected:          2 released:          3          3 owner:          4          4
+out owned:          0 O          5          5
+out:          3          2          2.50 .F.          0          4.00          3          2
+blocking:          4         10         20         30         40 .T.
+errors:
+           1       9054 .T. FT_LEN Argument error FT_LEN
+           1       9054 .T. FT_WIDEN8 Argument error FT_WIDEN8
+           1       9054 .T. FT_NOT Argument error FT_NOT
+           1       9054 .T. FT_IS_NULL Argument error FT_IS_NULL
+           1       9054 .T. FT_WIDEN32 Argument error FT_WIDEN32
+           1       9057 .T. FT_VALUE Owned pointer released FT_VALUE
+          21       9055 .T. NOLIBRARY Cannot load xb-no-such-library-anywhere NOLIBRARY
+          12       9056 .T. NOFUNCTION No function ft_no_such_function NOFUNCTION
+substituted:         99        99
+arguments:
+           1       9054 .T. FT_WORD Argument error FT_WORD N         12         12
+          21       9055 .T. NOLIBRARY Cannot load xb-no-such-library-anywhere NOLIBRARY xb-no-such-library-anywhere
+reference:          4          9.00 S
+reopen: .T.          0 .F.          0          2
+blocking owner:          1 blocking out:          5          3
+wide:          1 .T. wörd kept          9
+C's memory:          4 text ABC
+unsigned: .T. .T.
+by name:
+          12       1001 .F. FT_LEN Undefined function DO
+          12       1001 .T. FT_LEN Undefined function (b)MORE
