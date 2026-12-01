@@ -4,12 +4,9 @@
 #ifndef XB_TERM_MOUSE_H
 #define XB_TERM_MOUSE_H
 
-#include <stdint.h>
+#include "terminal.ch" /* what a report says: TERM_MOUSE_* */
 
-/* What a device's report says: the mouse moved, or a button was pressed or released. */
-enum { XB_MOUSE_MOVE, XB_MOUSE_PRESS, XB_MOUSE_RELEASE };
-/* The buttons a report names: Clipper's have events, the others (the middle one, the wheel) move the mouse only. */
-enum { XB_MOUSE_LEFT, XB_MOUSE_MIDDLE, XB_MOUSE_RIGHT, XB_MOUSE_OTHER };
+#include <stdint.h>
 
 /* Clipper's default double-click time (MDblClk()), in milliseconds. */
 #define XB_MOUSE_DBLCLK_MS 168

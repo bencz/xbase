@@ -19,9 +19,10 @@ std::string executableName(const std::string &path, const llvm::Triple &t);
 bool writeArchive(const std::string &archive, const std::string &object, const llvm::Triple &t, std::string &error);
 
 // The module file of library `name` (any letter case) in `dirs`, in order: <dir>/<name>.xbm, then
-// <dir>/<name>/<name>.xbm; its ABI and target checked against this compiler's and `t`.
+// <dir>/<name>/<name>.xbm; its ABI and target checked against this compiler's and `t` (with `anyTarget`, the ABI
+// alone: for what does not depend on the target).
 std::optional<ModuleFile> findModuleFile(const std::string &name, const std::vector<std::string> &dirs,
-                                         const llvm::Triple &t, std::string &error);
+                                         const llvm::Triple &t, std::string &error, bool anyTarget = false);
 
 // The archive a module file names (a path from the module file's folder).
 std::string archivePath(const ModuleFile &m);

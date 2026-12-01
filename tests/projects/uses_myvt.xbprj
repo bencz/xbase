@@ -1,0 +1,3 @@
+# A program that links a library replacing gt's VT driver (myvt): built with -L<build>/tests/projects.
+sources = uses_myvt.prg
+libs = myvt

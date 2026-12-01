@@ -37,7 +37,7 @@ default prefix, `/usr/local`):
 | `xbc` | `bin/` | `bin/` |
 | headers | `include/` | `include/xbase/` |
 | runtime library | `libs/` (`libxbrt.a`) | `lib/` or `lib64/` (`libxbrt.a`) |
-| module files of the runtime and of the libraries (`xbrt.xbm`, `cli.xbm`), the libraries' archives | `libs/` | `lib/xbase/` or `lib64/xbase/` |
+| module files of the runtime and of the libraries (`xbrt.xbm`, `cli.xbm`, `gt.xbm`), the libraries' archives (`libgt.a`, which every program links) | `libs/` | `lib/xbase/` or `lib64/xbase/` |
 | the toolchain programs link with (`-DXB_BUNDLE_TOOLCHAIN`) | `toolchain/` | `lib/xbase/toolchain/` or `lib64/xbase/toolchain/` |
 | documentation | `docs/`, with `README.md` and `LICENSE` at the top | `share/doc/xbase/` |
 
@@ -225,7 +225,7 @@ Harbour's, 0.88 times JavaScript's, 1.39 times C#'s, 1.42 times Java's, 2.40 tim
 build/compiler/xbc hello.prg                     # compile and link: ./hello
 ./hello
 build/compiler/xbc -c hello.prg                  # only compile, to a native object: hello.o
-cc hello.o build/runtime/libxbrt.a -lm -o hello  # link with the runtime yourself
+cc hello.o build/libs/gt/libgt.a build/runtime/libxbrt.a -lm -o hello  # link yourself: gt, then the runtime
 ```
 
 `xbc` compiles a program's sources and links it with the runtime and the libraries it uses, through the system's C

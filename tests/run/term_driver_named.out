@@ -1,5 +1,5 @@
 [DUMP] open 25x80
-program INIT         25         80 
+program INIT         30        100 
 [DUMP] cursor 0, 0
 [DUMP] cursor 0, 0
 [DUMP] cursor 1, 2

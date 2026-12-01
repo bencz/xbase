@@ -1,5 +1,6 @@
 #include "xbrt_int.h"
 
+#include "core/firstthread.h"
 #include "core/sched.h"
 #include "term/screen.h"
 
@@ -78,6 +79,7 @@ static void run_program(void *arg) {
   xb_gc_thread_attach((const void *)&arg);
   run(arg);
   xb_gc_thread_detach();
+  xb_first_thread_over();
   returned = 1; /* a store after the call: run() is no tail call, which would put its frame over this one */
   (void)returned;
 }
@@ -87,8 +89,12 @@ int main(int argc, char **argv) {
   program p = {0, NULL};
   p.argv = xb_platform_args(argc, argv, &p.argc);
   xb_thread thread;
-  if (xb_thread_start(&thread, XB_PROGRAM_STACK_SIZE, run_program, &p)) xb_thread_join(thread);
-  else run_program(&p); /* on this thread, with the stack the system gave it */
+  if (xb_thread_start(&thread, XB_PROGRAM_STACK_SIZE, run_program, &p)) {
+    xb_first_thread_wait(thread);
+  } else {
+    xb_first_thread_busy();
+    run_program(&p); /* on this thread, with the stack the system gave it */
+  }
   xb_gc_trim_end();
   xb_platform_threads_wait(); /* no thread of the runtime's ends with the process: it keeps the program's exit code */
   return xb_exit_code();

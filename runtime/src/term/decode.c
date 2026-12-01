@@ -188,14 +188,14 @@ static void key_with_mods(const run *r, int64_t code, int64_t param) {
 /* A mouse report: `b` the button and its flags (xterm's: 0 left, 1 middle, 2 right, 3 a release of X10's; 32 a move,
  * 64 the wheel, 128 the buttons past the fifth), at the cell (row, col) from 0. */
 static void mouse(const run *r, int64_t b, int64_t row, int64_t col, int release) {
-  int what = (b & 32) ? XB_MOUSE_MOVE : release ? XB_MOUSE_RELEASE : XB_MOUSE_PRESS;
-  int button = (b & (64 | 128)) ? XB_MOUSE_OTHER : (b & 3) == 0 ? XB_MOUSE_LEFT : (b & 3) == 1 ? XB_MOUSE_MIDDLE
-                                                         : (b & 3) == 2 ? XB_MOUSE_RIGHT : -1;
-  if (button < 0 && what != XB_MOUSE_MOVE) { /* X10's release names no button: the one down */
+  int what = (b & 32) ? TERM_MOUSE_MOVE : release ? TERM_MOUSE_RELEASE : TERM_MOUSE_PRESS;
+  int button = (b & (64 | 128)) ? TERM_MOUSE_OTHER : (b & 3) == 0 ? TERM_MOUSE_LEFT : (b & 3) == 1 ? TERM_MOUSE_MIDDLE
+                                                         : (b & 3) == 2 ? TERM_MOUSE_RIGHT : -1;
+  if (button < 0 && what != TERM_MOUSE_MOVE) { /* X10's release names no button: the one down */
     xb_mouse_state s;
     xb_mouse_get(&s);
-    what = XB_MOUSE_RELEASE;
-    button = s.leftDown ? XB_MOUSE_LEFT : s.rightDown ? XB_MOUSE_RIGHT : XB_MOUSE_OTHER;
+    what = TERM_MOUSE_RELEASE;
+    button = s.leftDown ? TERM_MOUSE_LEFT : s.rightDown ? TERM_MOUSE_RIGHT : TERM_MOUSE_OTHER;
   }
   int32_t atRow, atCol;
   int32_t code = xb_mouse_report(what, button, row < 0 ? 0 : row > INT32_MAX ? INT32_MAX : (int32_t)row,

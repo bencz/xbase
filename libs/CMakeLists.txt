@@ -9,7 +9,7 @@ function(xb_add_library name)
   foreach(other ${ARGN})
     list(APPEND uses xblib_${other})
   endforeach()
-  xb_build_project(OUTPUTS ${archive} ${dir}/${name}.xbm DEPENDS ${uses}
+  xb_build_project(LIBRARY OUTPUTS ${archive} ${dir}/${name}.xbm DEPENDS ${uses}
                    ARGS ${CMAKE_CURRENT_SOURCE_DIR}/${name}/${name}.xbprj -o ${archive}
                    COMMENT "xbc ${name}.xbprj")
   add_custom_target(xblib_${name} ALL DEPENDS ${archive} ${dir}/${name}.xbm)
@@ -17,3 +17,4 @@ function(xb_add_library name)
 endfunction()
 
 xb_add_library(cli)
+xb_add_library(gt)

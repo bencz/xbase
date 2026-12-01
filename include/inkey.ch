@@ -3,7 +3,7 @@
  *
  * Only #define lines and C comments: the runtime (C) includes this same file, so the codes are defined once for xBase
  * code and for the runtime. A key that types a character is that character's byte in the codepage (each byte of it,
- * one key each, in UTF-8); the others are Clipper's codes, and K_RESIZE is xbase's own. */
+ * one key each, in UTF-8); the others are Clipper's codes, and K_RESIZE and K_WINDOW_CLOSE are xbase's own. */
 
 #ifndef XB_INKEY_CH
 #define XB_INKEY_CH
@@ -214,6 +214,9 @@
 /* The screen changed its size (the terminal's or the window's): MaxRow() and MaxCol() give the new one. It comes with
  * the keys (INKEY_KEYBOARD). */
 #define K_RESIZE      1101
+/* The user closed the window (a driver with a window posts it): the program ends as QUIT ends it when the queue gives
+ * it, unless SetKey() gave it a block (SET KEY), which then runs in the wait states. With the keys (INKEY_KEYBOARD). */
+#define K_WINDOW_CLOSE 1102
 
 /* The event masks: which events Inkey() returns (SET EVENTMASK: INKEY_KEYBOARD at the start) */
 #define INKEY_MOVE       1 /* the mouse's moves */
@@ -221,7 +224,7 @@
 #define INKEY_LUP        4 /* and released */
 #define INKEY_RDOWN      8 /* its right button pressed (or double-clicked) */
 #define INKEY_RUP       16 /* and released */
-#define INKEY_KEYBOARD 128 /* the keys, and K_RESIZE */
+#define INKEY_KEYBOARD 128 /* the keys, K_RESIZE and K_WINDOW_CLOSE */
 #define INKEY_ALL      159
 
 #endif /* XB_INKEY_CH */

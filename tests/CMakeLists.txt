@@ -40,7 +40,7 @@ function(xb_add_run_test_variant name suffix test workdir)
     xb_target_warnings(t${suffix}_${name})
   endif()
   set_target_properties(t${suffix}_${name} PROPERTIES LINKER_LANGUAGE C)
-  target_link_libraries(t${suffix}_${name} PRIVATE xbrt)
+  xb_link_program(t${suffix}_${name})
   set(rc 0)
   if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/run/${name}.rc)
     file(READ ${CMAKE_CURRENT_SOURCE_DIR}/run/${name}.rc rc)
@@ -78,13 +78,15 @@ foreach(t ${XB_RUN_TESTS})
   xb_add_run_test(${t})
 endforeach()
 
+# The tests of the compiler alone (preprocessor, errors, warnings, xIR, AST) compile for xbc's default target without
+# the build's default libraries, which are its own target's (another in a cross build): --no-default-libs.
 # Preprocessor tests: `xbc -E tests/pp/<name>.prg` must produce <name>.ppo.
 file(GLOB XB_PP_TESTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/pp ${CMAKE_CURRENT_SOURCE_DIR}/pp/*.prg)
 foreach(t ${XB_PP_TESTS})
   string(REGEX REPLACE "\\.prg$" "" t ${t})
   add_test(NAME pp.${t}
     COMMAND ${CMAKE_COMMAND}
-      "-DEXE=$<TARGET_FILE:xbc>;-E;${CMAKE_CURRENT_SOURCE_DIR}/pp/${t}.prg"
+      "-DEXE=$<TARGET_FILE:xbc>;-E;--no-default-libs;${CMAKE_CURRENT_SOURCE_DIR}/pp/${t}.prg"
       -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/pp/${t}.ppo
       -DEXPECTED_RC=0
       -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake)
@@ -92,8 +94,10 @@ endforeach()
 
 # The names the compiler defines from the target (tests/pp/target/defines.prg): expected in target/<triple>.ppo, or
 # target/<name>.ppo for a run that also gives -D options.
+# The build's default libraries are its own target's: none for another (--no-default-libs).
 function(xb_add_target_pp_test name triple)
-  set(cmd $<TARGET_FILE:xbc> -E --target=${triple} ${ARGN} ${CMAKE_CURRENT_SOURCE_DIR}/pp/target/defines.prg)
+  set(cmd $<TARGET_FILE:xbc> -E --target=${triple} --no-default-libs ${ARGN}
+          ${CMAKE_CURRENT_SOURCE_DIR}/pp/target/defines.prg)
   add_test(NAME pp.target_${name}
     COMMAND ${CMAKE_COMMAND}
       "-DEXE=${cmd}"
@@ -118,7 +122,7 @@ foreach(t ${XB_FAIL_TESTS})
   if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/fail/${t}.args)
     file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/fail/${t}.args options)
   endif()
-  set(cmd $<TARGET_FILE:xbc> -c ${options} ${CMAKE_CURRENT_SOURCE_DIR}/fail/${t}.prg ${with}
+  set(cmd $<TARGET_FILE:xbc> -c --no-default-libs ${options} ${CMAKE_CURRENT_SOURCE_DIR}/fail/${t}.prg ${with}
       -o ${CMAKE_CURRENT_BINARY_DIR}/fail_${t}.o)
   add_test(NAME fail.${t}
     COMMAND ${CMAKE_COMMAND}
@@ -132,7 +136,7 @@ endforeach()
 file(GLOB XB_WARN_TESTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/warn ${CMAKE_CURRENT_SOURCE_DIR}/warn/*.prg)
 foreach(t ${XB_WARN_TESTS})
   string(REGEX REPLACE "\\.prg$" "" t ${t})
-  set(cmd $<TARGET_FILE:xbc> -c -O2 ${CMAKE_CURRENT_SOURCE_DIR}/warn/${t}.prg
+  set(cmd $<TARGET_FILE:xbc> -c -O2 --no-default-libs ${CMAKE_CURRENT_SOURCE_DIR}/warn/${t}.prg
       -o ${CMAKE_CURRENT_BINARY_DIR}/warn_${t}.o)
   add_test(NAME warn.${t}
     COMMAND ${CMAKE_COMMAND}
@@ -144,7 +148,7 @@ endforeach()
 # -u<file> names a file relative to the current directory.
 add_test(NAME pp.custom_std
   COMMAND ${CMAKE_COMMAND}
-    "-DEXE=$<TARGET_FILE:xbc>;-umystd.ch;-E;use_custom_std.prg"
+    "-DEXE=$<TARGET_FILE:xbc>;-umystd.ch;-E;--no-default-libs;use_custom_std.prg"
     -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/pp/custom_std/use_custom_std.ppo
     -DEXPECTED_RC=0
     -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
@@ -154,7 +158,7 @@ add_test(NAME pp.custom_std
 # it is): sorted, a file starting with a dot left out, b.prg compiled once.
 add_test(NAME pp.sources_pattern
   COMMAND ${CMAKE_COMMAND}
-    "-DEXE=$<TARGET_FILE:xbc>;-E;glob/b.prg;glob/*.prg"
+    "-DEXE=$<TARGET_FILE:xbc>;-E;--no-default-libs;glob/b.prg;glob/*.prg"
     -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/pp/glob/expected.ppo
     -DEXPECTED_RC=0
     -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
@@ -293,7 +297,7 @@ foreach(t ${XB_PLATFORM_TESTS})
   endif()
   target_include_directories(p_${name} PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src ${PROJECT_SOURCE_DIR}/include)
   target_compile_definitions(p_${name} PRIVATE XB_TEST_RTL_CH="${PROJECT_SOURCE_DIR}/include/rtl.ch") # declarations.c
-  target_link_libraries(p_${name} PRIVATE xbrt)
+  xb_link_program(p_${name})
   add_test(NAME platform.${name} COMMAND p_${name})
 endforeach()
 
@@ -337,13 +341,14 @@ endforeach()
 
 # Projects (tests/projects/<name>.xbprj, with the xbc options of an optional <name>.args, one a line, @TARGET@ standing
 # for --target=XB_TARGET when the build names one): one with <name>.out is built and run (its output and exit code 0),
-# with the test libraries greet (tests/projects/greet, which uses cli) and other (which declares a function greet
-# declares too) beside it; one with <name>.err must fail to build with that message.
+# with the test libraries greet (tests/projects/greet, which uses cli), other (which declares a function greet
+# declares too) and myvt (which uses gt and replaces its VT driver) beside it; one with <name>.err must fail to build
+# with that message.
 set(XB_TEST_PROJECTS ${CMAKE_CURRENT_BINARY_DIR}/projects)
 set(XB_TEST_LIBRARIES "")
-foreach(library greet other)
+foreach(library greet other myvt)
   set(archive ${XB_TEST_PROJECTS}/${library}/${CMAKE_STATIC_LIBRARY_PREFIX}${library}${CMAKE_STATIC_LIBRARY_SUFFIX})
-  xb_build_project(OUTPUTS ${archive} ${XB_TEST_PROJECTS}/${library}/${library}.xbm DEPENDS xblib_cli
+  xb_build_project(LIBRARY OUTPUTS ${archive} ${XB_TEST_PROJECTS}/${library}/${library}.xbm DEPENDS xblib_cli xblib_gt
                    ARGS ${CMAKE_CURRENT_SOURCE_DIR}/projects/${library}/${library}.xbprj -o ${archive}
                    COMMENT "xbc ${library}.xbprj")
   add_custom_target(t_project_${library} ALL DEPENDS ${archive})
@@ -388,10 +393,12 @@ set(names uses_greet.prg uses_greet.xbprj greet.xbm ${CMAKE_STATIC_LIBRARY_PREFI
 add_test(NAME project.depfile
   COMMAND ${CMAKE_COMMAND} -DFILE=${XB_TEST_PROJECTS}/uses_greet${CMAKE_EXECUTABLE_SUFFIX}.d "-DNAMES=${names}"
           -P ${CMAKE_CURRENT_SOURCE_DIR}/depfile_test.cmake)
-# A project's settings for another platform's target (--target, preprocessing only).
+# A project's settings for another platform's target (--target, preprocessing only; the build's default libraries
+# are its own target's: none).
 add_test(NAME project.qualified_windows
   COMMAND ${CMAKE_COMMAND}
-    "-DEXE=$<TARGET_FILE:xbc>;${CMAKE_CURRENT_SOURCE_DIR}/projects/qualified.xbprj;--target=x86_64-pc-windows-msvc;-E"
+    "-DEXE=$<TARGET_FILE:xbc>;${CMAKE_CURRENT_SOURCE_DIR}/projects/qualified.xbprj;--target=x86_64-pc-windows-msvc;-E;\
+--no-default-libs"
     "-DEXPECTED=QOut( \"windows\" == \"windows\" )" -P ${CMAKE_CURRENT_SOURCE_DIR}/contains_test.cmake)
 # The libraries' modules registered before the program's (library_order_test.cmake).
 add_test(NAME project.library_order
@@ -404,6 +411,15 @@ add_test(NAME project.library_order
 add_test(NAME project.driver_output
   COMMAND ${CMAKE_COMMAND} -DXBC=$<TARGET_FILE:xbc> -DTARGET=${XB_TARGET} -DSUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
           -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/driver_output_test.cmake)
+# A program's object for another target than the build's: the default library (gt) must be found for that target,
+# and is not (the build's is its own target's): an error naming it, not an object without it.
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/default_libs_target.prg "PROCEDURE Main()\nRETURN\n")
+set(cmd $<TARGET_FILE:xbc> -c --target=s390x-ibm-linux-gnu ${CMAKE_CURRENT_BINARY_DIR}/default_libs_target.prg
+        -o ${CMAKE_CURRENT_BINARY_DIR}/default_libs_target.o)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/default_libs_target.err "the library GT is compiled for")
+add_test(NAME project.default_libs_target
+  COMMAND ${CMAKE_COMMAND} "-DEXE=${cmd}" -DEXPECTED=${CMAKE_CURRENT_BINARY_DIR}/default_libs_target.err
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/fail_test.cmake)
 # A runtime module file naming its linker by a relative path (relative_linker_test.cmake; the linker a shell script).
 if(NOT WIN32)
   add_test(NAME project.relative_linker
@@ -468,7 +484,7 @@ if(UNIX)
       xb_compile_prg(${CMAKE_CURRENT_SOURCE_DIR}/pty/${name}.prg ${obj})
       add_executable(pty_${name} ${obj})
       set_target_properties(pty_${name} PROPERTIES LINKER_LANGUAGE C)
-      target_link_libraries(pty_${name} PRIVATE xbrt)
+      xb_link_program(pty_${name})
       set(exe $<TARGET_FILE:pty_${name}>)
     else()
       set(exe ${CMAKE_CURRENT_BINARY_DIR}/samples/${name}${CMAKE_EXECUTABLE_SUFFIX})

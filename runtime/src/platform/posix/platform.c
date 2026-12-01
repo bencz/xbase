@@ -822,7 +822,7 @@ int xb_os_disk_free(int drive, int64_t *bytes, int32_t *err) {
 }
 
 /* The terminal, while the VT driver has it: the modes found and the two it sets, the pipe the signals' handlers wake a
- * wait for input through, what they tell (XB_TTY_*), the bytes that set the output's modes and put them back, and the
+ * wait for input through, what they tell (TERM_TTY_*), the bytes that set the output's modes and put them back, and the
  * signals' dispositions found. What a handler reads is set before the handlers are installed or by single stores. */
 static struct {
   volatile sig_atomic_t open, mode, changed;
@@ -857,7 +857,7 @@ static void tty_write(const char *text) {
 }
 
 static const struct termios *tty_modes(int mode) {
-  return mode == XB_TTY_RAW ? &tty.rawModes : mode == XB_TTY_KEYS ? &tty.keysModes : &tty.found;
+  return mode == TERM_TTY_RAW ? &tty.rawModes : mode == TERM_TTY_KEYS ? &tty.keysModes : &tty.found;
 }
 
 /* The input's modes as found, after `text` (async-signal-safe; SIGTTOU is held off in the handlers, so a program in
@@ -907,21 +907,21 @@ static void on_stop(int sig) {
   raise(sig); /* stopped here until SIGCONT */
   sigprocmask(SIG_BLOCK, &s, NULL);
   sigaction(sig, &mine, NULL);
-  if (tty_take_again()) tty_tell(XB_TTY_CONTINUED);
+  if (tty_take_again()) tty_tell(TERM_TTY_CONTINUED);
   errno = saved;
 }
 
 static void on_continue(int sig) {
   (void)sig;
   int saved = errno;
-  if (tty_take_again()) tty_tell(XB_TTY_CONTINUED);
+  if (tty_take_again()) tty_tell(TERM_TTY_CONTINUED);
   errno = saved;
 }
 
 static void on_resize(int sig) {
   (void)sig;
   int saved = errno;
-  tty_tell(XB_TTY_RESIZED);
+  tty_tell(TERM_TTY_RESIZED);
   errno = saved;
 }
 
@@ -975,7 +975,7 @@ int xb_platform_tty_open(void) {
   tty.keysModes.c_cc[VTIME] = 0;
   tty.rawModes = tty.keysModes;
   tty.rawModes.c_lflag &= ~(tcflag_t)ISIG;
-  tty.mode = XB_TTY_FOUND;
+  tty.mode = TERM_TTY_FOUND;
   tty.changed = 0;
   tty.enter = tty.stop = tty.end = NULL;
   tty.open = 1;
@@ -1000,7 +1000,7 @@ void xb_platform_tty_mode(int mode, const char *enter, const char *stop, const c
   tty.enter = enter;
   tty.stop = stop;
   tty.end = end;
-  if (mode != XB_TTY_FOUND) tty.changed = 1;
+  if (mode != TERM_TTY_FOUND) tty.changed = 1;
   tty.mode = mode;
   if (tty.changed) tty_set(tty_modes(mode));
 }

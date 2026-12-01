@@ -42,8 +42,10 @@ static struct {
   int reading, ended; /* a thread reads the device; its input has ended */
   xb_decoder decoder;
   /* SetCancel(): Alt+C from the device ends the program when the program comes to it in the queue, unless SetKey()
-   * gave it a block (`cancelKey`). */
-  int cancel, cancelKey;
+   * gave it a block (`cancelKey`). A window's close (`closed`: posted K_WINDOW_CLOSE) waits apart from the buffer, so
+   * neither a full buffer nor CLEAR TYPEAHEAD loses it, after the KEYBOARD's keys and before the device's; it ends the
+   * program as QUIT does, unless SetKey() gave it a block (`closeKey`): then it is a key. */
+  int cancel, cancelKey, closed, closeKey;
 } keys = {.typeahead = TYPEAHEAD_LEAST, .mask = INKEY_KEYBOARD, .cancel = 1};
 
 static void lock(void) { xb_word_lock(&keys.lock); }
@@ -118,7 +120,9 @@ static int32_t kind_of(int32_t code) {
  * it dropped) or only looked at. A KEYBOARD's 0 is no key: a look that does not wait drops it and sees 0 (1, code 0),
  * one that waits passes over it. A snapshot taken sets `*snapshot` (0 returned: the caller writes the screen and looks
  * again); a look passes over it. The device's Alt+C, reached while SetCancel() is on and it has no block, is taken
- * with what comes before it and sets `*cancel` (0 returned). */
+ * with what comes before it and sets `*cancel` to ENDS_CANCEL (0 returned); the window's close with no block, taken
+ * or looked at, likewise to ENDS_QUIT. */
+enum { ENDS_NOT, ENDS_CANCEL, ENDS_QUIT };
 static int next_locked(int32_t mask, int take, int waits, event *e, int *snapshot, int *cancel) {
   while (keys.textAt < keys.textLen) {
     int32_t c = keys.text[keys.textAt];
@@ -131,11 +135,21 @@ static int next_locked(int32_t mask, int take, int waits, event *e, int *snapsho
     *e = (event){c, 0, 0};
     return 1;
   }
+  if (keys.closed && !keys.closeKey) {
+    keys.closed = 0;
+    *cancel = ENDS_QUIT;
+    return 0;
+  }
+  if (keys.closed && (kind_of(K_WINDOW_CLOSE) & mask)) {
+    if (take) keys.closed = 0;
+    *e = (event){K_WINDOW_CLOSE, 0, 0};
+    return 1;
+  }
   for (uint32_t k = 0; k < keys.ringLen; ++k) {
     event x = *ring_at(k);
     if (x.code == K_ALT_C && keys.cancel && !keys.cancelKey) {
       consume_locked(k);
-      *cancel = 1;
+      *cancel = ENDS_CANCEL;
       return 0;
     }
     if (x.code == XB_KEY_SNAPSHOT && take) {
@@ -194,7 +208,7 @@ static int32_t next(xb_ctx *ctx, int32_t mask, int take, int64_t deadline) {
     int over = nested || (deadline >= 0 && now >= deadline);
     lock();
     event e;
-    int snapshot = 0, cancel = 0;
+    int snapshot = 0, cancel = ENDS_NOT;
     if (next_locked(mask, take, !over, &e, &snapshot, &cancel)) {
       if (take && e.code) keys.last = e.code;
       if (xb_mouse_is_event(e.code)) xb_mouse_at(e.row, e.col);
@@ -203,12 +217,17 @@ static int32_t next(xb_ctx *ctx, int32_t mask, int take, int64_t deadline) {
     }
     if (snapshot) {
       unlock();
-      xb_term_dump();
+      xb_term_snapshot(ctx);
       continue;
     }
-    if (cancel) {
+    if (cancel == ENDS_CANCEL) {
       unlock();
       xb_error_cancel(ctx);
+      return 0;
+    }
+    if (cancel == ENDS_QUIT) { /* the window closed: the program ends as QUIT ends it */
+      unlock();
+      xb_ctx_raise(ctx, XB_PENDING_QUIT);
       return 0;
     }
     uint32_t stamp = xb_atomic_load32(&keys.stamp, XB_RELAXED);
@@ -245,12 +264,27 @@ void xb_keys_poll(xb_ctx *ctx) {
   if (read) read_device(ctx, 0, 1);
 }
 
-void xb_keys_event(int32_t code) {
+int xb_keys_event(int32_t code) {
+  if (!code || code == XB_KEY_SNAPSHOT) return 0; /* no key, and the Dump driver's own */
   lock();
-  push_locked(code, 0, 0);
+  if (code == K_WINDOW_CLOSE) keys.closed = 1;
+  else push_locked(code, 0, 0);
   stamp_locked();
   unlock();
   wake();
+  return 1;
+}
+
+void xb_keys_mouse(int action, int button, int32_t row, int32_t col) {
+  lock();
+  int32_t atRow, atCol;
+  int32_t code = xb_mouse_report(action, button, row, col, xb_platform_monotonic_ns(), &atRow, &atCol);
+  if (code) {
+    push_locked(code, atRow, atCol);
+    stamp_locked();
+  }
+  unlock();
+  if (code) wake();
 }
 
 int xb_keys_cancel(int on) {
@@ -259,6 +293,12 @@ int xb_keys_cancel(int on) {
   if (on >= 0) keys.cancel = on;
   unlock();
   return was;
+}
+
+void xb_keys_close_key(int held) {
+  lock();
+  keys.closeKey = held;
+  unlock();
 }
 
 void xb_keys_cancel_key(int held) {

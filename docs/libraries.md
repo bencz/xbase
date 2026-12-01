@@ -1,8 +1,9 @@
 # Libraries
 
 The libraries xbase provides, in `libs/<name>/`, built and installed with the compiler; a program uses one with
-`libs = <name>` in its project file or `--lib=<name>` ([projects.md](projects.md)). Each is classes only: a function
-that is not a method is a `STATIC` helper of its module.
+`libs = <name>` in its project file or `--lib=<name>` ([projects.md](projects.md)), and links `gt` whatever it names
+(the runtime's module file's `defaults`). Each is classes only: a function that is not a method is a `STATIC` helper
+of its module, or an `INIT` procedure.
 
 ## cli
 
@@ -38,3 +39,12 @@ An option given twice keeps the last value. After `--` every argument is positio
 `-` is positional. Options and positional arguments may come in any order. An option's value is the next argument
 whatever it starts with (`--top -5`). The names of the options, flags and arguments are one set: a name declared twice
 shares one value.
+
+## gt
+
+The terminal's drivers, written in xBase over the runtime's `TerminalDriver` and `TerminalDevice`
+([terminal.md](terminal.md#the-drivers-in-the-gt-library)), which every program links: `VtDriver` (`libs/gt/vt/`,
+with `VtScreen`, what the terminal shows and the rows to draw, and `VtSequences`, the bytes it sends), the terminal's
+driver the runtime opens when nothing chose another, and `DumpDriver` (`libs/gt/dump/`), the screen written as text
+for tests (`//TERM:DUMP`). Its `INIT` procedure (`libs/gt/gt.prg`) registers them as `VT` and `DUMP`, each giving way
+to a driver another registered under its name.

@@ -51,7 +51,8 @@ constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDA
 (provided), `set.ch` (partial), `error.ch` (provided: the severities and generic codes), `fileio.ch`, `directry.ch` and
 `dbstruct.ch` (provided), `box.ch` and `setcurs.ch` (provided), `getexit.ch` (provided), `color.ch`, `memoedit.ch`,
 `achoice.ch`, `dbedit.ch`, `ord.ch`, `assert.ch` (provided: `ASSERT`, nothing with `NDEBUG`), `simpleio.ch` (provided:
-`?`, `??` through `OutStd()`, `ACCEPT` from the standard input), `blob.ch`.
+`?`, `??` through `OutStd()`, `ACCEPT` from the standard input), `blob.ch`; xbase's own `terminal.ch` (provided: what
+a terminal driver uses, [terminal.md](terminal.md#drivers-written-in-xbase)).
 
 ## Functions
 
@@ -167,8 +168,9 @@ monotonic clock, for timing), the bit functions **BitAnd**, **BitOr**, **BitXor*
 **BitShr** (see [runtime.md](runtime.md#functions)), **Throw** (`Break()` for `TRY`), the character functions
 **CharAsc**, **CharAt**, **CharChr**, **CharLeft**, **CharLen**, **CharRight**, **CharSubStr** and **CPConvert** (see
 [runtime.md](runtime.md#codepages)), the window's **WindowTitle** and **WindowResizable**
-([terminal.md](terminal.md#settings-without-a-clipper-form)), and the class **TerminalDriver**, the base of a terminal
-driver written in xBase ([terminal.md](terminal.md#drivers-written-in-xbase)).
+([terminal.md](terminal.md#settings-without-a-clipper-form)), the class **TerminalDriver**, the base of a terminal
+driver written in xBase, the class **TerminalDevice**, the terminal such a driver uses, and **TerminalInUse**, the
+driver in use ([terminal.md](terminal.md#drivers-written-in-xbase)).
 
 Math, from the CA-Tools library ([runtime.md](runtime.md#functions)): **ACos**, **ASin**, **ATan**, **Atn2**,
 **Ceiling**, **Cos**, **Cosh**, **Cot**, **DToR**, **Fact**, **Floor**, **Log10**, **Pi**, **RToD**, **Sign**,

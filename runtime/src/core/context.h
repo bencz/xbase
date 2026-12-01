@@ -141,6 +141,9 @@ struct xb_ctx {
    * by a hash of the name, its number (UINT32_MAX: none), which the context holds, and the operations using it now. */
   uint32_t nameIds[XB_NAME_CACHE];
   uint32_t namePins[XB_NAME_CACHE];
+  /* The terminal driver's main loop runs on it (term/drivers.c): the QUITs that end the program (xb_gc_raise_all)
+   * pass it by, the driver's end makes the loop return. */
+  uint8_t  driverLoop;
 };
 
 /* A send that an AWAIT fused (xb_await_fuse) reaches the method `fn` (NULL: a runtime class's): a compiled method run

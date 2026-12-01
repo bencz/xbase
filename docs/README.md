@@ -14,7 +14,7 @@ Find the task, read the doc it points to, then the code.
 | The screen, keyboard and mouse: screen model, the keyboard's queue and wait states, terminal drivers, the native GUI (later) | [terminal.md](terminal.md) |
 | Work areas, field references, database drivers: DBF, DBT and FPT memos, NTX and CDX indexes, relations, sharing and locks | [rdd.md](rdd.md) |
 | Project files (`.xbprj`), libraries and their module files (`.xbm`), the link step, `libs/` and `samples/` | [projects.md](projects.md) |
-| The libraries xbase provides (`libs/`: `cli`) | [libraries.md](libraries.md) |
+| The libraries xbase provides (`libs/`: `cli`, `gt`, the terminal's drivers every program links) | [libraries.md](libraries.md) |
 | Adding or running tests | [testing.md](testing.md) |
 | Which commands and functions exist, and what to implement next | [coverage.md](coverage.md) |
 
@@ -39,7 +39,7 @@ Setup, build and run commands are in the top-level [README.md](../README.md); ag
 | `runtime/src/gc/` | garbage collector |
 | `runtime/src/types/` | representation and base operations of strings, arrays, hashes, codeblocks, references, objects |
 | `runtime/src/rtl/` | functions of the language, by area (`collections.c`: what the array and hash functions share) |
-| `runtime/src/term/` | the terminal layer: the screen model, the keyboard's queue, the drivers ([terminal.md](terminal.md)) |
+| `runtime/src/term/` | the terminal layer: the screen model, the keyboard's queue, the registry, the Stream driver ([terminal.md](terminal.md); the VT and Dump drivers are `libs/gt`'s) |
 | `runtime/src/macro/` | the macro operator: expression compiler, stack machine, text substitution, `Type()` ([runtime.md](runtime.md#macro-operator)) |
 | `runtime/src/platform/` | operating-system interface (`platform.h`) and one directory per platform |
 | `tests/run`, `tests/pp`, `tests/fail`, `tests/xir`, `tests/platform` | execution, preprocessor, compile-failure, xIR and platform tests |

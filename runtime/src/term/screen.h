@@ -41,16 +41,22 @@ enum { XB_COLOR_STANDARD, XB_COLOR_ENHANCED, XB_COLOR_BORDER, XB_COLOR_BACKGROUN
 /* The //TERM: runtime option: the name of the driver to use (a name of no driver changes nothing). xb_term_open, once
  * the libraries' INIT procedures ran (core/module.c), opens the driver chosen: //TERM:'s, else the one registered as
  * the default (xb_term_register, xbrt.h), else the VT driver; the Stream driver when that one cannot open (no
- * terminal). xb_term_end ends it, once, when the program ends (the console's files closed first: term/console.h). */
+ * terminal). It takes the device's size, and has the process's first thread run the driver's main loop when it has
+ * one (xb_first_thread_run). xb_term_end ends it, once, when the program ends (the console's files closed first:
+ * term/console.h). */
 void xb_term_start(const char *name);
+/* xb_term_register (xbrt.h), but with `keep` a driver of the name already registered, not the runtime's, stays (the
+ * default library's drivers give way to another's): whether it was registered. */
+int xb_term_register_keeping(const xb_term_driver *d, int asDefault, int keep);
 void xb_term_open(struct xb_ctx *ctx);
 void xb_term_end(struct xb_ctx *ctx);
 
 /* After a function of the language changed the model (out of its lock and of the output lock): the driver shows it.
- * xb_term_console_done: after the console's text went to the model (a driver written in xBase shows it then; a C
+ * xb_term_output_done: after the console's or the standard output's text was written (a driver written in xBase shows
+ * the console's on the model then, and the standard output's it put on the screen even while updates are held; a C
  * driver showed it under the output lock). */
 void xb_term_refresh(struct xb_ctx *ctx);
-void xb_term_console_done(struct xb_ctx *ctx);
+void xb_term_output_done(struct xb_ctx *ctx, int console);
 /* SetMode(): the size asked of the driver; 0 when it cannot be had. */
 int xb_term_set_mode(struct xb_ctx *ctx, int32_t rows, int32_t cols);
 /* RUN: the device given back to the system while another program runs (1), and taken again (0). */
@@ -60,32 +66,39 @@ void xb_term_suspend(struct xb_ctx *ctx, int suspended);
  * read or a wait). */
 int xb_term_keyboard(void);
 int xb_term_erase(void);
-int xb_term_mouse(void);
+int xb_term_has_mouse(void);
 int xb_term_object(void);
+/* The object of the driver in use when it is written in xBase, into `*self` (1); 0 for a C driver. */
+int xb_term_object_in_use(xb_item *self);
 int xb_term_nested(void);
-/* Text for the standard output or error (`err`), in codepage `cp`, under the output lock: on the device's screen when
- * the driver shows it there (the VT driver's while it has the whole terminal), else written to the stream. */
+/* Text for the standard output or error (`err`), in codepage `cp`, under the output lock: the line output's, or on the
+ * screen at the cursor once a driver with the line output took the whole screen (the standard error's when it is that
+ * terminal too); else the driver's `stream`, else written to the stream. */
 void xb_term_stream_locked(const struct xb_codepage *cp, int err, const char *text, size_t len);
 
 /* The console's output on the screen (term/console.c sends it while SET CONSOLE is on), under the output lock, which
- * keeps the writes of threads whole and in order: the driver's console gets the bytes, and the model. */
+ * keeps the writes of threads whole and in order: the line output's, else the driver's console gets the bytes, and
+ * the model. */
 void xb_term_screen_locked(const struct xb_codepage *cp, const char *text, size_t len);
 
 /* The driver's input, for the keys: up to `n` bytes into `buf` once some are there, waiting up to `ns` nanoseconds (0:
  * not at all); their count, 0 when none came, -1 when the input has ended or the driver has none. A blocking
  * operation. The Stream and Dump drivers read the standard input. */
 int64_t xb_term_input(struct xb_ctx *ctx, void *buf, size_t n, int64_t ns);
-/* Whether a form feed in the driver's input is a snapshot of the screen, not a key (the Dump driver's: tests). */
+/* Whether a form feed in the driver's input is a snapshot of the screen, not a key (the Dump driver's: tests), and the
+ * snapshot taken when the program comes to it. */
 int xb_term_snapshots(void);
+void xb_term_snapshot(struct xb_ctx *ctx);
 
 /* WindowTitle() and WindowResizable(): the title of the window or the terminal, malloc'ed ("" at the start), and
  * whether the user may change its size (.F. at the start), before the call; then the title `title` (`len` bytes in
  * the context's codepage; NULL: unchanged), resizing `on` (1, 0; -1: unchanged). The program's; a driver shows them
  * where it has such a thing (the Stream and Dump drivers have none). */
 char *xb_term_title(struct xb_ctx *ctx, const char *title, size_t len);
-int xb_term_resizable(int on);
+int xb_term_resizable(struct xb_ctx *ctx, int on);
 
-/* The screen as text on the standard output (xb_screen_dump), for tests: the Dump driver's, __ScreenDump(). */
+/* The screen as text on the standard output (xb_screen_dump), for tests: __ScreenDump(), the Dump driver's
+ * (libs/gt). */
 void xb_term_dump(void);
 
 /* The operations on the model, each under the model's own lock (a word lock, held for the operation only: never

@@ -119,7 +119,8 @@ target_compile_definitions(xbc PRIVATE XB_MODULES_FROM_BIN="${XB_MODULES_FROM_BI
                            XB_RUNTIME_MODULE="${XB_RUNTIME_MODULE}")
 if(XB_SOURCE_INCLUDE)
   target_compile_definitions(xbc PRIVATE XB_DEFAULT_INCLUDE_DIR="${PROJECT_SOURCE_DIR}/include"
-                             XB_BUILD_MODULE_DIR="$<TARGET_FILE_DIR:xbrt>")
+                             XB_BUILD_MODULE_DIR="$<TARGET_FILE_DIR:xbrt>"
+                             XB_BUILD_LIBS_DIR="${PROJECT_BINARY_DIR}/libs")
 endif()
 target_compile_definitions(xbc PRIVATE XB_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
   XB_VERSION_MINOR=${PROJECT_VERSION_MINOR} XB_VERSION_PATCH=${PROJECT_VERSION_PATCH})

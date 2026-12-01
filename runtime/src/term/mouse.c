@@ -58,13 +58,13 @@ int32_t xb_mouse_report(int what, int button, int32_t row, int32_t col, int64_t 
   *atRow = mouse.s.row;
   *atCol = mouse.s.col;
   int32_t code = 0;
-  int b = button == XB_MOUSE_LEFT ? 0 : button == XB_MOUSE_RIGHT ? 1 : -1;
-  if (what == XB_MOUSE_MOVE) {
+  int b = button == TERM_MOUSE_LEFT ? 0 : button == TERM_MOUSE_RIGHT ? 1 : -1;
+  if (what == TERM_MOUSE_MOVE) {
     code = K_MOUSEMOVE;
   } else if (b >= 0) {
     int *down = b ? &mouse.s.rightDown : &mouse.s.leftDown;
-    *down = what == XB_MOUSE_PRESS;
-    if (what == XB_MOUSE_RELEASE) {
+    *down = what == TERM_MOUSE_PRESS;
+    if (what == TERM_MOUSE_RELEASE) {
       code = kUp[b];
     } else if (mouse.pressed[b] && mouse.pressedRow[b] == mouse.s.row && mouse.pressedCol[b] == mouse.s.col &&
                now - mouse.pressedAt[b] < (int64_t)mouse.dblclk * XB_NS_PER_MS) {

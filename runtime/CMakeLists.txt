@@ -8,6 +8,7 @@ add_library(xbrt STATIC
   src/core/error.c
   src/core/file.c
   src/core/language.c
+  src/core/firstthread.c
   src/core/main.c
   src/core/memvar.c
   src/core/shared.c
@@ -54,10 +55,10 @@ add_library(xbrt STATIC
   src/term/decode.c
   src/term/drivers.c
   src/term/keys.c
+  src/term/lines.c
   src/term/mouse.c
   src/term/objdriver.c
   src/term/screen.c
-  src/term/vt.c
   src/rtl/agen.c
   src/rtl/arrays.c
   src/rtl/channels.c
@@ -207,6 +208,7 @@ function(xb_module_words out)
   set(${out} "${words}" PARENT_SCOPE)
 endfunction()
 xb_module_words(XB_SYSTEM_WORDS ${XB_RUNTIME_SYSTEM_LIBS})
+xb_module_words(XB_DEFAULT_WORDS ${XB_DEFAULT_LIBRARIES})
 function(xb_runtime_module_file out archive linker)
   xb_module_words(flags ${ARGN})
   file(GENERATE OUTPUT ${out} CONTENT
@@ -220,6 +222,7 @@ linker = ${linker}
 style = ${XB_LINK_STYLE}
 flags =${flags}
 system =${XB_SYSTEM_WORDS}
+defaults =${XB_DEFAULT_WORDS}
 ")
 endfunction()
 xb_runtime_module_file($<TARGET_FILE_DIR:xbrt>/${XB_RUNTIME_MODULE}.xbm $<TARGET_FILE_NAME:xbrt> ${XB_LINKER}

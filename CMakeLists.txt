@@ -71,21 +71,42 @@ endif()
 # build's xbc may hold no path to them (XB_SOURCE_INCLUDE off, a package's build).
 function(xb_compile_prg src obj)
   get_filename_component(file ${src} NAME)
+  set(uses "") # a program's modules use the default libraries (not the runtime's)
+  if(NOT "--runtime" IN_LIST ARGN AND NOT "--no-default-libs" IN_LIST ARGN)
+    list(TRANSFORM XB_DEFAULT_LIBRARIES PREPEND xblib_ OUTPUT_VARIABLE uses)
+  endif()
   add_custom_command(
     OUTPUT ${obj}
     COMMAND xbc -c ${src} -o ${obj} --depfile=${obj}.d -I${PROJECT_SOURCE_DIR}/include
             $<$<BOOL:${XB_TARGET}>:--target=${XB_TARGET}> ${ARGN}
-    DEPENDS xbc ${src}
+    DEPENDS xbc ${src} ${uses}
     DEPFILE ${obj}.d
     COMMENT "xbc ${file}")
   set_source_files_properties(${obj} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 endfunction()
 
+# Links a program target whose objects xb_compile_prg made: the default libraries' archives, then the runtime.
+function(xb_link_program target)
+  foreach(library ${XB_DEFAULT_LIBRARIES})
+    set(dir ${PROJECT_BINARY_DIR}/libs/${library})
+    target_link_libraries(${target} PRIVATE
+                          ${dir}/${CMAKE_STATIC_LIBRARY_PREFIX}${library}${CMAKE_STATIC_LIBRARY_SUFFIX})
+    add_dependencies(${target} xblib_${library})
+  endforeach()
+  target_link_libraries(${target} PRIVATE xbrt)
+endfunction()
+
 # Builds with the build's xbc, for XB_TARGET, a project file or sources (docs/projects.md): OUTPUTS, the files it
-# makes (a program, or a library's archive first and its module file); DEPENDS, what else it needs (libraries of
-# this build, which xbc finds in <build>/libs); ARGS, xbc's arguments (the project file or the sources, options).
+# makes (a program, or with LIBRARY a library's archive first and its module file); DEPENDS, what else it needs
+# (libraries of this build, which xbc finds in <build>/libs; a program the default ones too); ARGS, xbc's arguments
+# (the project file or the sources, options).
 function(xb_build_project)
-  cmake_parse_arguments(P "" "COMMENT" "OUTPUTS;DEPENDS;ARGS" ${ARGN})
+  cmake_parse_arguments(P "LIBRARY" "COMMENT" "OUTPUTS;DEPENDS;ARGS" ${ARGN})
+  if(NOT P_LIBRARY)
+    foreach(library ${XB_DEFAULT_LIBRARIES})
+      list(APPEND P_DEPENDS xblib_${library})
+    endforeach()
+  endif()
   list(GET P_OUTPUTS 0 first)
   add_custom_command(
     OUTPUT ${P_OUTPUTS}
@@ -137,6 +158,9 @@ endif()
 
 # The runtime's name: its archive's (the xbrt target), its module file's (<name>.xbm), which xbc's link step looks for.
 set(XB_RUNTIME_MODULE xbrt)
+# The xbase libraries every program links (libs/<name>, which the runtime's module file names: `defaults`): gt, the
+# terminal's drivers.
+set(XB_DEFAULT_LIBRARIES gt)
 add_subdirectory(runtime)
 add_subdirectory(compiler)
 add_subdirectory(libs)

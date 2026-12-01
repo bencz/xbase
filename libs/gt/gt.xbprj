@@ -1,0 +1,4 @@
+# The terminal's drivers (docs/terminal.md#the-drivers-in-the-gt-library): VT and Dump, written in xBase.
+type = library
+sources = gt.prg vt/vtdriver.prg vt/vtscreen.prg vt/vtsequences.prg dump/dumpdriver.prg
+includes = vt

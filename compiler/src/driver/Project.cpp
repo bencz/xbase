@@ -232,6 +232,7 @@ std::optional<ModuleFile> readModuleFile(const std::string &path, std::string &e
     else if (l.key == "ARCHIVE") ok = !(m.archive = l.value).empty();
     else if (l.key == "STAMP") ok = number(m.stamp, 16);
     else if (l.key == "USES") ok = names(m.uses);
+    else if (l.key == "DEFAULTS") ok = names(m.defaults);
     else if (l.key == "FUNCTION") {
       ok = names(m.declarations);
       m.declarationLines.resize(m.declarations.size(), l.line);

@@ -1,25 +1,37 @@
 // TerminalDriver: the base class of a terminal driver written in xBase (docs/terminal.md#drivers-written-in-xbase). A
 // library's class inherits it, overrides the methods its device needs, and registers an object of it by name from an
-// INIT procedure (oDriver:Register( [lDefault] )), before the terminal opens; the runtime then sends the object a
-// message for each of the driver's functions, from the thread that needs it, outside every lock. The defaults are a
-// driver with no device: it opens, shows nothing, gives no input, and takes any size.
+// INIT procedure (oDriver:Register( [lDefault], [lKeep] )), before the terminal opens; the runtime then sends the
+// object a message for each of the driver's functions, from the thread that needs it, outside every lock. The
+// defaults are a driver with no device: it opens, shows nothing, gives no input, and takes any size.
 
 CLASS TerminalDriver
    EXPORTED:
    VAR cName INIT ""
    METHOD New( cName ) CONSTRUCTOR
    METHOD Name()
-   METHOD Register( lDefault )
-   METHOD Changes( lWhole )
+   METHOD Register( lDefault, lKeep )
+   METHOD Frame()
+   METHOD Changes( lWhole, aFrame )
+   METHOD WholeScreen()
+   METHOD PostKey( nKey )
+   METHOD PostMouse( nAction, nButton, nRow, nCol )
+   METHOD Resized( nRows, nCols )
    METHOD Open()
-   METHOD Show()
+   METHOD Size()
+   METHOD Show( lForce )
    METHOD Input( nMilliseconds )
    METHOD Keyboard()
    METHOD Mouse()
+   METHOD Lines()
    METHOD Erase()
    METHOD Title( cTitle )
    METHOD SetSize( nRows, nCols )
+   METHOD Resizable( lOn )
    METHOD Suspend( lSuspended )
+   METHOD Snapshots()
+   METHOD Snapshot()
+   METHOD MainThread()
+   METHOD MainLoop()
    METHOD End()
 ENDCLASS
 
@@ -31,32 +43,62 @@ RETURN Self
 METHOD Name() CLASS TerminalDriver
 RETURN ::cName
 
-// Registers the driver for the program, the one used unless //TERM: names another when lDefault is .T.; whether it was
-// (a driver with no name is not). It must come before the terminal opens: from a library's INIT procedure.
-METHOD Register( lDefault ) CLASS TerminalDriver
-RETURN __TermRegister( Self, ::Name(), lDefault == .T. )
+// Registers the driver for the program, the one used unless //TERM: names another when lDefault is .T.; with lKeep
+// unless another's driver has the name already (the default library's drivers give way so); whether it was (a driver
+// with no name is not). It must come before the terminal opens: from a library's INIT procedure.
+METHOD Register( lDefault, lKeep ) CLASS TerminalDriver
+RETURN __TermRegister( Self, ::Name(), lDefault == .T., lKeep == .T. )
+
+// The screen's frame (terminal.ch's TERM_FRAME_*): its size, the cursor and its shape, SetBlink(), DispCount(),
+// whether the program wrote on it other than through the console, the counts of its changes and of its scrolls.
+METHOD Frame() CLASS TerminalDriver
+RETURN __TermFrame()
 
 // The rows of the screen that changed since the last call (lWhole: every row), for Show(): an array of { nRow,
 // aChars, cAttrs }, aChars a cell's character (with the mark after it, in UTF-8 whatever SET CODEPAGE says) for each
 // column ("" for the second half of a wide character), cAttrs a color attribute's byte for each column; none while
-// the driver in use is not written in xBase. MaxRow(), MaxCol(), Row(), Col(), SetCursor(),
-// SetBlink() and DispCount() tell the rest.
-METHOD Changes( lWhole ) CLASS TerminalDriver
-RETURN __ScreenChanged( lWhole == .T. )
+// the driver in use is not written in xBase. aFrame, an array, gets the frame the rows were read with (Frame()).
+METHOD Changes( lWhole, aFrame ) CLASS TerminalDriver
+RETURN __ScreenChanged( lWhole == .T., aFrame )
+
+// A driver that started with the line output (Lines()) took the whole screen: the console's text no longer goes to
+// the terminal as a stream, the standard output's goes on the screen. Whether it is the driver in use (another's
+// word changes nothing).
+METHOD WholeScreen() CLASS TerminalDriver
+RETURN __TermWholeScreen( Self )
+
+// A device's events that come as such (a window's), from any thread: a key's or another event's Inkey() code
+// (K_WINDOW_CLOSE when the user closes the window), a mouse's report (terminal.ch's TERM_MOUSE_* action and button,
+// at a cell), a new size of the device (the screen takes it, and a K_RESIZE comes); whether they were such, from the
+// driver in use.
+METHOD PostKey( nKey ) CLASS TerminalDriver
+RETURN __TermPostKey( Self, nKey )
+
+METHOD PostMouse( nAction, nButton, nRow, nCol ) CLASS TerminalDriver
+RETURN __TermPostMouse( Self, nAction, nButton, nRow, nCol )
+
+METHOD Resized( nRows, nCols ) CLASS TerminalDriver
+RETURN __TermResized( Self, nRows, nCols )
 
 // Whether the device could be had (.F.: the program uses the Stream driver).
 METHOD Open() CLASS TerminalDriver
 RETURN .T.
 
+// The device's size when it opens, { nRows, nCols }, which the screen takes (NIL: the screen keeps its own).
+METHOD Size() CLASS TerminalDriver
+RETURN NIL
+
 // Shows the screen's changes (Changes()); the runtime sends it after each change while nothing holds the updates
 // (DispBegin()), and at DispEnd() for what was held, one thread at a time (Input() may run on another meanwhile); a
-// change Show() itself makes shows at the next one.
-METHOD Show() CLASS TerminalDriver
+// change Show() itself makes shows at the next one. lForce: also while updates are held (the standard output's text
+// put on the screen).
+METHOD Show( lForce ) CLASS TerminalDriver
 RETURN NIL
 
 // The device's bytes for the keys, as a terminal sends them (Keyboard()) or as a stream gives them, waiting up to
-// nMilliseconds (0: not at all): "" when none came, NIL when the input has ended. A key asked for in it (Inkey())
-// comes from the queue alone, without a wait; Show() may run on another thread meanwhile.
+// nMilliseconds (0: not at all): "" when none came, NIL when the device gives none (its input has ended, or its events
+// come through PostKey() and PostMouse()). A key asked for in it (Inkey()) comes from the queue alone, without a wait;
+// Show() may run on another thread meanwhile.
 METHOD Input( nMilliseconds ) CLASS TerminalDriver
 RETURN NIL
 
@@ -66,6 +108,11 @@ RETURN .F.
 
 // Whether the device has a mouse (MPresent()).
 METHOD Mouse() CLASS TerminalDriver
+RETURN .F.
+
+// Whether the driver starts with the line output: the console's text and the standard output's go to the terminal as
+// a stream, until it takes the whole screen (WholeScreen()).
+METHOD Lines() CLASS TerminalDriver
 RETURN .F.
 
 // The byte Backspace sends (DEL, 127).
@@ -80,10 +127,85 @@ RETURN NIL
 METHOD SetSize( nRows, nCols ) CLASS TerminalDriver
 RETURN .T.
 
+// WindowResizable(): whether the user may change the device's size (.F. until it is sent .T.).
+METHOD Resizable( lOn ) CLASS TerminalDriver
+RETURN NIL
+
 // RUN: the device given back while another program runs (.T.), and taken again (.F.).
 METHOD Suspend( lSuspended ) CLASS TerminalDriver
+RETURN NIL
+
+// Whether a form feed in Input()'s bytes is no key but a snapshot: Snapshot() is sent when the program comes to it
+// (the Dump driver's, for tests).
+METHOD Snapshots() CLASS TerminalDriver
+RETURN .F.
+
+METHOD Snapshot() CLASS TerminalDriver
+RETURN NIL
+
+// Whether the driver runs MainLoop() on the process's first thread (a window system's loop, which some systems run
+// there alone): from when the terminal opened, while the program runs on its own thread, until End() makes it return.
+METHOD MainThread() CLASS TerminalDriver
+RETURN .F.
+
+METHOD MainLoop() CLASS TerminalDriver
 RETURN NIL
 
 // The program ends.
 METHOD End() CLASS TerminalDriver
 RETURN NIL
+
+// TerminalDevice: the terminal the program runs in (both its standard input and output), for a terminal driver
+// written in xBase (docs/terminal.md#drivers-written-in-xbase). One for the program; its methods are the platform's.
+
+CLASS TerminalDevice
+   EXPORTED:
+   METHOD Open()
+   METHOD Close()
+   METHOD Mode( nMode, cEnter, cStop, cEnd )
+   METHOD Size()
+   METHOD Erase()
+   METHOD ErrorIsTerminal()
+   METHOD Events()
+   METHOD Read( nMilliseconds )
+   METHOD Write( cBytes )
+ENDCLASS
+
+// Takes the terminal: whether it could (both the standard input and output are a terminal the platform can use, the
+// program in its foreground). Until Close(), a signal that ends the program puts it back as it was found, a stop
+// (Ctrl+Z) puts it back while the program is stopped and takes it again, and Events() tells of a new size.
+METHOD Open() CLASS TerminalDevice
+RETURN __TtyOpen()
+
+METHOD Close() CLASS TerminalDevice
+RETURN __TtyClose()
+
+// The input's mode (terminal.ch's TERM_TTY_*), and the bytes written when the program continues after a stop
+// (cEnter), when it stops (cStop) and when a signal ends it (cEnd); NIL: none.
+METHOD Mode( nMode, cEnter, cStop, cEnd ) CLASS TerminalDevice
+RETURN __TtyMode( nMode, cEnter, cStop, cEnd )
+
+// Its size, { nRows, nCols }, NIL when it tells none.
+METHOD Size() CLASS TerminalDevice
+RETURN __TtySize()
+
+// The byte its Backspace sends.
+METHOD Erase() CLASS TerminalDevice
+RETURN __TtyErase()
+
+// Whether the standard error is the terminal too.
+METHOD ErrorIsTerminal() CLASS TerminalDevice
+RETURN __TtyErrorIsTerminal()
+
+// What happened since the last call (terminal.ch's TERM_TTY_RESIZED, TERM_TTY_CONTINUED: bits); each wakes Read().
+METHOD Events() CLASS TerminalDevice
+RETURN __TtyEvents()
+
+// Its bytes once some are there, waiting up to nMilliseconds (0: not at all): "" when none came, NIL when the input
+// has ended.
+METHOD Read( nMilliseconds ) CLASS TerminalDevice
+RETURN __TtyRead( nMilliseconds )
+
+// Writes cBytes to it at once, whole.
+METHOD Write( cBytes ) CLASS TerminalDevice
+RETURN __TtyWrite( cBytes )

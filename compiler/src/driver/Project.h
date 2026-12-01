@@ -57,6 +57,7 @@ struct ModuleFile {
   uint64_t stamp = 0;                  // of its sources: a program compiled with it requires the same (0: none)
   unsigned level = 1;                  // its modules' (XB_LEVEL_PROGRAM in xbrt.h): 1 + the highest of `uses`'
   std::vector<std::string> uses;       // libraries it uses (upper-cased)
+  std::vector<std::string> defaults;   // the runtime's module file only: the libraries every program links
   std::vector<std::string> system;     // system libraries: names, or linker arguments starting with '-'
   std::vector<std::string> declarations; // its public functions (upper-cased)
   std::vector<unsigned> declarationLines; // and the line of each (diagnostics)

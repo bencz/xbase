@@ -1,6 +1,8 @@
 /* Terminal drivers written in xBase (term/objdriver.h, docs/terminal.md#drivers-written-in-xbase). */
 #include "term/objdriver.h"
 
+#include "term/screen.h"
+
 #include "xbrt_int.h"
 
 #include "core/grow.h"
@@ -13,7 +15,7 @@
 struct xb_object_driver {
   xb_term_driver d; /* its name, its flags read at Open(); its functions are not called: term/drivers.c routes here */
   xb_item self;     /* a root of the collector's */
-  int erase;
+  int erase, snapshots, mainThread;
 };
 
 /* Every driver written in xBase registered, under a word lock. */
@@ -26,9 +28,10 @@ static struct {
 /* Show()'s turn: a thread asks by setting `again`, then shows while it holds `showing`, as long as `again` was set
  * (by itself or by a thread that asked meanwhile). Each thread stores one word and then loads the other, which only a
  * sequentially consistent order keeps from both missing the other's store. A Show() that changes the screen itself
- * (on its thread: `inShow`) asks nothing: that change shows at the next Show(). Input() runs on its thread with
- * `inInput` set: a key it asks for comes from what the queue holds, without a wait (term/keys.c). */
-static uint32_t showing, again;
+ * (on its thread: `inShow`) asks nothing: that change shows at the next Show(). A thread that asks for a forced show
+ * sets `forced` before `again`: the next Show() is sent .T. Input() runs on its thread with `inInput` set: a key it
+ * asks for comes from what the queue holds, without a wait (term/keys.c). */
+static uint32_t showing, again, forced;
 static XB_THREAD_LOCAL int inShow, inInput;
 
 /* The bytes Input() gave past those a read took. */
@@ -73,7 +76,7 @@ static void tell(xb_ctx *ctx, xb_object_driver *od, const char *message, uint32_
   xb_gc_root_pop(ctx, 1);
 }
 
-void xb_object_driver_register(const xb_item *self, const char *name, size_t len, int asDefault) {
+int xb_object_driver_register(const xb_item *self, const char *name, size_t len, int asDefault, int keep) {
   xb_object_driver *od = calloc(1, sizeof *od);
   char *copy = malloc(len + 1);
   if (!od || !copy) xb_gc_fatal("out of memory");
@@ -87,7 +90,9 @@ void xb_object_driver_register(const xb_item *self, const char *name, size_t len
   objects.list = xb_grow_for_one(objects.list, objects.len, &objects.cap, sizeof *objects.list);
   objects.list[objects.len++] = od;
   xb_word_unlock(&objects.lock);
-  xb_term_register(&od->d, asDefault);
+  if (xb_term_register_keeping(&od->d, asDefault, keep)) return 1;
+  xb_set_nil(&od->self); /* not registered: no longer kept for the program */
+  return 0;
 }
 
 xb_object_driver *xb_object_driver_of(const xb_term_driver *d) {
@@ -99,28 +104,71 @@ xb_object_driver *xb_object_driver_of(const xb_term_driver *d) {
   return found;
 }
 
+/* A positive number below `below` a message returns, else `otherwise`. */
+static int64_t ask_number(xb_ctx *ctx, xb_object_driver *od, const char *message, int64_t below, int64_t otherwise) {
+  xb_item r;
+  xb_set_nil(&r);
+  xb_gc_root_push(ctx, &r);
+  send(ctx, od, message, &r, 0, NULL);
+  int64_t n = otherwise;
+  if (!unwinding(ctx) && xb_is_number(&r)) {
+    int64_t got = xb_num_to_i64(&r);
+    if (got > 0 && got < below) n = got;
+  }
+  xb_gc_root_pop(ctx, 1);
+  return n;
+}
+
+void xb_object_self(const xb_object_driver *od, xb_item *self) { *self = od->self; }
+
 int xb_object_open(xb_ctx *ctx, xb_object_driver *od) {
   if (!ask(ctx, od, "OPEN", 0, NULL, 0)) return 0;
   od->d.keyboard = ask(ctx, od, "KEYBOARD", 0, NULL, 0);
   od->d.mouse = ask(ctx, od, "MOUSE", 0, NULL, 0);
-  xb_item r;
-  xb_set_nil(&r);
-  xb_gc_root_push(ctx, &r);
-  send(ctx, od, "ERASE", &r, 0, NULL);
-  if (!unwinding(ctx) && xb_is_number(&r)) {
-    int64_t erase = xb_num_to_i64(&r);
-    if (erase > 0 && erase < 0x80) od->erase = (int)erase;
-  }
-  xb_gc_root_pop(ctx, 1);
+  od->d.lines = ask(ctx, od, "LINES", 0, NULL, 0);
+  od->snapshots = ask(ctx, od, "SNAPSHOTS", 0, NULL, 0);
+  od->mainThread = ask(ctx, od, "MAINTHREAD", 0, NULL, 0);
+  od->erase = (int)ask_number(ctx, od, "ERASE", 0x80, 0x7F);
   return 1;
 }
 
-void xb_object_show(xb_ctx *ctx, xb_object_driver *od) {
+int xb_object_size(xb_ctx *ctx, xb_object_driver *od, int32_t *rows, int32_t *cols) {
+  xb_item r;
+  xb_set_nil(&r);
+  xb_gc_root_push(ctx, &r);
+  send(ctx, od, "SIZE", &r, 0, NULL);
+  int ok = 0;
+  if (!unwinding(ctx) && r.type == XB_T_ARRAY && xb_array_length(r.v.p) >= 2) {
+    xb_item n[2];
+    xb_array_get(r.v.p, 0, &n[0]);
+    xb_array_get(r.v.p, 1, &n[1]);
+    if (xb_is_number(&n[0]) && xb_is_number(&n[1])) {
+      int64_t r64 = xb_num_to_i64(&n[0]), c64 = xb_num_to_i64(&n[1]);
+      ok = r64 > 0 && r64 <= INT32_MAX && c64 > 0 && c64 <= INT32_MAX;
+      if (ok) {
+        *rows = (int32_t)r64;
+        *cols = (int32_t)c64;
+      }
+    }
+  }
+  xb_gc_root_pop(ctx, 1);
+  return ok;
+}
+
+int xb_object_snapshots(const xb_object_driver *od) { return od->snapshots; }
+int xb_object_main_thread(const xb_object_driver *od) { return od->mainThread; }
+
+void xb_object_show(xb_ctx *ctx, xb_object_driver *od, int force) {
+  if (force) xb_atomic_xchg32(&forced, 1, XB_SEQ_CST); /* also from Show() itself: its next one is forced */
   if (inShow) return;
   xb_atomic_xchg32(&again, 1, XB_SEQ_CST);
   while (!xb_atomic_xchg32(&showing, 1, XB_SEQ_CST)) { /* this thread's turn, else the one showing shows again */
     inShow = 1;
-    while (xb_atomic_xchg32(&again, 0, XB_SEQ_CST) && !unwinding(ctx)) tell(ctx, od, "SHOW", 0, NULL);
+    while (xb_atomic_xchg32(&again, 0, XB_SEQ_CST) && !unwinding(ctx)) {
+      xb_item f;
+      xb_set_logical(&f, xb_atomic_xchg32(&forced, 0, XB_SEQ_CST) != 0);
+      tell(ctx, od, "SHOW", 1, &f);
+    }
     inShow = 0;
     xb_atomic_xchg32(&showing, 0, XB_SEQ_CST);
     if (unwinding(ctx) || !xb_atomic_load32(&again, XB_SEQ_CST)) break; /* asked after the last look: shown again */
@@ -171,6 +219,16 @@ int xb_object_set_size(xb_ctx *ctx, xb_object_driver *od, int32_t rows, int32_t 
   xb_set_int(&size[1], cols);
   return ask(ctx, od, "SETSIZE", 2, size, 0);
 }
+
+void xb_object_resizable(xb_ctx *ctx, xb_object_driver *od, int on) {
+  xb_item l;
+  xb_set_logical(&l, on);
+  tell(ctx, od, "RESIZABLE", 1, &l);
+}
+
+void xb_object_snapshot(xb_ctx *ctx, xb_object_driver *od) { tell(ctx, od, "SNAPSHOT", 0, NULL); }
+
+void xb_object_main_loop(xb_ctx *ctx, xb_object_driver *od) { tell(ctx, od, "MAINLOOP", 0, NULL); }
 
 void xb_object_suspend(xb_ctx *ctx, xb_object_driver *od, int suspended) {
   xb_item on;

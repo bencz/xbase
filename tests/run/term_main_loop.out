@@ -1,0 +1,5 @@
+[loop] started, error block B
+main sees the loop running 
+exit procedure, loop returned .F. 
+[end] loop returned .F.
+[loop] returns

@@ -1,7 +1,7 @@
 /* A terminal driver written in C against xbrt.h, for the term_driver tests: "LOG" writes what each of its functions
- * is given to the standard output (the rows of the screen that changed, as text), and replaces nothing; "DUMP"
- * replaces the runtime's Dump driver with the same functions, labeled. TermDriverRegister( lLogDefault ) registers
- * both, LOG as the default when asked. */
+ * is given to the standard output (the rows of the screen that changed, as text), tells a size of 30 x 100 when it
+ * opens, and replaces nothing; "DUMP" replaces the runtime's Dump driver with the same functions, labeled.
+ * TermDriverRegister( lLogDefault ) registers both, LOG as the default when asked. */
 #include "xbrt.h"
 
 #include <stdio.h>
@@ -18,6 +18,14 @@ static int log_open(void) {
   return 1;
 }
 
+static int log_size(int32_t *rows, int32_t *cols) {
+  *rows = 30;
+  *cols = 100;
+  return 1;
+}
+
+static void log_resizable(int on) { printf("[%s] resizable %d\n", label, on); }
+
 static int log_console(const struct xb_codepage *cp, const char *text, size_t len) {
   (void)cp;
   printf("[%s] console \"", label);
@@ -27,7 +35,8 @@ static int log_console(const struct xb_codepage *cp, const char *text, size_t le
 }
 
 /* The rows that changed, as UTF-8 text (trailing blanks left out). */
-static void log_show(void) {
+static void log_show(int force) {
+  (void)force;
   xb_screen_frame f;
   xb_screen_read(&f, &view, 0);
   for (int32_t r = 0; r < f.rows; ++r) {
@@ -51,10 +60,11 @@ static void log_title(const char *title) { printf("[%s] title \"%s\"\n", label, 
 
 static void log_end(void) { printf("[%s] end\n", label); }
 
-static const xb_term_driver kLog = {.name = "LOG", .open = log_open, .console = log_console, .show = log_show,
-                                    .title = log_title, .end = log_end};
-static const xb_term_driver kDump = {.name = "dump", .open = log_open, .console = log_console, .show = log_show,
-                                     .title = log_title, .end = log_end};
+static const xb_term_driver kLog = {.name = "LOG", .open = log_open, .size = log_size, .console = log_console,
+                                    .show = log_show, .resizable = log_resizable, .title = log_title, .end = log_end};
+static const xb_term_driver kDump = {.name = "dump", .open = log_open, .size = log_size, .console = log_console,
+                                     .show = log_show, .resizable = log_resizable, .title = log_title,
+                                     .end = log_end};
 
 void xbf_TERMDRIVERREGISTER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   (void)ctx;

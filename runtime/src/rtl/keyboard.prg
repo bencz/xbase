@@ -23,9 +23,12 @@ FUNCTION SetKey( nKey, bAction )
    bWas := KeyBlock( nKey )
    IF PCount() > 1 .AND. ( bAction == NIL .OR. ValType( bAction ) == "B" )
       s_hKeys[ nKey ] := bAction
-      IF nKey == K_ALT_C
+      DO CASE
+      CASE nKey == K_ALT_C
          __CancelKey( bAction != NIL )
-      ENDIF
+      CASE nKey == K_WINDOW_CLOSE
+         __CloseKey( bAction != NIL )
+      ENDCASE
    ENDIF
 RETURN bWas
 

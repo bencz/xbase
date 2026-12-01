@@ -1,0 +1,19 @@
+[resizable] .T.
+
+one[show] lines
+two[show] lines
+|out|[show] whole screen
+[show] forced .F. held 0 cursor 2 0 size 25 80
+[show] row 1 "onetwo"
+[show] forced .F. held 0 cursor 2 4 size 25 80
+[show] row 2 "full"
+[show] forced .F. held 0 cursor 3 5 size 25 80
+[show] row 3 "three"
+[show] forced .T. held 1 cursor 3 9 size 25 80
+[show] row 3 "threeheld"
+[show] forced .F. held 0 cursor 3 9 size 25 80
+[resizable] .F.
+[snapshot] cursor 3 9
+[show] forced .T. held 0 cursor 5 0 size 25 80
+[show] row 4 "keys         97         98          0"
+[end]

@@ -25,12 +25,17 @@ int32_t xb_keys_peek(struct xb_ctx *ctx, int32_t mask);
  * lost), so that MLeftDown() and MRightDown() see the mouse as the terminal last reported it. A stream's (a pipe's, a
  * file's) is not: reading it would read ahead of the events the program took. */
 void xb_keys_poll(struct xb_ctx *ctx);
-/* An event of the device's that comes as no bytes (a driver's K_RESIZE), put in the queue. */
-void xb_keys_event(int32_t code);
+/* An event of the device's that comes as no bytes (a driver's K_RESIZE, a window's keys and its close), put in the
+ * queue: whether it is one (0, no key, and a snapshot are none); a mouse's report (terminal.ch's TERM_MOUSE_* action
+ * and button, at a cell) made the event it makes (term/mouse.h), as a terminal's reports are. Any thread. */
+int xb_keys_event(int32_t code);
+void xb_keys_mouse(int action, int button, int32_t row, int32_t col);
 /* SetCancel(): whether Alt+C from the device ends the program (xb_error_cancel), before the call; then `on` (1, 0;
- * -1: unchanged). xb_keys_cancel_key: whether SetKey() gave Alt+C a block, which it then runs instead. */
+ * -1: unchanged). xb_keys_cancel_key, xb_keys_close_key: whether SetKey() gave Alt+C, K_WINDOW_CLOSE a block, which
+ * then runs instead of the program's end. */
 int xb_keys_cancel(int on);
 void xb_keys_cancel_key(int held);
+void xb_keys_close_key(int held);
 
 /* LastKey(): the last event taken (0 before any). */
 int32_t xb_keys_last(void);

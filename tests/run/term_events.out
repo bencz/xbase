@@ -1,0 +1,12 @@
+size         30        100 mouse .T. 
+key         97 
+press       1002          2          3 
+release       1003          2          4 
+resize .T.         40        120 
+none          0 
+refused .F. .F. .F. .F. .F. .F. .F. 
+another driver's .F. .F. .F. .F.          0 
+from a thread         98 
+close with a block .T. 
+keyboard first        120 
+exit procedure 

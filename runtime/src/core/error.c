@@ -107,6 +107,7 @@ static void write_report(void *p) {
 static void unrecoverable(xb_ctx *ctx, int code, const char *text) {
   report r = {ctx, code, text};
   xb_blocking_run(write_report, &r);
+  xb_term_output_done(ctx, 0); /* a driver written in xBase shows it even while updates are held */
   xb_exit_code_set(1);
   xb_pending_set(ctx, XB_PENDING_QUIT);
 }
@@ -128,6 +129,7 @@ static void write_cancel(void *p) {
 
 void xb_error_cancel(xb_ctx *ctx) {
   xb_blocking_run(write_cancel, ctx);
+  xb_term_output_done(ctx, 0);
   xb_exit_code_set(1);
   xb_pending_set(ctx, XB_PENDING_QUIT);
 }

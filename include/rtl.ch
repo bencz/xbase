@@ -442,8 +442,11 @@ EXTERN FUNCTION NextKey( [nMask] ) NATIVE
 EXTERN FUNCTION SetCancel( [lCancel] ) NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION SetKey( nKey, [bAction] ) NATIVE
 
-// The base class of a terminal driver written in xBase (docs/terminal.md#drivers-written-in-xbase)
+// The base class of a terminal driver written in xBase, and the terminal it may use
+// (docs/terminal.md#drivers-written-in-xbase)
 EXTERN FUNCTION TerminalDriver() NATIVE
+EXTERN FUNCTION TerminalDevice() NATIVE
+EXTERN FUNCTION TerminalInUse() NATIVE
 
 // The mouse (docs/terminal.md#the-mouse)
 EXTERN FUNCTION MCol() NATIVE
@@ -477,6 +480,7 @@ EXTERN FUNCTION __Break( [xValue] ) NATIVE
 EXTERN FUNCTION __ColorPair( nPair ) NATIVE
 EXTERN FUNCTION __CallLines( [oError] ) NATIVE
 EXTERN FUNCTION __CancelKey( lHeld ) NATIVE
+EXTERN FUNCTION __CloseKey( lHeld ) NATIVE
 EXTERN FUNCTION __ConsoleWrite( lNewLine, ... ) NATIVE
 EXTERN FUNCTION __DirScan( [cSpec] ) NATIVE
 EXTERN FUNCTION __Dispose( xValue ) NATIVE
@@ -497,7 +501,7 @@ EXTERN FUNCTION __MemRestore( cFile, [lAdditive] ) NATIVE PRIVATES
 EXTERN FUNCTION __MemSave( cFile, [cSkeleton], [lLike] ) NATIVE
 EXTERN FUNCTION __Quit() NATIVE
 EXTERN FUNCTION __ScreenBack() NATIVE
-EXTERN FUNCTION __ScreenChanged( [lWhole] ) NATIVE
+EXTERN FUNCTION __ScreenChanged( [lWhole], [aFrame] ) NATIVE
 EXTERN FUNCTION __ScreenDump() NATIVE
 EXTERN FUNCTION __ScreenCells( cText ) NATIVE
 EXTERN FUNCTION __ScreenKeep() NATIVE
@@ -510,7 +514,21 @@ EXTERN FUNCTION __RangeCount( nRest, [nCount] ) NATIVE
 EXTERN FUNCTION __RangeStart( nLen, [nStart] ) NATIVE
 EXTERN FUNCTION __ScanValue( xTarget, xSearch, nStart, nCount ) NATIVE
 EXTERN FUNCTION __Synchronize( oMutex ) NATIVE
-EXTERN FUNCTION __TermRegister( oDriver, cName, [lDefault] ) NATIVE
+EXTERN FUNCTION __TermRegister( oDriver, cName, [lDefault], [lKeep] ) NATIVE
+EXTERN FUNCTION __TermFrame() NATIVE
+EXTERN FUNCTION __TermWholeScreen( oDriver ) NATIVE
+EXTERN FUNCTION __TermPostKey( oDriver, nKey ) NATIVE
+EXTERN FUNCTION __TermPostMouse( oDriver, nAction, nButton, nRow, nCol ) NATIVE
+EXTERN FUNCTION __TermResized( oDriver, nRows, nCols ) NATIVE
+EXTERN FUNCTION __TtyOpen() NATIVE
+EXTERN FUNCTION __TtyClose() NATIVE
+EXTERN FUNCTION __TtyMode( nMode, [cEnter], [cStop], [cEnd] ) NATIVE
+EXTERN FUNCTION __TtySize() NATIVE
+EXTERN FUNCTION __TtyErase() NATIVE
+EXTERN FUNCTION __TtyErrorIsTerminal() NATIVE
+EXTERN FUNCTION __TtyEvents() NATIVE
+EXTERN FUNCTION __TtyRead( [nMilliseconds] ) NATIVE
+EXTERN FUNCTION __TtyWrite( cBytes ) NATIVE
 EXTERN FUNCTION __TextRestore() NATIVE
 EXTERN FUNCTION __TextSave( cFile ) NATIVE
 EXTERN FUNCTION __TypeFile( cFile, [lPrint], [cToFile] ) NATIVE

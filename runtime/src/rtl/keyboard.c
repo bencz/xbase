@@ -44,6 +44,13 @@ void xbf___CANCELKEY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_keys_cancel_key(argc && argv[0].type == XB_T_LOGICAL && argv[0].v.l);
 }
 
+/* __CloseKey( lHeld ): SetKey()'s word on K_WINDOW_CLOSE, whether it has a block (which runs instead of the end). */
+void xbf___CLOSEKEY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_set_nil(ret);
+  xb_keys_close_key(argc && argv[0].type == XB_T_LOGICAL && argv[0].v.l);
+}
+
 /* LastKey(): the last event Inkey() or a wait state took. */
 void xbf_LASTKEY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);

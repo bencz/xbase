@@ -59,7 +59,7 @@ void xbf_MPRESENT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
   XB_UNUSED(argc);
   XB_UNUSED(argv);
-  xb_set_logical(ret, xb_term_mouse());
+  xb_set_logical(ret, xb_term_has_mouse());
 }
 
 /* MSetPos( nRow, nCol ): the position MRow() and MCol() give, within the bounds (a number not given: the one there

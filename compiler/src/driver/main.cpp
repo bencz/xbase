@@ -57,6 +57,9 @@
 #ifndef XB_BUILD_MODULE_DIR
 #define XB_BUILD_MODULE_DIR ""
 #endif
+#ifndef XB_BUILD_LIBS_DIR
+#define XB_BUILD_LIBS_DIR ""
+#endif
 
 namespace {
 
@@ -73,6 +76,8 @@ const char *kUsage =
     "  -c                 write the object only, without linking the program (the runtime and the libraries)\n"
     "  --library=<name>   compile an xbase library: its archive and its module file <name>.xbm\n"
     "  --lib=<name>       use the xbase library <name> (found by its module file <name>.xbm)\n"
+    "  --no-default-libs  a program without the libraries the runtime names for every program (gt: the\n"
+    "                     terminal's drivers)\n"
     "  -L<dir>            add a folder to look for module files in\n"
     "  -l<name>           link the system library <name> too\n"
     "  --out-dir=<dir>    where a project's program, library or object goes (default: the current folder)\n"
@@ -160,9 +165,11 @@ std::vector<std::string> defaultIncludeDirs(const char *argv0) {
 }
 
 // The module files of the runtime and of the libraries installed with xbc (XB_MODULES_FROM_BIN), or the build
-// tree's runtime (XB_BUILD_MODULE_DIR), after the -L folders.
+// tree's runtime (XB_BUILD_MODULE_DIR) and libraries (XB_BUILD_LIBS_DIR), after the -L folders.
 std::vector<std::string> defaultModuleDirs(const char *argv0) {
-  return installDirs(argv0, XB_MODULES_FROM_BIN, XB_BUILD_MODULE_DIR);
+  std::vector<std::string> dirs = installDirs(argv0, XB_MODULES_FROM_BIN, XB_BUILD_MODULE_DIR);
+  if (*XB_BUILD_LIBS_DIR) dirs.push_back(XB_BUILD_LIBS_DIR);
+  return dirs;
 }
 
 // A command-line source with `*` or `?` in its file name that names no file
@@ -431,6 +438,7 @@ static int compile(int argc, char **argv) {
   bool xirTypes = false, compileOnly = false;
   std::vector<std::string> inputs, includeDirs, defines, libs, libDirs, system;
   bool emitEntry = true, ppOnly = false, ppFile = false, useStd = true, customStd = false, runtimeLibrary = false;
+  bool defaultLibs = true;
   xb::Sema::Undeclared undeclared = xb::Sema::Undeclared::Warn;
 
   // A project file: its options come first, so that the command line's override them.
@@ -489,6 +497,7 @@ static int compile(int argc, char **argv) {
     else if (startsWith(a, "--features=")) tcfg.features = a + 11;
     else if (!std::strcmp(a, "--static")) tcfg.pic = false;
     else if (!std::strcmp(a, "--no-entry")) emitEntry = false;
+    else if (!std::strcmp(a, "--no-default-libs")) defaultLibs = false;
     else if (!std::strcmp(a, "-Wno-undeclared")) undeclared = xb::Sema::Undeclared::Ignore;
     else if (!std::strcmp(a, "-Werror=undeclared")) undeclared = xb::Sema::Undeclared::Error;
     else if (!std::strcmp(a, "--runtime")) {
@@ -585,6 +594,17 @@ static int compile(int argc, char **argv) {
   // their public functions, which every source gets after std.ch.
   std::vector<std::string> moduleDirs = libDirs;
   for (const std::string &d : defaultModuleDirs(argv[0])) moduleDirs.push_back(d);
+  // A program's modules (not a library's, not the runtime's) use the libraries the runtime's module file names for
+  // every program, after the ones asked for: its names, whatever target it is for (the libraries must then be found
+  // for the program's).
+  if (defaultLibs && libraryName.empty() && !runtimeLibrary) {
+    std::string ignored; // without the runtime's module file, linking reports it
+    if (std::optional<xb::ModuleFile> rt =
+            xb::findModuleFile(XB_RUNTIME_MODULE, moduleDirs, triple, ignored, /*anyTarget=*/true))
+      for (const std::string &d : rt->defaults)
+        if (std::none_of(libs.begin(), libs.end(), [&](const std::string &l) { return xb::upperCase(l) == d; }))
+          libs.push_back(d);
+  }
   std::vector<xb::ModuleFile> libraries;
   std::set<std::string> visiting;
   std::string libraryError;

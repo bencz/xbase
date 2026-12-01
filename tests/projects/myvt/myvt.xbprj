@@ -1,0 +1,4 @@
+# A test library that uses gt, so its INIT procedure runs after gt's: its driver registered as VT replaces gt's.
+type = library
+sources = myvt.prg
+libs = gt

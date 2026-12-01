@@ -1,0 +1,4 @@
+# A program without the libraries every program links (--no-default-libs: no gt): it builds and runs, with the
+# runtime's Stream driver alone (no driver written in xBase is in use).
+sources = no_default_libs.prg
+options = --no-default-libs

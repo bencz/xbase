@@ -63,6 +63,7 @@ asks for the object only (`-o`, by default the first source's name with `.o`, be
 | `-c` | write the object only, without linking the program |
 | `--library=<name>` | compile a library: `-o` names its archive (default `lib<name>.a`, `<name>.lib` with the MSVC tools), and its module file `<name>.xbm` goes beside it |
 | `--lib=<name>` | use the library `<name>` |
+| `--no-default-libs` | without the libraries the runtime's module file names for every program (`gt`) |
 | `-L<dir>` | add a folder to look for module files in |
 | `-l<name>` | link the system library `<name>` too |
 
@@ -106,7 +107,7 @@ symbols:
 
 ```
 # The module file of the xbase library CLI, written by xbc (docs/projects.md).
-format = 1
+format = 2
 library = CLI
 abi = 65
 level = 1
@@ -126,15 +127,22 @@ libraries it uses, `system` the system libraries it needs, and one `function` li
 has `library = XBRT`, the archive, and how programs link: `linker` (the C compiler that built the runtime, a full path
 in the build tree and its name in an install, or with `XB_BUNDLE_TOOLCHAIN` its path from the module file's folder in
 the toolchain installed with the runtime; `link` for the MSVC tools), `style` (`gnu` or `msvc`), `flags` and `system`
-(`m`, the threads library, `atomic` where needed; `shell32` and `synchronization` on Windows). Its `flags` are the
-target's C flags (`XB_TARGET_C_FLAGS`, and `--target` for a toolchain given a target); in the build tree also the
-toolchain's own (`CMAKE_C_FLAGS`, `CMAKE_EXE_LINKER_FLAGS`, the sysroot), so that programs link like the build's (a
-sanitizer's runtime). Without `target`, it is the runtime of `xbc`'s default target.
+(`m`, the threads library, `atomic` where needed; `shell32` and `synchronization` on Windows), and `defaults`, the
+libraries every program links (`XB_DEFAULT_LIBRARIES` in the top-level `CMakeLists.txt`: `gt`, the terminal's drivers,
+[libraries.md](libraries.md#gt)): a program's modules use them as if `--lib` named them after the ones asked for (not
+a library's, nor the runtime's; `--no-default-libs` leaves them out, and the program then has the runtime's Stream
+driver alone). Their names are read from a runtime's module file of any target, and the libraries must then be found
+for the program's: compiling for another target than the build's needs that target's `gt` (`-L`), or
+`--no-default-libs`; otherwise it is an error naming the library. Its `flags` are the target's C flags
+(`XB_TARGET_C_FLAGS`, and `--target` for a toolchain given a target); in the build tree also the toolchain's own
+(`CMAKE_C_FLAGS`, `CMAKE_EXE_LINKER_FLAGS`, the sysroot), so that programs link like the build's (a sanitizer's
+runtime). Without `target`, it is the runtime of `xbc`'s default target.
 
 `--lib=<name>` looks for `<name>.xbm` (lower case), then `<name>/<name>.xbm`, in the `-L` folders and `libdirs` in
 order, then in the install's modules folder, by the path from `xbc`'s folder (`XB_MODULES_FROM_BIN`: `../libs` in a
 Windows package, `../lib/xbase` or `../lib64/xbase` in a system's install, where the runtime's archive is `../`), then,
-when `xbc` holds the build's paths (`XB_SOURCE_INCLUDE`), the build tree's runtime (`XB_BUILD_MODULE_DIR`). A module
+when `xbc` holds the build's paths (`XB_SOURCE_INCLUDE`), the build tree's runtime (`XB_BUILD_MODULE_DIR`) and
+libraries (`XB_BUILD_LIBS_DIR`). A module
 file of another format, of another library than the one asked for, compiled for another target (architecture,
 operating system, MSVC or not) or for another ABI, with an unknown setting or an invalid value is an error naming it.
 The libraries a library uses are looked up likewise; each library comes before the ones it uses in the link.

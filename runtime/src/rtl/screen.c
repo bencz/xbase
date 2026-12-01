@@ -310,6 +310,5 @@ void xbf_WINDOWTITLE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 /* WindowResizable( [lOn] ): whether the user may change the size of the window or the terminal (.F. at the start),
  * before the call; then lOn. */
 void xbf_WINDOWRESIZABLE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
-  xb_set_logical(ret, xb_term_resizable(argc > 0 && argv[0].type == XB_T_LOGICAL ? argv[0].v.l != 0 : -1));
+  xb_set_logical(ret, xb_term_resizable(ctx, argc > 0 && argv[0].type == XB_T_LOGICAL ? argv[0].v.l != 0 : -1));
 }

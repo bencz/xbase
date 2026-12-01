@@ -1,0 +1,4 @@
+open .F. size NIL erase        127 stderr .F. events          0 
+written
+read "abc" 
+then NIL 

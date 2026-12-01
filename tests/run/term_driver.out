@@ -1,5 +1,5 @@
 [LOG] open 25x80
-program INIT         25         80 
+program INIT         30        100 
 [LOG] cursor 0, 0
 [LOG] cursor 0, 0
 [LOG] cursor 1, 2
@@ -11,4 +11,5 @@ program INIT         25         80
 [LOG] row 2 "line"
 [LOG] cursor 2, 4
 [LOG] title "title"
+[LOG] resizable 1
 [LOG] end

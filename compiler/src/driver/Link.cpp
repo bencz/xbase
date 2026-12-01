@@ -46,7 +46,7 @@ bool writeArchive(const std::string &archive, const std::string &object, const l
 }
 
 std::optional<ModuleFile> findModuleFile(const std::string &name, const std::vector<std::string> &dirs,
-                                         const llvm::Triple &t, std::string &error) {
+                                         const llvm::Triple &t, std::string &error, bool anyTarget) {
   std::string file = lowerCase(name);
   for (const std::string &dir : dirs)
     for (bool own : {false, true}) {
@@ -62,8 +62,8 @@ std::optional<ModuleFile> findModuleFile(const std::string &name, const std::vec
       }
       // No target: the runtime of a build for xbc's own default target.
       llvm::Triple mt(m->target.empty() ? targetTriple(TargetConfig{}) : llvm::Triple(m->target));
-      if (mt.getArch() != t.getArch() || mt.getOS() != t.getOS() ||
-          mt.isWindowsMSVCEnvironment() != t.isWindowsMSVCEnvironment()) {
+      if (!anyTarget && (mt.getArch() != t.getArch() || mt.getOS() != t.getOS() ||
+                         mt.isWindowsMSVCEnvironment() != t.isWindowsMSVCEnvironment())) {
         error = std::string(p) + ": the library " + m->library + " is compiled for " + mt.str() + ", not " + t.str();
         return std::nullopt;
       }

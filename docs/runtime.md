@@ -1916,16 +1916,17 @@ services below, which tasks will be built on too ([concurrency.md](concurrency.m
   Windows a pipe looked at every 10 ms, or read, which waits for bytes (a `QUIT` too), where the system cannot look into
   it (Wine's pipes of the host), a console's key presses read from its input records, a file read at once; while the VT
   driver has the terminal, a signal's handler wakes it through a pipe). The terminal the VT driver uses
-  (`xb_platform_tty_open`, `_close`, `_mode`, `_size`, `_erase`, `_stderr`, `_events`;
-  [terminal.md](terminal.md#the-vt-driver)): on POSIX systems, when the standard input and output are both a terminal
-  and the program is in its foreground, its `termios` modes found, the keys' (as typed, the signals' keys on) and the
-  raw ones (set with SIGTTOU held off), its size (`TIOCGWINSZ`), its erase character, whether the standard error is a
-  terminal too, the handlers of the signals that end the program (the terminal put back first, then the signal's own
-  action), of SIGTSTP and SIGCONT, and of SIGWINCH (each only where its default action was found, the dispositions found
-  put back at the end), and an `atexit` handler; Windows has none (its console is to have a driver of its own). Each
-  object is made by its `init` function, which fails only for lack of memory or system objects, and freed by its
-  `destroy` function. None of these locks is recursive: the thread holding one never asks for it again, not even for a
-  second read lock, which would wait behind a waiting writer.
+  (`xb_platform_tty_open`, `_close`, `_mode`, `_size`, `_erase`, `_stderr`, `_events`, which `TerminalDevice` gives a
+  driver written in xBase; the modes and events `terminal.ch`'s `TERM_TTY_*`; [terminal.md](terminal.md#the-vt-driver)):
+  on POSIX systems, when the standard input and output are both a terminal and the program is in its foreground, its
+  `termios` modes found, the keys' (as typed, the signals' keys on) and the raw ones (set with SIGTTOU held off), its
+  size (`TIOCGWINSZ`), its erase character, whether the standard error is a terminal too, the handlers of the signals
+  that end the program (the terminal put back first, then the signal's own action), of SIGTSTP and SIGCONT, and of
+  SIGWINCH (each only where its default action was found, the dispositions found put back at the end), and an `atexit`
+  handler; Windows has none (its console is to have a driver of its own). Each object is made by its `init` function,
+  which fails only for lack of memory or system objects, and freed by its `destroy` function. None of these locks is
+  recursive: the thread holding one never asks for it again, not even for a second read lock, which would wait behind a
+  waiting writer.
 - Atomic operations (`platform/atomic.h`) on ordinary 8-bit, 32-bit, 64-bit, `size_t` and pointer fields, so that
   memory read plainly where no other thread sees it (an object header, a field compiled code reads) is also changed
   atomically where one may: loads, stores, add, or, and, exchange and compare-and-swap with an explicit order (not
@@ -2043,8 +2044,10 @@ chain (so the collector sees them; an argument that starts with `//` is a runtim
 receive: `//WORKERS:n` sets the workers that run tasks at once, `//TERM:name` the terminal driver
 ([terminal.md](terminal.md#drivers)), letters in any case, and any other is ignored, as in the reference), calls
 `xb_app_main( ctx, argc, argv )` (emitted by the compiler) with them, ends the terminal driver (the Dump driver writes
-the screen), flushes output, detaches and returns the exit code. `xb_app_main` checks the ABI and calls
-`xb_program_run`, which runs, in this order:
+the screen), flushes output, detaches and returns the exit code. Meanwhile the process's first thread waits for the
+program's (`core/firstthread.c`), or first runs the main loop of a terminal driver that asks for that thread (a window
+system's, [terminal.md](terminal.md#drivers-written-in-c)) until the driver's end makes it return. `xb_app_main` checks
+the ABI and calls `xb_program_run`, which runs, in this order:
 
 1. the modules' `STATIC` initializations, from the lowest level up (a library before the ones that use it, the
    program's modules last), in registration order within a level;

@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 70u
+#define XB_ABI_VERSION 71u
 
 /* [ABI] item type tags */
 typedef enum xb_type {
@@ -373,7 +373,7 @@ typedef void (*xb_direct)(void);
 #define XB_XBLIB_FUNC_PREFIX "xbx_"
 /* The format of a module file (.xbm, docs/projects.md), which xbc reads and writes and the runtime's build writes for
  * the runtime. */
-#define XB_MODULE_FILE_FORMAT 1
+#define XB_MODULE_FILE_FORMAT 2
 
 /* [ABI] Whether a class of the program answers the messages to values of type t before the runtime's own class of the
  * type (a SCALAR CLASS of the program, or a class ClassAssociate() associated with the type): 0 while the runtime's
@@ -1759,32 +1759,50 @@ typedef struct xb_screen_cell {
   uint8_t attr, part;
 } xb_screen_cell;
 
-/* A driver: what shows the model. Each function may be NULL (nothing to do). `open` takes the device when the terminal
- * opens (0: it cannot be had, and the Stream driver is used); `console` receives the console's text as the program
- * wrote it, in its codepage, and puts it on the model too (1) or leaves that to the caller (0); `show` shows the
- * model's changes; `stream` takes the text written to the standard output or error (`err`) when the device shows it
- * (1; 0: it is written to the stream); `input` reads up to `n` of the device's bytes for the keys into `buf` once some
- * are there, waiting up to `ns` nanoseconds (0: not at all), and returns their count, 0 when none came, -1 when the
- * input has ended (a blocking operation: no lock is held); `erase` tells the byte its Backspace sends (DEL without it);
- * `set_size` asks the device for a size (SetMode: without it the model takes any); `suspend` gives the device back to
- * the system while another program runs (RUN) and takes it again (1, 0); `title` shows a title (UTF-8, no control
- * character); `end` runs when the program ends. `console`, `show`, `stream`, `suspend` and `title` run under the
- * output lock, which keeps the outputs of threads whole and in order. */
+/* A driver: what shows the model (docs/terminal.md#drivers). Each function may be NULL (nothing to do).
+ * - `open` takes the device when the terminal opens (0: it cannot be had, and the Stream driver is used); `size` then
+ *   tells the device's size in rows and columns (0: it tells none), which the screen takes.
+ * - `console` receives the console's text as the program wrote it, in its codepage, and puts it on the model too (1)
+ *   or leaves that to the caller (0); a driver with `lines` gets none while the line output has the terminal.
+ * - `show` shows the model's changes; with `force` also while updates are held (the standard output's text, an
+ *   error's report, put on the screen).
+ * - `stream` takes the text written to the standard output or error (`err`) when the device shows it (1; 0: it is
+ *   written to the stream).
+ * - `input` reads up to `n` of the device's bytes for the keys into `buf` once some are there, waiting up to `ns`
+ *   nanoseconds (0: not at all), and returns their count, 0 when none came, -1 when the device gives none (its input
+ *   ended, or it has none: its events come through xb_term_post_key and xb_term_post_mouse); a blocking operation,
+ *   no lock is held. `erase` tells the byte its Backspace sends (DEL without it).
+ * - `set_size` asks the device for a size (SetMode: without it the model takes any); `resizable` tells whether the
+ *   user may change it (WindowResizable()); `suspend` gives the device back to the system while another program runs
+ *   (RUN) and takes it again (1, 0); `title` shows a title (UTF-8, no control character).
+ * - `snapshot` writes the screen when the program comes to a form feed of the input, which is then no key (the Dump
+ *   driver's, for tests).
+ * - `main_loop` runs on the process's first thread (a window system's loop, which some systems run there alone) from
+ *   when the terminal opened, while the program runs on its own thread, until `end`, which runs when the program
+ *   ends, makes it return.
+ * - `lines`: the terminal starts with the line output (docs/terminal.md#the-line-output): the console's text and the
+ *   standard output's go to it as a stream, until the driver takes the whole screen (xb_term_whole_screen).
+ * `console`, `show`, `stream`, `resizable`, `suspend`, `title` and `snapshot` run under the output lock, which keeps
+ * the outputs of threads whole and in order. */
 typedef struct xb_term_driver {
   const char *name;
   int (*open)(void);
+  int (*size)(int32_t *rows, int32_t *cols);
   int (*console)(const struct xb_codepage *cp, const char *text, size_t len);
-  void (*show)(void);
+  void (*show)(int force);
   int (*stream)(const struct xb_codepage *cp, int err, const char *text, size_t len);
   int64_t (*input)(void *buf, size_t n, int64_t ns);
   int (*erase)(void);
   int (*set_size)(int32_t rows, int32_t cols);
+  void (*resizable)(int on);
   void (*suspend)(int suspended);
   void (*title)(const char *title);
+  void (*snapshot)(void);
+  void (*main_loop)(void);
   void (*end)(void);
-  int snapshots; /* a form feed in the input writes the screen when the program comes to it (the Dump driver's) */
-  int keyboard;  /* the input is a terminal's keys (Escape and a key are Alt with it; `erase` is Backspace) */
-  int mouse;     /* the device has a mouse (MPresent()) */
+  int lines;    /* it starts with the line output */
+  int keyboard; /* the input is a terminal's keys (Escape and a key are Alt with it; `erase` is Backspace) */
+  int mouse;    /* the device has a mouse (MPresent()) */
 } xb_term_driver;
 
 /* Registers a driver, kept for the program (the structure is not copied): it replaces a driver of the same name (any
@@ -1820,6 +1838,15 @@ void xb_screen_console(const struct xb_codepage *cp, const char *text, size_t le
 /* The device changed its size (a driver's): the model takes it (term/screen.c), the mouse's bounds follow, and a
  * K_RESIZE comes in the queue. */
 void xb_term_resized(int32_t rows, int32_t cols);
+/* A device's events that come as such, not as bytes (a window's): a key's Inkey() code (inkey.ch; K_WINDOW_CLOSE when
+ * the user closes the window; 0 is none: not posted, 0 returned), and the mouse's report: `action` moved, pressed or
+ * released (terminal.ch's TERM_MOUSE_*), `button` which one, at (row, col), from which the queue makes Clipper's
+ * mouse events. Any thread. */
+int xb_term_post_key(int32_t code);
+void xb_term_post_mouse(int action, int button, int32_t row, int32_t col);
+/* The driver took the whole screen: the line output ends, the console's text goes on the model alone and the standard
+ * output's on the screen (a driver with `lines`, from its `show`). */
+void xb_term_whole_screen(void);
 
 /* [ABI] Program entry, emitted by xbc in the start module: `argv` holds the
  * command-line arguments after the program's name, as strings, which it

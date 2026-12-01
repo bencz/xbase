@@ -346,7 +346,8 @@ the benchmarks it moves, so that each one is of use on its own and no step waits
 4. JSON in the runtime, written in C, and the serialization of objects to JSON and back through their classes'
    reflection.
 5. Asynchronous I/O and sockets, then the libraries, each a library of classes outside the runtime (`libs/`):
-   `libs/xbws` (the web server), `libs/regex`, `libs/rdd/sqlite`, `libs/rdd/pgsql`, `libs/gt`.
+   `libs/xbws` (the web server), `libs/regex`, `libs/rdd/sqlite`, `libs/rdd/pgsql`; `libs/gt` (the terminal's VT and
+   Dump drivers, which every program links) is done, `libs/gtwindow` comes after the FFI.
 
 Alongside, the benchmarks in every language follow the same code ([testing.md](testing.md#benchmarks)): a function
 the runtime gains that other languages have natively is used in each port alike.
