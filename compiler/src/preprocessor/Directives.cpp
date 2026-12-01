@@ -46,6 +46,7 @@ struct CondEval {
   }
 
   int64_t number(const Token &k) {
+    if (k.isUnsigned && k.ival < 0) return fail(); // past the integers #if computes with
     if (k.isInt) return k.ival;
     if (!xb_dbl_fits_i64(k.dval)) return fail();
     return (int64_t)k.dval;

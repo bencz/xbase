@@ -1346,9 +1346,10 @@ static void ntx_key_shape(const xb_item *v, char type, uint32_t *len, uint32_t *
   switch (type) {
   case 'C': *len = v->v.s->len > UINT32_MAX ? UINT32_MAX : (uint32_t)v->v.s->len; return;
   case 'N': {
-    int width = v->width ? v->width : v->type == XB_T_INT ? xb_num_int_width(v->v.i) : xb_num_dbl_width(v->v.d);
-    *dec = v->dec;
-    *len = (uint32_t)width + (v->dec ? v->dec + 1u : 0u);
+    int width, places;
+    xb_num_field(v, &width, &places);
+    *dec = (uint32_t)places;
+    *len = (uint32_t)width + (places ? (uint32_t)places + 1u : 0u);
     return;
   }
   case 'D': *len = XB_DATE_DIGITS_SIZE - 1; return;

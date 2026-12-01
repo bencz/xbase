@@ -102,7 +102,7 @@ void xbf_INT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_fn_arg_error(ctx, ret, 1090, "INT", argc, argv);
     return;
   }
-  if (argv[0].type == XB_T_INT) {
+  if (xb_is_integral(&argv[0])) {
     *ret = argv[0];
     return;
   }
@@ -118,7 +118,7 @@ void xbf_ABS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_fn_arg_error(ctx, ret, 1089, "ABS", argc, argv);
     return;
   }
-  if (argv[0].type == XB_T_INT && argv[0].v.i >= 0) {
+  if ((argv[0].type == XB_T_INT && argv[0].v.i >= 0) || argv[0].type == XB_T_UINT) {
     *ret = argv[0]; /* the integer as it is: its display width stays */
     return;
   }
@@ -133,6 +133,10 @@ void xbf_ROUND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     return;
   }
   int64_t d = xb_num_to_i64(&argv[1]);
+  if (argv[0].type == XB_T_UINT && d >= 0) { /* an unsigned integer is its own rounding */
+    xb_set_uint(ret, argv[0].v.u);
+    return;
+  }
   double r = xb_num_round(xb_num_value(&argv[0]), d);
   if (d <= 0 && xb_dbl_fits_i64(r)) xb_set_int(ret, (int64_t)r);
   else xb_set_double(ret, r, (uint16_t)(d <= 0 ? 0 : d > UINT16_MAX ? UINT16_MAX : d));
@@ -144,9 +148,8 @@ static void minmax(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int 
     xb_fn_arg_error(ctx, ret, wantMax ? 1093 : 1092, fn, argc, argv);
     return;
   }
-  double a = argv[0].type == XB_T_DATE ? (double)argv[0].v.i : xb_num_value(&argv[0]);
-  double b = argv[1].type == XB_T_DATE ? (double)argv[1].v.i : xb_num_value(&argv[1]);
-  *ret = (wantMax ? a >= b : a <= b) ? argv[0] : argv[1];
+  int c = xb_compare(ctx, &argv[0], &argv[1]); /* exact: two unsigned integers past 2^53 differ */
+  *ret = (wantMax ? c >= 0 && c != XB_ORDER_UNORDERED : c <= 0) ? argv[0] : argv[1];
 }
 
 void xbf_MAX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { minmax(ctx, ret, argc, argv, 1, "MAX"); }
@@ -252,8 +255,9 @@ static void rounded(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int
     xb_fn_arg_error(ctx, ret, code, fn, argc, argv);
     return;
   }
-  if (argv[0].type == XB_T_INT) {
-    xb_set_int(ret, argv[0].v.i);
+  if (xb_is_integral(&argv[0])) {
+    *ret = argv[0];
+    ret->width = 0;
     return;
   }
   double r = up ? ceil(argv[0].v.d) : floor(argv[0].v.d);
@@ -287,19 +291,16 @@ void xbf_FACT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 }
 
 /* The bit functions (xb_bit_apply and xb_bit_function in xbrt.h): numbers are
- * taken as integers (truncated, saturated to 64 bits; NaN is 0); anything else,
- * or a missing argument, is an argument error. */
+ * taken as integers (truncated, saturated to 64 bits; NaN is 0), an unsigned one as its bits, which makes the result
+ * unsigned (xb_bit_apply_items); anything else, or a missing argument, is an argument error. */
 static void bit_function(xb_ctx *ctx, xb_item *ret, uint32_t argc, const xb_item *argv, xb_bit_op op) {
   const xb_bit_function *f = xb_bit_function_of(op);
-  int64_t v[2] = {0, 0};
-  for (uint32_t k = 0; k < f->arity; ++k) {
+  for (uint32_t k = 0; k < f->arity; ++k)
     if (k >= argc || !xb_is_number(&argv[k])) {
       xb_fn_arg_error(ctx, ret, f->code, f->name, argc, argv);
       return;
     }
-    v[k] = xb_num_to_i64(&argv[k]);
-  }
-  xb_set_int(ret, xb_bit_apply(f->op, v[0], v[1]));
+  xb_bit_apply_items(ret, f->op, &argv[0], f->arity > 1 ? &argv[1] : NULL);
 }
 
 void xbf_BITAND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -322,6 +323,25 @@ void xbf_BITSHL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 }
 void xbf_BITSHR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   bit_function(ctx, ret, argc, argv, XB_BIT_SHR);
+}
+
+/* UInt64( n ): n as an unsigned integer: an integer's 64 bits (UInt64( -1 ) is 2^64 - 1), an unsigned one as it is, a
+ * double toward zero, from -2^63 up to 2^64 - 1 (a negative one as an integer's bits). Int64( n ): n as an integer,
+ * an unsigned one's 64 bits (Int64( UInt64( -1 ) ) is -1), a double toward zero within int64. Anything else is the
+ * argument error. */
+void xbf_UINT64(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  uint64_t bits;
+  if (argc >= 1 && xb_is_number(&argv[0]) && xb_num_to_c_bits(&argv[0], 1, &bits)) xb_set_uint(ret, bits);
+  else xb_fn_arg_error(ctx, ret, XB_CODE_UINT64, "UINT64", argc, argv);
+}
+void xbf_INT64(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  if (argc >= 1 && xb_is_integral(&argv[0])) {
+    xb_set_int(ret, argv[0].v.i);
+    return;
+  }
+  double d = argc >= 1 && argv[0].type == XB_T_DOUBLE ? trunc(argv[0].v.d) : -HUGE_VAL;
+  if (xb_dbl_fits_i64(d)) xb_set_int(ret, (int64_t)d);
+  else xb_fn_arg_error(ctx, ret, XB_CODE_INT64, "INT64", argc, argv);
 }
 
 /* Mod( nNumber, nBase ): the remainder with the sign of nBase (dBase's

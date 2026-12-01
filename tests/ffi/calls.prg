@@ -27,6 +27,16 @@ EXTERN C FUNCTION ft_min64() AS LONGLONG FT_FROM
 EXTERN C FUNCTION ft_max64u() AS ULONGLONG FT_FROM
 EXTERN C FUNCTION ft_echo64u( v AS UINT64 ) AS UINT64 FT_FROM
 EXTERN C FUNCTION ft_long( v AS LONG ) AS LONG FT_FROM
+EXTERN C FUNCTION ft_ull_max() AS ULONGLONG FT_FROM
+EXTERN C FUNCTION ft_ul_max() AS ULONG FT_FROM
+EXTERN C FUNCTION ft_size_max() AS SIZE_T FT_FROM
+EXTERN C FUNCTION ft_uptr_max() AS UINTPTR FT_FROM
+EXTERN C FUNCTION ft_sizeof_long() AS INT32 FT_FROM
+EXTERN C FUNCTION ft_sizeof_ptr() AS INT32 FT_FROM
+EXTERN C FUNCTION ft_ull_echo( v AS ULONGLONG ) AS ULONGLONG FT_FROM
+EXTERN C FUNCTION ft_ul_echo( v AS ULONG ) AS ULONG FT_FROM
+EXTERN C FUNCTION ft_ull_mul( a AS ULONGLONG, b AS ULONGLONG ) AS ULONGLONG FT_FROM
+EXTERN C FUNCTION ft_ull_less( @v AS ULONGLONG ) FT_FROM
 EXTERN C FUNCTION ft_size( v AS SIZE_T ) AS SIZE_T FT_FROM
 EXTERN C FUNCTION ft_wraps( a AS UINT8, b AS INT16 ) AS INT32 FT_FROM
 EXTERN C FUNCTION ft_halff( v AS FLOAT ) AS FLOAT FT_FROM
@@ -128,8 +138,30 @@ STATIC PROCEDURE Integers()
    ? "64:", ft_min64(), ft_echo64u( 9223372036854775807 ), ft_echo64u( -1 ) == ft_max64u(), ft_max64u() > 0, ;
      ft_max64u() > 18000000000000000000
    ? "words:", ft_long( -5 ), ft_size( 21 ), ft_std( 10, 3 )
+   Unsigned()
    ? "nil:", ft_widen8(), ft_widen32( NIL ), ft_not(), ft_not( .T. ), ft_not( .F. )
 RETURN
+
+// C's unsigned types (docs/ffi.md): the 64-bit and the pointer-sized ones are unsigned integers on every target
+// (their widths the target's: compared with what sizeof gives), arithmetic on them wraps as C's; UINT32 stays an
+// integer.
+STATIC PROCEDURE Unsigned()
+   LOCAL nMax := 18446744073709551615U, n32 := 4294967295U, x
+   ? "ulonglong:", ft_ull_max(), IsUnsigned( ft_ull_max() ), ft_ull_echo( nMax ), ft_ull_echo( -1 ) == nMax, ;
+     ft_ull_mul( 4294967296U, 4294967297U ), ft_ull_mul( 4294967296U, 4294967297U ) == 4294967296U * 4294967297U
+   ? "ulong:", ft_ul_max() == IIf( ft_sizeof_long() == 8, nMax, n32 ), IsUnsigned( ft_ul_max() ), ;
+     ft_ul_echo( 4000000000U ), IsUnsigned( ft_ul_echo( 1 ) )
+   ? "size_t:", ft_size_max() == IIf( ft_sizeof_ptr() == 8, nMax, n32 ), IsUnsigned( ft_size_max() ), ;
+     IsUnsigned( ft_size( 21 ) ), ft_size( 3 ) - 10 == nMax - 3
+   ? "uintptr:", ft_uptr_max() == IIf( ft_sizeof_ptr() == 8, nMax, n32 ), IsUnsigned( ft_uptr_max() )
+   x := nMax
+   ft_ull_less( @x )
+   ? "out:", x, IsUnsigned( x ), IsUnsigned( ft_max32u() ), IsUnsigned( ft_widenu32( 1 ) ), ft_max64u()
+RETURN
+
+// Unsigned: 0 times it, less 1, wraps.
+STATIC FUNCTION IsUnsigned( x )
+RETURN ValType( x ) == "N" .AND. x * 0 - 1 > 0
 
 STATIC PROCEDURE Reals()
    ? "real:", ft_halff( 3 ), ft_square( 1.5 ), ft_square( -4 ), ft_square()

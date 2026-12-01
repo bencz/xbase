@@ -47,9 +47,12 @@ folder is looked for where the system looks (`dlopen`, `LoadLibraryW`).
 
 | Type | C type | From xBase | To xBase |
 |---|---|---|---|
-| `INT8`, `INT16`, `INT32`, `INT64`, `UINT8` ... `UINT64` | the fixed-width integers | a number | an integer |
-| `SHORT`, `USHORT`, `INT`, `UINT`, `LONG`, `ULONG`, `LONGLONG`, `ULONGLONG` | C's | a number | an integer |
-| `SIZE_T`, `SSIZE_T`, `INTPTR`, `UINTPTR` | the pointer-sized integers | a number | an integer |
+| `INT8`, `INT16`, `INT32`, `INT64`, `UINT8`, `UINT16`, `UINT32` | the fixed-width integers | a number | an integer |
+| `UINT64` | `uint64_t` | a number | an unsigned integer |
+| `SHORT`, `USHORT`, `INT`, `UINT`, `LONG`, `LONGLONG` | C's | a number | an integer |
+| `ULONG`, `ULONGLONG` | C's | a number | an unsigned integer |
+| `SSIZE_T`, `INTPTR` | the pointer-sized signed integers | a number | an integer |
+| `SIZE_T`, `UINTPTR` | the pointer-sized unsigned integers | a number | an unsigned integer |
 | `FLOAT`, `DOUBLE` | `float`, `double` | a number | a number (`SET DECIMALS` decimals) |
 | `BOOL` | `int` | a logical | a logical (any value but 0 is `.T.`) |
 | `CSTRING` | `const char *` | a string, its bytes followed by a NUL | a new string of the bytes up to the NUL |
@@ -62,8 +65,12 @@ folder is looked for where the system looks (`dlopen`, `LoadLibraryW`).
 - NIL is 0, 0.0, `.F.` or NULL, for every type: an argument left out is NIL.
 - A number goes to an integer type toward zero, as C converts a `double`, and keeps the type's low bits, as C does
   (300 as a `UINT8` is 44, -1 as a `UINT32` is 4294967295); one that a 64-bit integer cannot hold (from -2^63, up to
-  2^64 - 1 for an unsigned type) is the argument error. An unsigned 64-bit result past 2^63 - 1 is a double, until the
-  unsigned integer type comes ([roadmap.md](roadmap.md)).
+  2^64 - 1 for an unsigned type) is the argument error; an unsigned integer goes as its bits.
+- `UINT64`, `ULONGLONG`, `ULONG`, `SIZE_T` and `UINTPTR` give an unsigned integer
+  ([runtime.md](runtime.md#unsigned-integers)) on every target, whatever their width there (`ULONG` and `SIZE_T` are
+  32 bits on some): a program behaves alike on each, and arithmetic on them is C's (`strlen( s ) - 10` wraps when the
+  string is shorter); declare `INT64` or `SSIZE_T` for a signed one (`cGivesUnsigned`, `common/CTypes.h`). The narrower
+  unsigned types give integers.
 - A string goes to `CSTRING` as its own bytes, which C must not change, and to `BUFFER` and `WSTRING` as a copy; a
   `CSTRING` copy is made too for a `BLOCKING` call, for an `@` parameter and for a string that is a view, whose bytes
   have no NUL after them. A NUL inside a string ends it for C. A `POINTER` goes to the three of them as it is (memory C

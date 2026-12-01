@@ -51,8 +51,11 @@ ExprPtr makeLogical(SourceLoc loc, bool v) { return std::make_unique<LogicalExpr
 
 int64_t asInteger(const NumberExpr &n) { return n.isInt ? n.ival : xb_dbl_to_i64(n.dval); } // as the runtime takes it
 
+// A number to fold: an unsigned integer never is (the operators compute it: Unsigned integers in docs/runtime.md).
 const NumberExpr *num(const ExprPtr &e) {
-  return e->kind == ExprKind::Number ? static_cast<const NumberExpr *>(e.get()) : nullptr;
+  if (e->kind != ExprKind::Number) return nullptr;
+  const auto *n = static_cast<const NumberExpr *>(e.get());
+  return n->isUnsigned ? nullptr : n;
 }
 const StringExpr *str(const ExprPtr &e) {
   return e->kind == ExprKind::String ? static_cast<const StringExpr *>(e.get()) : nullptr;

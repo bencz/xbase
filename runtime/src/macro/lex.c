@@ -22,12 +22,22 @@ void xb_mlex_init(mlexer *lx, const char *src, size_t len) {
 
 static int at(const mlexer *lx, size_t k, char c) { return lx->pos + k < lx->end && lx->pos[k] == c; }
 
+/* 64 bits as the integer they make in two's complement (0xFFFFFFFFFFFFFFFF is -1), without an implementation-defined
+ * conversion. */
+static int64_t bits_of(uint64_t v) { return v > (uint64_t)INT64_MAX ? -(int64_t)~v - 1 : (int64_t)v; }
+
+/* Whether a U ends the integer literal whose digits end at `p` (42U, 0xFFU): an unsigned integer. */
+static int unsigned_suffix(const mlexer *lx, const char *p) {
+  return p < lx->end && (*p == 'U' || *p == 'u') && !(p + 1 < lx->end && is_ident_char(p[1]));
+}
+
 /* A number: decimal digits with an optional fraction, `.5`, or 0x hex
  * digits (up to 64 bits, read as two's complement); the value and the display
- * width as the compiler gives them. */
+ * width as the compiler gives them. An integer followed by U is unsigned, up to 2^64 - 1. */
 static void lex_number(mlexer *lx, mtoken *t) {
   const char *p = lx->pos;
   char buf[64];
+  t->isUnsigned = 0;
   if (at(lx, 0, '0') && (at(lx, 1, 'x') || at(lx, 1, 'X')) && lx->pos + 2 < lx->end && is_hex(lx->pos[2])) {
     p += 2;
     uint64_t v = 0;
@@ -39,8 +49,13 @@ static void lex_number(mlexer *lx, mtoken *t) {
     }
     t->kind = over ? MT_BAD : MT_NUMBER;
     t->isInt = 1;
-    t->ival = v > (uint64_t)INT64_MAX ? -(int64_t)~v - 1 : (int64_t)v; /* 64 bits read as two's complement */
+    t->ival = bits_of(v);
     t->width = xb_num_literal_width(0, t->ival, 0.0, 0, 0);
+    if (unsigned_suffix(lx, p)) {
+      t->isUnsigned = 1;
+      t->width = 0;
+      ++p;
+    }
     lx->pos = p;
     return;
   }
@@ -71,6 +86,18 @@ static void lex_number(mlexer *lx, mtoken *t) {
     } else {
       isDouble = 1; /* too large for 64 bits: a double */
     }
+  }
+  if (!hasDot && unsigned_suffix(lx, p)) {
+    errno = 0;
+    unsigned long long u = strtoull(text, NULL, 10);
+    if (text != buf) free(text);
+    t->kind = errno == ERANGE ? MT_BAD : MT_NUMBER; /* past 2^64 - 1 */
+    t->isInt = 1;
+    t->isUnsigned = 1;
+    t->ival = bits_of((uint64_t)u);
+    t->width = 0;
+    lx->pos = p + 1;
+    return;
   }
   if (isDouble) t->dval = strtod(text, NULL);
   if (text != buf) free(text);

@@ -212,9 +212,8 @@ void CodeGen::cGive(Value *ctx, Value *to, CType t, Value *v, Value *release, Va
     return;
   }
   default: {
-    bool isUnsigned = isCUnsigned(t);
-    Value *wide = isUnsigned ? b_.CreateZExt(v, i64_) : b_.CreateSExt(v, i64_);
-    b_.CreateCall(rtFfiGiveInt_, {to, wide, ConstantInt::get(i32_, isUnsigned)});
+    Value *wide = isCUnsigned(t) ? b_.CreateZExt(v, i64_) : b_.CreateSExt(v, i64_);
+    b_.CreateCall(rtFfiGiveInt_, {to, wide, ConstantInt::get(i32_, cGivesUnsigned(t))});
     return;
   }
   }

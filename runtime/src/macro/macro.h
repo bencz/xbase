@@ -29,6 +29,7 @@ typedef struct mtoken {
   /* MT_STRING: the value, between the delimiters (text + 1, len - 2) */
   /* MT_NUMBER */
   int isInt;
+  int isUnsigned;           /* U after the digits: an unsigned integer, its bits in ival */
   int64_t ival;
   double dval;
   uint16_t dec, width;

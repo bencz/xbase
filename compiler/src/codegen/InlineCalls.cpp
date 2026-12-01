@@ -583,14 +583,18 @@ bool CodeGen::emitInlineCall(const xir::Instruction &i) {
     break;
   }
   case Inline::Max:
-  case Inline::Min: { // two numbers compared as doubles, or two dates: the first when it wins or ties, as is
+  case Inline::Min: { // two numbers compared exactly (two integers as integers, else as doubles: xb_num_compare), or
+    // two dates: the first when it wins or ties, as is
     BasicBlock *nums = newBlock("minmax.num"), *other = newBlock("minmax.other"), *dates = newBlock("minmax.date");
     BasicBlock *pick = newBlock("minmax.pick");
     Value *ta = argType(0), *tb = argType(1);
     branchLikely(b_.CreateAnd(isNumberType(ta), isNumberType(tb)), nums, other);
     b_.SetInsertPoint(nums);
     Value *x = numberAsDouble(arg(0), ta), *y = numberAsDouble(arg(1), tb);
-    Value *firstNum = kind == Inline::Max ? b_.CreateFCmpOGE(x, y) : b_.CreateFCmpOLE(x, y);
+    Value *ia = intValue(arg(0)), *ib = intValue(arg(1));
+    Value *asInts = kind == Inline::Max ? b_.CreateICmpSGE(ia, ib) : b_.CreateICmpSLE(ia, ib);
+    Value *asDoubles = kind == Inline::Max ? b_.CreateFCmpOGE(x, y) : b_.CreateFCmpOLE(x, y);
+    Value *firstNum = b_.CreateSelect(b_.CreateAnd(isType(ta, XB_T_INT), isType(tb, XB_T_INT)), asInts, asDoubles);
     b_.CreateBr(pick);
     b_.SetInsertPoint(other);
     branchLikely(b_.CreateAnd(isType(ta, XB_T_DATE), isType(tb, XB_T_DATE)), dates, slow);

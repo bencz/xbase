@@ -225,9 +225,10 @@ void xb_each_key(xb_ctx *ctx, xb_item *r, const xb_item *coll, int64_t idx) {
   xb_array_bound_error(ctx, coll, &i); /* the hash shrank under the loop */
 }
 
-/* SWITCH compares integers and strings only. */
+/* SWITCH compares integers and strings only (an unsigned one up to INT64_MAX as the integer it equals). */
 void xb_switch_check(xb_ctx *ctx, xb_item *r, const xb_item *value) {
   if (value->type == XB_T_INT || value->type == XB_T_STRING) *r = *value;
+  else if (value->type == XB_T_UINT && value->v.u <= (uint64_t)INT64_MAX) xb_set_int(r, (int64_t)value->v.u);
   else xb_arg_error(ctx, r, 3104, "SWITCH", 1, value);
 }
 

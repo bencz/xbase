@@ -5,6 +5,7 @@
 #define _POSIX_C_SOURCE 200809L /* nanosleep */
 #endif
 
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -44,6 +45,19 @@ FT_API int64_t ft_min64(void) { return INT64_MIN; }
 FT_API uint64_t ft_max64u(void) { return UINT64_MAX; }
 FT_API uint64_t ft_echo64u(uint64_t v) { return v; }
 FT_API long ft_long(long v) { return v - 1; }
+
+/* C's unsigned types of 64 bits, or of the target's width (unsigned long: 32 bits on Windows and 32-bit targets;
+ * size_t and uintptr_t: a pointer's), whose values are unsigned integers in xBase; their widths, to tell which. */
+FT_API unsigned long long ft_ull_max(void) { return ULLONG_MAX; }
+FT_API unsigned long ft_ul_max(void) { return ULONG_MAX; }
+FT_API size_t ft_size_max(void) { return SIZE_MAX; }
+FT_API uintptr_t ft_uptr_max(void) { return UINTPTR_MAX; }
+FT_API int32_t ft_sizeof_long(void) { return (int32_t)sizeof(long); }
+FT_API int32_t ft_sizeof_ptr(void) { return (int32_t)sizeof(void *); }
+FT_API unsigned long long ft_ull_echo(unsigned long long v) { return v; }
+FT_API unsigned long ft_ul_echo(unsigned long v) { return v; }
+FT_API unsigned long long ft_ull_mul(unsigned long long a, unsigned long long b) { return a * b; }
+FT_API void ft_ull_less(unsigned long long *p) { *p -= 1; }
 FT_API size_t ft_size(size_t v) { return v * 2; }
 FT_API int32_t ft_wraps(uint8_t a, int16_t b) { return a + b; }
 

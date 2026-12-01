@@ -1309,6 +1309,7 @@ static int folded_number(const node *n, xb_folded *out) {
   const node *c;
   switch (n->kind) {
   case N_NUMBER:
+    if (n->tok->isUnsigned) return 0; /* no folding of unsigned integers: the operators compute them */
     out->is_int = n->tok->isInt;
     out->i = n->tok->ival;
     out->d = n->tok->dval;
@@ -1483,7 +1484,15 @@ static void gen_expr(gen *g, fn *f, const node *n) {
       gen_folded(f, n))
     return;
   switch (n->kind) {
-  case N_NUMBER: gen_folded(f, n); return;
+  case N_NUMBER:
+    if (n->tok->isUnsigned) {
+      xb_item it;
+      xb_set_uint(&it, (uint64_t)n->tok->ival);
+      emit1(f, MO_CONST, add_const(f, &it), 0, 1);
+      return;
+    }
+    gen_folded(f, n);
+    return;
   case N_NIL: emit(f, MO_NIL, 0, 1); return;
   case N_TRUE: emit(f, MO_TRUE, 0, 1); return;
   case N_FALSE: emit(f, MO_FALSE, 0, 1); return;

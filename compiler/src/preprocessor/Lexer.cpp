@@ -162,10 +162,16 @@ bool Lexer::bracketStringAllowed() const {
 }
 
 // Numeric literal. Besides the value, the compiler computes the display
-// width the way Clipper does, so `? 12345678901` prints like Clipper.
+// width the way Clipper does, so `? 12345678901` prints like Clipper. An integer followed by U is an unsigned integer
+// (docs/runtime.md, Unsigned integers), up to 2^64 - 1.
 void Lexer::lexNumber() {
   SourceLoc loc = here();
   size_t start = pos_;
+  auto unsignedSuffix = [&] {
+    if ((peek() != 'U' && peek() != 'u') || isIdentChar(peek(1))) return false;
+    get();
+    return true;
+  };
 
   if (peek() == '0' && (peek(1) == 'x' || peek(1) == 'X') && std::isxdigit((unsigned char)peek(2))) {
     get();
@@ -176,10 +182,12 @@ void Lexer::lexNumber() {
     errno = 0;
     unsigned long long v = std::strtoull(h.c_str(), nullptr, 16);
     if (errno == ERANGE) diag_.error(loc, "hexadecimal literal out of range");
+    bool isUnsigned = unsignedSuffix();
     Token &t = add(Tok::Number, loc, src_.substr(start, pos_ - start));
     t.isInt = true;
+    t.isUnsigned = isUnsigned;
     t.ival = static_cast<int64_t>(v); // 64 bits read as two's complement: 0xFFFFFFFFFFFFFFFF is -1
-    t.width = xb_num_literal_width(0, t.ival, 0.0, 0, 0);
+    t.width = isUnsigned ? 0 : xb_num_literal_width(0, t.ival, 0.0, 0, 0);
     return;
   }
 
@@ -193,6 +201,17 @@ void Lexer::lexNumber() {
     size_t ds = pos_;
     while (std::isdigit((unsigned char)peek())) get();
     dec = (uint16_t)(pos_ - ds);
+  }
+  if (!hasDot && unsignedSuffix()) {
+    std::string digits = src_.substr(start, pos_ - 1 - start);
+    errno = 0;
+    unsigned long long v = std::strtoull(digits.c_str(), nullptr, 10);
+    if (errno == ERANGE) diag_.error(loc, "unsigned literal out of range (2^64 - 1 at most)");
+    Token &t = add(Tok::Number, loc, src_.substr(start, pos_ - start));
+    t.isInt = true;
+    t.isUnsigned = true;
+    t.ival = static_cast<int64_t>(v);
+    return;
   }
   Token &t = add(Tok::Number, loc, src_.substr(start, pos_ - start));
   t.dec = dec;

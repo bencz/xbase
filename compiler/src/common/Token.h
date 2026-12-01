@@ -68,6 +68,7 @@ struct Token {
   std::string upper;         // Ident: upper-cased text (xBase is case-insensitive)
   // Number
   bool isInt = false;
+  bool isUnsigned = false;   // an integer with U (42U, 0xFFU): unsigned, its bits in ival
   int64_t ival = 0;
   double dval = 0.0;
   uint16_t dec = 0;          // digits after the decimal point

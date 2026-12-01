@@ -162,6 +162,7 @@ private:
     case ExprKind::Logical: return static_cast<const LogicalExpr &>(e).value ? ".T." : ".F.";
     case ExprKind::Number: {
       auto &n = static_cast<const NumberExpr &>(e);
+      if (n.isUnsigned) return "unsigned " + std::to_string((uint64_t)n.ival);
       return "number " + (n.isInt ? std::to_string(n.ival) : std::to_string(n.dval)) + " w" + std::to_string(n.width) +
              (n.isInt ? "" : " d" + std::to_string(n.dec));
     }

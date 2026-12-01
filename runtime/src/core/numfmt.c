@@ -59,11 +59,11 @@ static size_t uint_digits(uint64_t w, char *end) {
   return (size_t)(end - p);
 }
 
-static void format_int(char *s, int64_t v, int width, int dec) {
+/* An integer of magnitude `mag`, negative or not: an integer's, an unsigned one's. */
+static void format_integer(char *s, uint64_t mag, int negative, int width, int dec) {
   char digits[XB_UINT64_DIGITS];
-  uint64_t mag = v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;
   size_t n = uint_digits(mag, digits + sizeof digits);
-  if (!place(s, width, dec, v < 0, digits + sizeof digits - n, n, NULL)) overflow(s, field_len(width, dec));
+  if (!place(s, width, dec, negative, digits + sizeof digits - n, n, NULL)) overflow(s, field_len(width, dec));
 }
 
 /* The half is added to ten times the scaled value and the sum divided back, which is how Clipper gets its results in
@@ -225,7 +225,7 @@ static size_t big_digits(double a, char *end) {
 static int significant_digits(double a, char m[XB_NUM_PRECISION]) {
   char d[XB_NUM_PRECISION + 1]; /* one digit more: the one that rounds */
   int n = 0, e;
-  if (a < 18446744073709551616.0) { /* 2^64 */
+  if (xb_dbl_fits_u64(a)) {
     double whole, f = modf(a, &whole);
     fraction fr;
     fraction_init(&fr, f);
@@ -268,7 +268,7 @@ static void format_double(char *s, double v, int width, int dec) {
     return;
   }
   if (fabs(v) < XB_DBL_INTEGRAL && v == trunc(v)) { /* an integer's digits and zero decimals, as below; -0.0 unsigned */
-    format_int(s, (int64_t)v, width, dec);
+    format_integer(s, (uint64_t)fabs(v), v < 0, width, dec);
     return;
   }
   char intDigits[XB_NUM_PRECISION + 2], frac[XB_NUM_PRECISION];
@@ -323,7 +323,8 @@ static void format_double(char *s, double v, int width, int dec) {
 }
 
 static void format(char *s, const xb_item *it, int width, int dec) {
-  if (it->type == XB_T_INT) format_int(s, it->v.i, width, dec);
+  if (it->type == XB_T_INT) format_integer(s, it->v.i < 0 ? 0 - it->v.u : it->v.u, it->v.i < 0, width, dec);
+  else if (it->type == XB_T_UINT) format_integer(s, it->v.u, 0, width, dec);
   else format_double(s, it->v.d, width, dec);
 }
 

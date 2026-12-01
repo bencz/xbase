@@ -108,11 +108,14 @@ their own.
 `xir/Types.*` infers, for each item value of a function, the set of types it may hold (`TypeSet`, one bit per type tag):
 an optimistic fixpoint over the SSA form in reverse postorder, where block parameters start empty and grow with the
 values their branches pass, `binary` follows its operands with the runtime operators' rules (a table, `binaryResult`:
-two integers give an integer or, on overflow, a double; a double with a number gives a double; two strings a string;
-dates and numbers a date; the bit operators on numbers an integer; ...; `=`, `==` and `!=` with an object on the
+two integers give an integer or, on overflow, a double; a double with a number gives a double; an unsigned integer
+with an unsigned one or an integer an unsigned one (`kUInt`, apart from `kNumberTypes`, whose fast paths take integers
+and doubles alone: the runtime's operators compute it; a literal `42U` is a `uint` constant, never folded); two strings
+a string; dates and numbers a date; the bit operators on numbers an integer (an unsigned one with an unsigned
+operand); ...; `=`, `==` and `!=` with an object on the
 left, any type: its class may define the operator, whose method gives the result even where the operands make no
 error, as in `o == NIL`; other operators on an object fail without one, which counts),
-`unary` (`~` gives an integer), `from_bool`,
+`unary` (`~` gives an integer, or an unsigned one of an unsigned one), `from_bool`,
 literals and the constructors give their type, `table.index` its table's elements' unless the table is broken (any type,
 as a substitution; fold-constant-statics below; a frame table's, the same while its call has no array of its own),
 `table.len` an integer (in `Len()`'s range: it carries its callee), a parameter of a typed copy the types its calls pass

@@ -57,7 +57,7 @@ private:
 // Constants: xBase literals (Item) and machine constants (Bool, I64).
 class Constant : public Value {
 public:
-  enum class Lit : uint8_t { Nil, Logical, Integer, Double, String, Bool, I64 };
+  enum class Lit : uint8_t { Nil, Logical, Integer, Double, String, Bool, I64, UInt }; // UInt: ival's bits, unsigned
 
   Lit lit;
   bool logical = false;      // Logical, Bool

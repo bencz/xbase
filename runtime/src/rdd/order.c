@@ -11,6 +11,7 @@ static char type_of(const xb_item *v) {
   switch (v->type) {
   case XB_T_STRING: return 'C';
   case XB_T_INT:
+  case XB_T_UINT:
   case XB_T_DOUBLE: return 'N';
   case XB_T_DATE: return 'D';
   case XB_T_LOGICAL: return 'L';

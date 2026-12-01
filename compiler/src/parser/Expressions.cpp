@@ -423,6 +423,7 @@ ExprPtr Parser::parsePrimary() {
   switch (t.kind) {
   case Tok::Number: {
     auto e = std::make_unique<NumberExpr>(loc, t.isInt, t.ival, t.dval, t.dec, t.width);
+    e->isUnsigned = t.isUnsigned;
     advance();
     return e;
   }

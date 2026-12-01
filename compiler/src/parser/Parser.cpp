@@ -698,7 +698,7 @@ std::string Parser::operatorMessage() {
 std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error, bool alternatives) {
   static const std::pair<const char *, uint32_t> names[] = {
       {"NIL", 1u << XB_T_NIL},       {"LOGICAL", 1u << XB_T_LOGICAL},
-      {"INTEGER", 1u << XB_T_INT},   {"DOUBLE", 1u << XB_T_DOUBLE},
+      {"INTEGER", 1u << XB_T_INT},   {"DOUBLE", 1u << XB_T_DOUBLE},   {"UNSIGNED", 1u << XB_T_UINT},
       {"NUMERIC", (1u << XB_T_INT) | (1u << XB_T_DOUBLE)},
       {"STRING", 1u << XB_T_STRING}, {"CHARACTER", 1u << XB_T_STRING},
       {"DATE", 1u << XB_T_DATE},     {"ARRAY", 1u << XB_T_ARRAY},
@@ -708,7 +708,7 @@ std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error,
   static const char *const anyNames[] = {"ANY", "USUAL", "ANYTYPE"};
   auto integer = [&](int64_t &out) {
     bool minus = accept(Tok::Minus);
-    if (!at(Tok::Number) || !cur().isInt) return false;
+    if (!at(Tok::Number) || !cur().isInt || cur().isUnsigned) return false; // a RANGE's ends are integers
     out = minus ? -cur().ival : cur().ival;
     advance();
     return true;
@@ -916,9 +916,9 @@ std::optional<ExternDecl> Parser::parseExtern() {
 }
 
 // What a C function's result gives, for the type inference (a TypeSet: one bit per tag, and a range): NIL for VOID, an
-// integer in its type's range for one of a fixed width (a pointer-sized one, or an unsigned 64-bit one, may be past
-// INT64_MAX: then a double), a number, a logical, a string, a pointer or with OWNED BY an owned pointer (an object),
-// NIL for NULL.
+// integer in its type's range for one of a fixed width, an unsigned integer for an unsigned 64-bit or pointer-sized
+// one (cGivesUnsigned), a number, a logical, a string, a pointer or with OWNED BY an owned pointer (an object), NIL
+// for NULL.
 static ValueType cResultType(const CSignature &sig) {
   auto bit = [](xb_type k) { return 1u << k; };
   auto integer = [&](int64_t lo, int64_t hi) { return ValueType{bit(XB_T_INT), true, lo, hi}; };
@@ -935,7 +935,7 @@ static ValueType cResultType(const CSignature &sig) {
   case CType::UInt16: case CType::UShort: return integer(0, UINT16_MAX);
   case CType::Int32: case CType::Int: return integer(INT32_MIN, INT32_MAX);
   case CType::UInt32: case CType::UInt: return integer(0, UINT32_MAX);
-  default: return {bit(XB_T_INT) | (isCUnsigned(sig.result) ? bit(XB_T_DOUBLE) : 0u)};
+  default: return {cGivesUnsigned(sig.result) ? bit(XB_T_UINT) : bit(XB_T_INT)};
   }
 }
 

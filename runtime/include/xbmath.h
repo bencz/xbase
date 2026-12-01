@@ -342,7 +342,8 @@ static inline xb_dd xb_math_log_quick(double x) {
   xb_dd f = xb_dd_quick(t.hi - 1.0, t.lo); /* exact: t.hi within a factor 2 of 1; t.lo below its half unit */
   double a = f.hi;
   double tail = a * a * a *
-                (1.0 / 3 + a * (-1.0 / 4 + a * (1.0 / 5 + a * (-1.0 / 6 + a * (1.0 / 7 + a * (-1.0 / 8 + a * (1.0 / 9)))))));
+                (1.0 / 3 + a * (-1.0 / 4 + a * (1.0 / 5 + a * (-1.0 / 6 +
+                                                                 a * (1.0 / 7 + a * (-1.0 / 8 + a * (1.0 / 9)))))));
   xb_dd half = xb_dd_mul(f, f);
   xb_dd sq = {-0.5 * half.hi, -0.5 * half.lo}, tl = {tail, 0.0};
   xb_dd lnr = {-row->ln.hi, -row->ln.lo};

@@ -143,6 +143,7 @@ private:
     case Constant::Lit::Nil: return "nil";
     case Constant::Lit::Logical: return c->logical ? ".T." : ".F.";
     case Constant::Lit::Integer: return std::to_string(c->ival) + ":w" + std::to_string(c->width);
+    case Constant::Lit::UInt: return std::to_string((uint64_t)c->ival) + "u";
     case Constant::Lit::Double: {
       char buf[64];
       std::snprintf(buf, sizeof buf, "%.17g:w%u:d%u", c->dval, (unsigned)c->width, (unsigned)c->dec);
@@ -266,6 +267,7 @@ private:
     case XB_T_DATE: return "date";
     case XB_T_SYMBOL: return "symbol";
     case XB_T_POINTER: return "pointer";
+    case XB_T_UINT: return "uint";
     case XB_T_COUNT_: break;
     }
     return "?";

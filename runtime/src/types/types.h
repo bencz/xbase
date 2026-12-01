@@ -34,6 +34,9 @@ const char *xb_item_cstr(xb_item *it);
  * EXACT), XB_ORDER_UNORDERED for a NaN (xb_order_is in xbrt.h), or 2 when they
  * cannot be compared (core/ops.c). */
 int xb_compare(const xb_ctx *ctx, const xb_item *a, const xb_item *b);
+/* The order of two numbers (xb_order_double's values), exactly whatever their types: an unsigned integer against an
+ * integer or a double by value, not through a double that may round it. */
+int xb_num_compare(const xb_item *a, const xb_item *b);
 
 /* xb_array is in xbrt.h. Its items move to an XB_GC_ITEMS object when it
  * grows past its own allocation; no malloc is involved, so dead arrays cost
@@ -53,10 +56,10 @@ static inline uint8_t *xb_array_cards(const xb_array *a) {
 }
 
 /* The forms of an array's elements (xb_array in xbrt.h, where the form each new array starts in is told), bits of its
- * state byte; xb_array_items gives the elements of any array as items, turning one of a compact form into one of
- * items first, in place (it allocates nothing, so it may run anywhere). C code reads and writes elements in place
- * through it, unless it handles the forms itself (types/array.c, the collector). A shared array always holds items (xb_share turns it
- * before another thread can reach it), so only a local one ever changes form. */
+ * state byte; xb_array_items gives the elements of any array as items, turning one of a compact form into one of items
+ * first, in place (it allocates nothing, so it may run anywhere). C code reads and writes elements in place through it,
+ * unless it handles the forms itself (types/array.c, the collector). A shared array always holds items (xb_share turns
+ * it before another thread can reach it), so only a local one ever changes form. */
 static inline uint32_t xb_elems_of_state(uint8_t state) {
   return (state >> XB_GC_STATE_ELEMS_SHIFT) & XB_GC_STATE_ELEMS_MASK;
 }
@@ -91,6 +94,9 @@ static inline size_t xb_size_sat(uint64_t n) { return n > SIZE_MAX ? SIZE_MAX : 
 #define XB_CODE_FFI_LIBRARY  9055
 #define XB_CODE_FFI_SYMBOL   9056
 #define XB_CODE_FFI_RELEASED 9057
+/* UInt64() and Int64() (rtl/numbers.c) given no number, or one their type cannot hold (EG_ARG). */
+#define XB_CODE_UINT64 9058
+#define XB_CODE_INT64  9059
 
 /* The 0-based index of the 1-based position `n` in `a`, or -1 outside it. */
 static inline int64_t xb_array_index(const xb_array *a, int64_t n) {

@@ -20,7 +20,8 @@ typedef struct xb_item {
 
 - Types: `NIL`, `LOGICAL`, `INT` (64-bit), `DOUBLE`, `STRING`, `ARRAY`, `BLOCK`, `OBJECT`, `HASH`, `DATE`, `SYMBOL` (a
   function reference, see [Function references](#function-references)), `POINTER` (an address a C function gave, never
-  NULL, which the collector neither follows nor frees: [ffi.md](ffi.md#pointers)), and two kinds
+  NULL, which the collector neither follows nor frees: [ffi.md](ffi.md#pointers)), `UINT` (an unsigned 64-bit integer,
+  `v.u`: [Unsigned integers](#unsigned-integers)), and two kinds
   the language never shows, which designate another item (see [References](#references)): `CELL`, a variable in a cell,
   and `REF`, an element. An all-zero item is `NIL`.
 - Copying an item is a plain memory copy; there is no reference counting. Items are written as two 8-byte words, the
@@ -1243,7 +1244,8 @@ goes to that block again, as in the reference, until the limit of nested handler
 | `<` `<=` `>` `>=` `!=` | numbers, strings (same rule as `=`), logicals (`.F.` < `.T.`); NaN is ordered with nothing (IEEE 754, `xb_order_is` in `xbrt.h`): every comparison with it is false but `!=`, so a `FOR` loop ends at one, where the reference loops forever |
 | `$` | substring test; an empty left operand is false; with a hash on the right, whether the left is one of its keys, or, for a hash of one entry on the left, whether the right has that key with the same value (of one type, a string byte for byte, an array, codeblock, hash or object the same one) |
 | `.NOT.` | logicals only |
-| `&` `\|` `^^` `<<` `>>` `~` | xbase's bit operators (`xb_op_bitand`, ..., `xb_op_bitnot`): numbers taken as integers (`xb_dbl_to_i64`: truncated, saturated, NaN 0), an integer result; `>>` is arithmetic; anything else is an argument error with the operator and the code of its operation (`xb_bit_function`) |
+| `&` `\|` `^^` `<<` `>>` `~` | xbase's bit operators (`xb_op_bitand`, ..., `xb_op_bitnot`): numbers taken as integers (`xb_dbl_to_i64`: truncated, saturated, NaN 0), an integer result; `>>` is arithmetic; anything else is an argument error with the operator and the code of its operation (`xb_bit_function`); with an unsigned integer, see [Unsigned integers](#unsigned-integers) |
+| an unsigned integer with a number | [Unsigned integers](#unsigned-integers) |
 
 Comparing `NIL` with `=`/`==`/`!=` is allowed; other type mismatches raise `BASE` argument errors (whose error block
 may substitute the result, see [Errors and pending requests](#errors-and-pending-requests)). `==` on two arrays,
@@ -1254,6 +1256,41 @@ Element access `a[i]` (`xb_op_index`) and assignment (`xb_op_index_set`) raise `
 or `array assign` (1069) when the base is not an array or the index not a number, and `Bound error` (1132/1133)
 outside `1 .. Len( a )`. An object is no array: unless its class defines `[]`, an index on it is that error (the
 reference reads the object's variables by position).
+
+### Unsigned integers
+
+An unsigned integer (`XB_T_UINT`, its 64 bits in `v.u`) is xbase's own number, for C's unsigned 64-bit values: a
+literal with `U` (`42U`, `0xFFFFFFFFFFFFFFFFU`, up to 2^64 - 1, in compiled code and in macros; a larger one is an
+error, and a decimal literal past the integers without `U` stays a double, as in Clipper), `UInt64( n )`, and the FFI's
+unsigned 64-bit and pointer-sized types ([ffi.md](ffi.md#types)). It is a number: `ValType()` and `Type()` give `N`,
+`ClassName()` `NUMERIC`, `?`, `Str()`, `StrZero()` and `Transform()` show its exact digits (the default width as an
+integer's: 10, or 20 past 9999999999), and every function that takes a number takes it (as an integer, or its value as a
+double where the function computes with doubles, the nearest one past 2^53). The operators (`core/ops.c`):
+
+- `+` `-` `*` `/` `%` of an unsigned integer with an unsigned one or an integer, in either order, are C's: the integer
+  as its bits (-1 is 2^64 - 1), the result an unsigned integer modulo 2^64 (`5U - 6` and `5U + -1` wrap), `/` the
+  quotient truncated (`7U / 2` is 3), `%` the remainder; a zero divisor is the error, as for other numbers. With a
+  double, they are the doubles'. `^` gives a double. Unary `-`, `++` and `--` wrap too (`0U--` is 2^64 - 1), so, as in
+  C, a `FOR` whose limit is 2^64 - 1 never ends, nor does one counting down to `0U` (`FOR i := n TO 0U STEP -1`: past
+  0 the counter wraps).
+- The comparisons are exact, against an integer or a double too, unlike C (`xb_num_compare`): `-1 < 5U` is `.T.`,
+  `2^64 - 1` and `2^64 - 2` differ, `9007199254740993U = 9007199254740992.0` is `.F.`.
+- The bit operators and functions keep an unsigned operand's bits and give an unsigned integer (for a shift, when the
+  value shifted is one: `xb_bit_apply_items`), and `>>` of one is logical.
+- `Abs()`, `Int()`, `Floor()`, `Ceiling()` and `Round()` with decimals 0 or more give it back; `Max()` and `Min()`
+  compare exactly and give one of their arguments; `Round()` with fewer decimals, `Mod()`, `Sqrt()` and the others give
+  what they give for its value as a double. A function that takes a count, a position or a code (`Chr()`, `SubStr()`,
+  `Space()`, ...) takes one past 2^63 - 1 as 2^63 - 1 (`xb_num_to_i64` saturates), as it takes a double too large.
+  `xb_is_integral` tells an integer or an unsigned one.
+- `UInt64( n )`: an integer's bits (`UInt64( -1 )` is 2^64 - 1), an unsigned integer as it is, a double toward zero
+  from -2^63 up to 2^64 - 1 (a negative one by its integer's bits); `Int64( n )`: an unsigned integer's bits as an
+  integer (`Int64( UInt64( -1 ) )` is -1), an integer, a double toward zero within the integers. Anything else is the
+  argument error, `BASE/9058` and `BASE/9059`.
+- As a hash key, an unsigned integer is the number it equals: `5U` and `5` are one key, and so are 2^63 as a double and
+  `9223372036854775808U` (`integral_key` in `types/hash.c`). `ASort()` and `AScan()` order and compare them exactly.
+- `SWITCH` takes one up to 2^63 - 1 as the integer it equals (and a `CASE 5U` is `CASE 5`); a larger one is its error.
+- A database's numeric field gets its exact digits, and gives back what a field of that width gives (a double past the
+  integers); a `.mem` file holds it as a double, as it holds every number.
 
 `xb_num_default_dec(ctx, r, value)` makes a double with SET DECIMALS decimals; the compiler uses it for folded
 expressions whose decimals are decided at run time. Items keep 16 bits of SET DECIMALS, as in Clipper.
@@ -1286,12 +1323,12 @@ codeblocks, objects and hashes as nothing, function references as `@NAME()`, and
 numbers through `xb_num_to_str` (`runtime/src/core/numfmt.c`; `xb_num_text` writes the same text into a caller's
 buffer, as `Transform()` builds its result, with nothing allocated):
 
-- the field has the item's width (or `xb_num_int_width`/`xb_num_dbl_width`) for the sign and integer digits, then a
-  dot and the item's decimals; with SET FIXED ON, SET DECIMALS decimals for every number but one of width 1, which
-  keeps its own, as in Clipper (`xb_num_shown_field`, also for padding and `Transform()` without a template). In
-  `Transform()` with no template, or one of functions only, an integer's field is instead two columns wider and two
-  per decimal, without decimals (`xb_num_fixed_int_extra`), and with one of functions only a double of any width
-  takes SET DECIMALS decimals; `Str()` and templates with digits are not affected;
+- the field has the item's width (or `xb_num_int_width`/`xb_num_uint_width`/`xb_num_dbl_width`) for the sign and integer
+  digits, then a dot and the item's decimals; with SET FIXED ON, SET DECIMALS decimals for every number but one of width
+  1, which keeps its own, as in Clipper (`xb_num_shown_field`, also for padding and `Transform()` without a template).
+  In `Transform()` with no template, or one of functions only, an integer's field is instead two columns wider and two
+  per decimal, without decimals (`xb_num_fixed_int_extra`), and with one of functions only a double of any width takes
+  SET DECIMALS decimals; `Str()` and templates with digits are not affected;
 - doubles keep 16 significant digits (later digits print as `0`) and are rounded half-up to the decimals as Clipper
   rounds them: when the shown digits hold at most 16 significant ones, the digit after the last one shown decides, a
   4 counting as a 5 when the digits after it up to the 16th significant one are 9s and the 17th is 2 or more. So
@@ -1501,7 +1538,8 @@ Conventions:
   ([concurrency.md](concurrency.md#threads)), a size no memory holds 9032 (`Memory low`), and the `CHARACTER` methods
   given an argument that is no string `Split` 9033, `StartsWith` and `EndsWith` 9034, a channel enumerator's
   `MoveNextAsync` (and an asynchronous generator's) while another of its own waits 9035; the CA-Tools math functions
-  have 9036 to 9053, and a C function's call ([ffi.md](ffi.md#errors)) 9054 to 9057 (`XB_CODE_FFI_*`, `types/types.h`).
+  have 9036 to 9053, a C function's call ([ffi.md](ffi.md#errors)) 9054 to 9057 (`XB_CODE_FFI_*`, `types/types.h`),
+  and `UInt64` 9058 and `Int64` 9059 ([Unsigned integers](#unsigned-integers)).
 - `Seconds()` gives the seconds since midnight, local time, to the millisecond, with SET DECIMALS decimals;
   `Time()` the local time as `"hh:mm:ss"`. `ElapsedMs()`, an xbase function, gives the milliseconds since the
   program started from a monotonic clock (`xb_program_elapsed_ms`), for timing: the difference of two calls.

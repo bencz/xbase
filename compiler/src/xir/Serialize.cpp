@@ -23,7 +23,7 @@ namespace {
 // as numbers, the runtime's ABI and xbc's version (a reader of other ones reads none of it). Raise kRevision when the
 // layout below or the meaning of an operation or a field changes.
 constexpr const char *kMagic = "XBIR";
-constexpr uint64_t kRevision = 3;
+constexpr uint64_t kRevision = 4;
 // The flags of a function, in their order (functionFlags).
 constexpr unsigned kFunctionFlags = 12;
 
@@ -40,7 +40,7 @@ uint64_t fingerprint() {
   for (unsigned op = 0; op <= (unsigned)Op::Ret; ++op) h = fnv(h, std::string(opName((Op)op)) + '\n');
   unsigned sizes[] = {(unsigned)BinOp::Shr,         (unsigned)UnOp::BitNot,     (unsigned)IntPred::Ge,
                       (unsigned)CType::Count_,      (unsigned)Access::MaybeRef, (unsigned)Type::Args,
-                      (unsigned)Constant::Lit::I64, (unsigned)Var::Kind::Static,
+                      (unsigned)Constant::Lit::UInt, (unsigned)Var::Kind::Static,
                       (unsigned)Function::Kind::ModuleInit, kFunctionFlags,
                       (unsigned)XB_T_COUNT_,        (unsigned)XB_ABI_VERSION,   (unsigned)XB_VERSION_MAJOR,
                       (unsigned)XB_VERSION_MINOR,   (unsigned)XB_VERSION_PATCH};
@@ -166,7 +166,7 @@ Constant *readConstant(Reader &r, Function &owner) {
   auto lit = (Constant::Lit)r.u();
   auto type = (Type)r.u();
   Type expected = lit == Constant::Lit::Bool ? Type::Bool : lit == Constant::Lit::I64 ? Type::I64 : Type::Item;
-  if (lit > Constant::Lit::I64 || type != expected) {
+  if (lit > Constant::Lit::UInt || type != expected) {
     r.fail();
     lit = Constant::Lit::Nil;
     type = Type::Item;

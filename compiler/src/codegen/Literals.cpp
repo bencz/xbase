@@ -75,6 +75,12 @@ Constant *CodeGen::literal(const xir::Constant &c) {
     if (!lit) lit = literalItem(XB_T_DOUBLE, c.width, c.dec, ConstantFP::get(Type::getDoubleTy(ctx_), c.dval));
     return lit;
   }
+  case xir::Constant::Lit::UInt: {
+    std::string key = "u" + std::to_string((uint64_t)c.ival);
+    Constant *&lit = numLits_[key];
+    if (!lit) lit = literalItem(XB_T_UINT, 0, 0, ConstantInt::get(i64_, (uint64_t)c.ival, false));
+    return lit;
+  }
   case xir::Constant::Lit::String: return stringLiteral(c.str);
   case xir::Constant::Lit::Bool:
   case xir::Constant::Lit::I64: break; // machine constants are not items

@@ -69,14 +69,15 @@ static void put_record(bytes *out, const char *name, size_t len, const xb_item *
     break;
   }
   case XB_T_INT:
-  case XB_T_DOUBLE: {
-    int isInt = v->type == XB_T_INT;
-    unsigned width = v->width ? v->width : isInt ? xb_num_int_width(v->v.i) : xb_num_dbl_width(v->v.d);
-    width += v->dec ? v->dec + 1u : 0u;
+  case XB_T_UINT:
+  case XB_T_DOUBLE: { /* the format holds a double: an unsigned integer past 2^53 is its nearest */
+    int width, dec;
+    xb_num_field(v, &width, &dec);
+    unsigned field = (unsigned)width + (dec ? (unsigned)dec + 1u : 0u);
     h = put_header(out, name, len, 'N', 8);
-    h[16] = (unsigned char)(width < 255 ? width : 255);
-    h[17] = (unsigned char)(v->dec < 255 ? v->dec : 255);
-    xb_put_le_double(h + MEM_HEADER, isInt ? (double)v->v.i : v->v.d);
+    h[16] = (unsigned char)(field < 255 ? field : 255);
+    h[17] = (unsigned char)(dec < 255 ? dec : 255);
+    xb_put_le_double(h + MEM_HEADER, xb_num_value(v));
     break;
   }
   case XB_T_DATE:

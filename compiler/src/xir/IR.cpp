@@ -64,7 +64,8 @@ bool sameValue(const Value *a, const Value *b) {
   switch (x->lit) {
   case Constant::Lit::Nil: return true;
   case Constant::Lit::Logical: case Constant::Lit::Bool: return x->logical == y->logical;
-  case Constant::Lit::Integer: case Constant::Lit::I64: return x->ival == y->ival && x->width == y->width;
+  case Constant::Lit::Integer: case Constant::Lit::I64: case Constant::Lit::UInt:
+    return x->ival == y->ival && x->width == y->width;
   case Constant::Lit::Double: // the same bits: 0.0 and -0.0 differ in display
     return std::memcmp(&x->dval, &y->dval, sizeof x->dval) == 0 && x->width == y->width && x->dec == y->dec;
   case Constant::Lit::String: return x->str == y->str;

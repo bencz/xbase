@@ -114,7 +114,10 @@ namespace {
 int literalTag(const Expr &e) {
   switch (e.kind) {
   case ExprKind::Logical: return XB_T_LOGICAL;
-  case ExprKind::Number: return static_cast<const NumberExpr &>(e).isInt ? XB_T_INT : XB_T_DOUBLE;
+  case ExprKind::Number: {
+    const auto &n = static_cast<const NumberExpr &>(e);
+    return n.isUnsigned ? XB_T_UINT : n.isInt ? XB_T_INT : XB_T_DOUBLE;
+  }
   case ExprKind::String: return XB_T_STRING;
   case ExprKind::ArrayLit: return XB_T_ARRAY;
   case ExprKind::HashLit: return XB_T_HASH;
@@ -129,7 +132,8 @@ void Sema::declare(LocalDecl &d, bool isStatic, Scope &s) {
   if (!isStatic && d.init) expr(*d.init, s);
   if (int tag = d.init && d.declared.tags ? literalTag(*d.init) : -1; tag >= 0 && !(d.declared.tags & (1u << tag)))
     diag_.warning(d.init->loc, "'" + d.name + "' is declared with another type than its initializer's, " +
-                                   xb_type_class_name((uint32_t)tag) + " (AS is a hint: the value is kept)");
+                                   (tag == XB_T_UINT ? "UNSIGNED" : xb_type_class_name((uint32_t)tag)) +
+                                   " (AS is a hint: the value is kept)");
   bool duplicate = frames_.back().names.count(d.name) != 0 || frames_.back().memvars.count(d.name) != 0 ||
                    frames_.back().fields.count(d.name) != 0;
   if (duplicate) {
@@ -192,8 +196,9 @@ bool Sema::mayStart(const FuncDecl &f) const {
 void Sema::func(FuncDecl &f) {
   curFunc_ = &f;
   Scope s;
-  if (f.async) f.params.insert(f.params.begin(), Param{f.loc, "(TASK)", {}});               // the task it runs for
-  else if (f.generator) f.params.insert(f.params.begin(), Param{f.loc, "(GENERATOR)", {}}); // the enumerator it runs for
+  // The task an ASYNC function runs for, the enumerator a generator runs for.
+  if (f.async) f.params.insert(f.params.begin(), Param{f.loc, "(TASK)", {}});
+  else if (f.generator) f.params.insert(f.params.begin(), Param{f.loc, "(GENERATOR)", {}});
   frames_.push_back({{}, {}, {}, {}, &f.boxed, nullptr});
   for (const Param &p : f.params) {
     if (!frames_.back().names.emplace(p.name, Binding{VarWhere::Frame, s.next}).second)
@@ -419,6 +424,11 @@ void Sema::stmt(Stmt &st, Scope &s) {
         expr(*c.value, s);
         ExprKind k = c.value->kind;
         bool fresh = true;
+        if (k == ExprKind::Number && static_cast<NumberExpr &>(*c.value).isUnsigned) { // SWITCH compares integers
+          auto &n = static_cast<NumberExpr &>(*c.value);
+          if (n.ival < 0) diag_.error(n.loc, "CASE value past the integers (an unsigned one above 2^63 - 1)");
+          n.isUnsigned = false;
+        }
         if (k == ExprKind::Number && static_cast<const NumberExpr &>(*c.value).isInt)
           fresh = ints.insert(static_cast<const NumberExpr &>(*c.value).ival).second;
         else if (k == ExprKind::String)

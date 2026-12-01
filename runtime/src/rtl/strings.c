@@ -420,6 +420,7 @@ void xbf_EMPTY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
       case XB_T_NIL: empty = 1; break;
       case XB_T_LOGICAL: empty = !it->v.l; break;
       case XB_T_INT: empty = it->v.i == 0; break;
+      case XB_T_UINT: empty = it->v.u == 0; break;
       case XB_T_DOUBLE: empty = it->v.d == 0.0; break;
       case XB_T_STRING: {
         size_t from;

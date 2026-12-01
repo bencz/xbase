@@ -3,6 +3,7 @@
 
 #include "core/shared.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -87,16 +88,28 @@ int xb_hash_key_ok(const xb_item *key) {
   return key->type == XB_T_STRING || xb_is_number(key) || key->type == XB_T_DATE;
 }
 
-/* A number key as an integer when it equals one (1.0 is 1, -0.0 is 0). */
-static int integral_key(const xb_item *n, int64_t *i) {
+/* A number key as the integer it equals, whatever its type (1.0 and 1U are 1, -0.0 is 0): 1 with `*bits` those of an
+ * int64, 2 with those of an unsigned integer past INT64_MAX (an unsigned one, or a double that equals one), 0 for any
+ * other double. */
+static int integral_key(const xb_item *n, uint64_t *bits) {
   if (n->type == XB_T_INT) {
-    *i = n->v.i;
+    *bits = (uint64_t)n->v.i;
     return 1;
   }
+  if (n->type == XB_T_UINT) {
+    *bits = n->v.u;
+    return n->v.u > (uint64_t)INT64_MAX ? 2 : 1;
+  }
   double d = n->v.d;
-  if (!xb_dbl_fits_i64(d) || (double)(int64_t)d != d) return 0;
-  *i = (int64_t)d;
-  return 1;
+  if (xb_dbl_fits_i64(d) && (double)(int64_t)d == d) {
+    *bits = (uint64_t)(int64_t)d;
+    return 1;
+  }
+  if (xb_dbl_fits_u64(d) && trunc(d) == d) { /* past INT64_MAX: an integer already was */
+    *bits = (uint64_t)d;
+    return 2;
+  }
+  return 0;
 }
 
 static uint32_t fold(uint64_t x) {
@@ -111,14 +124,13 @@ static uint32_t keyed_hash(uint32_t flags, const xb_item *k) {
   if (k->type == XB_T_STRING) {
     return sip_hash(key, xb_str_data(k->v.s), k->v.s->len, (flags & XB_HASH_IGNORECASE) != 0);
   }
-  int64_t i;
   uint64_t bits;
   char kind = 'D';
+  int integral = 0;
   if (k->type == XB_T_DATE) {
     bits = (uint64_t)k->v.i;
-  } else if (integral_key(k, &i)) {
-    bits = (uint64_t)i;
-    kind = 'I';
+  } else if ((integral = integral_key(k, &bits)) != 0) {
+    kind = integral == 1 ? 'I' : 'U';
   } else {
     memcpy(&bits, &k->v.d, sizeof bits);
     kind = 'F';
@@ -137,9 +149,8 @@ static uint32_t key_hash(uint32_t flags, const xb_item *k) {
     return xb_str_hash(s);
   }
   if (k->type == XB_T_DATE) return fold((uint64_t)k->v.i ^ UINT64_C(0xd6e8feb86659fd93));
-  int64_t i;
-  if (integral_key(k, &i)) return fold((uint64_t)i);
   uint64_t bits;
+  if (integral_key(k, &bits)) return fold(bits);
   memcpy(&bits, &k->v.d, sizeof bits);
   return fold(bits);
 }
@@ -156,9 +167,9 @@ static XB_NOINLINE int key_equal(uint32_t flags, const xb_item *a, const xb_item
     return 1;
   }
   if (a->type == XB_T_DATE || b->type == XB_T_DATE) return a->type == b->type && a->v.i == b->v.i;
-  int64_t i, j;
+  uint64_t i, j;
   int ia = integral_key(a, &i), ib = integral_key(b, &j);
-  if (ia || ib) return ia && ib && i == j;
+  if (ia || ib) return ia == ib && i == j;
   return memcmp(&a->v.d, &b->v.d, sizeof a->v.d) == 0;
 }
 
@@ -170,7 +181,7 @@ int xb_hash_key_order(const xb_hash *h, const xb_item *a, const xb_item *b) {
   if (ka == 1) return (a->v.i > b->v.i) - (a->v.i < b->v.i);
   if (ka == 0) {
     if (a->type == XB_T_INT && b->type == XB_T_INT) return (a->v.i > b->v.i) - (a->v.i < b->v.i);
-    return key_equal(h->flags, a, b) ? 0 : xb_order_double(xb_num_value(a), xb_num_value(b));
+    return key_equal(h->flags, a, b) ? 0 : xb_num_compare(a, b);
   }
   const xb_str *x = a->v.s, *y = b->v.s;
   size_t n = x->len < y->len ? x->len : y->len;
@@ -207,7 +218,8 @@ static inline int same_key(const xb_item *a, const xb_item *b) {
  * -0 are the integer 0; other ones whose bits are equal too, NaNs among them: the rule of integral_key and key_equal,
  * which this must follow); two strings by bytes. */
 static inline int key_equal_fast(uint32_t flags, const xb_item *a, const xb_item *b) {
-  if (a->type == XB_T_INT && b->type == XB_T_INT) return a->v.i == b->v.i;
+  if ((a->type == XB_T_INT && b->type == XB_T_INT) || (a->type == XB_T_UINT && b->type == XB_T_UINT))
+    return a->v.i == b->v.i;
   if (a->type == XB_T_DOUBLE && b->type == XB_T_DOUBLE) return a->v.d == b->v.d || a->v.i == b->v.i;
   if (a->type == XB_T_STRING && b->type == XB_T_STRING && !(flags & XB_HASH_IGNORECASE)) {
     const xb_str *x = a->v.s, *y = b->v.s;

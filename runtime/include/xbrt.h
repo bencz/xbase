@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 72u
+#define XB_ABI_VERSION 73u
 
 /* [ABI] item type tags */
 typedef enum xb_type {
@@ -54,11 +54,13 @@ typedef enum xb_type {
                          (@Name()), static: never collected */
   XB_T_POINTER = 13,  /* v.p: an address C gave (the FFI's POINTER, docs/ffi.md), never NULL (NULL is NIL); not
                          collected, not followed */
+  XB_T_UINT    = 14,  /* numeric, an unsigned 64-bit integer (v.u): the FFI's unsigned 64-bit and pointer-sized
+                         types, a literal with U, UInt64(); arithmetic on it wraps (docs/runtime.md, Unsigned) */
   XB_T_COUNT_
 } xb_type;
 /* ValType() of each tag, by tag (a cell or a reference, which ValType never
  * sees, as NIL). */
-#define XB_TYPE_LETTERS "ULNNCABUUOHDSP"
+#define XB_TYPE_LETTERS "ULNNCABUUOHDSPN"
 /* [ABI] The `width` of a string item that is a memo field's value: ValType()
  * "M". Every copy of the item keeps it; a string made from it is plain. */
 #define XB_STR_MEMO 1u
@@ -141,6 +143,7 @@ typedef struct xb_item {
   union {
     int32_t  l;       /* XB_T_LOGICAL                               */
     int64_t  i;       /* XB_T_INT                                   */
+    uint64_t u;       /* XB_T_UINT                                  */
     double   d;       /* XB_T_DOUBLE                                */
     xb_str  *s;       /* XB_T_STRING                                */
     void    *p;
@@ -701,14 +704,16 @@ static inline uint32_t xb_funcref_refs(const xb_funcref *f) { return f->native ?
  * names to look for in order, each ended by a NUL, the list by an empty one (a STDCALL function's decorated names).
  * The conversions of an argument, into `*out`: 1, or 2 when `*out` is memory the thunk gives to xb_ffi_free after
  * the call (a copy of a string's bytes), or 0 with the argument error raised (its result in `ret`). NIL is 0, NULL or
- * .F.; an integer type takes a number (a double toward zero), `is_unsigned` one up to 2^64 - 1; a DOUBLE or FLOAT a
- * number; a BOOL a logical; a POINTER a POINTER or an owned pointer (the owner itself, `callee`, releases it: the
- * collector does not); CSTRING, BUFFER and WSTRING a string or a POINTER, CSTRING the string's own bytes unless
- * `copy` (a BLOCKING call's, a reference's) or a view's, BUFFER and WSTRING always a copy (WSTRING in UTF-16, from the
- * codepage). No conversion allocates collected memory: no collection moves the bytes one gave before the call.
- * xb_ffi_give_*: the xBase value of a C value, into `to` (an unsigned one past INT64_MAX a double; NULL is NIL). A
- * pointer with a `release` becomes an owned pointer (an OwnedPointer object): `release(p)` calls the owner, at
- * oPointer:Release() or once the collector finds the object unreachable, whichever comes first, and never twice.
+ * .F.; an integer type takes a number (xb_num_to_c_bits: a double toward zero, an unsigned integer as its bits),
+ * `is_unsigned` one up to 2^64 - 1; a DOUBLE or FLOAT a number; a BOOL a logical; a POINTER a POINTER or an owned
+ * pointer (the owner itself, `callee`, releases it: the collector does not); CSTRING, BUFFER and WSTRING a string or a
+ * POINTER, CSTRING the string's own bytes unless `copy` (a BLOCKING call's, a reference's) or a view's, BUFFER and
+ * WSTRING always a copy (WSTRING in UTF-16, from the codepage). No conversion allocates collected memory: no
+ * collection moves the bytes one gave before the call.
+ * xb_ffi_give_*: the xBase value of a C value, into `to` (`is_unsigned`: an unsigned integer, XB_T_UINT, for the
+ * unsigned 64-bit and pointer-sized types, every target alike; NULL is NIL). A pointer with a `release` becomes an
+ * owned pointer (an OwnedPointer object): `release(p)` calls the owner, at oPointer:Release() or once the collector
+ * finds the object unreachable, whichever comes first, and never twice.
  * xb_ffi_out stores `v` into argument `k` when it is a reference (@); xb_ffi_out_buffer the bytes C left in a BUFFER's
  * copy, as many as the string had; xb_ffi_out_owned the pointer C left in an `@` OWNED BY parameter, unless it is the
  * address of the owned pointer the variable holds (C gave it back: one owner for one address).
@@ -863,7 +868,7 @@ static inline const char *xb_type_class_name(uint32_t type) {
   switch (type) {
   case XB_T_NIL: return XB_TYPE_NAME_NIL;
   case XB_T_LOGICAL: return XB_TYPE_NAME_LOGICAL;
-  case XB_T_INT: case XB_T_DOUBLE: return XB_TYPE_NAME_NUMERIC;
+  case XB_T_INT: case XB_T_DOUBLE: case XB_T_UINT: return XB_TYPE_NAME_NUMERIC;
   case XB_T_STRING: return XB_TYPE_NAME_CHARACTER;
   case XB_T_ARRAY: return XB_TYPE_NAME_ARRAY;
   case XB_T_BLOCK: return XB_TYPE_NAME_BLOCK;
@@ -1202,6 +1207,7 @@ static inline void xb_set_logical(xb_item *it, int b) {
   xb_put(it, xb_header_word(XB_T_LOGICAL, 0, 0), xb_short_value_word(b ? 1u : 0u));
 }
 static inline void xb_set_int(xb_item *it, int64_t n) { xb_put(it, xb_header_word(XB_T_INT, 0, 0), (uint64_t)n); }
+static inline void xb_set_uint(xb_item *it, uint64_t n) { xb_put(it, xb_header_word(XB_T_UINT, 0, 0), n); }
 static inline void xb_set_double(xb_item *it, double d, uint16_t dec) {
   uint64_t bits;
   memcpy(&bits, &d, 8);
@@ -1247,6 +1253,8 @@ static inline void xb_gc_write(void *obj) {
 /* Whether a double converts to int64_t without overflow (false for NaN and
  * infinities). 2^63 is exact in a double; INT64_MAX is not. */
 static inline int xb_dbl_fits_i64(double d) { return d >= -9223372036854775808.0 && d < 9223372036854775808.0; }
+/* Whether a double's integer part fits an unsigned 64-bit integer: from 0 below 2^64. */
+static inline int xb_dbl_fits_u64(double d) { return d >= 0.0 && d < 18446744073709551616.0; }
 /* A double as an integer: truncated toward zero, saturated to 64 bits, NaN
  * as 0 (how functions and the bit operators take a number as an integer). */
 static inline int64_t xb_dbl_to_i64(double d) {
@@ -1321,6 +1329,9 @@ static inline uint32_t xb_hash_bytes(const char *p, size_t n) { return xb_hash_b
 #define XB_NUM_FITS_MIN INT64_C(-999999999)
 static inline uint16_t xb_num_int_width(int64_t i) {
   return (uint16_t)((i < XB_NUM_FITS_MIN || i > XB_NUM_FITS_MAX) ? XB_NUM_WIDE_WIDTH : XB_NUM_WIDTH);
+}
+static inline uint16_t xb_num_uint_width(uint64_t u) {
+  return (uint16_t)(u > (uint64_t)XB_NUM_FITS_MAX ? XB_NUM_WIDE_WIDTH : XB_NUM_WIDTH);
 }
 static inline uint16_t xb_num_dbl_width(double d) {
   return (uint16_t)((d > (double)XB_NUM_FITS_MAX || d < (double)XB_NUM_FITS_MIN) ? XB_NUM_WIDE_WIDTH : XB_NUM_WIDTH);

@@ -17,6 +17,7 @@ constexpr TypeSet kDate = typeBit(XB_T_DATE);
 constexpr TypeSet kDouble = typeBit(XB_T_DOUBLE);
 constexpr TypeSet kLogical = typeBit(XB_T_LOGICAL);
 constexpr TypeSet kObject = typeBit(XB_T_OBJECT);
+constexpr TypeSet kNum = kNumberTypes | kUInt; // every number the operators take
 
 // The cases of each arithmetic operator that give a result, from core/ops.c:
 // operands of the types `a` and `b` give a value of the types `result`.
@@ -27,28 +28,50 @@ struct BinaryRule {
 
 constexpr BinaryRule kBinaryRules[] = {
     {BinOp::Add, kIntType, kIntType, kNumberTypes}, // an integer overflow gives a double
-    {BinOp::Add, kDouble, kNumberTypes, kDouble},
-    {BinOp::Add, kNumberTypes, kDouble, kDouble},
+    {BinOp::Add, kDouble, kNum, kDouble},
+    {BinOp::Add, kNum, kDouble, kDouble},
+    {BinOp::Add, kUInt, kUInt | kIntType, kUInt}, // unsigned with unsigned or an integer: unsigned (mod 2^64)
+    {BinOp::Add, kIntType, kUInt, kUInt},
     {BinOp::Add, kString, kString, kString},
-    {BinOp::Add, kDate, kNumberTypes | kDate, kDate},
-    {BinOp::Add, kNumberTypes, kDate, kDate},
+    {BinOp::Add, kDate, kNum | kDate, kDate},
+    {BinOp::Add, kNum, kDate, kDate},
     {BinOp::Sub, kIntType, kIntType, kNumberTypes},
-    {BinOp::Sub, kDouble, kNumberTypes, kDouble},
-    {BinOp::Sub, kNumberTypes, kDouble, kDouble},
+    {BinOp::Sub, kDouble, kNum, kDouble},
+    {BinOp::Sub, kNum, kDouble, kDouble},
+    {BinOp::Sub, kUInt, kUInt | kIntType, kUInt},
+    {BinOp::Sub, kIntType, kUInt, kUInt},
     {BinOp::Sub, kString, kString, kString},
     {BinOp::Sub, kDate, kDate, kNumberTypes},
-    {BinOp::Sub, kDate, kNumberTypes, kDate},
+    {BinOp::Sub, kDate, kNum, kDate},
     {BinOp::Mul, kIntType, kIntType, kNumberTypes},
-    {BinOp::Mul, kDouble, kNumberTypes, kDouble},
-    {BinOp::Mul, kNumberTypes, kDouble, kDouble},
+    {BinOp::Mul, kDouble, kNum, kDouble},
+    {BinOp::Mul, kNum, kDouble, kDouble},
+    {BinOp::Mul, kUInt, kUInt | kIntType, kUInt},
+    {BinOp::Mul, kIntType, kUInt, kUInt},
     {BinOp::Div, kNumberTypes, kNumberTypes, kDouble},
+    {BinOp::Div, kUInt, kDouble, kDouble},
+    {BinOp::Div, kDouble, kUInt, kDouble},
+    {BinOp::Div, kUInt, kUInt | kIntType, kUInt}, // C's: truncated
+    {BinOp::Div, kIntType, kUInt, kUInt},
     {BinOp::Mod, kNumberTypes, kNumberTypes, kDouble},
-    {BinOp::Pow, kNumberTypes, kNumberTypes, kDouble},
+    {BinOp::Mod, kUInt, kDouble, kDouble},
+    {BinOp::Mod, kDouble, kUInt, kDouble},
+    {BinOp::Mod, kUInt, kUInt | kIntType, kUInt},
+    {BinOp::Mod, kIntType, kUInt, kUInt},
+    {BinOp::Pow, kNum, kNum, kDouble},
     {BinOp::BitAnd, kNumberTypes, kNumberTypes, kIntType}, // numbers taken as integers
+    {BinOp::BitAnd, kUInt, kNum, kUInt},                    // an unsigned one's bits: unsigned
+    {BinOp::BitAnd, kNumberTypes, kUInt, kUInt},
     {BinOp::BitOr, kNumberTypes, kNumberTypes, kIntType},
+    {BinOp::BitOr, kUInt, kNum, kUInt},
+    {BinOp::BitOr, kNumberTypes, kUInt, kUInt},
     {BinOp::BitXor, kNumberTypes, kNumberTypes, kIntType},
-    {BinOp::Shl, kNumberTypes, kNumberTypes, kIntType},
-    {BinOp::Shr, kNumberTypes, kNumberTypes, kIntType},
+    {BinOp::BitXor, kUInt, kNum, kUInt},
+    {BinOp::BitXor, kNumberTypes, kUInt, kUInt},
+    {BinOp::Shl, kNumberTypes, kNum, kIntType}, // a shift's type is the shifted one's
+    {BinOp::Shl, kUInt, kNum, kUInt},
+    {BinOp::Shr, kNumberTypes, kNum, kIntType},
+    {BinOp::Shr, kUInt, kNum, kUInt},
 };
 
 TypeSet literalType(const Constant &c) {
@@ -56,6 +79,7 @@ TypeSet literalType(const Constant &c) {
   case Constant::Lit::Nil: return typeBit(XB_T_NIL);
   case Constant::Lit::Logical: return kLogical;
   case Constant::Lit::Integer: return kIntType;
+  case Constant::Lit::UInt: return kUInt;
   case Constant::Lit::Double: return kDouble;
   case Constant::Lit::String: return kString;
   case Constant::Lit::Bool: case Constant::Lit::I64: break; // machine values
@@ -73,7 +97,7 @@ namespace {
 // block, object, hash or function reference type, and an array with an object; $ takes strings, or a key and a hash
 // (a hash with a hash may fail: one of more than one entry); the arithmetic follows kBinaryRules.
 bool pairWorks(BinOp op, TypeSet a, TypeSet b) {
-  const TypeSet comparable[] = {kNumberTypes, kString, kLogical, kDate, typeBit(XB_T_POINTER)};
+  const TypeSet comparable[] = {kNum, kString, kLogical, kDate, typeBit(XB_T_POINTER)};
   auto compares = [&] {
     for (TypeSet kind : comparable)
       if ((a & kind) && (b & kind)) return true;
@@ -88,7 +112,7 @@ bool pairWorks(BinOp op, TypeSet a, TypeSet b) {
   case BinOp::ExactEq:
     return ((a | b) & kNil) || (a == b && (a & kIdentity)) || ((a | b) & ~kArrayLike) == 0 || compares();
   case BinOp::Lt: case BinOp::Le: case BinOp::Gt: case BinOp::Ge: return compares();
-  case BinOp::In: return (a == kString && b == kString) || (b == kHash && (a & (kString | kNumberTypes | kDate)));
+  case BinOp::In: return (a == kString && b == kString) || (b == kHash && (a & (kString | kNum | kDate)));
   default:
     for (const BinaryRule &rule : kBinaryRules)
       if (rule.op == op && (a & rule.a) && (b & rule.b)) return true;
@@ -99,7 +123,7 @@ bool pairWorks(BinOp op, TypeSet a, TypeSet b) {
 } // namespace
 
 bool binaryMayFail(BinOp op, TypeSet a, TypeSet b, bool divisorMayBeZero) {
-  if ((op == BinOp::Div || op == BinOp::Mod) && (b & kNumberTypes) && divisorMayBeZero) return true;
+  if ((op == BinOp::Div || op == BinOp::Mod) && (b & kNum) && divisorMayBeZero) return true;
   for (unsigned ta = 0; ta < XB_T_COUNT_; ++ta)
     for (unsigned tb = 0; tb < XB_T_COUNT_; ++tb)
       if ((a & typeBit(xb_type(ta))) && (b & typeBit(xb_type(tb))) &&
@@ -319,7 +343,7 @@ OwnResult ownResult(const Instruction &i, const TypeInfo &t) {
   case Op::Binary: {
     TypeSet a = t.of(i.operand(0)), b = t.of(i.operand(1));
     const Constant *c = asConstant(i.operand(1));
-    bool nonZero = c && ((c->lit == Constant::Lit::Integer && c->ival != 0) ||
+    bool nonZero = c && (((c->lit == Constant::Lit::Integer || c->lit == Constant::Lit::UInt) && c->ival != 0) ||
                          (c->lit == Constant::Lit::Double && c->dval != 0.0));
     // An object's class may define the operator (core/ops.c), whose method gives the result: where no error can
     // come of the operands (an equality with NIL, == of two objects), that result is of any type; elsewhere the
@@ -342,12 +366,13 @@ OwnResult ownResult(const Instruction &i, const TypeInfo &t) {
   case Op::Unary: {
     TypeSet a = t.of(i.operand(0));
     if (i.unop == UnOp::Not) return {kLogical, (a & ~kLogical) != 0};
-    if (i.unop == UnOp::BitNot) return {a & kNumberTypes ? kIntType : 0, (a & ~kNumberTypes) != 0};
-    return {(a & kIntType ? kNumberTypes : 0) | (a & kDouble), (a & ~kNumberTypes) != 0}; // -INT64_MIN is a double
+    if (i.unop == UnOp::BitNot) return {(a & kNumberTypes ? kIntType : 0) | (a & kUInt), (a & ~kNum) != 0};
+    // -INT64_MIN is a double; an unsigned one's negation wraps (mod 2^64)
+    return {(a & kIntType ? kNumberTypes : 0) | (a & (kDouble | kUInt)), (a & ~kNum) != 0};
   }
   case Op::SwitchCheck: {
     TypeSet a = t.of(i.operand(0));
-    return {a & kSwitchTypes, (a & ~kSwitchTypes) != 0};
+    return {(a & kSwitchTypes) | (a & kUInt ? kIntType : 0), (a & ~kSwitchTypes) != 0}; // an unsigned one: its integer
   }
   case Op::FromBool: return {kLogical, false};
   case Op::BoxI64: return {kIntType, false};
@@ -371,6 +396,13 @@ OwnResult ownResult(const Instruction &i, const TypeInfo &t) {
     if (!i.callee.function && i.callee.result.tags) {
       TypeSet types = i.callee.result.tags & kAnyType;
       if (i.callee.chooses) types &= argumentTypes(i, t);
+      // A runtime function whose RESULT is UNSIGNED among other types gives an unsigned integer of an unsigned argument
+      // alone (Abs, Int, the bit functions: the declarations test checks it).
+      if (i.callee.native && (types & kUInt) && (types & ~kUInt) && !i.hasRest()) {
+        bool unsignedArgument = false;
+        for (const Value *a : i.operands()) unsignedArgument |= (t.of(a) & kUInt) != 0;
+        if (!unsignedArgument) types &= ~kUInt;
+      }
       return {types, i.callee.library.empty() && !totalCall(i, t)};
     }
     return {i.callee.function ? i.callee.function->returnTypes & kAnyType : kAnyType, false};

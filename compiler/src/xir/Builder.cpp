@@ -33,6 +33,11 @@ Constant *Builder::integer(int64_t v, uint16_t width) {
 }
 
 Constant *Builder::number(const NumberExpr &n) {
+  if (n.isUnsigned) {
+    Constant *c = constant(Constant::Lit::UInt, Type::Item);
+    c->ival = n.ival;
+    return c;
+  }
   if (n.isInt) return integer(n.ival, n.width);
   Constant *c = constant(Constant::Lit::Double, Type::Item);
   c->dval = n.dval;

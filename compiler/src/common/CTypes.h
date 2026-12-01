@@ -44,6 +44,12 @@ inline bool isCUnsigned(CType t) {
          t == CType::UIntPtr;
 }
 
+// The unsigned C types whose values are unsigned integers (XB_T_UINT) in xBase, on every target alike: the 64-bit ones
+// and those of a pointer's width on some (ULONG, SIZE_T, UINTPTR). The narrower unsigned ones are plain integers.
+inline bool cGivesUnsigned(CType t) {
+  return t == CType::UInt64 || t == CType::ULongLong || t == CType::ULong || t == CType::SizeT || t == CType::UIntPtr;
+}
+
 // OWNED BY name: the C function that frees a POINTER a C function gives (its result, or an `@` parameter's), itself
 // declared EXTERN C FUNCTION with one POINTER parameter (sema/Calls finds where it comes from).
 struct COwner {

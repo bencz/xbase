@@ -30,7 +30,10 @@ The lexer delivers one logical line at a time. A UTF-8 byte order mark at the st
   `<n>>2` is `<n>`, `>>`, `2`; `<x,...>>1` and `<a>>=<b>` work alike.
 - Numbers: decimal with optional fraction, and `0x` hexadecimal. A hexadecimal literal of up to 64 bits is the
   integer those bits make in two's complement, as in Clipper's descendants (`0xFFFFFFFFFFFFFFFF` is `-1`,
-  `0x8000000000000000` the lowest integer); a longer one is an error, where the reference keeps its low 64 bits. The
+  `0x8000000000000000` the lowest integer); a longer one is an error, where the reference keeps its low 64 bits. An
+  integer, decimal or hexadecimal, followed by `U` or `u` (and no other name character) is one token, an unsigned
+  integer up to 2^64 - 1 (`42U`, `0xFFu`; [runtime.md](runtime.md#unsigned-integers)); past that it is an error, and so
+  is one past 2^63 - 1 in `#if`, which computes with integers. The
   lexer computes the display width of numeric literals (see [compiler.md](compiler.md#numeric-literals)).
 - A line whose first token is `#` is a directive line. There `[` never starts a string, `\` escapes the next token, and
   `#` followed by `<` is a dumb-stringify result marker.

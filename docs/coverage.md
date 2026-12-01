@@ -166,7 +166,8 @@ starts or by a runtime switch on the command line, never by an environment varia
 
 Functions of xbase's own runtime, beyond Clipper's: **ElapsedMs** (milliseconds since the program started, from a
 monotonic clock, for timing), the bit functions **BitAnd**, **BitOr**, **BitXor**, **BitNor**, **BitNot**, **BitShl**,
-**BitShr** (see [runtime.md](runtime.md#functions)), **Throw** (`Break()` for `TRY`), the character functions
+**BitShr** (see [runtime.md](runtime.md#functions)), the unsigned integers' **UInt64** and **Int64**
+([runtime.md](runtime.md#unsigned-integers)), **Throw** (`Break()` for `TRY`), the character functions
 **CharAsc**, **CharAt**, **CharChr**, **CharLeft**, **CharLen**, **CharRight**, **CharSubStr** and **CPConvert** (see
 [runtime.md](runtime.md#codepages)), the window's **WindowTitle** and **WindowResizable**
 ([terminal.md](terminal.md#settings-without-a-clipper-form)), the class **TerminalDriver**, the base of a terminal

@@ -22,7 +22,7 @@ bool samePlace(const Expr &a, const Expr &b) {
   }
   case ExprKind::Number: {
     auto &x = static_cast<const NumberExpr &>(a), &y = static_cast<const NumberExpr &>(b);
-    return x.isInt && y.isInt && x.ival == y.ival;
+    return x.isInt && y.isInt && x.isUnsigned == y.isUnsigned && x.ival == y.ival;
   }
   case ExprKind::String: return static_cast<const StringExpr &>(a).value == static_cast<const StringExpr &>(b).value;
   case ExprKind::Index: {

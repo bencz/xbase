@@ -53,7 +53,7 @@ static int value_kind(const xb_item *it) {
   case XB_T_STRING: return 3;
   case XB_T_LOGICAL: return 4;
   case XB_T_DATE: return 5;
-  case XB_T_INT: case XB_T_DOUBLE: return 6;
+  case XB_T_INT: case XB_T_DOUBLE: case XB_T_UINT: return 6;
   default: return 7;
   }
 }

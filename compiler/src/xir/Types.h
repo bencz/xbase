@@ -18,6 +18,9 @@ using TypeSet = uint32_t;
 constexpr TypeSet typeBit(xb_type t) { return TypeSet(1) << t; }
 constexpr TypeSet kIntType = typeBit(XB_T_INT);
 constexpr TypeSet kNumberTypes = kIntType | typeBit(XB_T_DOUBLE);
+// An unsigned integer (XB_T_UINT): a number, but none of kNumberTypes, whose fast paths take integers and doubles
+// alone; the runtime's operators compute it.
+constexpr TypeSet kUInt = typeBit(XB_T_UINT);
 constexpr TypeSet kAnyType = (TypeSet(1) << XB_T_COUNT_) - 1;
 // The tags whose value refers to a heap object (xb_type_is_heap).
 constexpr TypeSet kHeapTypes = ((TypeSet(1) << (XB_T_HEAP_LAST + 1)) - 1) & ~((TypeSet(1) << XB_T_HEAP_FIRST) - 1);

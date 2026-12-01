@@ -6,7 +6,6 @@
 #include "platform/atomic.h"
 #include "platform/platform.h"
 
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -60,20 +59,10 @@ int xb_ffi_int(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item
   value_of(ctx, argc, argv, k, &v);
   *out = 0;
   if (v.type == XB_T_NIL) return 1;
-  if (v.type == XB_T_INT) {
-    *out = v.v.i;
+  uint64_t bits; /* C keeps the low ones its type holds */
+  if (xb_is_number(&v) && xb_num_to_c_bits(&v, is_unsigned != 0, &bits)) {
+    memcpy(out, &bits, sizeof bits);
     return 1;
-  }
-  if (v.type == XB_T_DOUBLE) { /* toward zero, as C converts; past what the type's 64 bits hold, no value */
-    double d = trunc(xb_num_value(&v));
-    if (d >= -9223372036854775808.0 && d < 9223372036854775808.0) {
-      *out = (int64_t)d;
-      return 1;
-    }
-    if (is_unsigned && d >= 0 && d < 18446744073709551616.0) {
-      *out = (int64_t)(uint64_t)d;
-      return 1;
-    }
   }
   return argument_error(ctx, ret, fn, argc, argv);
 }
@@ -247,7 +236,7 @@ void xb_ffi_free(void *p) { free(p); }
 void xb_ffi_blocking(void (*fn)(void *), void *frame) { xb_blocking_run(fn, frame); }
 
 void xb_ffi_give_int(xb_item *to, int64_t v, uint32_t is_unsigned) {
-  if (is_unsigned && v < 0) xb_set_double(to, (double)(uint64_t)v, 0); /* past INT64_MAX */
+  if (is_unsigned) xb_set_uint(to, (uint64_t)v);
   else xb_set_int(to, v);
 }
 

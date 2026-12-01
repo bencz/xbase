@@ -2,7 +2,8 @@
  * arguments of its parameters' AS types (any value for a parameter without one), every count from its required
  * parameters to all of them and one past them for `...`, over a matrix of values of each type; then with any value for
  * every parameter. With arguments of their types, a TOTAL one raises no error; any call that raises none gives a value
- * of a RESULT type, within its RANGE, and for a CHOOSES one, one of its arguments as it received it. What the compiler
+ * of a RESULT type, within its RANGE, unsigned only of an unsigned argument when the RESULT has other types too (the
+ * compiler's rule, xir/Types.cpp), and for a CHOOSES one, one of its arguments as it received it. What the compiler
  * takes from the declarations (the types and ranges of results, calls that cannot fail) is then what the runtime does.
  */
 #include "check.h"
@@ -39,7 +40,8 @@ static const struct {
                   {"STRING", 1u << XB_T_STRING}, {"DATE", 1u << XB_T_DATE},
                   {"ARRAY", 1u << XB_T_ARRAY},   {"HASH", 1u << XB_T_HASH},
                   {"BLOCK", 1u << XB_T_BLOCK},   {"OBJECT", 1u << XB_T_OBJECT},
-                  {"SYMBOL", 1u << XB_T_SYMBOL}, {"ANY", 0}};
+                  {"SYMBOL", 1u << XB_T_SYMBOL}, {"UNSIGNED", 1u << XB_T_UINT},
+                  {"POINTER", 1u << XB_T_POINTER}, {"ANY", 0}};
 
 static int errors;
 
@@ -169,6 +171,7 @@ static size_t values(uint32_t tags, xb_item *out, const xb_item *block) {
   static const char *strings[] = {"",         "a",           "  pad  ",   "Hello, World", "\xff\x80z",
                                   "20240229", "12/31/1999",  "abcdefghijklmnopqrstuvwxyz0123"};
   static const int64_t dates[] = {INT64_MIN, -1, 0, 1, 2451545, 2460371, 5373484, 100000000, INT64_MAX};
+  static const uint64_t uints[] = {0, 5, (uint64_t)INT64_MAX + 1, UINT64_MAX};
   size_t n = 0;
   int any = tags == 0;
   if (any || (tags & (1u << XB_T_NIL))) xb_set_nil(&out[n++]);
@@ -180,6 +183,8 @@ static size_t values(uint32_t tags, xb_item *out, const xb_item *block) {
     for (size_t k = 0; k < sizeof ints / sizeof ints[0]; ++k) xb_set_int(&out[n++], ints[k]);
   if (any || (tags & (1u << XB_T_DOUBLE)))
     for (size_t k = 0; k < sizeof doubles / sizeof doubles[0]; ++k) xb_set_double(&out[n++], doubles[k], 2);
+  if (any || (tags & (1u << XB_T_UINT)))
+    for (size_t k = 0; k < sizeof uints / sizeof uints[0]; ++k) xb_set_uint(&out[n++], uints[k]);
   if (any || (tags & (1u << XB_T_STRING)))
     for (size_t k = 0; k < sizeof strings / sizeof strings[0]; ++k)
       xb_set_str(&out[n++], xb_str_new(strings[k], strlen(strings[k])));
@@ -197,6 +202,7 @@ static size_t values(uint32_t tags, xb_item *out, const xb_item *block) {
     CHECK(len);
     xb_set_ptr(&out[n++], XB_T_SYMBOL, (void *)&len->ref);
   }
+  if (any || (tags & (1u << XB_T_POINTER))) xb_set_ptr(&out[n++], XB_T_POINTER, (void *)(uintptr_t)0x1234);
   CHECK(n <= MAX_VALUES);
   return n;
 }
@@ -239,6 +245,12 @@ static void call_all(xb_ctx *ctx, const decl *d, xb_func fn, uint32_t argc, xb_i
     if (errors == before) {
       if (!(d->result & (1u << ret.type))) {
         fprintf(stderr, "%s: a result of type %u, not of its RESULT\n", d->name, ret.type);
+        exit(1);
+      }
+      int unsignedArgument = 0;
+      for (uint32_t k = 0; k < argc; ++k) unsignedArgument |= argv[k].type == XB_T_UINT;
+      if (ret.type == XB_T_UINT && d->result != (1u << XB_T_UINT) && !unsignedArgument) {
+        fprintf(stderr, "%s: an unsigned result of no unsigned argument (its RESULT has other types)\n", d->name);
         exit(1);
       }
       if (d->ranged && ret.type == XB_T_INT && (ret.v.i < d->lo || ret.v.i > d->hi)) {

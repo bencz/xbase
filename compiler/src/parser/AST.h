@@ -85,6 +85,7 @@ struct LogicalExpr : Expr {
 
 struct NumberExpr : Expr {
   bool isInt;
+  bool isUnsigned = false;       // 42U: an unsigned integer (XB_T_UINT), its bits in ival; never folded
   int64_t ival;
   double dval;
   uint16_t dec;

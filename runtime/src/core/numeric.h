@@ -4,6 +4,8 @@
 
 #include "xbrt.h"
 
+#include <math.h>
+
 /* Text of a number in a field of `width` integer columns and `dec` decimals
  * (`width + 1 + dec` characters when dec > 0), Clipper style. */
 xb_str *xb_num_to_str(const xb_item *it, int width, int dec);
@@ -41,7 +43,11 @@ double xb_fact(double n);
 /* Val( c ) of the `len` bytes at `s`: the number, with the width and decimals its text gives. */
 void xb_num_parse(const char *s, size_t len, xb_item *r);
 
-static inline int xb_is_number(const xb_item *it) { return it->type == XB_T_INT || it->type == XB_T_DOUBLE; }
+static inline int xb_is_number(const xb_item *it) {
+  return it->type == XB_T_INT || it->type == XB_T_DOUBLE || it->type == XB_T_UINT;
+}
+/* An integer or an unsigned one: a number of no decimals by its type. */
+static inline int xb_is_integral(const xb_item *it) { return it->type == XB_T_INT || it->type == XB_T_UINT; }
 
 /* Whether a double is finite, and whether it is an infinity, by arithmetic:
  * the classification macros of some C libraries narrow their argument to
@@ -54,6 +60,9 @@ static inline int xb_dbl_infinite(double d) { return d == d && !xb_dbl_finite(d)
 static inline void xb_num_field(const xb_item *it, int *width, int *dec) {
   if (it->type == XB_T_INT) {
     *width = it->width ? it->width : xb_num_int_width(it->v.i);
+    *dec = 0;
+  } else if (it->type == XB_T_UINT) {
+    *width = it->width ? it->width : xb_num_uint_width(it->v.u);
     *dec = 0;
   } else {
     *width = it->width ? it->width : xb_num_dbl_width(it->v.d);
@@ -72,13 +81,46 @@ static inline void xb_num_shown_field(const xb_ctx *ctx, const xb_item *it, int 
  * decimals: two, and two per SET DECIMALS decimal (Clipper's field). */
 static inline int xb_num_fixed_int_extra(const xb_ctx *ctx) { return 2 + 2 * (int)xb_decimals(ctx); }
 
-/* A number item's value as a double. */
-static inline double xb_num_value(const xb_item *it) { return it->type == XB_T_INT ? (double)it->v.i : it->v.d; }
+/* A number item's value as a double (an unsigned one past 2^53 the nearest). */
+static inline double xb_num_value(const xb_item *it) {
+  return it->type == XB_T_INT ? (double)it->v.i : it->type == XB_T_UINT ? (double)it->v.u : it->v.d;
+}
 
-/* Integer value of a number item; doubles are truncated, saturating at the
- * int64 range (NaN gives 0) instead of invoking undefined behavior. */
+/* Integer value of a number item (a count, a position, a code: what Chr(), SubStr(), Space() ... take); doubles are
+ * truncated, saturating at the int64 range (NaN gives 0) instead of invoking undefined behavior, and an unsigned one
+ * past INT64_MAX saturates too. */
 static inline int64_t xb_num_to_i64(const xb_item *it) {
+  if (it->type == XB_T_UINT) return it->v.u > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)it->v.u;
   return it->type == XB_T_INT ? it->v.i : xb_dbl_to_i64(it->v.d);
+}
+
+/* A number as the 64 bits of a C integer, as C converts it (UInt64(), the FFI's integer parameters): an integer's or an
+ * unsigned one's bits, a double toward zero within int64, or with `unsigned_range` up to 2^64 - 1 too; 0 for a double
+ * past them, or a NaN. */
+static inline int xb_num_to_c_bits(const xb_item *it, int unsigned_range, uint64_t *out) {
+  if (it->type != XB_T_DOUBLE) {
+    *out = it->v.u;
+    return 1;
+  }
+  double d = trunc(it->v.d);
+  if (xb_dbl_fits_i64(d)) *out = (uint64_t)(int64_t)d;
+  else if (unsigned_range && xb_dbl_fits_u64(d)) *out = (uint64_t)d;
+  else return 0;
+  return 1;
+}
+
+/* A number's 64 bits for the bit operations: an integer's, an unsigned one's, a double's truncated and saturated. */
+static inline int64_t xb_num_bits(const xb_item *it) { return it->type == XB_T_UINT ? it->v.i : xb_num_to_i64(it); }
+
+/* xb_bit_apply of number items (`b` NULL for one operand) into `r`: an unsigned result when an operand is unsigned
+ * (for a shift, the one shifted), and then >> a logical shift; else an integer. */
+static inline void xb_bit_apply_items(xb_item *r, xb_bit_op op, const xb_item *a, const xb_item *b) {
+  int shift = op == XB_BIT_SHL || op == XB_BIT_SHR || op == XB_BIT_SAR;
+  int uns = a->type == XB_T_UINT || (!shift && b && b->type == XB_T_UINT);
+  if (uns && op == XB_BIT_SAR) op = XB_BIT_SHR;
+  int64_t v = xb_bit_apply(op, xb_num_bits(a), b ? xb_num_bits(b) : 0);
+  if (uns) xb_set_uint(r, (uint64_t)v);
+  else xb_set_int(r, v);
 }
 
 /* a * b for sizes, saturated: a product past UINT64_MAX is UINT64_MAX, which
@@ -98,7 +140,10 @@ static inline int64_t xb_num_arg(uint32_t argc, const xb_item *argv, uint32_t k,
 /* A number truncated toward zero and wrapped to 32 bits signed (0 for a
  * double beyond 64 bits), as the C integers of the reference keep numbers. */
 static inline int32_t xb_num_wrap_int32(const xb_item *n) {
-  int64_t i = n->type == XB_T_INT ? n->v.i : xb_dbl_fits_i64(n->v.d) ? (int64_t)n->v.d : 0;
+  int64_t i = n->type == XB_T_INT    ? n->v.i
+              : n->type == XB_T_UINT ? (int64_t)(uint32_t)n->v.u
+              : xb_dbl_fits_i64(n->v.d) ? (int64_t)n->v.d
+                                        : 0;
   uint32_t low = (uint32_t)i;
   return low < UINT32_C(0x80000000) ? (int32_t)low : (int32_t)((int64_t)low - (INT64_C(1) << 32));
 }

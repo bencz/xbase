@@ -24,6 +24,14 @@ static void zero_divisor(xb_ctx *ctx, xb_item *r, int32_t code, const char *op, 
   xb_error(ctx, r, EG_ZERODIV, code, op, XB_ERR_SUBSTITUTE, 2, args);
 }
 
+/* Whether + - * / % take `a` and `b` as unsigned integers (docs/runtime.md, Unsigned integers): an unsigned one with an
+ * unsigned one or an integer, in either order (with a double they are doubles). An integer is then its bits (v.u), as C
+ * converts it: -1 is 2^64 - 1, and the operation wraps mod 2^64. */
+static int unsigned_pair(const xb_item *a, const xb_item *b) {
+  return (a->type == XB_T_UINT && (b->type == XB_T_UINT || b->type == XB_T_INT)) ||
+         (b->type == XB_T_UINT && a->type == XB_T_INT);
+}
+
 /* a + b; `grows`: the result goes back where `a` came from (xb_op_add_grow), so a string result is made to grow. */
 static void add(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b, int grows) {
   if (a->type == XB_T_OBJECT && xb_class_operator(ctx, r, XB_OPERATOR_ADD, a, b, NULL)) return;
@@ -31,6 +39,8 @@ static void add(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b, int
     int64_t v;
     if (!xb_add_overflow(a->v.i, b->v.i, &v)) { xb_set_int(r, v); return; }
     xb_set_double(r, (double)a->v.i + (double)b->v.i, 0);
+  } else if (unsigned_pair(a, b)) {
+    xb_set_uint(r, a->v.u + b->v.u);
   } else if (xb_is_number(a) && xb_is_number(b)) {
     xb_set_double(r, xb_num_value(a) + xb_num_value(b), max16(num_dec(a), num_dec(b)));
   } else if (a->type == XB_T_STRING && b->type == XB_T_STRING) {
@@ -131,6 +141,8 @@ void xb_op_sub(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b) {
     int64_t v;
     if (!xb_sub_overflow(a->v.i, b->v.i, &v)) { xb_set_int(r, v); return; }
     xb_set_double(r, (double)a->v.i - (double)b->v.i, 0);
+  } else if (unsigned_pair(a, b)) {
+    xb_set_uint(r, a->v.u - b->v.u);
   } else if (xb_is_number(a) && xb_is_number(b)) {
     xb_set_double(r, xb_num_value(a) - xb_num_value(b), max16(num_dec(a), num_dec(b)));
   } else if (a->type == XB_T_STRING && b->type == XB_T_STRING) {
@@ -173,6 +185,8 @@ void xb_op_mul(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b) {
     int64_t v;
     if (!xb_mul_overflow(a->v.i, b->v.i, &v)) { xb_set_int(r, v); return; }
     xb_set_double(r, (double)a->v.i * (double)b->v.i, xb_decimals(ctx)); /* unlike + and - */
+  } else if (unsigned_pair(a, b)) {
+    xb_set_uint(r, a->v.u * b->v.u);
   } else if (xb_is_number(a) && xb_is_number(b)) {
     xb_set_double(r, xb_num_value(a) * xb_num_value(b), (uint16_t)(num_dec(a) + num_dec(b)));
   } else {
@@ -180,12 +194,16 @@ void xb_op_mul(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b) {
   }
 }
 
-/* `/` and `%` always produce a double with SET DECIMALS decimals; an integer
- * result for exact division only comes from compile-time folding. */
+/* `/` and `%` produce a double with SET DECIMALS decimals; an integer result for exact division only comes from
+ * compile-time folding. Of unsigned integers they are C's: the quotient truncated, the remainder. */
 void xb_op_div(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b) {
   if (a->type == XB_T_OBJECT && xb_class_operator(ctx, r, XB_OPERATOR_DIV, a, b, NULL)) return;
   if (!xb_is_number(a) || !xb_is_number(b)) { arg_error2(ctx, r, 1084, "/", a, b); return; }
   if (xb_num_value(b) == 0.0) { zero_divisor(ctx, r, 1340, "/", a, b); return; }
+  if (unsigned_pair(a, b)) {
+    xb_set_uint(r, a->v.u / b->v.u);
+    return;
+  }
   xb_set_double(r, xb_num_value(a) / xb_num_value(b), xb_decimals(ctx));
 }
 
@@ -193,6 +211,10 @@ void xb_op_mod(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b) {
   if (a->type == XB_T_OBJECT && xb_class_operator(ctx, r, XB_OPERATOR_MOD, a, b, NULL)) return;
   if (!xb_is_number(a) || !xb_is_number(b)) { arg_error2(ctx, r, 1085, "%", a, b); return; }
   if (xb_num_value(b) == 0.0) { zero_divisor(ctx, r, 1341, "%", a, b); return; }
+  if (unsigned_pair(a, b)) {
+    xb_set_uint(r, a->v.u % b->v.u);
+    return;
+  }
   double v;
   if (a->type == XB_T_INT && b->type == XB_T_INT) v = b->v.i == -1 ? 0.0 : (double)(a->v.i % b->v.i);
   else v = fmod(xb_num_value(a), xb_num_value(b));
@@ -213,6 +235,8 @@ void xb_op_neg(xb_ctx *ctx, xb_item *r, const xb_item *a) {
   if (a->type == XB_T_OBJECT && xb_class_operator(ctx, r, XB_OPERATOR_NEG, a, NULL, NULL)) return;
   if (a->type == XB_T_INT && a->v.i != INT64_MIN) {
     xb_set_int(r, -a->v.i);
+  } else if (a->type == XB_T_UINT) {
+    xb_set_uint(r, 0 - a->v.u); /* mod 2^64, as C */
   } else if (xb_is_number(a)) {
     xb_set_double(r, -xb_num_value(a), num_dec(a));
   } else {
@@ -228,8 +252,9 @@ void xb_op_not(xb_ctx *ctx, xb_item *r, const xb_item *a) {
 
 /* The bit operators (xb_bit_apply and xb_bit_function in xbrt.h): numbers
  * are taken as integers, truncated and saturated to 64 bits (NaN is 0), as
- * the bit functions take them; anything else is the argument error of the
- * operator, with the code of its operation. `b` is NULL for ~. */
+ * the bit functions take them, an unsigned one as its bits; anything else is the argument error of the
+ * operator, with the code of its operation. `b` is NULL for ~. With an unsigned operand the result is unsigned and >>
+ * a logical shift (xb_bit_apply_items). */
 static void bit_op(xb_ctx *ctx, xb_item *r, xb_bit_op op, const xb_item *a, const xb_item *b) {
   const xb_bit_function *f = xb_bit_function_of(op);
   if (a->type == XB_T_OBJECT && xb_class_operator(ctx, r, f->symbol, a, b, NULL)) return; /* its message */
@@ -238,7 +263,7 @@ static void bit_op(xb_ctx *ctx, xb_item *r, xb_bit_op op, const xb_item *a, cons
     else xb_arg_error(ctx, r, f->code, f->symbol, 1, a);
     return;
   }
-  xb_set_int(r, xb_bit_apply(op, xb_num_to_i64(a), b ? xb_num_to_i64(b) : 0));
+  xb_bit_apply_items(r, op, a, b);
 }
 
 void xb_op_bitand(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b) { bit_op(ctx, r, XB_BIT_AND, a, b); }
@@ -269,10 +294,32 @@ static int str_cmp(const xb_str *a, const xb_str *b, int exact) {
   return la < lb ? -1 : 1;
 }
 
+/* The order of an unsigned integer `u` and a number `b`, exactly (no double holds every unsigned value). */
+static int unsigned_order(uint64_t u, const xb_item *b) {
+  if (b->type == XB_T_UINT) return (u > b->v.u) - (u < b->v.u);
+  if (b->type == XB_T_INT) return b->v.i < 0 ? 1 : (u > (uint64_t)b->v.i) - (u < (uint64_t)b->v.i);
+  double d = b->v.d;
+  if (d != d) return XB_ORDER_UNORDERED;
+  if (d < 0) return 1;
+  if (!xb_dbl_fits_u64(d)) return -1;
+  double whole = trunc(d);
+  uint64_t w = (uint64_t)whole;
+  if (u != w) return u > w ? 1 : -1;
+  return d > whole ? -1 : 0;
+}
+
+int xb_num_compare(const xb_item *a, const xb_item *b) {
+  if (a->type == XB_T_INT && b->type == XB_T_INT) return (a->v.i > b->v.i) - (a->v.i < b->v.i);
+  if (a->type == XB_T_UINT) return unsigned_order(a->v.u, b);
+  if (b->type == XB_T_UINT) {
+    int c = unsigned_order(b->v.u, a);
+    return c == XB_ORDER_UNORDERED ? c : -c;
+  }
+  return xb_order_double(xb_num_value(a), xb_num_value(b));
+}
+
 int xb_compare(const xb_ctx *ctx, const xb_item *a, const xb_item *b) {
-  if (a->type == XB_T_INT && b->type == XB_T_INT)
-    return (a->v.i > b->v.i) - (a->v.i < b->v.i);
-  if (xb_is_number(a) && xb_is_number(b)) return xb_order_double(xb_num_value(a), xb_num_value(b));
+  if (xb_is_number(a) && xb_is_number(b)) return xb_num_compare(a, b);
   if (a->type == XB_T_STRING && b->type == XB_T_STRING)
     return str_cmp(a->v.s, b->v.s, ctx->env->settings->set_exact);
   if (a->type == XB_T_LOGICAL && b->type == XB_T_LOGICAL)
