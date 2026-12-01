@@ -147,10 +147,9 @@ Planned:
   that inherits the driver's base class and that the runtime calls through an adapter. The terminal's registry and its
   interface in `xbrt.h` and its xBase base class are done ([terminal.md](terminal.md#drivers-written-in-c)); the
   database drivers are a table in the runtime (`rdd/area.c`) until the SQL engines.
-- Qualified names (`<library>::Name()`) for a name two libraries declare; C sources in a library (its `NATIVE`
-  functions); shared libraries (`.so`, `.dll`, `.dylib`), which need the runtime as a shared library too (one
-  collector, context and symbol table per process), the public functions exported (Windows), and modules that
-  register when a library is loaded after the program started.
+- Qualified names (`<library>::Name()`) for a name two libraries declare; shared libraries (`.so`, `.dll`,
+  `.dylib`), which need the runtime as a shared library too (one collector, context and symbol table per process), the
+  public functions exported (Windows), and modules that register when a library is loaded after the program started.
 
 ### Classes
 

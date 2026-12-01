@@ -171,5 +171,7 @@ link programs with them (no library, project or sample test there).
   ([testing.md](testing.md)).
 
 Planned: bodies of a library that programs may run in place (its module file carrying their xIR, with the stamps above
-guarding them, as the runtime's carried sources are), qualified names, C sources in a library, and shared libraries
-([architecture.md](architecture.md#libraries-written-in-xbase)).
+guarding them, as the runtime's carried sources are), qualified names, and shared libraries
+([architecture.md](architecture.md#libraries-written-in-xbase)). `xbc` never compiles C: a library's native code comes
+from C libraries it declares through the FFI (`EXTERN C FUNCTION`,
+[architecture.md](architecture.md#where-a-c-function-comes-from)).
