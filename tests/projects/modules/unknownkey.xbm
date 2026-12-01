@@ -1,5 +1,5 @@
 # A module file with an invalid setting.
-format = 2
+format = 3
 library = UNKNOWNKEY
 archive = libunknownkey.a
 color = blue

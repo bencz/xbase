@@ -1,0 +1,2 @@
+FUNCTION One()
+RETURN 1

@@ -1,4 +1,4 @@
 # A module file with an invalid setting.
-format = 2
+format = 3
 library = SOMETHING
 archive = librenamed.a

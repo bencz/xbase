@@ -373,7 +373,7 @@ typedef void (*xb_direct)(void);
 #define XB_XBLIB_FUNC_PREFIX "xbx_"
 /* The format of a module file (.xbm, docs/projects.md), which xbc reads and writes and the runtime's build writes for
  * the runtime. */
-#define XB_MODULE_FILE_FORMAT 2
+#define XB_MODULE_FILE_FORMAT 3
 
 /* [ABI] Whether a class of the program answers the messages to values of type t before the runtime's own class of the
  * type (a SCALAR CLASS of the program, or a class ClassAssociate() associated with the type): 0 while the runtime's

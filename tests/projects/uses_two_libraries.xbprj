@@ -1,0 +1,3 @@
+# A program with two libraries, one using the other (report uses shapes): built with -L<build>/tests/projects.
+sources = uses_two_libraries.prg
+libs = report shapes

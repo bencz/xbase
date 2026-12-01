@@ -1,0 +1,4 @@
+# A test library that uses another (shapes) and runs its bodies in place (cross_library_test.cmake).
+type = library
+sources = report.prg
+libs = shapes

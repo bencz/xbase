@@ -15,4 +15,8 @@ namespace xb::xir {
 // left invalid xIR (a compiler bug), naming the pass.
 std::string optimize(Module &m, bool final = true);
 
+// The final passes alone, on a module optimized without `final` (an xbase library's, whose bodies its module file
+// carries as they were before them): the same as optimize with `final`.
+std::string finishOptimizing(Module &m);
+
 } // namespace xb::xir

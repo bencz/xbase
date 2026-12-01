@@ -45,13 +45,42 @@ bool writeArchive(const std::string &archive, const std::string &object, const l
   return true;
 }
 
+namespace {
+
+// A target as its builds of a library are told apart: its architecture, its system (macOS whether the triple names it
+// darwin or macosx) and its environment (the system's own when the triple names none: gnu on Linux, msvc on Windows).
+struct TargetId {
+  llvm::Triple::ArchType arch;
+  llvm::Triple::OSType os;
+  llvm::Triple::EnvironmentType env;
+  bool operator==(const TargetId &) const = default;
+};
+
+TargetId targetId(const llvm::Triple &t) {
+  TargetId id{t.getArch(), t.isMacOSX() ? llvm::Triple::MacOSX : t.getOS(), t.getEnvironment()};
+  if (id.env == llvm::Triple::UnknownEnvironment)
+    id.env = t.isOSLinux() ? llvm::Triple::GNU : t.isOSWindows() ? llvm::Triple::MSVC : id.env;
+  return id;
+}
+
+} // namespace
+
+std::string targetFolder(const llvm::Triple &t) {
+  TargetId id = targetId(t);
+  std::string folder = llvm::Triple::getArchTypeName(id.arch).str() + "-" + llvm::Triple::getOSTypeName(id.os).str();
+  if (id.env != llvm::Triple::UnknownEnvironment)
+    folder += "-" + llvm::Triple::getEnvironmentTypeName(id.env).str();
+  return folder;
+}
+
 std::optional<ModuleFile> findModuleFile(const std::string &name, const std::vector<std::string> &dirs,
                                          const llvm::Triple &t, std::string &error, bool anyTarget) {
-  std::string file = lowerCase(name);
+  std::string file = lowerCase(name), folder = targetFolder(t), otherTarget;
   for (const std::string &dir : dirs)
-    for (bool own : {false, true}) {
+    for (int place = 0; place < 4; ++place) { // <dir>/<target>, <dir>/<name>/<target>, <dir>, <dir>/<name>
       llvm::SmallString<256> p(dir);
-      if (own) llvm::sys::path::append(p, file);
+      if (place == 1 || place == 3) llvm::sys::path::append(p, file);
+      if (place < 2) llvm::sys::path::append(p, folder);
       llvm::sys::path::append(p, file + ".xbm");
       if (!llvm::sys::fs::exists(p)) continue;
       std::optional<ModuleFile> m = readModuleFile(std::string(p), error);
@@ -62,10 +91,11 @@ std::optional<ModuleFile> findModuleFile(const std::string &name, const std::vec
       }
       // No target: the runtime of a build for xbc's own default target.
       llvm::Triple mt(m->target.empty() ? targetTriple(TargetConfig{}) : llvm::Triple(m->target));
-      if (!anyTarget && (mt.getArch() != t.getArch() || mt.getOS() != t.getOS() ||
-                         mt.isWindowsMSVCEnvironment() != t.isWindowsMSVCEnvironment())) {
-        error = std::string(p) + ": the library " + m->library + " is compiled for " + mt.str() + ", not " + t.str();
-        return std::nullopt;
+      if (!anyTarget && !(targetId(mt) == targetId(t))) {
+        if (otherTarget.empty())
+          otherTarget = std::string(p) + ": the library " + m->library + " is compiled for " + mt.str() + ", not " +
+                        t.str();
+        continue; // another target's build: the target's may be in a later place
       }
       if (m->abi != XB_ABI_VERSION) {
         error = std::string(p) + ": compiled for the runtime ABI " + std::to_string(m->abi) + ", this xbc's is " +
@@ -74,7 +104,9 @@ std::optional<ModuleFile> findModuleFile(const std::string &name, const std::vec
       }
       return m;
     }
-  error = "cannot find the library " + name + " (" + file + ".xbm; add its folder with -L<dir> or libdirs)";
+  error = !otherTarget.empty() ? otherTarget
+                               : "cannot find the library " + name + " (" + file + ".xbm, in a folder or in " +
+                                     folder + "/ of one; add it with -L<dir> or libdirs)";
   return std::nullopt;
 }
 

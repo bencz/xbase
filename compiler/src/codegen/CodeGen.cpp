@@ -251,8 +251,12 @@ FunctionCallee CodeGen::rt(const char *name, Type *ret, std::initializer_list<Ty
 // internal, with names no other module looks up.
 Function *CodeGen::declare(const xir::Function &f) {
   bool program = f.kind == xir::Function::Kind::Program;
-  if (program && f.internal && runtimeLibrary_) { // reached by programs that run a body of the runtime's in place
-    Function *fn = Function::Create(xbFuncTy_, GlobalValue::ExternalLinkage, librarySymbol(moduleName_, f.name), mod_);
+  if (program && f.internal && (runtimeLibrary_ || !library_.empty())) { // reached by programs that run a body of the
+                                                                          // runtime's, or of the library's, in place
+    std::string sym = runtimeLibrary_ ? librarySymbol(moduleName_, f.name)
+                                      : xblibInternalSymbol(library_, moduleName_, f.name);
+    if (mod_.getFunction(sym)) diag_.error({}, "internal compiler error: function " + sym + " defined twice");
+    Function *fn = Function::Create(xbFuncTy_, GlobalValue::ExternalLinkage, sym, mod_);
     addAbiAttributes(fn);
     return fn;
   }
@@ -287,7 +291,8 @@ std::string CodeGen::librarySymbol(const std::string &module, const std::string 
   return scopedSymbol(XB_LIBRARY_FUNC_PREFIX, module, name);
 }
 
-// The LLVM function of a function of the module, or of a carried runtime source's (declared by its library symbol).
+// The LLVM function of a function of the module, or of a module compiled elsewhere (declared by its symbol there: a
+// carried runtime source's library symbol, an xbase library's public or internal one).
 Function *CodeGen::functionOf(const xir::Function *f) {
   if (auto it = functions_.find(f); it != functions_.end()) return it->second;
   auto lib = carriedModule_.find(f);
@@ -295,13 +300,26 @@ Function *CodeGen::functionOf(const xir::Function *f) {
     diag_.error({}, "internal compiler error: function " + f->name + " of no module");
     return functions_[f] = declare(*f);
   }
-  Function *fn = Function::Create(xbFuncTy_, GlobalValue::ExternalLinkage, librarySymbol(lib->second, f->name), mod_);
-  addAbiAttributes(fn);
+  const xir::Module &l = *lib->second;
+  bool isPublic = f->kind == xir::Function::Kind::Program && !f->internal;
+  std::string sym = l.xblibrary.empty() ? librarySymbol(l.name, f->name)
+                    : isPublic          ? xblibSymbol(l.xblibrary, f->name)
+                                        : xblibInternalSymbol(l.xblibrary, l.name, f->name);
+  Function *fn = mod_.getFunction(sym);
+  if (!fn) {
+    fn = Function::Create(xbFuncTy_, GlobalValue::ExternalLinkage, sym, mod_);
+    addAbiAttributes(fn);
+  }
   return functions_[f] = fn;
 }
 
 std::string CodeGen::xblibSymbol(const std::string &library, const std::string &name) {
   return scopedSymbol(XB_XBLIB_FUNC_PREFIX, library, name);
+}
+
+std::string CodeGen::xblibInternalSymbol(const std::string &library, const std::string &module,
+                                         const std::string &name) {
+  return scopedSymbol(XB_XBLIB_FUNC_PREFIX, library, module + "$" + name);
 }
 
 std::string CodeGen::sourceStamp(const char *prefix, const std::string &scope, uint64_t hash) {
@@ -310,11 +328,9 @@ std::string CodeGen::sourceStamp(const char *prefix, const std::string &scope, u
   return scopedSymbol(prefix, scope, std::string("source$") + hex);
 }
 
-void CodeGen::setLibrary(const std::string &name, std::unordered_set<std::string> functions, uint64_t stamp,
-                         uint32_t level) {
+void CodeGen::setLibrary(const std::string &name, uint64_t stamp, uint32_t level) {
   library_ = name;
   libraryLevel_ = level;
-  libraryFunctions_ = std::move(functions);
   libraryStamp_ = stamp;
 }
 
@@ -332,8 +348,8 @@ void CodeGen::stampSources(const xir::Module &m) {
     return;
   }
   if (!library_.empty()) define(sourceStamp(XB_XBLIB_FUNC_PREFIX, library_, libraryStamp_));
-  for (const xir::Module *l : m.library)
-    requiredStamps_.insert(sourceStamp(XB_LIBRARY_FUNC_PREFIX, l->name, l->sourceHash));
+  for (const xir::Module *l : m.library) // an xbase library's modules: its stamp, below
+    if (l->xblibrary.empty()) requiredStamps_.insert(sourceStamp(XB_LIBRARY_FUNC_PREFIX, l->name, l->sourceHash));
   for (auto &[lib, stamp] : libraryStamps_) requiredStamps_.insert(sourceStamp(XB_XBLIB_FUNC_PREFIX, lib, stamp));
 }
 
@@ -352,8 +368,7 @@ void CodeGen::keepReferences(const std::vector<Constant *> &symbols, const std::
 Function *CodeGen::externFunction(const xir::Callee &c) {
   std::string sym = c.native              ? XB_RUNTIME_FUNC_PREFIX + c.name
                     : !c.library.empty() ? xblibSymbol(c.library, c.name)
-                    : libraryFunctions_.count(c.name) ? xblibSymbol(library_, c.name)
-                                                      : XB_PROGRAM_FUNC_PREFIX + c.name;
+                                         : XB_PROGRAM_FUNC_PREFIX + c.name;
   Function *f = mod_.getFunction(sym);
   if (!f) {
     f = Function::Create(xbFuncTy_, GlobalValue::ExternalLinkage, sym, mod_);
@@ -377,7 +392,7 @@ void CodeGen::run(const xir::Module &m) {
   collectMemvars(m);
   moduleName_ = m.name;
   for (const xir::Module *l : m.library)
-    for (auto &f : l->functions) carriedModule_[f.get()] = l->name;
+    for (auto &f : l->functions) carriedModule_[f.get()] = l;
   stampSources(m);
   for (auto &f : m.functions)
     if (!f->plainBody) functions_[f.get()] = declare(*f); // a NAME.plain body has its direct entry alone
@@ -862,6 +877,11 @@ Constant *CodeGen::procOf(const xir::Function &f) {
   Constant *flags = ConstantInt::get(i32_, (f.readsArgs ? XB_PROC_ARGS : 0) | (f.hidden ? XB_PROC_HIDDEN : 0) |
                                                (f.method ? XB_PROC_METHOD : 0));
   Constant *file = f.runtime ? ConstantPointerNull::get(ptrTy_) : file_;
+  if (auto lib = carriedModule_.find(&f); !f.runtime && lib != carriedModule_.end()) { // a library's: its file
+    Constant *&libFile = carriedFiles_[lib->second];
+    if (!libFile) libFile = b_.CreateGlobalString(lib->second->file, ".xb.file", 0, &mod_);
+    file = libFile;
+  }
   Constant *init = ConstantStruct::get(ty, {name, nparams, flags, file, ConstantPointerNull::get(ptrTy_)});
   auto *proc = new GlobalVariable(mod_, init->getType(), true, GlobalValue::PrivateLinkage, init, ".xb.proc");
   proc->setUnnamedAddr(GlobalValue::UnnamedAddr::Global);

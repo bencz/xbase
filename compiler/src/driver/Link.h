@@ -18,9 +18,16 @@ std::string executableName(const std::string &path, const llvm::Triple &t);
 // Writes `archive`, whose one member is the object file `object`, in the target's archive format.
 bool writeArchive(const std::string &archive, const std::string &object, const llvm::Triple &t, std::string &error);
 
-// The module file of library `name` (any letter case) in `dirs`, in order: <dir>/<name>.xbm, then
-// <dir>/<name>/<name>.xbm; its ABI and target checked against this compiler's and `t` (with `anyTarget`, the ABI
-// alone: for what does not depend on the target).
+// The folder of a target's builds of a library (docs/projects.md): LLVM's names of its architecture, its system and
+// its environment (x86_64-linux-gnu, i386-windows-msvc, aarch64-macosx), as findModuleFile tells targets apart: macOS
+// whether named darwin or macosx, the system's own environment when the triple names none.
+std::string targetFolder(const llvm::Triple &t);
+
+// The module file of library `name` (any letter case) in `dirs`, in order, in each: <dir>/<target>/<name>.xbm,
+// <dir>/<name>/<target>/<name>.xbm, <dir>/<name>.xbm, <dir>/<name>/<name>.xbm (<target> its targetFolder); its ABI
+// checked against this compiler's and its target against `t` (the same architecture, system and environment), a
+// module file of another target passed over (with `anyTarget`, the ABI alone: for what does not depend on the
+// target).
 std::optional<ModuleFile> findModuleFile(const std::string &name, const std::vector<std::string> &dirs,
                                          const llvm::Triple &t, std::string &error, bool anyTarget = false);
 

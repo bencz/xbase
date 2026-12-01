@@ -25,9 +25,9 @@ bool dropUnmadePlainBodies(Module &m);
 // (Versioning.cpp).
 Function *dropReferenceTest(Function &f);
 
-// A call of a small function of the module, or of a function of the runtime's carried sources (Module::library), runs
-// its body in place, shown on the call stack as the function (inline.enter, inline.leave), its variables the caller's
-// own (Inline.cpp).
+// A call of a small function of the module, or of a module compiled elsewhere (Module::library: the runtime's carried
+// sources, an xbase library's from its module file), runs its body in place, shown on the call stack as the function
+// (inline.enter, inline.leave), its variables the caller's own (Inline.cpp).
 bool inlineFunctions(Module &m, Function &f);
 
 // `Eval( {| p | body }, x )` of a codeblock literal of the function: the body runs in place, shown on the call stack as

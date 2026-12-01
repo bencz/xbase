@@ -366,11 +366,12 @@ OwnResult ownResult(const Instruction &i, const TypeInfo &t) {
   }
   case Op::Call:
   case Op::CallForward: // what the module's function returns (its errors are its own: none substitutes the call)
-    // a runtime function's (RESULT, of its arguments' types for CHOOSES), unless an error substitutes it
+    // a runtime function's (RESULT, of its arguments' types for CHOOSES), unless an error substitutes it; an xbase
+    // library's function's (its errors are its own, as a module's function's are)
     if (!i.callee.function && i.callee.result.tags) {
       TypeSet types = i.callee.result.tags & kAnyType;
       if (i.callee.chooses) types &= argumentTypes(i, t);
-      return {types, !totalCall(i, t)};
+      return {types, i.callee.library.empty() && !totalCall(i, t)};
     }
     return {i.callee.function ? i.callee.function->returnTypes & kAnyType : kAnyType, false};
   case Op::Load: { // a parameter of a typed copy, which no store changes: the types its calls pass

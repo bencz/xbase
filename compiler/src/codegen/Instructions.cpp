@@ -834,7 +834,7 @@ void CodeGen::emit(const xir::Instruction &i) {
     Value *argv = operandGroup(i);
     Value *d = dest(i);
     setNil(d);
-    b_.CreateCall(rtAsyncNew_, {fnCtx_, d, functions_.at(i.blockFn), functionOf(i.callee.function),
+    b_.CreateCall(rtAsyncNew_, {fnCtx_, d, functionOf(i.blockFn), functionOf(i.callee.function),
                                 ConstantInt::get(i32_, ops.size()), argv});
     checkPending(unwind_);
     break;

@@ -1,0 +1,3 @@
+# A test library of two modules whose bodies programs and other libraries run in place (cross_library_test.cmake).
+type = library
+sources = shapes.prg label.prg

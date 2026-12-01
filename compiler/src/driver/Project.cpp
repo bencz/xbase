@@ -3,7 +3,10 @@
 #include "common/Text.h"
 
 #include <llvm/ADT/SmallString.h>
+#include <llvm/ADT/SmallVector.h>
 #include <llvm/ADT/StringRef.h>
+#include <llvm/Support/Base64.h>
+#include <llvm/Support/Error.h>
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/Path.h>
 
@@ -43,6 +46,9 @@ const Family kFamilies[] = {
      }},
 };
 
+// The characters of base64 on each `xir` line of a module file.
+constexpr size_t kXirLine = 100;
+
 // The settings of a project file.
 const char *const kProjectKeys[] = {"NAME", "TYPE", "SOURCES", "INCLUDES", "LIBDIRS", "DEFINES", "LIBS", "SYSTEM",
                                     "OPTIONS"};
@@ -69,7 +75,13 @@ std::optional<std::vector<KeyLine>> readKeyFile(const std::string &path, std::st
     auto [name, qualifier] = key.trim().split('.');
     KeyLine l{upperCase(name), upperCase(qualifier), value.trim().str(), number};
     bool valid = line.contains('=') && !l.key.empty() && (!key.contains('.') || !l.qualifier.empty());
-    for (char c : l.key + l.qualifier) valid = valid && isIdentChar(c);
+    for (char c : l.key) valid = valid && isIdentChar(c);
+    llvm::SmallVector<llvm::StringRef, 2> parts;
+    if (!l.qualifier.empty()) llvm::StringRef(l.qualifier).split(parts, '.');
+    for (llvm::StringRef part : parts) {
+      valid = valid && !part.empty();
+      for (char c : part) valid = valid && isIdentChar(c);
+    }
     if (!valid) {
       error = path + ":" + std::to_string(number) + ": expected 'key = value' or 'key.platform = value'";
       return std::nullopt;
@@ -127,11 +139,31 @@ std::optional<std::vector<std::string>> projectOptions(const std::string &path, 
   return out;
 }
 
+std::optional<bool> qualifierHolds(const std::string &qualifier, const llvm::Triple &t, std::string &unknown) {
+  std::vector<std::string> families = platformFamilies(t);
+  llvm::SmallVector<llvm::StringRef, 2> parts;
+  llvm::StringRef(qualifier).split(parts, '.');
+  bool holds = true;
+  for (llvm::StringRef part : parts) {
+    std::string word = part.str();
+    if (std::any_of(std::begin(kFamilies), std::end(kFamilies), [&](const Family &f) { return word == f.name; })) {
+      holds = holds && std::find(families.begin(), families.end(), word) != families.end();
+      continue;
+    }
+    llvm::Triple::ArchType arch = llvm::Triple(lowerCase(word) + "-unknown-unknown").getArch();
+    if (arch == llvm::Triple::UnknownArch) {
+      unknown = word;
+      return std::nullopt;
+    }
+    holds = holds && arch == t.getArch();
+  }
+  return holds;
+}
+
 std::optional<Project> makeProject(const std::string &path, const std::vector<KeyLine> &lines, const llvm::Triple &t,
                                    std::string &error) {
   Project p;
   p.name = llvm::sys::path::stem(path).str();
-  std::vector<std::string> families = platformFamilies(t);
   for (const KeyLine &l : lines) {
     if (std::find(std::begin(kProjectKeys), std::end(kProjectKeys), l.key) == std::end(kProjectKeys)) {
       error = where(path, l) + "unknown setting '" + l.key + "'";
@@ -139,17 +171,16 @@ std::optional<Project> makeProject(const std::string &path, const std::vector<Ke
     }
     if (l.key == "OPTIONS") continue; // projectOptions
     if (!l.qualifier.empty()) {
-      bool known = false;
-      std::string names;
-      for (const Family &family : kFamilies) {
-        known = known || l.qualifier == family.name;
-        names += (names.empty() ? "" : ", ") + lowerCase(family.name);
-      }
-      if (!known) {
-        error = where(path, l) + "unknown platform '" + l.qualifier + "' (" + names + ")";
+      std::string unknown;
+      std::optional<bool> holds = qualifierHolds(l.qualifier, t, unknown);
+      if (!holds) {
+        std::string names;
+        for (const Family &family : kFamilies) names += (names.empty() ? "" : ", ") + lowerCase(family.name);
+        error = where(path, l) + "unknown platform or architecture '" + lowerCase(unknown) + "' (" + names +
+                "; an architecture as in a target triple: x86_64, i686, aarch64, ppc64, ...)";
         return std::nullopt;
       }
-      if (std::find(families.begin(), families.end(), l.qualifier) == families.end()) continue; // another platform's
+      if (!*holds) continue; // another platform's
     }
     std::optional<std::vector<std::string>> words = splitWords(l.value);
     if (!words) {
@@ -195,6 +226,7 @@ std::optional<ModuleFile> readModuleFile(const std::string &path, std::string &e
   ModuleFile m;
   m.path = path;
   bool format = false;
+  std::string xir; // its lines' base64, joined
   for (const KeyLine &l : *lines) {
     auto number = [&](uint64_t &to, int base) {
       const char *b = l.value.data(), *e = b + l.value.size();
@@ -238,6 +270,7 @@ std::optional<ModuleFile> readModuleFile(const std::string &path, std::string &e
       m.declarationLines.resize(m.declarations.size(), l.line);
     }
     else if (l.key == "SYSTEM") m.system.insert(m.system.end(), words->begin(), words->end());
+    else if (l.key == "XIR") xir += l.value;
     else if (l.key == "LINKER") m.linker = l.value;
     else if (l.key == "STYLE") {
       ok = l.value == "gnu" || l.value == "msvc";
@@ -257,6 +290,13 @@ std::optional<ModuleFile> readModuleFile(const std::string &path, std::string &e
     error = path + ": not a module file (format, library and archive are required)";
     return std::nullopt;
   }
+  std::vector<char> bytes;
+  if (llvm::Error e = llvm::decodeBase64(xir, bytes)) {
+    llvm::consumeError(std::move(e));
+    error = path + ": its xir is not base64";
+    return std::nullopt;
+  }
+  m.bodies.assign(bytes.begin(), bytes.end());
   return m;
 }
 
@@ -277,6 +317,8 @@ bool writeModuleFile(const std::string &path, const ModuleFile &m, std::string &
   list("uses", m.uses);
   list("system", m.system);
   for (const std::string &d : m.declarations) f << "function = " << d << "\n";
+  std::string xir = llvm::encodeBase64(m.bodies);
+  for (size_t at = 0; at < xir.size(); at += kXirLine) f << "xir = " << xir.substr(at, kXirLine) << "\n";
   if (!f) error = "cannot write '" + path + "'";
   return (bool)f;
 }

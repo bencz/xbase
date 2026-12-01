@@ -36,8 +36,7 @@ default prefix, `/usr/local`):
 |---|---|---|
 | `xbc` | `bin/` | `bin/` |
 | headers | `include/` | `include/xbase/` |
-| runtime library | `libs/` (`libxbrt.a`) | `lib/` or `lib64/` (`libxbrt.a`) |
-| module files of the runtime and of the libraries (`xbrt.xbm`, `cli.xbm`, `gt.xbm`), the libraries' archives (`libgt.a`, which every program links) | `libs/` | `lib/xbase/` or `lib64/xbase/` |
+| the runtime's and the libraries' archives and module files (`libxbrt.a`, `xbrt.xbm`, `libgt.a`, which every program links, `gt.xbm`, `libcli.a`, `cli.xbm`), in the target's folder (`x86_64-windows-gnu`, `x86_64-linux-gnu`, [docs/projects.md](docs/projects.md#targets)), so that installs for several targets stand side by side | `libs/<target>/` | `lib/xbase/<target>/` or `lib64/xbase/<target>/` |
 | the toolchain programs link with (`-DXB_BUNDLE_TOOLCHAIN`) | `toolchain/` | `lib/xbase/toolchain/` or `lib64/xbase/toolchain/` |
 | documentation | `docs/`, with `README.md` and `LICENSE` at the top | `share/doc/xbase/` |
 
@@ -237,7 +236,7 @@ A project file builds a program, or a library, in one step, from the sources, op
 
 ```sh
 build/compiler/xbc samples/hello/hello.xbprj --out-dir=out     # out/hello
-build/compiler/xbc libs/cli/cli.xbprj --out-dir=out/cli          # out/cli/libcli.a and cli.xbm
+build/compiler/xbc libs/cli/cli.xbprj --out-dir=out/cli          # out/cli/<target>/libcli.a and cli.xbm
 build/compiler/xbc samples/wordfreq/wordfreq.xbprj --out-dir=out -Lout
 out/wordfreq -n 5 samples/wordfreq/sample.txt
 build/compiler/xbc samples/dosui/dosui.xbprj --out-dir=out     # a full-screen register: GET, READ, DBF, resizing

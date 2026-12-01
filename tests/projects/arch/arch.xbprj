@@ -1,0 +1,9 @@
+# Settings for some architectures, alone and with a platform (tests/CMakeLists.txt preprocesses it for several targets:
+# the program's line shows which applied).
+sources = arch.prg
+defines.x86_64 = ON_X86_64
+defines.i686 = ON_X86
+defines.aarch64 = ON_AARCH64
+defines.linux.aarch64 = ON_LINUX_AARCH64
+defines.windows.arm64 = ON_WINDOWS_AARCH64
+defines.powerpc64 = ON_PPC64

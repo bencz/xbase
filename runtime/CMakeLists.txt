@@ -185,7 +185,7 @@ else()
     endif()
     set(XB_INSTALLED_LINKER ${CMAKE_C_COMPILER})
     cmake_path(RELATIVE_PATH XB_INSTALLED_LINKER BASE_DIRECTORY ${XB_BUNDLE_TOOLCHAIN})
-    file(RELATIVE_PATH XB_INSTALLED_LINKER /prefix/${XB_INSTALL_MODULES}
+    file(RELATIVE_PATH XB_INSTALLED_LINKER /prefix/${XB_INSTALL_MODULES}/target # the target's folder there
          /prefix/${XB_INSTALL_TOOLCHAIN}/${XB_INSTALLED_LINKER})
     install(DIRECTORY ${XB_BUNDLE_TOOLCHAIN}/ DESTINATION ${XB_INSTALL_TOOLCHAIN} USE_SOURCE_PERMISSIONS)
   endif()
@@ -227,15 +227,8 @@ defaults =${XB_DEFAULT_WORDS}
 endfunction()
 xb_runtime_module_file($<TARGET_FILE_DIR:xbrt>/${XB_RUNTIME_MODULE}.xbm $<TARGET_FILE_NAME:xbrt> ${XB_LINKER}
                        ${XB_BUILD_FLAGS})
-file(RELATIVE_PATH XB_ARCHIVE_FROM_MODULES /prefix/${XB_INSTALL_MODULES} /prefix/${XB_INSTALL_LIB})
-if(XB_ARCHIVE_FROM_MODULES)
-  string(REGEX REPLACE "/+$" "" XB_ARCHIVE_FROM_MODULES ${XB_ARCHIVE_FROM_MODULES})
-  string(APPEND XB_ARCHIVE_FROM_MODULES /)
-endif()
-xb_runtime_module_file(${CMAKE_CURRENT_BINARY_DIR}/install/${XB_RUNTIME_MODULE}.xbm
-                       ${XB_ARCHIVE_FROM_MODULES}$<TARGET_FILE_NAME:xbrt> ${XB_INSTALLED_LINKER} ${XB_INSTALLED_FLAGS})
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/install/${XB_RUNTIME_MODULE}.xbm DESTINATION ${XB_INSTALL_MODULES})
-
-# The package's runtime library and the C headers a NATIVE function written in C includes.
-install(TARGETS xbrt ARCHIVE DESTINATION ${XB_INSTALL_LIB})
+xb_runtime_module_file(${CMAKE_CURRENT_BINARY_DIR}/install/${XB_RUNTIME_MODULE}.xbm $<TARGET_FILE_NAME:xbrt>
+                       ${XB_INSTALLED_LINKER} ${XB_INSTALLED_FLAGS})
+# The runtime's archive and module file, in the target's folder of the modules' folder; the C headers of its ABI.
+xb_install_for_target(${CMAKE_CURRENT_BINARY_DIR}/install/${XB_RUNTIME_MODULE}.xbm $<TARGET_FILE:xbrt>)
 install(FILES include/xbrt.h include/xbmath.h include/xbclass.h DESTINATION ${XB_INSTALL_INCLUDE})

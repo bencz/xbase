@@ -70,9 +70,10 @@ private:
 // that value; removing one may make others so. Removed ones become null in `placed`.
 void removeTrivialParams(std::vector<BlockParam *> &placed, const Predecessors &preds);
 
-// Whether `body`, of a function of a carried runtime source, needs nothing of its module in another one but its
-// functions (which the runtime exports: XB_LIBRARY_FUNC_PREFIX; not a typed copy, which the runtime need not have
-// made alike): no STATIC of it, none of its classes, no codeblock of it made.
+// Whether `body`, of a function of a module compiled elsewhere (a carried runtime source's, an xbase library's), needs
+// nothing of its module in another one but its functions (which the runtime or the library exports:
+// XB_LIBRARY_FUNC_PREFIX, XB_XBLIB_FUNC_PREFIX; not a typed copy, of its parameters' types or classes, which another
+// build need not have made alike): no STATIC of it, none of its classes, no codeblock of it made.
 bool selfContained(const std::vector<BasicBlock *> &body);
 
 // A value whose hold by an inlined body (inline.enter) nothing can see: a constant, which holds nothing, or a

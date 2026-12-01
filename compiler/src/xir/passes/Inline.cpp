@@ -88,11 +88,14 @@ struct Inlined {
   std::vector<Value *> startArgs; // the start's block parameters' arguments: constants (a versioning test's edge)
 };
 
-// The public function `name` of a carried runtime source, and its module; null when none has one.
-std::pair<Function *, const Module *> libraryFunction(const Module &m, const std::string &name) {
-  for (const Module *l : m.library)
+// The public function a call names of a module compiled elsewhere, and its module: a carried runtime source's (a
+// NATIVE callee), or its xbase library's (a callee of that library); null when none has one.
+std::pair<Function *, const Module *> libraryFunction(const Module &m, const Callee &c) {
+  for (const Module *l : m.library) {
+    if (c.native ? !l->xblibrary.empty() : l->xblibrary != c.library) continue;
     for (auto &f : l->functions)
-      if (f->kind == Function::Kind::Program && !f->internal && f->name == name) return {f.get(), l};
+      if (f->kind == Function::Kind::Program && !f->internal && f->name == c.name) return {f.get(), l};
+  }
   return {nullptr, nullptr};
 }
 
@@ -282,14 +285,15 @@ std::optional<Inlined> blockOf(const Function &f, const Instruction &call,
   return Inlined{blk, std::move(body), blk->entry(), 1, std::move(cells), std::move(captured), {}};
 }
 
-// A call of a function of the module, or of a public function of a carried runtime source (`from` its module): what
+// A call of a function of the module, or of a public function of a module compiled elsewhere (`from` its module): what
 // runs in its place, or nothing. Arguments without references run the body for them (after the versioning test, which
 // they pass); with one, the body versioned for references.
 std::optional<Inlined> functionOf(const Module &m, const Function &f, const Instruction &call) {
   if (call.op != Op::Call) return std::nullopt;
   Function *callee = call.callee.function;
   const Module *from = nullptr;
-  if (!callee && call.callee.native) std::tie(callee, from) = libraryFunction(m, call.callee.name);
+  if (!callee && (call.callee.native || !call.callee.library.empty()))
+    std::tie(callee, from) = libraryFunction(m, call.callee);
   if (!inlinableCall(call) || !callee || callee == &f || callee->kind != Function::Kind::Program ||
       callee->startup || isResumable(*callee) || recursive(*callee))
     return std::nullopt;

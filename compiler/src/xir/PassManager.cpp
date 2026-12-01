@@ -154,10 +154,16 @@ std::string optimize(Module &m, bool final) {
     for (auto &f : m.functions)
       if (std::string report = verify(m, *f); !report.empty() && bad.empty())
         bad = "after dropping unmade plain bodies: " + report;
-  if (final) // on the functions inlining copied in too (optimized where they come from)
-    for (auto &f : m.functions)
-      for (const Pass &p : kFinal)
-        if (bad.empty()) run(p, *f);
+  if (final && bad.empty()) bad = finishOptimizing(m);
+  return bad;
+}
+
+std::string finishOptimizing(Module &m) {
+  std::string bad;
+  for (auto &f : m.functions) // on the functions inlining copied in too (optimized where they come from)
+    for (const Pass &p : kFinal)
+      if (bad.empty() && p.run(m, *f))
+        if (std::string report = verify(m, *f); !report.empty()) bad = std::string("after ") + p.name + ": " + report;
   return bad;
 }
 

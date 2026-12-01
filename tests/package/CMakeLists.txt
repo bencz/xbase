@@ -11,10 +11,17 @@ set(XBASE_ROOT "" CACHE PATH "the xbase package's folder")
 # program run through CMAKE_CROSSCOMPILING_EMULATOR).
 set(XBC_TARGET "" CACHE STRING "the target triple xbc compiles for, when not its own system")
 find_program(XBC xbc PATHS ${XBASE_ROOT}/bin NO_DEFAULT_PATH REQUIRED)
-find_library(XBRT NAMES xbrt PATHS ${XBASE_ROOT}/libs ${XBASE_ROOT}/lib ${XBASE_ROOT}/lib64 NO_DEFAULT_PATH REQUIRED)
-# The library every program links (the runtime's module file names it: defaults), beside the module files.
-find_library(XBGT NAMES gt PATHS ${XBASE_ROOT}/libs ${XBASE_ROOT}/lib/xbase ${XBASE_ROOT}/lib64/xbase NO_DEFAULT_PATH
-             REQUIRED)
+# The runtime and the library every program links (the runtime's module file names it: defaults), in the target's
+# folder of the modules' folder, which xbc names.
+set(target "")
+if(XBC_TARGET)
+  set(target --target=${XBC_TARGET})
+endif()
+execute_process(COMMAND ${XBC} --print-target-folder ${target} OUTPUT_VARIABLE folder OUTPUT_STRIP_TRAILING_WHITESPACE
+                COMMAND_ERROR_IS_FATAL ANY)
+set(modules ${XBASE_ROOT}/libs/${folder} ${XBASE_ROOT}/lib/xbase/${folder} ${XBASE_ROOT}/lib64/xbase/${folder})
+find_library(XBRT NAMES xbrt PATHS ${modules} NO_DEFAULT_PATH REQUIRED)
+find_library(XBGT NAMES gt PATHS ${modules} NO_DEFAULT_PATH REQUIRED)
 set(include ${XBASE_ROOT}/include)
 if(EXISTS ${XBASE_ROOT}/include/xbase/std.ch)
   set(include ${XBASE_ROOT}/include/xbase)

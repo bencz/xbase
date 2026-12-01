@@ -346,8 +346,9 @@ public:
   bool plainBody = false;
   Function *plainTwin = nullptr;
   bool usesRest = false;          // has an args.rest (`...`)
-  // Of a carried runtime source's module (Module::library): compiled in the runtime, where a program reaches it by its
-  // library symbol (XB_LIBRARY_FUNC_PREFIX), through its xBase-callable entry (its direct one is the runtime's own).
+  // Of a module compiled elsewhere (Module::library): a carried runtime source's, compiled in the runtime, or an xbase
+  // library's, compiled in the library, where a program reaches it by its symbol there (XB_LIBRARY_FUNC_PREFIX,
+  // XB_XBLIB_FUNC_PREFIX), through its xBase-callable entry (its direct one is the runtime's or the library's own).
   bool carried = false;
   // An ASYNC function's resume function: the PRIVATEs it creates are its environment's (its own, from its call to its
   // end: concurrency.md), which none of its steps ends.
@@ -384,8 +385,12 @@ public:
   Function *init = nullptr;                         // initializes the STATICs (null: none have initializers)
   std::vector<Function *> initProcs, exitProcs;     // INIT and EXIT procedures, in source order
   std::vector<Callee> requests;                     // functions of other modules to link in (EXTERNAL): name, library
-  // Modules of the runtime's carried sources (driver/RuntimeLibrary.h), whose public functions calls may inline.
+  // Modules compiled elsewhere whose functions calls may run in place: the runtime's carried sources
+  // (driver/RuntimeLibrary.h), then the xbase libraries' (their module files' xIR, Serialize.h).
   std::vector<const Module *> library;
+  // A module of an xbase library read from its module file: the library's name (its functions are reached by the
+  // library's symbols, XB_XBLIB_FUNC_PREFIX); empty for any other.
+  std::string xblibrary;
   // FNV-1a 64 of the source's text, of a module of the runtime (xbc --runtime) or a carried one: its stamp, which a
   // program given the carried module requires the runtime to define (XB_LIBRARY_FUNC_PREFIX, CodeGen::sourceStamp).
   uint64_t sourceHash = 0;

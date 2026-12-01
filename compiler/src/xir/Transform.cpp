@@ -162,7 +162,8 @@ bool selfContained(const std::vector<BasicBlock *> &body) {
     for (auto &i : b->insts)
       if (isStatic(i->var) || std::any_of(i->captures.begin(), i->captures.end(), isStatic) ||
           i->op == Op::ClassNew || i->classIndex >= 0 || i->op == Op::MakeBlock ||
-          (i->callee.function && (!i->callee.function->carried || !i->callee.function->paramTypes.empty())))
+          (i->callee.function && (!i->callee.function->carried || !i->callee.function->paramTypes.empty() ||
+                                  !i->callee.function->paramClasses.empty())))
         return false;
   return true;
 }

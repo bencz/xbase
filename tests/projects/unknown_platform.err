@@ -1,1 +1,1 @@
-unknown platform 'AMIGA' (windows, linux, darwin, bsd, unix)
+unknown platform or architecture 'amiga' (windows, linux, darwin, bsd, unix; an architecture as in a target triple

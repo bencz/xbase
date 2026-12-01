@@ -12,7 +12,8 @@
 
 namespace xb {
 
-// One `key = value` line of a project or module file; `qualifier` is what follows the key's dot (`system.windows`).
+// One `key = value` line of a project or module file; `qualifier` is what follows the key's first dot
+// (`system.windows`, `sources.linux.aarch64`).
 struct KeyLine {
   std::string key, qualifier, value;
   unsigned line = 0;
@@ -40,6 +41,10 @@ struct Project {
   std::vector<std::string> defines, libs, system;
 };
 
+// Whether a qualifier (words separated by dots: platform families and architectures, as LLVM names them in a target
+// triple) holds for target `t`: every word does. Nullopt (`unknown` the word) for a word that is neither.
+std::optional<bool> qualifierHolds(const std::string &qualifier, const llvm::Triple &t, std::string &unknown);
+
 // The options of a project file (`options`, which may name the target, so they are read before the rest).
 std::optional<std::vector<std::string>> projectOptions(const std::string &path, const std::vector<KeyLine> &lines,
                                                        std::string &error);
@@ -61,6 +66,9 @@ struct ModuleFile {
   std::vector<std::string> system;     // system libraries: names, or linker arguments starting with '-'
   std::vector<std::string> declarations; // its public functions (upper-cased)
   std::vector<unsigned> declarationLines; // and the line of each (diagnostics)
+  // Its modules' xIR (xir/Serialize.h), which programs compiled with it may run in place; empty for a library compiled
+  // without optimization (-O0), and for the runtime's.
+  std::string bodies;
   // The runtime's module file only: how its programs are linked.
   std::string linker;                  // the C compiler driver (gnu style) or link (msvc style)
   bool msvc = false;

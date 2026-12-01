@@ -70,6 +70,7 @@ add_executable(xbc
   src/xir/passes/Resumable.cpp
   src/xir/passes/Versioning.cpp
   src/xir/Printer.cpp
+  src/xir/Serialize.cpp
   src/xir/Types.cpp
   src/xir/Transform.cpp
   src/xir/Verifier.cpp

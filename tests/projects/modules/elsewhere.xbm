@@ -1,5 +1,5 @@
 # A module file of a library compiled for another target.
-format = 2
+format = 3
 library = ELSEWHERE
 abi = 1
 target = wasm32-unknown-wasi

@@ -17,6 +17,8 @@
 #include "xir/Gen.h"
 #include "xir/PassManager.h"
 #include "xir/Printer.h"
+#include "xir/Serialize.h"
+#include "xir/Types.h"
 #include "xir/Verifier.h"
 #include "xbrt.h"
 
@@ -38,6 +40,7 @@
 #include <unordered_map>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -80,7 +83,8 @@ const char *kUsage =
     "                     terminal's drivers)\n"
     "  -L<dir>            add a folder to look for module files in\n"
     "  -l<name>           link the system library <name> too\n"
-    "  --out-dir=<dir>    where a project's program, library or object goes (default: the current folder)\n"
+    "  --out-dir=<dir>    where a project's program, library or object goes (default: the current folder;\n"
+    "                     a library's in the target's folder there, <dir>/<target folder>/)\n"
     "  -I<dir>            add an include directory\n"
     "  -D<name>[=<val>]   #define <name> [<val>]\n"
     "  -u                 do not load std.ch\n"
@@ -106,6 +110,8 @@ const char *kUsage =
     "  --dump-xir=<file>  debug: also write the module's xIR as text\n"
     "  --dump-xir-types   debug: with --dump-xir, each item value's inferred types too\n"
     "  --print-targets    list the targets this xbc can generate code for\n"
+    "  --print-target-folder\n"
+    "                     print the folder of the target's builds of a library (x86_64-linux-gnu)\n"
     "  --version\n";
 
 std::string moduleNameFor(const std::string &path) {
@@ -280,6 +286,33 @@ bool callsRuntimeLibrary(const xb::xir::Module &m) {
   return false;
 }
 
+// Whether the module calls a function of the xbase library `library` (whose bodies it may then run in place).
+bool callsLibrary(const xb::xir::Module &m, const std::string &library) {
+  for (auto &f : m.functions)
+    for (auto &b : f->blocks)
+      for (auto &i : b->insts)
+        if (i->op == xb::xir::Op::Call && !i->callee.function && i->callee.library == library) return true;
+  return false;
+}
+
+// What a library's function returns, read from its body (the types its RETURNs give), as the RESULT of the module's
+// calls of it that declare none.
+void giveResultTypes(xb::xir::Module &m, const std::vector<std::unique_ptr<xb::xir::Module>> &bodies) {
+  std::map<std::pair<std::string, std::string>, uint32_t> returns; // (library, function): its types
+  for (auto &l : bodies)
+    for (auto &f : l->functions) {
+      uint32_t types = f->returnTypes & xb::xir::kAnyType;
+      if (f->kind == xb::xir::Function::Kind::Program && !f->internal && types && types != xb::xir::kAnyType)
+        returns[{l->xblibrary, f->name}] = types;
+    }
+  for (auto &f : m.functions)
+    for (auto &b : f->blocks)
+      for (auto &i : b->insts)
+        if (i->op == xb::xir::Op::Call && !i->callee.function && !i->callee.library.empty() && !i->callee.result.tags)
+          if (auto it = returns.find({i->callee.library, i->callee.name}); it != returns.end())
+            i->callee.result.tags = it->second;
+}
+
 // The runtime's carried sources, compiled as modules of the runtime are (with std.ch, found in the include
 // directories, and the target's defines only) and through the passes that run before the final ones, for calls of
 // their functions to inline. Without std.ch there is nothing to inline (empty, no error); a source that does not
@@ -321,6 +354,22 @@ std::vector<std::unique_ptr<xb::xir::Module>> loadRuntimeLibrary(const std::vect
     out.push_back(std::move(m));
   }
   return out;
+}
+
+// A library's calls of its own public functions of another module name the library, before any body is inlined (a
+// call copied from another library's body keeps what it meant there): its object calls them by the library's symbols,
+// and a body run in place elsewhere still reaches them, not the program's function of that name. A call the library
+// neither defines nor declares stays the program's (xbp_NAME), wherever its body runs.
+void qualifyLibraryCalls(xb::xir::Module &m, const std::string &library, const std::vector<std::string> &functions) {
+  auto qualify = [&](xb::xir::Callee &c) {
+    if (!c.function && !c.native && c.library.empty() &&
+        std::find(functions.begin(), functions.end(), c.name) != functions.end())
+      c.library = library;
+  };
+  for (auto &f : m.functions)
+    for (auto &b : f->blocks)
+      for (auto &i : b->insts) qualify(i->callee);
+  for (xb::xir::Callee &c : m.requests) qualify(c);
 }
 
 // The function that starts the program: a public MAIN in any module, or else
@@ -438,7 +487,7 @@ static int compile(int argc, char **argv) {
   bool xirTypes = false, compileOnly = false;
   std::vector<std::string> inputs, includeDirs, defines, libs, libDirs, system;
   bool emitEntry = true, ppOnly = false, ppFile = false, useStd = true, customStd = false, runtimeLibrary = false;
-  bool defaultLibs = true;
+  bool defaultLibs = true, printTargetFolder = false;
   xb::Sema::Undeclared undeclared = xb::Sema::Undeclared::Warn;
 
   // A project file: its options come first, so that the command line's override them.
@@ -509,6 +558,7 @@ static int compile(int argc, char **argv) {
     else if (startsWith(a, "--dump-xir=")) xirDump = a + 11;
     else if (std::strcmp(a, "--dump-xir-types") == 0) xirTypes = true;
     else if (startsWith(a, "--depfile=")) depFile = a + 10;
+    else if (!std::strcmp(a, "--print-target-folder")) printTargetFolder = true;
     else if (!std::strcmp(a, "--print-targets")) {
       xb::initializeTargets();
       xb::printTargets();
@@ -527,6 +577,10 @@ static int compile(int argc, char **argv) {
     }
   }
   llvm::Triple triple = xb::targetTriple(tcfg);
+  if (printTargetFolder) {
+    std::printf("%s\n", xb::targetFolder(triple).c_str());
+    return 0;
+  }
   std::string projectName;
   if (!projectPath.empty()) {
     std::string err;
@@ -582,6 +636,7 @@ static int compile(int argc, char **argv) {
     const std::string &first = inputs.empty() ? objects.front() : inputs.front();
     std::string name = projectName.empty() ? llvm::sys::path::stem(first).str() : projectName;
     llvm::SmallString<256> p(outDir);
+    if (!libraryName.empty()) llvm::sys::path::append(p, xb::targetFolder(triple)); // builds for targets side by side
     llvm::sys::path::append(p, !libraryName.empty() ? xb::archiveName(libraryFile, triple)
                                : link              ? xb::executableName(name, triple)
                                                    : name + ".o");
@@ -668,6 +723,53 @@ static int compile(int argc, char **argv) {
   std::vector<std::string> predefined = targetDefines(triple);
   std::string stdPath;
   std::vector<std::string> filesRead;
+  std::vector<std::unique_ptr<xb::xir::Module>> library; // loaded once a module calls one of its functions
+  bool libraryLoaded = false;
+  auto loadLibrary = [&] {
+    if (libraryLoaded) return true;
+    std::vector<std::string> dirs = includeDirs;
+    for (const std::string &d : defaultIncludeDirs(argv[0])) dirs.push_back(d);
+    bool failed;
+    library = loadRuntimeLibrary(dirs, predefined, filesRead, failed);
+    libraryLoaded = true;
+    return !failed;
+  };
+  // The bodies of a library, read from its module file once a module of an optimized compilation calls one of its
+  // functions (after the libraries it uses, and the runtime's carried sources when its bodies call them), so that the
+  // call may run its body in place. A library without bodies, or whose bodies call a library without them, has none to
+  // run; bodies of another xbc, of another build of the runtime's carried sources, or damaged are an error.
+  std::vector<std::unique_ptr<xb::xir::Module>> libraryBodies;
+  std::set<std::string> bodiesLooked; // the libraries whose bodies were looked for
+  std::function<bool(const xb::ModuleFile &)> readBodies = [&](const xb::ModuleFile &m) {
+    if (!bodiesLooked.insert(m.library).second || m.bodies.empty()) return true;
+    for (const std::string &u : m.uses)
+      for (const xb::ModuleFile &l : libraries)
+        if (l.library == u && !readBodies(l)) return false;
+    if (xb::xir::needsRuntimeLibrary(m.bodies)) {
+      if (!loadLibrary()) return false;
+      if (library.empty()) return true; // without std.ch nothing of the runtime is loaded: nothing to run in place
+    }
+    std::vector<const xb::xir::Module *> available;
+    for (auto &l : library) available.push_back(l.get());
+    for (auto &l : libraryBodies) available.push_back(l.get());
+    std::string err;
+    bool unavailable;
+    std::vector<std::unique_ptr<xb::xir::Module>> read =
+        xb::xir::readModules(m.bodies, m.library, available, err, unavailable);
+    if (read.empty()) {
+      if (unavailable) return true;
+      std::fprintf(stderr, "xbc: %s: %s: rebuild the library %s\n", m.path.c_str(), err.c_str(), m.library.c_str());
+      return false;
+    }
+    for (auto &l : read) {
+      if (std::string bad = xb::xir::verify(*l); !bad.empty()) {
+        std::fprintf(stderr, "xbc: internal error: %s: invalid xIR: %s\n", m.path.c_str(), bad.c_str());
+        return false;
+      }
+      libraryBodies.push_back(std::move(l));
+    }
+    return true;
+  };
   std::vector<Source> sources;
   for (const std::string &input : inputs) {
     // Each source is preprocessed on its own: its #defines and rules do not
@@ -715,8 +817,6 @@ static int compile(int argc, char **argv) {
   if (diag.errorCount()) return 1;
 
   std::string xirText, astText;
-  std::vector<std::unique_ptr<xb::xir::Module>> library; // loaded once a module calls one of its functions
-  bool libraryLoaded = false;
   // A library's stamp: every file its sources read (themselves, std.ch, their includes) and the defines, in order.
   uint64_t libraryStamp = kSourceHashBasis;
   if (!libraryName.empty()) {
@@ -759,23 +859,57 @@ static int compile(int argc, char **argv) {
       std::fprintf(stderr, "xbc: internal error: invalid xIR: %s\n", bad.c_str());
       return 1;
     }
-    if (tcfg.optLevel > 0 && !runtimeLibrary && !libraryLoaded && callsRuntimeLibrary(*s.xir)) {
-      std::vector<std::string> dirs = includeDirs;
-      for (const std::string &d : defaultIncludeDirs(argv[0])) dirs.push_back(d);
-      bool failed;
-      library = loadRuntimeLibrary(dirs, predefined, filesRead, failed);
-      if (failed) return 1;
-      libraryLoaded = true;
+  }
+  if (!libraryName.empty()) {
+    // Each module of a library has a name of its own, which scopes its symbols (xblibInternalSymbol).
+    std::map<std::string, std::string> modules;
+    for (const Source &s : sources)
+      if (auto [at, fresh] = modules.emplace(s.xir->name, s.path); !fresh) {
+        std::fprintf(stderr, "xbc: '%s' and '%s' are both the module %s of the library: rename one\n",
+                     at->second.c_str(), s.path.c_str(), s.xir->name.c_str());
+        return 1;
+      }
+    for (Source &s : sources) qualifyLibraryCalls(*s.xir, libraryName, publicFunctions);
+  }
+  for (Source &s : sources) {
+    if (tcfg.optLevel > 0 && !runtimeLibrary) {
+      if (callsRuntimeLibrary(*s.xir) && !loadLibrary()) return 1;
+      for (const xb::ModuleFile &m : libraries)
+        if (callsLibrary(*s.xir, m.library) && !readBodies(m)) return 1;
+      giveResultTypes(*s.xir, libraryBodies);
     }
     for (auto &l : library) s.xir->library.push_back(l.get());
+    for (auto &l : libraryBodies) s.xir->library.push_back(l.get());
+    // A library's modules are optimized as far as their bodies are ready to be run in place elsewhere, written into
+    // its module file, then given the final passes (below).
     if (tcfg.optLevel > 0) {
-      if (std::string bad = xb::xir::optimize(*s.xir); !bad.empty()) {
+      if (std::string bad = xb::xir::optimize(*s.xir, libraryName.empty()); !bad.empty()) {
         std::fprintf(stderr, "xbc: internal error: invalid xIR %s\n", bad.c_str());
         return 1;
       }
     }
-    if (!xirDump.empty()) xirText += xb::xir::print(*s.xir, xirTypes);
   }
+  std::string bodies; // a library's, for its module file
+  if (!libraryName.empty() && tcfg.optLevel > 0) {
+    std::vector<const xb::xir::Module *> modules;
+    for (const Source &s : sources) modules.push_back(s.xir.get());
+    std::string err;
+    bodies = xb::xir::writeModules(modules, err);
+    if (bodies.empty()) {
+      std::fprintf(stderr, "xbc: internal error: the library's xIR: %s\n", err.c_str());
+      return 1;
+    }
+    // What a program runs in place is part of what it requires of the library: another build of it, from the same
+    // sources by another xbc or at another level, has another stamp.
+    libraryStamp = sourceHash(bodies, libraryStamp);
+    for (Source &s : sources)
+      if (std::string bad = xb::xir::finishOptimizing(*s.xir); !bad.empty()) {
+        std::fprintf(stderr, "xbc: internal error: invalid xIR %s\n", bad.c_str());
+        return 1;
+      }
+  }
+  if (!xirDump.empty())
+    for (const Source &s : sources) xirText += xb::xir::print(*s.xir, xirTypes);
   if (!astDump.empty()) {
     std::ofstream out(astDump, std::ios::binary);
     out << astText;
@@ -809,7 +943,7 @@ static int compile(int argc, char **argv) {
   xb::CodeGen cg(llctx, mod, diag);
   cg.setRuntimeLibrary(runtimeLibrary);
   if (!libraryName.empty())
-    cg.setLibrary(libraryName, {publicFunctions.begin(), publicFunctions.end()}, libraryStamp, level);
+    cg.setLibrary(libraryName, libraryStamp, level);
   std::vector<std::pair<std::string, uint64_t>> stamps;
   for (const xb::ModuleFile &m : libraries) stamps.emplace_back(m.library, m.stamp);
   cg.requireLibraries(std::move(stamps));
@@ -862,6 +996,7 @@ static int compile(int argc, char **argv) {
     for (const xb::ModuleFile &l : libraries) m.uses.push_back(l.library);
     m.system = system;
     m.declarations = publicFunctions;
+    m.bodies = std::move(bodies);
     llvm::SmallString<256> xbm(llvm::sys::path::parent_path(output));
     llvm::sys::path::append(xbm, libraryFile + ".xbm");
     if (!xb::writeArchive(output, object, triple, err) || !xb::writeModuleFile(std::string(xbm), m, err)) {

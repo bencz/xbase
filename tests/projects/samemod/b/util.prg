@@ -1,0 +1,2 @@
+FUNCTION Two()
+RETURN 2

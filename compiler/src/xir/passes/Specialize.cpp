@@ -87,8 +87,8 @@ bool paramsReachLoops(const Function &g) {
   return false;
 }
 
-// A function whose copy behaves as it does: a FUNCTION, PROCEDURE or method of the program (not of a carried runtime
-// source: its classes and STATICs are its module's), not one that reads its arguments as received (PCount(),
+// A function whose copy behaves as it does: a FUNCTION, PROCEDURE or method of the program (not of a module compiled
+// elsewhere: its classes and STATICs are its module's), not one that reads its arguments as received (PCount(),
 // PValue(), `...`), nor a generator or an ASYNC function (made by a resume function), nor one that makes codeblocks
 // (which would share their function with the copy) or recovers from errors.
 bool copyable(const Function &g) {

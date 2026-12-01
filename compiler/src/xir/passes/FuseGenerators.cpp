@@ -96,7 +96,7 @@ bool resumableBody(const Function &r, Body &out) {
       if (seen.insert(s).second) work.push_back(s);
     }
   }
-  // A generator of a carried runtime source runs in place only on what the runtime exports of its module.
+  // A generator of a module compiled elsewhere runs in place only on what the runtime or the library exports of it.
   return !out.yields.empty() && instructionCount(out.blocks) <= kMaxGenerator &&
          (!r.carried || selfContained(out.blocks));
 }

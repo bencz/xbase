@@ -40,6 +40,7 @@ struct RuntimeClasses {
   explicit RuntimeClasses(const Module &m) {
     ofType.fill(-1);
     for (const Module *l : m.library) {
+      if (!l->xblibrary.empty()) continue; // an xbase library's module: none of the runtime's classes
       bool any = false;
       for (size_t c = 0; c < l->classes.size(); ++c) {
         const Module::Class &k = l->classes[c];

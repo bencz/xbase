@@ -127,7 +127,6 @@ endfunction()
 if(WIN32)
   set(XB_INSTALL_BIN bin)
   set(XB_INSTALL_INCLUDE include)
-  set(XB_INSTALL_LIB libs)
   set(XB_INSTALL_DOC docs)
   set(XB_INSTALL_TOP .)
   set(XB_INSTALL_MODULES libs)
@@ -137,7 +136,6 @@ else()
   include(GNUInstallDirs)
   set(XB_INSTALL_BIN ${CMAKE_INSTALL_BINDIR})
   set(XB_INSTALL_INCLUDE ${CMAKE_INSTALL_INCLUDEDIR}/xbase)
-  set(XB_INSTALL_LIB ${CMAKE_INSTALL_LIBDIR})
   set(XB_INSTALL_DOC ${CMAKE_INSTALL_DOCDIR}/docs)
   set(XB_INSTALL_TOP ${CMAKE_INSTALL_DOCDIR})
   set(XB_INSTALL_MODULES ${CMAKE_INSTALL_LIBDIR}/xbase)
@@ -158,6 +156,24 @@ endif()
 
 # The runtime's name: its archive's (the xbrt target), its module file's (<name>.xbm), which xbc's link step looks for.
 set(XB_RUNTIME_MODULE xbrt)
+
+# Installs files (generator expressions allowed) into the folder of the build's target in the modules' folder,
+# XB_INSTALL_MODULES/<target folder> (docs/projects.md), which the build's xbc names (--print-target-folder), so that
+# installs for several targets stand side by side: the runtime's and the libraries' archives and module files.
+function(xb_install_for_target)
+  set(files "")
+  foreach(file ${ARGN})
+    string(APPEND files " \"${file}\"")
+  endforeach()
+  set(modules ${XB_INSTALL_MODULES})
+  if(NOT IS_ABSOLUTE ${modules})
+    set(modules "\${CMAKE_INSTALL_PREFIX}/${modules}")
+  endif()
+  install(CODE "
+execute_process(COMMAND \"$<TARGET_FILE:xbc>\" --print-target-folder $<$<BOOL:${XB_TARGET}>:--target=${XB_TARGET}>
+                OUTPUT_VARIABLE folder OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+file(INSTALL DESTINATION \"${modules}/\${folder}\" TYPE FILE FILES${files})")
+endfunction()
 # The xbase libraries every program links (libs/<name>, which the runtime's module file names: `defaults`): gt, the
 # terminal's drivers.
 set(XB_DEFAULT_LIBRARIES gt)

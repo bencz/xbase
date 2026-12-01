@@ -226,8 +226,9 @@ result. Implemented (`xir/passes/`):
   unwind is in a block with its bodies open, `BlockCopy::ends` saying where each copy now ends); the block that enters
   the body unwinds there too and the one that leaves it to the handler, so that each unwind block starts with the bodies
   the end of every block reaching it has open.
-- `inline-functions`: a call of a function of the module, or of a public function of a carried runtime source
-  (`Module::library`, below; a method too, which `resolve-sends` made a call of), not an `INIT` or `EXIT` procedure, a
+- `inline-functions`: a call of a function of the module, or of a public function of a module compiled elsewhere
+  (`Module::library`, below: a carried runtime source's, or an xbase library's from its module file; a method too,
+  which `resolve-sends` made a call of), not an `INIT` or `EXIT` procedure, a
   generator, nor one that calls itself, of at most 30 instructions, or 200 when the call passes a codeblock literal
   (which the body may then run in place too). A function versioned for references runs, for arguments without a
   reference, the body after its `params.ref` test (which they pass), entered as that test's way on enters it: with its
@@ -268,7 +269,9 @@ result. Implemented (`xir/passes/`):
   classes declare: `arrays.prg` and `collections.prg`, with `Enumerable` and the classes of the built-in types) as
   modules of the runtime, through the pipeline's rounds only, once a module calls one of their functions or sends one of
   those messages (at `-O1` and above, not with `--runtime`, and only when `std.ch` is found in the include directories:
-  else nothing of them is inlined); each module gets them as `Module::library`. Their functions are `carried`
+  else nothing of them is inlined); each module gets them as `Module::library`, followed by the modules of the xbase
+  libraries it is compiled with, read from their module files ([projects.md](projects.md#bodies): `Module::xblibrary`
+  names their library, their functions reached by the library's symbols). Their functions are `carried`
   (`Function::carried`): compiled in the runtime, which exports them by their library symbols
   (`XB_LIBRARY_FUNC_PREFIX`), a program reaches them there, through their xBase-callable entry (`hasDirectEntry` is
   false for them). A body from one is inlined, and a generator of one fused, only when it needs nothing of its module

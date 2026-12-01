@@ -131,11 +131,11 @@ compilation reads ([projects.md](projects.md), done):
 
 Planned:
 
-- Optimizing across a library's boundary. Inside a version bubble (a project and the libraries built with it) calls
-  inline freely; across it, a library's module file carries the interface (classes, result types) and the serialized
-  xIR of the bodies its author marks as stable, which programs may run in place, as they run the runtime's carried
-  sources. Each body run in place is covered by the library's stamp: a mismatch is a link error, never a silent
-  difference.
+- Optimizing across a library's boundary: a library's module file carries its modules' xIR, which programs and other
+  libraries compiled with it run in place, as they run the runtime's carried sources, and from which they know what
+  its functions return; each body run in place is covered by the library's stamp, so a mismatch is a link error, never
+  a silent difference (done, [projects.md](projects.md#bodies)). Planned: sends to objects of a library's classes
+  resolved in the program, as sends to its own classes are.
 - Replaceable drivers (terminal drivers, database drivers): a program never assumes which one is active. Compiled code
   may call a driver directly only behind a guard on the active driver's identity, as it calls the runtime's classes of
   built-in types behind `xb_scalar_replaced` ([xir.md](xir.md#passes)). Linking a library is all it takes to change

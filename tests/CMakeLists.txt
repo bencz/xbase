@@ -306,6 +306,8 @@ endforeach()
 # the program for it too.
 set(XB_PACKAGE ${CMAKE_CURRENT_BINARY_DIR}/package)
 list(JOIN XB_TARGET_C_FLAGS " " XB_PACKAGE_C_FLAGS)
+# The install and the program's build start from nothing: no file of an earlier layout is found.
+add_test(NAME package.clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${XB_PACKAGE}/root ${XB_PACKAGE}/build)
 add_test(NAME package.install
   COMMAND ${CMAKE_COMMAND} --install ${PROJECT_BINARY_DIR} --prefix ${XB_PACKAGE}/root --config $<CONFIG>)
 add_test(NAME package.program
@@ -314,7 +316,8 @@ add_test(NAME package.program
           --build-options -DXBASE_ROOT=${XB_PACKAGE}/root -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
                           "-DCMAKE_C_FLAGS=${XB_PACKAGE_C_FLAGS}" -DXBC_TARGET=${XB_TARGET}
           --test-command ${CMAKE_CTEST_COMMAND} -C $<CONFIG> --output-on-failure)
-set_tests_properties(package.install PROPERTIES FIXTURES_SETUP package)
+set_tests_properties(package.clean PROPERTIES FIXTURES_SETUP package_clean)
+set_tests_properties(package.install PROPERTIES FIXTURES_SETUP package FIXTURES_REQUIRED package_clean)
 set_tests_properties(package.program PROPERTIES FIXTURES_REQUIRED package)
 
 # Programs linked by xbc (docs/projects.md): not with the MSVC tools, whose link.exe only a developer prompt finds.
@@ -342,14 +345,16 @@ endforeach()
 # Projects (tests/projects/<name>.xbprj, with the xbc options of an optional <name>.args, one a line, @TARGET@ standing
 # for --target=XB_TARGET when the build names one): one with <name>.out is built and run (its output and exit code 0),
 # with the test libraries greet (tests/projects/greet, which uses cli), other (which declares a function greet
-# declares too) and myvt (which uses gt and replaces its VT driver) beside it; one with <name>.err must fail to build
-# with that message.
+# declares too), myvt (which uses gt and replaces its VT driver), shapes and report (which uses shapes) beside it,
+# each built after the ones before it; one with <name>.err must fail to build with that message.
 set(XB_TEST_PROJECTS ${CMAKE_CURRENT_BINARY_DIR}/projects)
 set(XB_TEST_LIBRARIES "")
-foreach(library greet other myvt)
+foreach(library greet other myvt shapes report)
   set(archive ${XB_TEST_PROJECTS}/${library}/${CMAKE_STATIC_LIBRARY_PREFIX}${library}${CMAKE_STATIC_LIBRARY_SUFFIX})
-  xb_build_project(LIBRARY OUTPUTS ${archive} ${XB_TEST_PROJECTS}/${library}/${library}.xbm DEPENDS xblib_cli xblib_gt
+  xb_build_project(LIBRARY OUTPUTS ${archive} ${XB_TEST_PROJECTS}/${library}/${library}.xbm
+                   DEPENDS xblib_cli xblib_gt ${XB_TEST_LIBRARIES}
                    ARGS ${CMAKE_CURRENT_SOURCE_DIR}/projects/${library}/${library}.xbprj -o ${archive}
+                        -L${XB_TEST_PROJECTS}
                    COMMENT "xbc ${library}.xbprj")
   add_custom_target(t_project_${library} ALL DEPENDS ${archive})
   list(APPEND XB_TEST_LIBRARIES t_project_${library} ${archive})
@@ -400,6 +405,41 @@ add_test(NAME project.qualified_windows
     "-DEXE=$<TARGET_FILE:xbc>;${CMAKE_CURRENT_SOURCE_DIR}/projects/qualified.xbprj;--target=x86_64-pc-windows-msvc;-E;\
 --no-default-libs"
     "-DEXPECTED=QOut( \"windows\" == \"windows\" )" -P ${CMAKE_CURRENT_SOURCE_DIR}/contains_test.cmake)
+# A project's settings for architectures, alone and with a platform (tests/projects/arch), for several targets: the
+# words of the defines that apply, in the program's order.
+foreach(pair "x86_64-pc-linux-gnu|x86_64" "i686-pc-windows-gnu|x86" "aarch64-unknown-linux-gnu|aarch64,linux.aarch64"
+             "aarch64-pc-windows-msvc|aarch64,windows.arm64" "powerpc64-unknown-linux-gnu|powerpc64")
+  string(REPLACE "|" ";" pair "${pair}")
+  list(GET pair 0 target)
+  list(GET pair 1 applied)
+  string(REPLACE "," ";" applied "${applied}")
+  set(line "QOut( \"applied: \"")
+  foreach(word x86_64 x86 aarch64 linux.aarch64 windows.arm64 powerpc64)
+    if(word IN_LIST applied)
+      string(APPEND line " + \"${word} \"")
+    else()
+      string(APPEND line " + \"\"")
+    endif()
+  endforeach()
+  string(APPEND line " + \".\" )")
+  add_test(NAME project.arch.${target}
+    COMMAND ${CMAKE_COMMAND}
+      "-DEXE=$<TARGET_FILE:xbc>;${CMAKE_CURRENT_SOURCE_DIR}/projects/arch/arch.xbprj;--target=${target};-E;\
+--no-default-libs"
+      "-DEXPECTED=${line}" -P ${CMAKE_CURRENT_SOURCE_DIR}/contains_test.cmake)
+endforeach()
+# Optimizing across libraries: bodies of a library run in place in another library and in a program
+# (cross_library_test.cmake).
+add_test(NAME project.cross_library
+  COMMAND ${CMAKE_COMMAND} -DXBC=$<TARGET_FILE:xbc> -DTARGET=${XB_TARGET}
+          -DPROJECTS=${CMAKE_CURRENT_SOURCE_DIR}/projects
+          -DLIBDIR=${XB_TEST_PROJECTS} -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/projects/uses_two_libraries.out
+          -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cross_library_test.cmake)
+# A library built for two targets into one folder, and the build of the program's target taken
+# (library_targets_test.cmake).
+add_test(NAME project.library_targets
+  COMMAND ${CMAKE_COMMAND} -DXBC=$<TARGET_FILE:xbc> -DTARGET=${XB_TARGET} -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/library_targets_test.cmake)
 # The libraries' modules registered before the program's (library_order_test.cmake).
 add_test(NAME project.library_order
   COMMAND ${CMAKE_COMMAND} -DXBC=$<TARGET_FILE:xbc> -DAR=${CMAKE_AR}
