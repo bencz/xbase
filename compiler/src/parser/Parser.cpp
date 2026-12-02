@@ -189,6 +189,12 @@ bool Parser::atExtern() const {
   return atStmtKw("EXTERNAL") && (isKw(ahead(), "FUNCTION") || (ahead().upper == "C" && isKw(ahead(2), "FUNCTION")));
 }
 
+// STRUCTURE name, UNION name, OPAQUE STRUCTURE name: a C structure's declaration, at file level like FUNCTION.
+bool Parser::atStructure() const {
+  return ((atStmtKw("STRUCTURE") || atStmtKw("UNION")) && ahead().kind == Tok::Ident) ||
+         (atStmtKw("OPAQUE") && isKw(ahead(), "STRUCTURE"));
+}
+
 // ANNOUNCE name, or EXTERNAL name, ...: anywhere in the module, at file level or in a function.
 bool Parser::atLinkDecl() const {
   return (atStmtKw("ANNOUNCE") || (atStmtKw("EXTERNAL") && !atExtern())) && ahead().kind == Tok::Ident;
@@ -244,9 +250,11 @@ std::unique_ptr<Module> Parser::parseModule(const std::string &moduleName) {
   mod->name = moduleName;
   skipBlankStmts();
   // STATICs, MEMVARs and FIELDs before any other statement or function apply to the whole file.
-  while ((atStmtKw("STATIC") && !atFuncStart()) || atExtern() || atLinkDecl() || atStmtKw("MEMVAR") ||
-         atStmtKw("FIELD")) {
-    if (atLinkDecl()) {
+  while ((atStmtKw("STATIC") && !atFuncStart()) || atExtern() || atStructure() || atLinkDecl() ||
+         atStmtKw("MEMVAR") || atStmtKw("FIELD")) {
+    if (atStructure()) {
+      parseStructure(*mod, "");
+    } else if (atLinkDecl()) {
       parseLinkDecl();
     } else if (atStmtKw("FIELD")) {
       StmtPtr decl = parseDecl(StmtKind::Field);
@@ -280,6 +288,10 @@ std::unique_ptr<Module> Parser::parseModule(const std::string &moduleName) {
     if (at(Tok::Eof)) break;
     if (atExtern()) {
       if (auto d = parseExtern()) mod->externs.push_back(std::move(*d));
+      continue;
+    }
+    if (atStructure()) {
+      parseStructure(*mod, "");
       continue;
     }
     if (!atFuncStart()) { // only reachable after an error
@@ -917,15 +929,17 @@ std::optional<ExternDecl> Parser::parseExtern() {
 
 // What a C function's result gives, for the type inference (a TypeSet: one bit per tag, and a range): NIL for VOID, an
 // integer in its type's range for one of a fixed width, an unsigned integer for an unsigned 64-bit or pointer-sized
-// one (cGivesUnsigned), a number, a logical, a string, a pointer or with OWNED BY an owned pointer (an object), NIL
-// for NULL.
+// one (cGivesUnsigned), a number, a logical, a string, a pointer or with OWNED BY an owned pointer (an object), a
+// typed pointer's or a structure's object, NIL for NULL.
 static ValueType cResultType(const CSignature &sig) {
   auto bit = [](xb_type k) { return 1u << k; };
   auto integer = [&](int64_t lo, int64_t hi) { return ValueType{bit(XB_T_INT), true, lo, hi}; };
-  switch (sig.result) {
+  if (!sig.structure.empty() || sig.result.kind == CTypeRef::Kind::Record) return {bit(XB_T_OBJECT)};
+  if (sig.result.kind == CTypeRef::Kind::Typed) return {bit(XB_T_OBJECT) | bit(XB_T_NIL)};
+  switch (sig.result.scalar) {
   case CType::Void: return {bit(XB_T_NIL)};
   case CType::Float: case CType::Double: return {bit(XB_T_DOUBLE)};
-  case CType::Bool: return {bit(XB_T_LOGICAL)};
+  case CType::Bool: case CType::Boolean: return {bit(XB_T_LOGICAL)};
   case CType::CString: case CType::WString: case CType::Buffer: return {bit(XB_T_STRING) | bit(XB_T_NIL)};
   case CType::Pointer:
     return {(sig.resultOwner.name.empty() ? bit(XB_T_POINTER) : bit(XB_T_OBJECT)) | bit(XB_T_NIL)};
@@ -935,8 +949,33 @@ static ValueType cResultType(const CSignature &sig) {
   case CType::UInt16: case CType::UShort: return integer(0, UINT16_MAX);
   case CType::Int32: case CType::Int: return integer(INT32_MIN, INT32_MAX);
   case CType::UInt32: case CType::UInt: return integer(0, UINT32_MAX);
-  default: return {cGivesUnsigned(sig.result) ? bit(XB_T_UINT) : bit(XB_T_INT)};
+  default: return {cGivesUnsigned(sig.result.scalar) ? bit(XB_T_UINT) : bit(XB_T_INT)};
   }
+}
+
+// A C type (common/CTypes.h): a scalar's name, POINTER TO a type, or a STRUCTURE's or UNION's name (sema finds it).
+bool Parser::parseCType(CTypeRef &out) {
+  if (!at(Tok::Ident)) return false;
+  if (cur().upper == "POINTER" && isKw(ahead(), "TO")) {
+    advance();
+    advance();
+    CTypeRef pointee;
+    if (!parseCType(pointee) || pointee.is(CType::Void)) return false;
+    out = CTypeRef{};
+    out.kind = CTypeRef::Kind::Typed;
+    out.of.push_back(std::move(pointee));
+    return true;
+  }
+  CType t = cTypeOf(cur().upper);
+  out = CTypeRef{};
+  if (t != CType::Count_) {
+    out.scalar = t;
+  } else {
+    out.kind = CTypeRef::Kind::Record;
+    out.record = cur().upper;
+  }
+  advance();
+  return true;
 }
 
 // EXTERN C FUNCTION name( [@]p1 AS ctype, ... ) [AS ctype] [LIBRARY "file"] [NAME "symbol"] [CDECL | STDCALL]
@@ -961,11 +1000,6 @@ std::optional<ExternDecl> Parser::parseExternC() {
     advance();
     return true;
   };
-  auto cType = [&](CType &out) {
-    if (!at(Tok::Ident) || (out = cTypeOf(cur().upper)) == CType::Count_) return false;
-    advance();
-    return true;
-  };
   advance(); // EXTERN
   advance(); // C
   advance(); // FUNCTION
@@ -984,14 +1018,16 @@ std::optional<ExternDecl> Parser::parseExternC() {
       advance();
       if (!at(Tok::Ident) || cur().upper != "AS") return fail("a C function's parameter needs AS and its C type");
       advance();
-      CType t;
-      if (!cType(t) || t == CType::Void) return fail("expected a C type");
+      CTypeRef t;
+      if (!parseCType(t) || t.is(CType::Void)) return fail("expected a C type");
+      if (out && t.kind == CTypeRef::Kind::Record) // C changes a structure it gets by value in its own copy
+        return fail("`@` before a STRUCTURE by value: declare it POINTER TO the structure for C to change it");
       COwner owner;
       if (at(Tok::Ident) && cur().upper == "OWNED") {
-        if (!out || t != CType::Pointer) return fail("OWNED BY is for an `@` POINTER parameter or a POINTER result");
+        if (!out || !t.isPointer()) return fail("OWNED BY is for an `@` pointer parameter or a pointer result");
         if (!ownedBy(owner)) return fail("expected OWNED BY and the C function that frees the pointer");
       }
-      c.params.push_back(t);
+      c.params.push_back(std::move(t));
       c.out.push_back(out);
       c.owners.push_back(std::move(owner));
       d.byRef.push_back(out);
@@ -1002,8 +1038,8 @@ std::optional<ExternDecl> Parser::parseExternC() {
   }
   if (at(Tok::Ident) && cur().upper == "AS") {
     advance();
-    if (!cType(c.result)) return fail("expected the result's C type");
-    if (c.result == CType::Buffer) return fail("BUFFER is a parameter's type (a result is a CSTRING)");
+    if (!parseCType(c.result)) return fail("expected the result's C type");
+    if (c.result.is(CType::Buffer)) return fail("BUFFER is a parameter's type (a result is a CSTRING)");
   }
   auto text = [&](std::string &to) {
     advance();
@@ -1024,7 +1060,7 @@ std::optional<ExternDecl> Parser::parseExternC() {
     } else if (attr == "BLOCKING") {
       c.blocking = true;
     } else if (attr == "OWNED") {
-      if (c.result != CType::Pointer) return fail("OWNED BY is for an `@` POINTER parameter or a POINTER result");
+      if (!c.result.isPointer()) return fail("OWNED BY is for an `@` pointer parameter or a pointer result");
       if (!c.resultOwner.name.empty() || !ownedBy(c.resultOwner))
         return fail("expected OWNED BY and the C function that frees the pointer");
       continue;
@@ -1034,11 +1070,102 @@ std::optional<ExternDecl> Parser::parseExternC() {
     advance();
   }
   if (!atEndOfStmt()) return fail("expected an EXTERN C FUNCTION attribute");
-  d.result = cResultType(c);
   d.checked = true; // a C function takes the parameters it declares, no more
   d.c = std::move(c);
+  d.result = cResultType(*d.c);
   endOfStmt();
   return d;
+}
+
+// STRUCTURE name / UNION name, its fields one a line (`name AS ctype`, `[n]` after the type for an array of n, more
+// for an array of arrays), a nested STRUCTURE field / UNION field ... (a structure of its own, OUTER.FIELD), then
+// ENDSTRUCTURE / ENDUNION; OPAQUE STRUCTURE name alone. `outer` names the structure a nested one is a field of.
+void Parser::parseStructure(Module &m, const std::string &outer) {
+  SourceLoc loc = cur().loc;
+  StructDecl decl;
+  decl.loc = loc;
+  if (atKw("OPAQUE")) {
+    advance();
+    decl.def.opaque = true;
+  }
+  decl.def.isUnion = atKw("UNION");
+  const char *ender = decl.def.isUnion ? "ENDUNION" : "ENDSTRUCTURE";
+  advance(); // STRUCTURE or UNION
+  if (!at(Tok::Ident)) {
+    diag_.error(cur().loc, "expected the structure's name, " + found());
+    skipToEndOfStmt();
+    endOfStmt();
+    return;
+  }
+  decl.def.name = outer.empty() ? cur().upper : outer + "." + cur().upper;
+  if (cTypeOf(cur().upper) != CType::Count_) // a type of that name names the scalar
+    diag_.error(cur().loc, "'" + cur().upper + "' is a C type's name: no STRUCTURE or UNION's");
+  advance();
+  if (!atEndOfStmt()) diag_.error(cur().loc, "expected the end of the line after the structure's name, " + found());
+  skipToEndOfStmt();
+  endOfStmt();
+  if (decl.def.opaque) {
+    m.structs.push_back(std::move(decl));
+    return;
+  }
+  while (!at(Tok::Eof) && !diag_.limitReached()) {
+    skipBlankStmts();
+    if (atStmtKw(ender) || (atStmtKw("END") && (isKw(ahead(), "STRUCTURE") || isKw(ahead(), "UNION")))) {
+      skipToEndOfStmt();
+      endOfStmt();
+      m.structs.push_back(std::move(decl));
+      return;
+    }
+    if ((atKw("STRUCTURE") || atKw("UNION")) && ahead().kind == Tok::Ident) { // a nested structure: a field of it
+      std::string field = std::string(ahead().upper);
+      parseStructure(m, decl.def.name);
+      CTypeRef t;
+      t.kind = CTypeRef::Kind::Record;
+      t.record = decl.def.name + "." + field;
+      decl.def.fields.push_back({field, std::move(t)});
+      continue;
+    }
+    if (!at(Tok::Ident) || ahead().kind != Tok::Ident || !isKw(ahead(), "AS")) {
+      diag_.error(cur().loc, std::string("expected a field (name AS type) or ") + ender + ", " + found());
+      skipToEndOfStmt();
+      endOfStmt();
+      if (atFuncStart() || atExtern()) break;
+      continue;
+    }
+    CFieldDef f;
+    f.name = cur().upper;
+    advance();
+    advance(); // AS
+    if (!parseCType(f.type) || f.type.is(CType::Void)) {
+      diag_.error(cur().loc, "expected the field's C type, " + found());
+      skipToEndOfStmt();
+      endOfStmt();
+      continue;
+    }
+    std::vector<uint64_t> counts;
+    while (accept(Tok::LBracket)) {
+      if (!at(Tok::Number) || !cur().isInt || cur().isUnsigned || cur().ival < 1) {
+        diag_.error(cur().loc, "expected the array's count, a positive integer, " + found());
+        break;
+      }
+      counts.push_back((uint64_t)cur().ival);
+      advance();
+      if (!accept(Tok::RBracket)) diag_.error(cur().loc, "expected ']' after the array's count, " + found());
+    }
+    for (size_t k = counts.size(); k-- > 0;) { // INT32[2][3]: 2 arrays of 3
+      CTypeRef array;
+      array.kind = CTypeRef::Kind::Array;
+      array.count = counts[k];
+      array.of.push_back(std::move(f.type));
+      f.type = std::move(array);
+    }
+    if (!atEndOfStmt()) diag_.error(cur().loc, "expected the end of the field's line, " + found());
+    skipToEndOfStmt();
+    endOfStmt();
+    decl.def.fields.push_back(std::move(f));
+  }
+  diag_.error(loc, std::string("STRUCTURE without ") + ender);
+  m.structs.push_back(std::move(decl)); // as far as it goes: no second error where a field names it
 }
 
 Block Parser::parseBlock(std::initializer_list<const char *> enders) {
@@ -1054,7 +1181,8 @@ Block Parser::parseBlock(std::initializer_list<const char *> enders) {
     skipBlankStmts();
     // EXTERN FUNCTION ends a function body, like FUNCTION; inside a nested block
     // parseStmt reports it.
-    if (at(Tok::Eof) || diag_.limitReached() || atFuncStart() || (enders.size() == 0 && atExtern()) ||
+    bool fileLevel = enders.size() == 0 && (atExtern() || atStructure());
+    if (at(Tok::Eof) || diag_.limitReached() || atFuncStart() || fileLevel ||
         atBlockEnd(enders) || (braceBlocks_ && at(Tok::RBrace))) // } closes an extended codeblock
       break;
     size_t before = pos_;

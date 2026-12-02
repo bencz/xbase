@@ -6,6 +6,7 @@
 #endif
 
 #include <limits.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -151,4 +152,206 @@ FT_API int32_t ft_slow_len(const char *s, int32_t ms) {
   nanosleep(&t, NULL);
 #endif
   return (int32_t)strlen(s);
+}
+
+/* Structures (STRUCTURE, UNION, POINTER TO): a point, changed through its pointer; one made for the program, freed by
+ * ft_release; three of them in a row; flags of C's bool and how many there are; a list's length. */
+typedef struct ft_point {
+  int32_t x, y;
+} ft_point;
+FT_API void ft_point_scale(ft_point *p, int32_t k) {
+  p->x *= k;
+  p->y *= k;
+}
+FT_API ft_point *ft_point_new(int32_t x, int32_t y) {
+  ft_point *p = malloc(sizeof *p);
+  if (p) {
+    p->x = x;
+    p->y = y;
+  }
+  return p;
+}
+static ft_point row[3] = {{1, 2}, {3, 4}, {5, 6}};
+FT_API ft_point *ft_points(void) { return row; }
+static const bool flags[5] = {false, true, false, true, true};
+FT_API const bool *ft_flags(int32_t *n) {
+  *n = 5;
+  return flags;
+}
+FT_API bool ft_is_even(int32_t n) { return n % 2 == 0; }
+FT_API int32_t ft_count_true(const bool *b, int32_t n) {
+  int32_t c = 0;
+  for (int32_t k = 0; k < n; ++k) c += b[k];
+  return c;
+}
+typedef struct ft_node {
+  int32_t value;
+  struct ft_node *next;
+} ft_node;
+FT_API int32_t ft_list_sum(const ft_node *n) {
+  int32_t sum = 0;
+  for (; n; n = n->next) sum += n->value;
+  return sum;
+}
+
+/* `@` pointers C leaves as they were, or moves: to the next structure or the one before, to the next node of a list,
+ * two bytes on; a node made for the program (freed by ft_release), and nodes of C's own; bytes made for the program. */
+FT_API void ft_point_keep(ft_point **pp) { (void)pp; }
+FT_API void ft_point_next(ft_point **pp) { *pp += 1; }
+FT_API void ft_point_prev(ft_point **pp) { *pp -= 1; }
+FT_API void ft_node_advance(ft_node **pp) { *pp = (*pp)->next; }
+FT_API void ft_bytes_skip(uint8_t **pp) { *pp += 2; }
+FT_API ft_node *ft_node_new(int32_t value) {
+  ft_node *n = calloc(1, sizeof *n);
+  if (n) n->value = value;
+  return n;
+}
+static ft_node nodes[2] = {{1, NULL}, {2, NULL}};
+FT_API ft_node *ft_nodes(void) { return nodes; }
+FT_API uint8_t *ft_bytes_new(void) {
+  uint8_t *b = malloc(6);
+  if (b) memcpy(b, "hello", 6);
+  return b;
+}
+
+/* A copy of Linux's siginfo_t (pid_t, uid_t and clock_t as on Linux: int, unsigned int and long, so that it lays out
+ * on every target the same way C does there): its size and its fields' offsets, which the program's STRUCTURE must
+ * give too; it filled, and the sum of fields the program set. */
+typedef union {
+  int sival_int;
+  void *sival_ptr;
+} ft_sigval_t;
+typedef struct {
+  int si_signo;
+  int si_errno;
+  int si_code;
+  int __pad0;
+  union {
+    int _pad[28];
+    struct {
+      int si_pid;
+      unsigned int si_uid;
+    } _kill;
+    struct {
+      int si_tid;
+      int si_overrun;
+      ft_sigval_t si_sigval;
+    } _timer;
+    struct {
+      int si_pid;
+      unsigned int si_uid;
+      ft_sigval_t si_sigval;
+    } _rt;
+    struct {
+      int si_pid;
+      unsigned int si_uid;
+      int si_status;
+      long si_utime;
+      long si_stime;
+    } _sigchld;
+    struct {
+      void *si_addr;
+      short int si_addr_lsb;
+      union {
+        struct {
+          void *_lower;
+          void *_upper;
+        } _addr_bnd;
+        uint32_t _pkey;
+      } _bounds;
+    } _sigfault;
+    struct {
+      long int si_band;
+      int si_fd;
+    } _sigpoll;
+    struct {
+      void *_call_addr;
+      int _syscall;
+      unsigned int _arch;
+    } _sigsys;
+  } _sifields;
+} ft_siginfo;
+
+FT_API int64_t ft_siginfo_size(void) { return (int64_t)sizeof(ft_siginfo); }
+
+#define FT_OFFSET(path, member) {path, offsetof(ft_siginfo, member)}
+static const struct {
+  const char *path;
+  size_t offset;
+} offsets[] = {
+  FT_OFFSET("SI_SIGNO", si_signo), FT_OFFSET("__PAD0", __pad0), FT_OFFSET("_SIFIELDS", _sifields),
+  FT_OFFSET("_SIFIELDS._KILL.SI_UID", _sifields._kill.si_uid),
+  FT_OFFSET("_SIFIELDS._TIMER.SI_SIGVAL", _sifields._timer.si_sigval),
+  FT_OFFSET("_SIFIELDS._RT.SI_SIGVAL", _sifields._rt.si_sigval),
+  FT_OFFSET("_SIFIELDS._SIGCHLD.SI_STATUS", _sifields._sigchld.si_status),
+  FT_OFFSET("_SIFIELDS._SIGCHLD.SI_UTIME", _sifields._sigchld.si_utime),
+  FT_OFFSET("_SIFIELDS._SIGCHLD.SI_STIME", _sifields._sigchld.si_stime),
+  FT_OFFSET("_SIFIELDS._SIGFAULT.SI_ADDR_LSB", _sifields._sigfault.si_addr_lsb),
+  FT_OFFSET("_SIFIELDS._SIGFAULT._BOUNDS", _sifields._sigfault._bounds),
+  FT_OFFSET("_SIFIELDS._SIGFAULT._BOUNDS._ADDR_BND._UPPER", _sifields._sigfault._bounds._addr_bnd._upper),
+  FT_OFFSET("_SIFIELDS._SIGFAULT._BOUNDS._PKEY", _sifields._sigfault._bounds._pkey),
+  FT_OFFSET("_SIFIELDS._SIGPOLL.SI_FD", _sifields._sigpoll.si_fd),
+  FT_OFFSET("_SIFIELDS._SIGSYS._ARCH", _sifields._sigsys._arch)};
+FT_API int32_t ft_siginfo_fields(void) { return (int32_t)(sizeof offsets / sizeof offsets[0]); }
+FT_API const char *ft_siginfo_path(int32_t k) { return offsets[k].path; }
+FT_API int64_t ft_siginfo_offset(int32_t k) { return (int64_t)offsets[k].offset; }
+
+FT_API void ft_siginfo_fill(ft_siginfo *s) {
+  memset(s, 0, sizeof *s);
+  s->si_signo = 11;
+  s->si_code = 2;
+  s->_sifields._sigfault.si_addr = (void *)(uintptr_t)0x1234;
+  s->_sifields._sigfault.si_addr_lsb = 3;
+  s->_sifields._sigfault._bounds._addr_bnd._upper = (void *)(uintptr_t)0x5678;
+}
+FT_API int64_t ft_siginfo_sum(const ft_siginfo *s) {
+  return s->si_signo + s->si_code + s->_sifields._sigchld.si_status + s->_sifields._sigchld.si_stime;
+}
+
+/* Structures by value, of every kind a convention tells apart (bytes, floats alone, doubles, mixed, 12, 24 and 3
+ * bytes): each comes back changed, so that both ways are checked; after the registers ran out; among other
+ * arguments; STDCALL. */
+typedef struct { uint8_t r, g, b, a; } ft_c4;
+typedef struct { float x, y; } ft_f2;
+typedef struct { float x, y, w, h; } ft_f4;
+typedef struct { double x, y; } ft_d2;
+typedef struct { int32_t a; float b; } ft_if;
+typedef struct { int64_t a; double b; } ft_ld;
+typedef struct { int32_t a, b, c; } ft_i3;
+typedef struct { int64_t a, b, c; } ft_l3;
+typedef struct { uint8_t a, b, c; } ft_b3;
+FT_API ft_c4 ft_c4_next(ft_c4 v) { v.r += 1; v.a += 2; return v; }
+FT_API ft_f2 ft_f2_next(ft_f2 v) { v.x *= 2; v.y += 0.5f; return v; }
+FT_API ft_f4 ft_f4_next(ft_f4 v) { v.w += v.x; v.h += v.y; return v; }
+FT_API ft_d2 ft_d2_next(ft_d2 v) { v.x += v.y; return v; }
+FT_API ft_if ft_if_next(ft_if v) { v.a += 1; v.b *= 3; return v; }
+FT_API ft_ld ft_ld_next(ft_ld v) { v.a -= 1; v.b /= 2; return v; }
+FT_API ft_i3 ft_i3_next(ft_i3 v) { v.c = v.a + v.b; return v; }
+FT_API ft_l3 ft_l3_next(ft_l3 v) { v.c = v.a * v.b; return v; }
+FT_API ft_b3 ft_b3_next(ft_b3 v) { v.b = (uint8_t)(v.a + v.c); return v; }
+FT_API ft_ld ft_ld_late(int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f, ft_ld v) {
+  v.a += a + b + c + d + e + f;
+  return v;
+}
+FT_API ft_d2 ft_d2_late(double a, double b, double c, double d, double e, double f, double g, double h, ft_d2 v) {
+  v.x += a + b + c + d + e + f + g + h;
+  return v;
+}
+FT_API double ft_mixed(int32_t k, ft_c4 c, float f, ft_f2 p, ft_l3 l, ft_i3 i) {
+  return (double)(k + c.r + c.g + c.b + c.a) + f + p.x + p.y + (double)(l.a + l.b + l.c) + i.a + i.b + i.c;
+}
+/* A FLOAT or a DOUBLE alone (some conventions pass and return it as the scalar: x87's ST0, PowerPC's floating-point
+ * registers), and a record of 72 bytes (larger than PowerPC 64 passes in registers). */
+typedef struct { float x; } ft_f1;
+typedef struct { double x; } ft_d1;
+typedef struct { int64_t a[9]; } ft_big;
+FT_API ft_f1 ft_f1_next(ft_f1 v) { v.x *= 4; return v; }
+FT_API ft_d1 ft_d1_next(ft_d1 v) { v.x -= 0.25; return v; }
+FT_API ft_big ft_big_next(ft_big v) {
+  for (int k = 1; k < 9; ++k) v.a[k] += v.a[k - 1];
+  return v;
+}
+FT_API ft_i3 FT_STDCALL ft_i3_std(ft_i3 v, int32_t y) {
+  v.a += y;
+  return v;
 }

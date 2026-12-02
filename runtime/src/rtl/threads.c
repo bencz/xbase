@@ -137,7 +137,7 @@ static void thread_is_alive(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *arg
 
 static const xb_class_method thread_methods[] = {{"JOIN", thread_join}, {"ISALIVE", thread_is_alive}};
 static const xb_class thread_class = {
-  "THREAD", T_COUNT_, thread_vars, NULL, XB_TABLE_SIZE(thread_methods), thread_methods, NULL};
+  "THREAD", T_COUNT_, thread_vars, NULL, XB_TABLE_SIZE(thread_methods), thread_methods, NULL, NULL};
 
 /* Program threads: each runs `body` attached to the collector, with a context of its own, counted in `running`. */
 typedef struct program_thread {
@@ -549,7 +549,7 @@ static void holder_dispose(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *argv
 
 static const xb_class_method holder_methods[] = {{"DISPOSE", holder_dispose}};
 static const xb_class holder_class = {
-  "MUTEXHOLDER", H_COUNT_, holder_vars, NULL, XB_TABLE_SIZE(holder_methods), holder_methods, NULL};
+  "MUTEXHOLDER", H_COUNT_, holder_vars, NULL, XB_TABLE_SIZE(holder_methods), holder_methods, NULL, NULL};
 
 /* A Mutex's releaser, made with it (M_RELEASE): what SYNCHRONIZED holds (__Synchronize), whose Dispose() releases the
  * mutex once for the flow holding it. One per mutex serves every SYNCHRONIZED: the program never has it in a variable
@@ -571,7 +571,7 @@ static void releaser_dispose(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *ar
 
 static const xb_class_method releaser_methods[] = {{"DISPOSE", releaser_dispose}};
 static const xb_class releaser_class = {
-  "MUTEXRELEASER", R_COUNT_, releaser_vars, NULL, XB_TABLE_SIZE(releaser_methods), releaser_methods, NULL};
+  "MUTEXRELEASER", R_COUNT_, releaser_vars, NULL, XB_TABLE_SIZE(releaser_methods), releaser_methods, NULL, NULL};
 
 /* __Synchronize( oMutex ): SYNCHRONIZED's start: takes the lock as Lock() does and returns the mutex's releaser, which
  * the statement disposes of at its end (NIL when a QUIT ended the wait: nothing to release); nothing is allocated. For
@@ -646,7 +646,7 @@ static const xb_class_method mutex_methods[] = {
   {"LOCK", mutex_lock},           {"TRYLOCK", mutex_try_lock}, {"UNLOCK", mutex_unlock}, {"HOLD", mutex_hold},
   {"LOCKASYNC", mutex_lock_async}, {"HOLDASYNC", mutex_hold_async}};
 static const xb_class mutex_class = {
-  "MUTEX", M_COUNT_, mutex_vars, NULL, XB_TABLE_SIZE(mutex_methods), mutex_methods, NULL};
+  "MUTEX", M_COUNT_, mutex_vars, NULL, XB_TABLE_SIZE(mutex_methods), mutex_methods, NULL, NULL};
 
 static int is_mutex(const xb_item *it) {
   return it->type == XB_T_OBJECT && ((const xb_object *)it->v.p)->cls == &mutex_class;
@@ -796,7 +796,7 @@ static void condition_notify_all(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item
 static const xb_class_method condition_methods[] = {
   {"WAIT", condition_wait}, {"NOTIFY", condition_notify}, {"NOTIFYALL", condition_notify_all}};
 static const xb_class condition_class = {
-  "CONDITION", C_COUNT_, condition_vars, NULL, XB_TABLE_SIZE(condition_methods), condition_methods, NULL};
+  "CONDITION", C_COUNT_, condition_vars, NULL, XB_TABLE_SIZE(condition_methods), condition_methods, NULL, NULL};
 
 /* Condition(): a condition variable, which threads wait on holding a Mutex. */
 void xbf_CONDITION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -917,7 +917,7 @@ static const xb_class_method semaphore_methods[] = {{"WAIT", semaphore_wait},
                                                     {"COUNT", semaphore_count},
                                                     {"WAITASYNC", semaphore_wait_async}};
 static const xb_class semaphore_class = {
-  "SEMAPHORE", S_COUNT_, semaphore_vars, NULL, XB_TABLE_SIZE(semaphore_methods), semaphore_methods, NULL};
+  "SEMAPHORE", S_COUNT_, semaphore_vars, NULL, XB_TABLE_SIZE(semaphore_methods), semaphore_methods, NULL, NULL};
 
 /* Semaphore( nInitial, [nMaximum] ): a semaphore with nInitial places free of nMaximum (without it: 2^31 - 1); a count
  * outside 0 .. 2^31 - 1, a maximum below 1 or below nInitial is an argument error. */
@@ -1018,7 +1018,7 @@ static void atomic_compare_exchange(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_i
 static const xb_class_method atomic_methods[] = {
   {"VALUE", atomic_value}, {"_VALUE", atomic_set}, {"ADD", atomic_add}, {"COMPAREEXCHANGE", atomic_compare_exchange}};
 static const xb_class atomic_class = {
-  "ATOMICINT", A_COUNT_, atomic_vars, NULL, XB_TABLE_SIZE(atomic_methods), atomic_methods, NULL};
+  "ATOMICINT", A_COUNT_, atomic_vars, NULL, XB_TABLE_SIZE(atomic_methods), atomic_methods, NULL, NULL};
 
 /* AtomicInt( [nValue] ): an atomic integer holding nValue (0 without it). */
 void xbf_ATOMICINT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {

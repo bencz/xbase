@@ -62,6 +62,7 @@ add_library(xbrt STATIC
   src/rtl/agen.c
   src/rtl/arrays.c
   src/rtl/channels.c
+  src/rtl/cstruct.c
   src/rtl/ffi.c
   src/rtl/waiters.c
   src/rtl/collections.c

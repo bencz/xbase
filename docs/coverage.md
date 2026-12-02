@@ -13,7 +13,8 @@ Statements are part of the compiler's grammar ([compiler.md](compiler.md#grammar
 **FUNCTION**, **PROCEDURE**, **LOCAL**, **STATIC**, **RETURN**, **IF**, **DO CASE**, **SWITCH**, **WHILE**, **FOR**,
 **FOR EACH**, **EXIT**, **LOOP**, **DO ... WITH**, **PRIVATE**, **PUBLIC**, **MEMVAR**, **FIELD**, **PARAMETERS**,
 **INIT PROCEDURE**, **EXIT PROCEDURE**, **EXTERN FUNCTION** (an xbase declaration), **EXTERN C FUNCTION** (a C
-function, xbase's own: [ffi.md](ffi.md)), **BEGIN SEQUENCE** (with `WITH` and
+function, xbase's own: [ffi.md](ffi.md)), **STRUCTURE**, **UNION** and **OPAQUE STRUCTURE** (C's structures, xbase's
+own), **BEGIN SEQUENCE** (with `WITH` and
 `ALWAYS`), **TRY** (an xbase statement), **WITH OBJECT**, **USING** (an xbase statement), **YIELD** (generators;
 asynchronous ones in `ASYNC` functions), **ASYNC FUNCTION**, **ASYNC PROCEDURE**, **ASYNC METHOD**, the **AWAIT**
 operator and **AWAIT FOR EACH** (xbase's own), **DECLARE**, **EXTERNAL** (Clipper's name list), **ANNOUNCE**, **CLASS

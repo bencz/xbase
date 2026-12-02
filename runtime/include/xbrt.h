@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 73u
+#define XB_ABI_VERSION 74u
 
 /* [ABI] item type tags */
 typedef enum xb_type {
@@ -705,20 +705,83 @@ static inline uint32_t xb_funcref_refs(const xb_funcref *f) { return f->native ?
  * The conversions of an argument, into `*out`: 1, or 2 when `*out` is memory the thunk gives to xb_ffi_free after
  * the call (a copy of a string's bytes), or 0 with the argument error raised (its result in `ret`). NIL is 0, NULL or
  * .F.; an integer type takes a number (xb_num_to_c_bits: a double toward zero, an unsigned integer as its bits),
- * `is_unsigned` one up to 2^64 - 1; a DOUBLE or FLOAT a number; a BOOL a logical; a POINTER a POINTER or an owned
- * pointer (the owner itself, `callee`, releases it: the collector does not); CSTRING, BUFFER and WSTRING a string or a
- * POINTER, CSTRING the string's own bytes unless `copy` (a BLOCKING call's, a reference's) or a view's, BUFFER and
- * WSTRING always a copy (WSTRING in UTF-16, from the codepage). No conversion allocates collected memory: no
- * collection moves the bytes one gave before the call.
+ * `is_unsigned` one up to 2^64 - 1; a DOUBLE or FLOAT a number; a BOOL or BOOLEAN a logical; a pointer (`pointee` the
+ * type a POINTER TO points at, NULL for a POINTER) a POINTER, an owned pointer, a structure's or C array's object of
+ * the pointee's type (rtl/cstruct.c; the owner itself, `callee`, takes an owned one: the collector does not free it);
+ * CSTRING, BUFFER and WSTRING a string or a POINTER, CSTRING the string's own bytes unless `copy` (a BLOCKING call's,
+ * a reference's) or a view's, BUFFER and WSTRING always a copy (WSTRING in UTF-16, from the codepage). No conversion
+ * allocates collected memory (a structure's object has its memory from the start): no collection moves the bytes one
+ * gave before the call.
  * xb_ffi_give_*: the xBase value of a C value, into `to` (`is_unsigned`: an unsigned integer, XB_T_UINT, for the
- * unsigned 64-bit and pointer-sized types, every target alike; NULL is NIL). A pointer with a `release` becomes an
+ * unsigned 64-bit and pointer-sized types, every target alike; NULL is NIL). A pointer with a `pointee` becomes an
+ * object of that type over the memory it points at (rtl/cstruct.c). A pointer with a `release` becomes an
  * owned pointer (an OwnedPointer object): `release(p)` calls the owner, at oPointer:Release() or once the collector
  * finds the object unreachable, whichever comes first, and never twice.
  * xb_ffi_out stores `v` into argument `k` when it is a reference (@); xb_ffi_out_buffer the bytes C left in a BUFFER's
- * copy, as many as the string had; xb_ffi_out_owned the pointer C left in an `@` OWNED BY parameter, unless it is the
- * address of the owned pointer the variable holds (C gave it back: one owner for one address).
+ * copy, as many as the string had; xb_ffi_out_pointer the pointer C left in an `@` pointer parameter (`pointee`, and
+ * `release` and `owner` for OWNED BY, as xb_ffi_give_pointer takes them): the variable keeps the structure's or array's
+ * object C was given the address of when C left it, and an address inside memory an owned pointer has already (the
+ * variable's: C gave it back, or a part of it) becomes a value that owned pointer keeps, never one of a second owner.
  * xb_ffi_blocking runs a BLOCKING call (`fn`, the thunk's, with its frame) as xb_blocking_run does (platform.h). */
 typedef void (*xb_ffi_release)(void *p);
+
+/* [ABI] The C types (docs/ffi.md): the compiler's CType (common/CTypes.h) numbers its scalar ones so, and a type's
+ * descriptor (xb_ctype) names them by these. BOOL is C's int (Windows' BOOL), BOOLEAN C's 1-byte bool. */
+enum {
+  XB_CTYPE_VOID, XB_CTYPE_INT8, XB_CTYPE_INT16, XB_CTYPE_INT32, XB_CTYPE_INT64, XB_CTYPE_UINT8, XB_CTYPE_UINT16,
+  XB_CTYPE_UINT32, XB_CTYPE_UINT64, XB_CTYPE_SHORT, XB_CTYPE_USHORT, XB_CTYPE_INT, XB_CTYPE_UINT, XB_CTYPE_LONG,
+  XB_CTYPE_ULONG, XB_CTYPE_LONGLONG, XB_CTYPE_ULONGLONG, XB_CTYPE_SIZE_T, XB_CTYPE_SSIZE_T, XB_CTYPE_INTPTR,
+  XB_CTYPE_UINTPTR, XB_CTYPE_FLOAT, XB_CTYPE_DOUBLE, XB_CTYPE_BOOL, XB_CTYPE_BOOLEAN, XB_CTYPE_CSTRING,
+  XB_CTYPE_WSTRING, XB_CTYPE_BUFFER, XB_CTYPE_POINTER,
+  XB_CTYPE_SCALARS_,                 /* the scalar types' count */
+  XB_CTYPE_RECORD = XB_CTYPE_SCALARS_, /* a STRUCTURE or a UNION */
+  XB_CTYPE_ARRAY,                    /* `count` of `element` */
+  XB_CTYPE_TYPED                     /* POINTER TO `element` */
+};
+/* The integer types; those whose values C keeps unsigned; those whose values xBase gives as unsigned integers
+ * (XB_T_UINT), every target alike: the 64-bit ones and those of a pointer's width on some (ULONG, SIZE_T, UINTPTR),
+ * the narrower unsigned ones plain integers. The compiler's tests of its CType are these. */
+static inline int xb_ctype_is_integer(uint32_t k) { return k >= XB_CTYPE_INT8 && k <= XB_CTYPE_UINTPTR; }
+static inline int xb_ctype_gives_unsigned(uint32_t k) {
+  return k == XB_CTYPE_UINT64 || k == XB_CTYPE_ULONGLONG || k == XB_CTYPE_ULONG || k == XB_CTYPE_SIZE_T ||
+         k == XB_CTYPE_UINTPTR;
+}
+static inline int xb_ctype_is_unsigned(uint32_t k) {
+  return xb_ctype_gives_unsigned(k) || k == XB_CTYPE_UINT8 || k == XB_CTYPE_UINT16 || k == XB_CTYPE_UINT32 ||
+         k == XB_CTYPE_USHORT || k == XB_CTYPE_UINT;
+}
+#define XB_CTYPE_UNION  1u /* xb_ctype.flags of a RECORD: a UNION (every field at 0) */
+#define XB_CTYPE_OPAQUE 2u /* an OPAQUE STRUCTURE: no fields, no size: a pointer's pointee alone */
+/* [ABI] A C type's descriptor, which the compiler lays out for the target (sizes and offsets from its DataLayout) and
+ * emits as data of the module (its `cls` the runtime's): a scalar of `kind`, a RECORD's `count` fields (`fields`, in
+ * declaration order) and `name`, an ARRAY's `count` elements of `element`, a TYPED pointer's pointee `element` (NULL:
+ * none, void). `size` is C's sizeof. The runtime makes one class per RECORD name (rtl/cstruct.c), whose objects are its
+ * values. */
+typedef struct xb_ctype xb_ctype;
+typedef struct xb_cfield {
+  const char *name;          /* upper-cased */
+  uint64_t offset;
+  const xb_ctype *type;
+} xb_cfield;
+struct xb_ctype {
+  uint32_t kind;             /* XB_CTYPE_* */
+  uint32_t flags;            /* XB_CTYPE_UNION, XB_CTYPE_OPAQUE */
+  uint64_t size;
+  uint64_t count;
+  const xb_ctype *element;
+  const xb_cfield *fields;
+  const char *name;
+  void *cls;                 /* the runtime's: a RECORD's class, set by xb_cstruct_register (NULL: none, a clash) */
+};
+/* [ABI] The records whose descriptors a module emits (each STRUCTURE or UNION it lays out), registered by its
+ * constructor before the program runs: one class per name, every declaration of it describing the same type (else
+ * using one of a later module is BASE/9060), an OPAQUE one any (the full one's fields its class's then). */
+void  xb_cstruct_register(xb_ctype **records, uint32_t n);
+/* [ABI] NAME() of a STRUCTURE or UNION: a new object of its record's class, its memory made zeroed (:New( ... ) sets
+ * the fields in order). */
+void  xb_cstruct_new(xb_ctx *ctx, xb_item *ret, const xb_ctype *record);
+/* [ABI] A STRUCTURE a C function returns by value: a new object of it whose memory is a copy of `bytes`. */
+void  xb_cstruct_copy(xb_ctx *ctx, xb_item *ret, const xb_ctype *record, const void *bytes);
 void *xb_ffi_symbol(xb_ctx *ctx, xb_item *ret, void **slot, const char *file, const char *symbol, const char *fn,
                     uint32_t argc, xb_item *argv);
 int   xb_ffi_int(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
@@ -726,7 +789,7 @@ int   xb_ffi_int(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_it
 int   xb_ffi_double(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k, double *out);
 int   xb_ffi_bool(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k, int32_t *out);
 int   xb_ffi_pointer(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
-                     const void *callee, void **out);
+                     const xb_ctype *pointee, const void *callee, void **out);
 int   xb_ffi_cstring(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
                      uint32_t copy, const char **out);
 int   xb_ffi_buffer(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k, char **out);
@@ -736,13 +799,14 @@ void  xb_ffi_free(void *p);
 void  xb_ffi_give_int(xb_item *to, int64_t v, uint32_t is_unsigned);
 void  xb_ffi_give_double(xb_ctx *ctx, xb_item *to, double v);
 void  xb_ffi_give_bool(xb_item *to, int32_t v);
-void  xb_ffi_give_pointer(xb_item *to, void *p, xb_ffi_release release, const void *owner);
+void  xb_ffi_give_pointer(xb_ctx *ctx, xb_item *to, void *p, const xb_ctype *pointee, xb_ffi_release release,
+                          const void *owner);
 void  xb_ffi_give_cstring(xb_item *to, const char *s);
 void  xb_ffi_give_wstring(xb_ctx *ctx, xb_item *to, const uint16_t *w);
 void  xb_ffi_out(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, const xb_item *v);
 void  xb_ffi_out_buffer(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, const char *bytes);
-void  xb_ffi_out_owned(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, void *p, xb_ffi_release release,
-                       const void *owner);
+void  xb_ffi_out_pointer(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, void *p, const xb_ctype *pointee,
+                         xb_ffi_release release, const void *owner);
 void  xb_ffi_blocking(void (*fn)(void *), void *frame);
 /* [ABI] The name of a memory variable a module uses (PRIVATE, PUBLIC,
  * PARAMETERS, MEMVAR, M->, an undeclared name): one per name and module,

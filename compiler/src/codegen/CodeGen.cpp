@@ -96,7 +96,10 @@ void CodeGen::initTypes() {
   rtFfiInt_ = rt("xb_ffi_int", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, i32_, ptrTy_});
   rtFfiDouble_ = rt("xb_ffi_double", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
   rtFfiBool_ = rt("xb_ffi_bool", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
-  rtFfiPointer_ = rt("xb_ffi_pointer", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_, ptrTy_});
+  rtFfiPointer_ = rt("xb_ffi_pointer", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_, ptrTy_, ptrTy_});
+  rtCStructRegister_ = rt("xb_cstruct_register", voidTy, {ptrTy_, i32_});
+  rtCStructNew_ = rt("xb_cstruct_new", voidTy, {ptrTy_, ptrTy_, ptrTy_});
+  rtCStructCopy_ = rt("xb_cstruct_copy", voidTy, {ptrTy_, ptrTy_, ptrTy_, ptrTy_});
   rtFfiCString_ = rt("xb_ffi_cstring", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, i32_, ptrTy_});
   rtFfiBuffer_ = rt("xb_ffi_buffer", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
   rtFfiWString_ = rt("xb_ffi_wstring", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
@@ -104,12 +107,12 @@ void CodeGen::initTypes() {
   rtFfiGiveInt_ = rt("xb_ffi_give_int", voidTy, {ptrTy_, i64_, i32_});
   rtFfiGiveDouble_ = rt("xb_ffi_give_double", voidTy, {ptrTy_, ptrTy_, Type::getDoubleTy(ctx_)});
   rtFfiGiveBool_ = rt("xb_ffi_give_bool", voidTy, {ptrTy_, i32_});
-  rtFfiGivePointer_ = rt("xb_ffi_give_pointer", voidTy, {ptrTy_, ptrTy_, ptrTy_, ptrTy_});
+  rtFfiGivePointer_ = rt("xb_ffi_give_pointer", voidTy, {ptrTy_, ptrTy_, ptrTy_, ptrTy_, ptrTy_, ptrTy_});
   rtFfiGiveCString_ = rt("xb_ffi_give_cstring", voidTy, {ptrTy_, ptrTy_});
   rtFfiGiveWString_ = rt("xb_ffi_give_wstring", voidTy, {ptrTy_, ptrTy_, ptrTy_});
   rtFfiOut_ = rt("xb_ffi_out", voidTy, {ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
   rtFfiOutBuffer_ = rt("xb_ffi_out_buffer", voidTy, {ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
-  rtFfiOutOwned_ = rt("xb_ffi_out_owned", voidTy, {ptrTy_, i32_, ptrTy_, i32_, ptrTy_, ptrTy_, ptrTy_});
+  rtFfiOutPointer_ = rt("xb_ffi_out_pointer", voidTy, {ptrTy_, i32_, ptrTy_, i32_, ptrTy_, ptrTy_, ptrTy_, ptrTy_});
   rtFfiBlocking_ = rt("xb_ffi_blocking", voidTy, {ptrTy_, ptrTy_});
   rtCondNot_ = rt("xb_cond_not", i32_, {ptrTy_, ptrTy_});
   if (auto *f = dyn_cast<Function>(rtCondNot_.getCallee())) f->addFnAttr(Attribute::Cold); // an error's path, nearly
@@ -422,9 +425,9 @@ void CodeGen::run(const xir::Module &m) {
     if (direct_.count(f.get()) && !f->plainBody) genThunk(*f);
     if (blockEntries_.count(f.get())) genBlockEntry(*f);
   }
-  genModuleRegistration(m); // its public functions go into the symbol table
   genRequests(m);
-  genCFunctions();
+  genCFunctions(); // before the registration, which registers the records their descriptors name
+  genModuleRegistration(m); // its public functions go into the symbol table
 }
 
 // The module's classes: an xb_class_def each (xbrt.h), in a table the runtime
@@ -1175,6 +1178,12 @@ void CodeGen::genModuleRegistration(const xir::Module &m) {
   Constant *level = ConstantInt::get(i32_, runtimeLibrary_ ? 0 : library_.empty() ? XB_LEVEL_PROGRAM : libraryLevel_);
   if (classTable_)
     b_.CreateCall(rtClassesRegister_, {classTable_, ConstantInt::get(i32_, m.classes.size()), level});
+  if (!cRecordDescs_.empty()) { // the records its C types name, each declaration once (xb_cstruct_register)
+    auto *ty = ArrayType::get(ptrTy_, cRecordDescs_.size());
+    auto *records = new GlobalVariable(mod_, ty, true, GlobalValue::PrivateLinkage,
+                                       ConstantArray::get(ty, cRecordDescs_), "xb.module.crecords");
+    b_.CreateCall(rtCStructRegister_, {records, ConstantInt::get(i32_, cRecordDescs_.size())});
+  }
   b_.CreateCall(rtModuleRegister_, {init, statics, ConstantInt::get(i32_, m.statics.size()), table,
                                     ConstantInt::get(i32_, m.initProcs.size()),
                                     ConstantInt::get(i32_, m.exitProcs.size()), symbolTable,

@@ -61,13 +61,13 @@ hand-written C wrappers:
 DECLARE FUNCTION Str( n, nLen, nDec ) EXTERNAL C "xb_str" PURE
 EXTERN C FUNCTION send( fd AS INT, buf AS POINTER, len AS SIZE_T, flags AS INT ) AS SSIZE_T
 STRUCTURE sockaddr_in
-   MEMBER sin_family AS UINT16
+   sin_family AS UINT16
 ENDSTRUCTURE
 ```
 
 - `EXTERN C FUNCTION` is done ([ffi.md](ffi.md)): a thunk per C function converts the items through the runtime's
-  helpers. Planned: the runtime's own C entry points declared the same way, the conversions generated at the call site
-  where the arguments' types are known, and `STRUCTURE`.
+  helpers, and `STRUCTURE` declares C's structures ([ffi.md](ffi.md#structures)). Planned: the runtime's own C entry
+  points declared the same way, the conversions generated at the call site where the arguments' types are known.
 - `PURE`/`INTRINSIC` allow constant folding and inlining.
 - For dynamic calls (`&cFunc`, `Do()`), each module emits a name-to-thunk table, with the thunks of its C functions;
   today a macro or `Do()` does not find a C function.
@@ -81,7 +81,8 @@ missing library or symbol an error the program handles. Planned:
 - the block form `LIBRARY "file" ... ENDLIBRARY`, which gives the library to every declaration inside it;
 - a link dependency of a module (`#pragma link "ws2_32"`), which goes into the object where the format has a directive
   for it (COFF), and otherwise to the linker through the driver;
-- structures, unions and opaque structures, pointers to a type, and callbacks (C calling xBase functions).
+- callbacks (C calling xBase functions); structures, unions, opaque structures and pointers to a type are done
+  ([ffi.md](ffi.md#structures)).
 
 ### Libraries written in xBase
 

@@ -1,0 +1,32 @@
+
+size: .T. offsets:         15 wrong:          0
+filled:         11          2          3 0x1234 0x5678 U
+C's sum:       -884       -884
+union: .T. .T.
+scaled:         30         40
+made:          7          8 FTPOINT freed:          1 released:          2 then:       9057 Owned pointer released
+row:          3          1          6          4         30
+bool:          5 .T. .F. .T. .F.          3
+list:         60         30 U
+no count:       9061 Pointer of no count: AsArray( n ) first
+other type:       9054 FT_POINT_SCALE
+kept: .T.          3 second owner:          0
+moved:          9          9          8 second owner:          0
+held:          0          5          0          5          1
+read back:          0          6          1 advanced:          0          7          1
+C's memory:       9054 Memory C keeps keeps no object alive: store oValue:Address()          7
+bytes: hello          6 hello
+inside:          3          6 O          3          6
+refused:       9057 Owned pointer released
+refused:       9057 Owned pointer released
+refused:       9057 Owned pointer released
+refused:       9057 Owned pointer released
+refused:       9061 Pointer of no count: AsArray( n ) first
+refused:       9054 Argument error
+refused:       9054 Argument error
+refused:       1132 Bound error
+refused:       9054 More elements than an array holds
+refused:       9054 Argument error
+unchanged:          1          2          2
+for each:       9061
+bool byte: .T.

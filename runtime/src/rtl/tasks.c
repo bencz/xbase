@@ -887,9 +887,9 @@ static const xb_class_method task_methods[] = {
   {"ISFAILED", task_is_failed},  {"ISCANCELED", task_is_canceled}, {"ERROR", task_error},
   {"CONTINUEWITH", task_continue_with}};
 static const xb_class task_class = {"TASK", V_COUNT_, task_vars, NULL, XB_TABLE_SIZE(task_methods), task_methods,
-                                    task_unobserved};
+                                    task_unobserved, NULL};
 static const xb_class task_small_class = {"TASK", V_SMALL_, task_vars, NULL, XB_TABLE_SIZE(task_methods),
-                                          task_methods, task_unobserved};
+                                          task_methods, task_unobserved, NULL};
 
 /* TaskRun( bWork, [xArgs...] ): a task running Eval( bWork, xArgs... ) on the scheduler's workers. */
 void xbf_TASKRUN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -1017,7 +1017,7 @@ static const xb_class_method source_methods[] = {
   {"TRYSETERROR", source_try_set_error},
   {"TRYSETCANCELED", source_try_set_canceled}};
 static const xb_class source_class = {
-  "TASKCOMPLETIONSOURCE", P_COUNT_, source_vars, NULL, XB_TABLE_SIZE(source_methods), source_methods, NULL};
+  "TASKCOMPLETIONSOURCE", P_COUNT_, source_vars, NULL, XB_TABLE_SIZE(source_methods), source_methods, NULL, NULL};
 
 /* TaskCompletionSource(): a source whose task (:Task) its Set...() methods complete. */
 void xbf_TASKCOMPLETIONSOURCE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -1156,7 +1156,7 @@ static const xb_class_method cancel_source_methods[] = {
   {"ISCANCELLATIONREQUESTED", cancel_is_requested},
   {"DISPOSE", source_dispose}};
 static const xb_class cancel_source_class = {"CANCELLATIONTOKENSOURCE", C_COUNT_, cancel_vars, NULL,
-                                             XB_TABLE_SIZE(cancel_source_methods), cancel_source_methods, NULL};
+                                             XB_TABLE_SIZE(cancel_source_methods), cancel_source_methods, NULL, NULL};
 
 /* oToken:Register( bWork ): a task that runs Eval( bWork ) on the pool once the token is canceled. */
 static void token_register(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *argv) {
@@ -1188,7 +1188,8 @@ static const xb_class_method token_methods[] = {
   {"REGISTER", token_register},
   {"THROWIFCANCELLATIONREQUESTED", token_throw_if}};
 static const xb_class token_class = {
-  "CANCELLATIONTOKEN", XB_TABLE_SIZE(token_vars), token_vars, NULL, XB_TABLE_SIZE(token_methods), token_methods, NULL};
+  "CANCELLATIONTOKEN", XB_TABLE_SIZE(token_vars), token_vars, NULL, XB_TABLE_SIZE(token_methods), token_methods, NULL,
+  NULL};
 
 /* CancellationTokenSource( [oToken...] ): a source of cancellation; linked to the tokens given, it is canceled when one
  * of them is (anything but a token is the argument error). */

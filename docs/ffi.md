@@ -15,8 +15,9 @@ EXTERN C FUNCTION sqlite3_open( cFile AS CSTRING, @pDb AS POINTER OWNED BY sqlit
 EXTERN C FUNCTION sqlite3_close( pDb AS POINTER ) AS INT LIBRARY "libsqlite3.so.0"
 ```
 
-Structures, unions and pointers to them, and callbacks (C calling xBase functions) are planned
-([roadmap.md](roadmap.md)); so are variadic C functions (`printf`). A variadic function declared with fixed parameters
+C's structures and unions are declared with `STRUCTURE` and `UNION` ([Structures](#structures)), and pass by pointer
+or by value. Callbacks (C calling xBase functions) are planned ([roadmap.md](roadmap.md)); so are variadic C functions
+(`printf`). A variadic function declared with fixed parameters
 is called wrongly on some targets (x86-64 tells such a function how many vector registers it gets, Apple's AArch64
 passes the variadic arguments on the stack): never declare one.
 
@@ -35,7 +36,7 @@ fixed width (`INT8`: -128 to 127). Attributes:
 | `NAME "symbol"` | the C symbol, when it differs from the name the program calls (the `A`/`W` variants of the Windows API, a name the runtime has already: `GetEnv`); without it the name as written in the declaration. With `LIBRARY`, a `STDCALL` function of 32-bit x86 Windows is also looked for under the decorated names a DLL may export it by, `name@N` (MinGW) and `_name@N` (MSVC), `N` the bytes of its arguments |
 | `CDECL`, `STDCALL` | the calling convention: `STDCALL` is the Windows API's on 32-bit x86 Windows and the C convention everywhere else; `CDECL`, the default, is the target's C convention |
 | `BLOCKING` | the call may wait (a database, the network): other threads, and the collector, go on while it runs (`xb_ffi_blocking`, which runs it as `xb_blocking_run`); so do the calls of an owner declared `BLOCKING` that release owned pointers |
-| `OWNED BY name` | after `AS POINTER` (the result's) or after an `@` `POINTER` parameter: the C function that frees the pointer; see [Owned pointers](#owned-pointers) |
+| `OWNED BY name` | after a pointer result (`AS POINTER`, `AS POINTER TO` a type) or after an `@` pointer parameter: the C function that frees the pointer; see [Owned pointers](#owned-pointers) |
 
 The name is a function of the module like any other: a module that defines a function of the same name, or a second
 declaration of the name that differs, is an error, and so is a name the runtime declares (`GetEnv`: give the C function
@@ -54,14 +55,17 @@ folder is looked for where the system looks (`dlopen`, `LoadLibraryW`).
 | `SSIZE_T`, `INTPTR` | the pointer-sized signed integers | a number | an integer |
 | `SIZE_T`, `UINTPTR` | the pointer-sized unsigned integers | a number | an unsigned integer |
 | `FLOAT`, `DOUBLE` | `float`, `double` | a number | a number (`SET DECIMALS` decimals) |
-| `BOOL` | `int` | a logical | a logical (any value but 0 is `.T.`) |
+| `BOOL` | `int` (Windows' `BOOL`) | a logical | a logical (any value but 0 is `.T.`) |
+| `BOOLEAN` | `bool` (1 byte) | a logical | a logical |
 | `CSTRING` | `const char *` | a string, its bytes followed by a NUL | a new string of the bytes up to the NUL |
 | `WSTRING` | `const uint16_t *` (`wchar_t` on Windows) | a string as UTF-16 | a new string of the UTF-16 up to the 0 |
 | `BUFFER` | `char *` | a copy of a string's bytes, followed by a NUL, C may write into | (a parameter only) |
-| `POINTER` | `void *` | a pointer, an owned pointer | a pointer |
+| `POINTER` | `void *` | a pointer, an owned pointer, a structure's or C array's object (its memory) | a pointer |
+| `POINTER TO` type | a pointer to it | as `POINTER` (a structure of another name, an array of another type: the argument error) | an object of what it points at ([Structures](#structures)), NIL for NULL |
+| a `STRUCTURE`'s or `UNION`'s name | the structure by value | its object (NIL: zeros) | a new object of it, a copy ([Structures by value](#structures-by-value)) |
 
-- The widths are the target's C ABI's: `INT` is 32 bits, `LONG` 32 bits on Windows and on 32-bit targets and 64 bits
-  elsewhere, `SIZE_T` and the `INTPTR` types the pointer's width (`CodeGen::cType`).
+- The widths are the target's C ABI's: `INT` is 32 bits, `LONG` 32 bits on Windows, UEFI and 32-bit targets and 64
+  bits elsewhere, `SIZE_T` and the `INTPTR` types the pointer's width (`CodeGen::cType`).
 - NIL is 0, 0.0, `.F.` or NULL, for every type: an argument left out is NIL.
 - A number goes to an integer type toward zero, as C converts a `double`, and keeps the type's low bits, as C does
   (300 as a `UINT8` is 44, -1 as a `UINT32` is 4294967295); one that a 64-bit integer cannot hold (from -2^63, up to
@@ -78,6 +82,114 @@ folder is looked for where the system looks (`dlopen`, `LoadLibraryW`).
   becomes `?`, a lone surrogate U+FFFD.
 - A NULL result is NIL for `CSTRING`, `WSTRING` and `POINTER`.
 - A value of another type is the argument error `BASE/9054` ([Errors](#errors)).
+
+## Structures
+
+```xbase
+STRUCTURE SDL_FRect
+   x AS FLOAT
+   y AS FLOAT
+   w AS FLOAT
+   h AS FLOAT
+ENDSTRUCTURE
+
+STRUCTURE Shape
+   kind   AS UINT8
+   pts    AS SDL_FRect[3]        // an array of 3 (`[2][3]`: 2 arrays of 3)
+   next   AS POINTER TO Shape
+   UNION u                       // a nested type of its own, SHAPE.U, a field of Shape
+      n AS INT64
+      d AS DOUBLE
+   ENDUNION
+ENDSTRUCTURE
+
+OPAQUE STRUCTURE SDL_Window     // no fields, no size: what a POINTER TO points at
+
+oShape := Shape():New( 1 )       // its memory, zeroed; the fields given set in order
+oShape:pts[ 2 ]:w := 32          // [] is xBase's: the second element, C's pts[1]
+oShape:u:d := 1.5
+? oShape:SizeOf(), oShape:OffsetOf( "u.d" )
+```
+
+- `STRUCTURE name` / `UNION name`, a field a line (`name AS type`, a C type of [Types](#types) or another structure's
+  name, `[n]` after it for an array), `ENDSTRUCTURE` / `ENDUNION` (or `END STRUCTURE`, `END UNION`), at file level; a
+  nested `STRUCTURE field` / `UNION field` is a field of a type of its own, named OUTER.FIELD. `OPAQUE STRUCTURE name`
+  declares one whose layout the program does not know: only a pointer to it. Errors of the compilation: a structure or
+  union of no fields, two fields of one name, a name a C type has (`INT`, `POINTER`), a structure that holds an OPAQUE
+  one or itself by value (a `POINTER TO` it may), one larger than the target's largest object (C's `PTRDIFF_MAX`); a
+  name declared twice is one declaration (the same text again), else an error (an OPAQUE one and the full one are the
+  same). Sema checks them (`checkCRecords`, `common/CTypes.cpp`; the code generator the size, `CodeGen::cTooLarge`),
+  and the reader of a library's module file checks the structures its signatures carry by the same rules.
+- The compiler lays each out as the target's C compiler does, from its `DataLayout` (sizes, alignments, offsets; a
+  union's size its largest field's rounded up to the largest alignment: `codegen/CLayout.cpp`), and describes it to the
+  runtime (`xb_ctype`, `xb_cfield` in `xbrt.h`); each module registers the structures it lays out when it starts,
+  before the program runs (`xb_cstruct_register`), which makes the runtime's class of each name (`rtl/cstruct.c`): one
+  class for the program however many modules declare the type, each declaration checked to describe the same one (a
+  use of one that differs is `BASE/9060`), an OPAQUE one's class given the fields of the full one wherever that is.
+- `NAME()` of a STRUCTURE or UNION (not a nested one) makes an object of it, of that class, with its memory: C's
+  (calloc'd, zeroed, never moved by the collector), which an owned pointer keeps and frees once nothing reaches it;
+  `:New( ... )` sets the fields in order (more values than fields is the argument error).
+- A field is a message: `o:x` reads it, `o:x := v` assigns it, converted as an argument or a result of its C type is
+  ([Types](#types)); a value of a type it takes not is `BASE/9054`, and nothing is written of a value that fails
+  (`:New()` checks every value before it writes any, an array every element). A field is answered before a method: a
+  C field named `address` or `new` hides that method. C's names with a leading `_` are fields too: a message `_X`
+  assigns field X when there is one, else reads field `_X` (`__X` assigns it). A nested structure's field gives an
+  object of its type that is part of the same memory, which keeps it alive; an array field an array's object (below);
+  a `POINTER TO` field an object of what it points at, or NIL.
+- A pointer field takes no string (its bytes would not outlive it: a POINTER C made does). It takes a structure's or
+  array's object, or an owned pointer, whose memory the structure's memory then keeps alive while it lives (what each
+  pointer stored in it points at, by its offset: the owned pointer's `HOLDS`, `xb_ffi_owned_hold`; a copy of the
+  bytes, `:Copy()` or an assignment of a nested structure or array, keeps it too); the field read back gives an
+  object kept by the same (`xb_ffi_owned_held`). Memory C keeps (a `POINTER TO` result without `OWNED BY`) keeps
+  nothing alive: an object stored there is `BASE/9054`, and `o:Address()`, a POINTER, stores its address with the
+  program keeping the object. An `OWNED BY` owner that frees a structure must not read memory of the program's its
+  pointers point at: what a structure keeps alive and the structure itself may be finalized in the same collection,
+  in no set order.
+- An object's methods: `:New( ... )`, `:SizeOf()` (C's sizeof), `:OffsetOf( cPath )` (C's offsetof of a field, a
+  nested one by its path, `"_sifields._kill.si_uid"`, in any case), `:Address()` (a POINTER), `:Copy()` (a new object,
+  a copy of its memory), `:AsArray( n )` (the n structures from its address on, an array). ValType() is `O`,
+  ClassName() the structure's name.
+- A C array (an array field, the elements a typed pointer points at) is an object of the runtime's class `CARRAY`:
+  `[]` reads and assigns an element **from 1, as an xBase array**, within its length (else `BASE/1132`, `1133`);
+  `:AtC( n )` and `:PutC( n, x )` take C's index, from 0, for an index C gives (a scancode); `Len()`, `FOR EACH`
+  (`:GetEnumerator()`), `:ToArray()` (an xBase array of the values), `:ToString()` (an array of 8-bit integers: its
+  bytes up to the first 0), `:Address()`. A pointer's elements have no count: `[]`, `Len()`, `FOR EACH`, `:ToArray()`
+  and `:ToString()` are `BASE/9061` until `:AsArray( n )` tells it (`:AtC()` and `:PutC()` take any index, C's way).
+  `:AsArray( n )` of memory `NAME()` made stays within it (else the argument error), and so does every index of an
+  array there (`:AtC()` too, else `BASE/1132`); of C's memory, whose size the program does not know, they take any.
+  An owned pointer of memory `NAME()` made goes to a `POINTER TO` (or by value) only of a type that fits in it.
+- A structure's or array's object goes to a `POINTER TO` parameter of its type (or to a `POINTER`) as its memory's
+  address. A `POINTER TO` result is an object of what it points at, whose memory is C's: the program must not use it
+  once C frees it; with `OWNED BY`, an owned pointer keeps it (freed when the object is unreachable, at the owner
+  called with the object, and every use of an object whose memory was so released, a field, an element, `:Address()`,
+  a copy, is `BASE/9057`). An OPAQUE structure's object only points at C's memory (`NAME()` of one is no function).
+- After a call, an `@` pointer parameter (`POINTER`, `POINTER TO`) whose variable held a structure's or array's object
+  keeps that object when C left its address; an address inside memory an owned pointer has already (the variable's:
+  C gave it back, or moved to a part of it; or one that memory keeps alive: the next node of a list) becomes an
+  object, or a POINTER when the structure would reach past that memory, kept by that owned pointer, never one of a
+  second owner (`OWNED BY` makes a new owned pointer for any other address: `xb_ffi_out_pointer`).
+- A program that releases memory (`:Release()`, the owner called) while another thread uses an object of it races as
+  C does: the check that the memory is there (`BASE/9057`) and its use are not one step.
+
+### Structures by value
+
+A parameter or a result of a structure's type passes the structure itself, as the target's C convention does
+(`codegen/CAbi.cpp`, decided from the declaration: a union's every member counts):
+
+| Target | Argument | Result |
+|---|---|---|
+| x86-64 System V (Linux, macOS, the BSDs) | up to 16 bytes in parts of 8 bytes: an integer of the bytes when one holds an integer or a pointer, else a `double`, a `float` or two; whole on the stack (`byval`) when larger, or when the registers left do not hold the parts | the parts, or through a pointer the caller gives (`sret`) |
+| x86-64 Windows, UEFI | of 1, 2, 4 or 8 bytes an integer of them; else a pointer to a copy | the same integer, or `sret` |
+| x86 32-bit | whole on the stack (`byval`) | `sret`; on Windows, macOS, FreeBSD, OpenBSD and DragonFly, of 1, 2, 4 or 8 bytes and so each field and element all the way down, in registers: a FLOAT or DOUBLE alone in ST0 (not MSVC's), else in EAX (and EDX) |
+| AArch64 (Linux, Apple, Windows) | of 1 to 4 FLOATs or DOUBLEs alone (a homogeneous aggregate) in floating-point registers (each in a stack slot of 8 bytes past them, but on Apple's and Windows); else up to 16 bytes in one or two 64-bit words; else a pointer to a copy | likewise (up to 8 bytes an integer of its size, a 64-bit word on big-endian), else `sret` |
+| PowerPC 64 ELFv1 (big-endian Linux) | a FLOAT or DOUBLE alone in a floating-point register; else up to 64 bytes in 64-bit words (smaller: one integer of its size); else whole (`byval`) | `sret` |
+| PowerPC 64 ELFv2 (little-endian, big-endian FreeBSD, OpenBSD, musl) | a FLOAT or DOUBLE alone as ELFv1; up to 8 FLOATs or DOUBLEs alone in floating-point registers; else as ELFv1 | likewise, else up to 16 bytes in registers, else `sret` |
+
+Each is what clang gives the same C declarations (`codegen.ffi_byvalue_*` checks it target by target). On any other
+target (AIX's PowerPC among them) a structure by value is an error of the compilation: pass a `POINTER TO` it. The
+argument is a copy of the object's memory (NIL: zeros; a POINTER: the bytes it points at); a result a new object whose
+memory is a copy of what C returned (`xb_cstruct_copy`). `@` before a structure by value is an error: C changes its own
+copy; a `POINTER TO` is what C changes.
 
 ## `@` parameters
 
@@ -111,8 +223,9 @@ call (`LIBRARY`): an owner that is missing fails the call before the resource is
 
 An `@` `POINTER` with `OWNED BY` is what C gives: the variable's value goes in (an owned pointer as its address), and
 what C leaves becomes a new owned pointer, unless it is the address of the owned pointer the variable holds, which
-then stays (one owner for one address: `xb_ffi_out_owned`). An owned pointer the variable held before, given another
-address, keeps its own: C that frees the address it receives (as `realloc` does) is no `OWNED BY` parameter.
+then stays (one owner for one address: `xb_ffi_out_pointer`, [Structures](#structures) for addresses inside memory
+an owned pointer has). An owned pointer the variable held before, given another address, keeps its own: C that frees
+the address it receives (as `realloc` does) is no `OWNED BY` parameter.
 
 ## Libraries
 
@@ -124,17 +237,20 @@ the next call tries again.
 
 ## Errors
 
-An error of a call is raised before the call is made, which then is not: in the C function's frame (`ProcName( 1 )` in
+An error of a call is raised before the call is made, which then is not (but a result's: `BASE/9060` of a structure
+that comes back, after it): in the C function's frame (`ProcName( 1 )` in
 the error block gives its name), with the call's arguments (`Args`: their values, an `@` argument's too) and its name
 as the operation. The error block may give the call's result instead (`canSubstitute`). The codes are xbase's own
-(`XB_CODE_FFI_*`, `types/types.h`):
+(`XB_CODE_FFI_*`, `XB_CODE_CSTRUCT_*`, `types/types.h`):
 
 | Error | Code | Description |
 |---|---|---|
 | an argument of a type its parameter does not take | `BASE/1` (`EG_ARG`) 9054 | `Argument error` |
 | a library that cannot be loaded | `BASE/21` (`EG_OPEN`) 9055 | `Cannot load <file>: <the system's reason>`; `filename` the file |
 | a function not in the library | `BASE/12` (`EG_NOFUNC`) 9056 | `No function <symbol> in <file>`; `filename` the file |
-| an owned pointer released | `BASE/1` (`EG_ARG`) 9057 | `Owned pointer released` |
+| an owned pointer released, or the memory it kept used | `BASE/1` (`EG_ARG`) 9057 | `Owned pointer released` |
+| a STRUCTURE another module declares otherwise | `BASE/1` (`EG_ARG`) 9060 | `STRUCTURE <name> declared otherwise elsewhere` |
+| a pointer's elements of no count indexed, counted or enumerated | `BASE/1` (`EG_ARG`) 9061 | `Pointer of no count: AsArray( n ) first` |
 
 ## Calls
 
@@ -151,7 +267,7 @@ convention, so a function reference (`@strlen()`) and `Eval()` reach it too. The
    Windows; with `BLOCKING` from a function of its own that `xb_ffi_blocking` runs, with the address, arguments and
    result in a frame on the thunk's stack;
 4. stores what C left in the `@` parameters into their variables (`xb_ffi_out`, `xb_ffi_out_buffer`,
-   `xb_ffi_out_owned`), then the result (`xb_ffi_give_*`).
+   `xb_ffi_out_pointer`), then the result (`xb_ffi_give_*`).
 
 A C function is not in the program's symbol table: a macro (`&( "strlen()" )`) or `Do( "STRLEN" )` does not find it.
 
@@ -163,7 +279,10 @@ function in place makes the thunks of the C functions it calls.
 
 | Part | Code |
 |---|---|
-| The C types, signatures and owners | `compiler/src/common/CTypes.h` |
+| The C types, signatures and owners; structures | `compiler/src/common/CTypes.h` |
+| STRUCTURE, UNION, OPAQUE STRUCTURE | `Parser::parseStructure`, `CallResolver::declareStructures` (`sema/Calls.cpp`: NAME(), each signature's structures), `checkCRecords` (`common/CTypes.cpp`) |
+| Layouts and descriptors; structures by value | `codegen/CLayout.cpp`; `codegen/CAbi.cpp` |
+| Structures' and C arrays' objects | `runtime/src/rtl/cstruct.c` |
 | The declaration | `Parser::parseExternC` (`parser/Parser.cpp`); `ExternDecl::c` (`parser/AST.h`) |
 | The owners found, the checks | `CallResolver::resolveOwners`, `CallResolver::run` (`sema/Calls.cpp`) |
 | The call in xIR, in module files | `Callee::c` (`xir/IR.h`), `writeCallee`/`readCallee` (`xir/Serialize.cpp`) |

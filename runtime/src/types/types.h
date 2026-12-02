@@ -97,6 +97,10 @@ static inline size_t xb_size_sat(uint64_t n) { return n > SIZE_MAX ? SIZE_MAX : 
 /* UInt64() and Int64() (rtl/numbers.c) given no number, or one their type cannot hold (EG_ARG). */
 #define XB_CODE_UINT64 9058
 #define XB_CODE_INT64  9059
+/* C structures (rtl/cstruct.c): a STRUCTURE declared otherwise by another module; [], Len(), ToArray(), ToString()
+ * or FOR EACH of a pointer's elements of no count (EG_ARG). */
+#define XB_CODE_CSTRUCT_CLASH     9060
+#define XB_CODE_CSTRUCT_UNCOUNTED 9061
 
 /* The 0-based index of the 1-based position `n` in `a`, or -1 outside it. */
 static inline int64_t xb_array_index(const xb_array *a, int64_t n) {
@@ -237,6 +241,8 @@ typedef struct xb_class {
   /* A runtime class's destructor (argv[0] the object), or NULL: runs for an object registered with xb_gc_finalizable
    * once the collector finds it unreachable (xb_classes_finalize). */
   xb_func destructor;
+  /* The C type whose values its objects are (rtl/cstruct.c: a STRUCTURE's class, whose fields it answers), or NULL. */
+  const struct xb_ctype *ctype;
 } xb_class;
 
 /* The method of runtime class `cls` named `name` (upper-cased), or NULL. */
@@ -246,8 +252,47 @@ const xb_class_method *xb_class_method_of(const xb_class *cls, const char *name)
  * `*member`, the member's index shifted by 2 and how it is reached (XB_RT_*), or 0 for none (a generator's own
  * messages, an error). xb_runtime_perform does it (the arguments' values taken first): what a send cache keeps for a
  * runtime class (types/class.c), so that a send repeated finds its member with no search. */
-enum { XB_RT_GET, XB_RT_SET, XB_RT_METHOD };
+enum { XB_RT_GET, XB_RT_SET, XB_RT_METHOD, XB_RT_FIELD }; /* a C field: its index * 2, + 1 to assign (cstruct.c) */
 int xb_runtime_member(const xb_class *cls, const char *message, size_t *member);
+
+/* C values (rtl/cstruct.c, docs/ffi.md): a record class's field of a message (xb_runtime_member's XB_RT_FIELD) and
+ * its read or assignment; Len() of a C array's object (1, its count into `ret` or the error raised; 0 for any other
+ * value); a value's address for a C pointer of `pointee` (address_for's rules: 1, 0 for none, -1 with the error
+ * raised); an object of what a typed pointer points at, kept by `keep`; what keeps a record's or array's memory (NULL:
+ * no such object); whether `v` is a record's or array's object at `p` of `pointee`'s type (NULL: any). */
+int  xb_cstruct_member(const xb_class *cls, const char *message, size_t *member);
+void xb_cstruct_field(xb_ctx *ctx, xb_item *r, size_t field, uint32_t argc, xb_item *argv);
+int  xb_carray_len(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv);
+int  xb_cstruct_pointer(xb_ctx *ctx, xb_item *ret, const xb_item *v, const struct xb_ctype *pointee,
+                        const void *callee, void **out, const char *fn, uint32_t argc, xb_item *argv);
+void xb_cstruct_view(xb_ctx *ctx, xb_item *to, void *p, const struct xb_ctype *pointee, const xb_item *keep);
+const xb_item *xb_cstruct_keep(const xb_item *v);
+int  xb_cstruct_at(const xb_item *v, const void *p, const struct xb_ctype *pointee);
+/* The FFI's errors (rtl/ffi.c): of the call of `fn` or a structure's operation, its result into `ret`, shown with the
+ * arguments' values (xb_error_in_described). The owned pointers: whether `v` is one (its address, taken by the owner
+ * itself on the whole `expect`: NULL any), and whether it is released. xb_ffi_owned_memory: one of memory xBase made
+ * (`size` bytes, freed with free()), into `to` (a root). xb_ffi_owned_extent: the memory an owned pointer has (1; 0
+ * for another value or memory released), `size` 0 when not known (C's); xb_ffi_owned_fits: whether `n` values of
+ * `size` bytes from `at` lie within it (1 too when its size is not known, or `keep` is no owned pointer).
+ * xb_ffi_owned_holds: whether it keeps a structure's memory, and so what the pointers stored in it point at:
+ * xb_ffi_owned_hold keeps `held` (NIL: nothing) alive for the pointer at `at` while the memory is (0 when `keep` holds
+ * nothing and `held` is something: memory C keeps keeps nothing alive); xb_ffi_owned_hold_copy what `src` holds for
+ * the bytes [from, from + n) for the same bytes copied to `to` (NULL: only whether `dst` can; 0 as
+ * xb_ffi_owned_hold); xb_ffi_owned_held what it holds for the pointer at `at`, when that has `p` (1); xb_ffi_owned_find
+ * the owned pointer that has `p`: `keep` itself, or one it holds (1). */
+void xb_ffi_fail(xb_ctx *ctx, xb_item *ret, const char *fn, int32_t gencode, int32_t subcode, const char *description,
+                 const char *filename, uint32_t argc, xb_item *argv);
+int  xb_ffi_owned_address(const xb_item *v, const void *callee, const void *expect, void **out);
+int  xb_ffi_owned_alive(const xb_item *v);
+void xb_ffi_owned_memory(xb_item *to, void *p, uint64_t size);
+int  xb_ffi_owned_extent(const xb_item *keep, char **base, uint64_t *size);
+int  xb_ffi_owned_fits(const xb_item *keep, const void *at, uint64_t n, uint64_t size);
+int  xb_ffi_owned_held(const xb_item *keep, const void *at, const void *p, xb_item *held);
+int  xb_ffi_owned_find(xb_ctx *ctx, const xb_item *keep, const void *p, xb_item *found);
+int  xb_ffi_owned_holds(const xb_item *keep);
+int  xb_ffi_owned_hold(xb_ctx *ctx, const xb_item *keep, const void *at, const xb_item *held);
+int  xb_ffi_owned_hold_copy(xb_ctx *ctx, const xb_item *dst, const void *to, const xb_item *src, const void *from,
+                            uint64_t n);
 void xb_runtime_perform(xb_ctx *ctx, xb_item *r, size_t member, uint32_t argc, xb_item *argv);
 
 /* An instance of a class: one item per variable, each starting as its rule's

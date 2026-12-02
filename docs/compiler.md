@@ -182,6 +182,8 @@ Statements:
   `std.ch` builds `SYNCHRONIZED` and `AWAIT SYNCHRONIZED` (`USING AWAIT oMutex:HoldAsync()`, the operand of `USING`
   an awaited value) on it ([concurrency.md](concurrency.md#threads)).
 - `EXTERN FUNCTION name( params ) [attributes]` at file level, before or between functions (see [Calls](#calls))
+- `STRUCTURE name`, `UNION name` ... `ENDSTRUCTURE`, `ENDUNION`, and `OPAQUE STRUCTURE name`, C's structures, at file
+  level ([ffi.md](ffi.md#structures); `Parser::parseStructure`, `Module::structs`); in a function's block, an error
 - Classes ([runtime.md](runtime.md#classes)), at file level: `[STATIC | CREATE | SCALAR | ABSTRACT | FINAL ...] CLASS
   name [INHERIT | FROM parent, ...] [IMPLEMENTS interface, ...]` (an `ABSTRACT CLASS` makes no objects, a `FINAL CLASS`
   has no subclasses, not both), then members, then `ENDCLASS` (or `END [CLASS]`); an interface is `INTERFACE name
@@ -331,7 +333,14 @@ the value of an argument written `@x`. An xBase function always receives the ref
 `EXTERN C FUNCTION` declares a C function, with the C types of its parameters and result and where it comes from
 (`ExternDecl::c`, `Parser::parseExternC`; [ffi.md](ffi.md)): every argument may be left out, none passed past its
 parameters, a module may not define a function of its name, and its `OWNED BY` names another `EXTERN C FUNCTION` of one
-`POINTER` parameter (`CallResolver::resolveOwners`).
+`POINTER` parameter (`CallResolver::resolveOwners`). A C type is a scalar's name, `POINTER TO` a type or a structure's
+name (`Parser::parseCType`). Before anything else, `CallResolver::declareStructures` checks the module's structures
+(each name declared once, then `checkCRecords`, `common/CTypes.cpp`: fields, of names their own, every type named
+declared, none held by value within itself or OPAQUE), gives each C signature the structures its types reach
+(`CSignature::records`: what lays them out wherever the call's body runs) and declares `NAME()` of each structure: a C
+signature of its own (`CSignature::structure`) that makes an object of it. The code generator registers the
+structures a module lays out in its constructor (`xb_cstruct_register`), and reports one larger than the target's
+largest object (`CodeGen::cTooLarge`).
 
 `sema/Calls.*` resolves every call before the other passes. A function the module defines comes first (a name that is
 not `RESERVED` may be redefined); otherwise the call goes to the declaration with that name, or that it abbreviates; a

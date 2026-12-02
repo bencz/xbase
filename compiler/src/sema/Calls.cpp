@@ -4,6 +4,8 @@
 #include "common/Text.h"
 #include "parser/Walk.h"
 
+#include <map>
+#include <set>
 #include <utility>
 
 namespace xb {
@@ -16,7 +18,7 @@ void CallResolver::resolveOwners(Module &m) {
       if (o.name.empty()) return;
       auto it = externs_.find(o.name);
       const ExternDecl *f = it == externs_.end() ? nullptr : it->second;
-      if (!f || !f->c || f->c->params.size() != 1 || f->c->params[0] != CType::Pointer || f->c->out[0]) {
+      if (!f || !f->c || f->c->params.size() != 1 || !f->c->params[0].isPointer() || f->c->out[0]) {
         diag_.error(d.loc, "OWNED BY " + o.name + ": no EXTERN C FUNCTION " + o.name +
                                " that takes one POINTER (the pointer to free)");
         return;
@@ -31,7 +33,66 @@ void CallResolver::resolveOwners(Module &m) {
   }
 }
 
+// The module's STRUCTUREs and UNIONs (docs/ffi.md): one declaration of a name (the same again is the same one), each
+// type a field or a C function names declared (by value, not OPAQUE, and no structure within itself), every C
+// signature given the structures its types reach (CSignature::records: what lays them out), and NAME() of each
+// structure that is no field of another a C signature of its own that makes an object of it.
+void CallResolver::declareStructures(Module &m) {
+  std::map<std::string, const StructDecl *> byName;
+  for (const StructDecl &s : m.structs) {
+    auto [it, fresh] = byName.emplace(s.def.name, &s);
+    if (!fresh && !(it->second->def == s.def) && !it->second->def.opaque && !s.def.opaque) {
+      diag_.error(s.loc, "STRUCTURE " + s.def.name + " is declared otherwise before");
+      diag_.note(it->second->loc, "previous declaration is here");
+    } else if (!fresh && it->second->def.opaque && !s.def.opaque) {
+      it->second = &s; // the full declaration of an OPAQUE one
+    }
+  }
+  CRecordsByName defs;
+  for (const auto &[name, s] : byName) defs.emplace(name, &s->def);
+  checkCRecords(defs, [&](const std::string &record, const std::string &message) {
+    diag_.error(byName.at(record)->loc, message);
+  });
+  // The structures `t` reaches, each once, into `out`.
+  std::function<void(const CTypeRef &, std::vector<CStructDef> &, std::set<std::string> &)> reach =
+      [&](const CTypeRef &t, std::vector<CStructDef> &out, std::set<std::string> &seen) {
+        if (t.kind == CTypeRef::Kind::Array || t.kind == CTypeRef::Kind::Typed) return reach(t.of[0], out, seen);
+        if (t.kind != CTypeRef::Kind::Record || !seen.insert(t.record).second) return;
+        auto it = byName.find(t.record);
+        if (it == byName.end()) return;
+        out.push_back(it->second->def);
+        for (const CFieldDef &f : it->second->def.fields) reach(f.type, out, seen);
+      };
+  for (ExternDecl &d : m.externs) {
+    if (!d.c) continue;
+    std::set<std::string> seen;
+    auto fault = [&](const std::string &message) { diag_.error(d.loc, message); };
+    for (const CTypeRef &t : d.c->params)
+      if (checkCType(t, true, defs, fault)) reach(t, d.c->records, seen);
+    if (!d.c->result.is(CType::Void) && checkCType(d.c->result, true, defs, fault))
+      reach(d.c->result, d.c->records, seen);
+  }
+  for (const auto &[name, s] : byName) {
+    if (s->def.opaque || name.find('.') != std::string::npos) continue; // a nested one has no NAME()
+    ExternDecl d;
+    d.loc = s->loc;
+    d.name = name;
+    d.checked = true;
+    CSignature c;
+    c.structure = name;
+    std::set<std::string> seen;
+    CTypeRef self;
+    self.kind = CTypeRef::Kind::Record;
+    self.record = name;
+    reach(self, c.records, seen);
+    d.result.tags = 1u << XB_T_OBJECT;
+    d.c = std::move(c);
+    m.externs.push_back(std::move(d));
+  }
+}
+
 void CallResolver::run(Module &m) {
+  declareStructures(m);
   for (const ExternDecl &d : m.externs) {
     auto [it, fresh] = externs_.emplace(d.name, &d);
     if (!fresh) {

@@ -195,10 +195,11 @@ in the phases of [concurrency.md](concurrency.md#phases).
   own passes see through them.
 - FFI ([ffi.md](ffi.md)): `EXTERN C FUNCTION` with the C scalar types, strings, buffers, pointers, `@` parameters,
   libraries loaded at run time (`LIBRARY`, `NAME`, calling conventions), `BLOCKING` and `OWNED BY`, and the unsigned
-  64-bit integer ([runtime.md](runtime.md#unsigned-integers)), are done. Next, in order: structures,
-  unions and opaque structures with pointers to a type and their fields
-  ([architecture.md](architecture.md#where-a-c-function-comes-from)); callbacks; a driver interface for work areas
-  written in xBase, with `libs/sqlite` and `libs/pgsql` on it.
+  64-bit integer ([runtime.md](runtime.md#unsigned-integers)), structures, unions and opaque structures with pointers
+  to a type, C arrays, and structures by value ([ffi.md](ffi.md#structures)), are done. Next, in order: a complete
+  sample, a platform game written in xBase on SDL3 through the FFI (its wrappers, an object layer, the game itself in
+  classes), with callbacks where it needs them; then a driver interface for work areas written in xBase, with
+  `libs/sqlite` and `libs/pgsql` on it.
 - Libraries written in xBase ([architecture.md](architecture.md#libraries-written-in-xbase)): project files, libraries
   with module files, stamps, the link step, builds per target and bodies run in place across libraries (their xIR in
   the module file, its classes known to the program) are done ([projects.md](projects.md)); next, guarded calls into

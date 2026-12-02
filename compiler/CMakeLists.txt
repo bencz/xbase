@@ -24,6 +24,7 @@ if(XB_LLVM_STATIC AND TARGET zstd::libzstd_shared)
 endif()
 
 add_executable(xbc
+  src/common/CTypes.cpp
   src/common/Diagnostics.cpp
   src/preprocessor/Lexer.cpp
   src/preprocessor/Directives.cpp
@@ -74,6 +75,8 @@ add_executable(xbc
   src/xir/Types.cpp
   src/xir/Transform.cpp
   src/xir/Verifier.cpp
+  src/codegen/CAbi.cpp
+  src/codegen/CLayout.cpp
   src/codegen/CodeGen.cpp
   src/codegen/FastPaths.cpp
   src/codegen/Ffi.cpp

@@ -596,7 +596,11 @@ cache's newest way holds for the object's class (an instance variable read or wr
   `argv[0]`), found after its variables (`xb_class_method_of`): `X` calls the method named `X`, an assignment the one
   named `_X`, which `ObjMethods` leaves out (`ObjHasMethod` finds the method `X`). Generators (`MoveNext`) and the
   classes of [threads](#threads-and-synchronization) (`Thread`, `Mutex`, `MutexHolder`, `Condition`, `Semaphore`,
-  `AtomicInt`) answer their messages so.
+  `AtomicInt`) answer their messages so. A method named as an operator (`[]`, `+`, ...) is that operator's, as a
+  compiled class's (`xb_class_operator`: a C array's `[]`). A class of a C type (`xb_class.ctype`: one per STRUCTURE or
+  UNION name, made from the compiler's descriptor, `rtl/cstruct.c`) answers its fields first, before its methods
+  (`xb_cstruct_member`: an `XB_RT_FIELD` member, the field's index times 2, plus 1 to assign;
+  [ffi.md](ffi.md#structures)).
 - `ClassName` works on every value: an object's class name, else `NUMERIC`, `CHARACTER`, `ARRAY`, `BLOCK`, `NIL`,
   `LOGICAL` or `DATE`.
 - Any other message raises `BASE/1004` `No exported method` (`BASE/1005` `No exported variable` for an assignment)
@@ -605,7 +609,8 @@ cache's newest way holds for the object's class (an instance variable read or wr
 `ValType` of an object is `O`; `?` shows it as nothing, `Empty` is `.F.`, `==` tests identity and the other
 comparisons are argument errors; `ASort` ranks objects with arrays, and `AScan` never matches one. An object is not an
 array: `Len( o )` and `o[ i ]` are argument errors (Harbour, whose objects are arrays inside, gives the number of its
-items and an item).
+items and an item), unless its class answers them: `[]` an operator method, a C array's `Len` too
+([ffi.md](ffi.md#structures)).
 
 The `Error` class (`core/error.c`, `ErrorNew()`) has the variables `args` (an array), `canDefault`, `canRetry`,
 `canSubstitute` (logicals), `cargo` (any value), `description`, `filename`, `operation`, `subSystem` (strings),
@@ -1539,7 +1544,8 @@ Conventions:
   given an argument that is no string `Split` 9033, `StartsWith` and `EndsWith` 9034, a channel enumerator's
   `MoveNextAsync` (and an asynchronous generator's) while another of its own waits 9035; the CA-Tools math functions
   have 9036 to 9053, a C function's call ([ffi.md](ffi.md#errors)) 9054 to 9057 (`XB_CODE_FFI_*`, `types/types.h`),
-  and `UInt64` 9058 and `Int64` 9059 ([Unsigned integers](#unsigned-integers)).
+  `UInt64` 9058 and `Int64` 9059 ([Unsigned integers](#unsigned-integers)), and C's structures 9060 and 9061 (a
+  STRUCTURE declared otherwise by another module, a pointer's elements of no count: [ffi.md](ffi.md#structures)).
 - `Seconds()` gives the seconds since midnight, local time, to the millisecond, with SET DECIMALS decimals;
   `Time()` the local time as `"hh:mm:ss"`. `ElapsedMs()`, an xbase function, gives the milliseconds since the
   program started from a monotonic clock (`xb_program_elapsed_ms`), for timing: the difference of two calls.

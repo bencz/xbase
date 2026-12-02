@@ -23,7 +23,7 @@ namespace {
 // as numbers, the runtime's ABI and xbc's version (a reader of other ones reads none of it). Raise kRevision when the
 // layout below or the meaning of an operation or a field changes.
 constexpr const char *kMagic = "XBIR";
-constexpr uint64_t kRevision = 4;
+constexpr uint64_t kRevision = 5;
 // The flags of a function, in their order (functionFlags).
 constexpr unsigned kFunctionFlags = 12;
 
@@ -279,6 +279,38 @@ void writeVarRef(Writer &w, WriteState &st, const Function &f, const Var *v) {
   w.u(0);
 }
 
+// A C type: its kind, then a scalar's type, a record's name, an array's count and element, a pointer's pointee.
+void writeCType(Writer &w, const CTypeRef &t) {
+  w.u((uint64_t)t.kind);
+  switch (t.kind) {
+  case CTypeRef::Kind::Scalar: w.u((uint64_t)t.scalar); return;
+  case CTypeRef::Kind::Record: w.str(t.record); return;
+  case CTypeRef::Kind::Array: w.u(t.count); writeCType(w, t.of[0]); return;
+  case CTypeRef::Kind::Typed: writeCType(w, t.of[0]); return;
+  }
+}
+
+CTypeRef readCType(Reader &r, unsigned depth = 0) {
+  CTypeRef t;
+  t.kind = (CTypeRef::Kind)ranged(r, (uint64_t)CTypeRef::Kind::Typed);
+  constexpr unsigned kMaxDepth = 64; // POINTER TO POINTER TO ...: what a damaged file may repeat
+  switch (t.kind) {
+  case CTypeRef::Kind::Scalar: t.scalar = (CType)ranged(r, (uint64_t)CType::Count_ - 1); break;
+  case CTypeRef::Kind::Record: t.record = r.str(); break;
+  case CTypeRef::Kind::Array:
+    t.count = r.u();
+    [[fallthrough]];
+  case CTypeRef::Kind::Typed:
+    if (depth >= kMaxDepth) {
+      r.fail();
+      break;
+    }
+    t.of.push_back(readCType(r, depth + 1));
+    break;
+  }
+  return t;
+}
+
 void writeCallee(Writer &w, WriteState &st, const Callee &c) {
   writeFunction(w, st, c.function);
   w.str(c.name);
@@ -304,16 +336,28 @@ void writeCallee(Writer &w, WriteState &st, const Callee &c) {
   };
   w.u(c.c->params.size());
   for (size_t k = 0; k < c.c->params.size(); ++k) {
-    w.u((uint64_t)c.c->params[k]);
+    writeCType(w, c.c->params[k]);
     w.b(c.c->out[k]);
     owner(c.c->owners[k]);
   }
-  w.u((uint64_t)c.c->result);
+  writeCType(w, c.c->result);
   owner(c.c->resultOwner);
   w.str(c.c->symbol);
   w.str(c.c->file);
   w.b(c.c->stdcall);
   w.b(c.c->blocking);
+  w.str(c.c->structure);
+  w.u(c.c->records.size());
+  for (const CStructDef &d : c.c->records) {
+    w.str(d.name);
+    w.b(d.isUnion);
+    w.b(d.opaque);
+    w.u(d.fields.size());
+    for (const CFieldDef &f : d.fields) {
+      w.str(f.name);
+      writeCType(w, f.type);
+    }
+  }
 }
 
 void writeBody(Writer &w, WriteState &st, const Module &m, const Function &f) {
@@ -672,21 +716,47 @@ Callee readCallee(Reader &r, ReadState &st) {
   };
   size_t nparams = r.count();
   for (size_t k = 0; k < nparams && r.ok; ++k) {
-    sig->params.push_back((CType)ranged(r, (uint64_t)CType::Count_ - 1));
+    sig->params.push_back(readCType(r));
     sig->out.push_back(r.b());
     sig->owners.push_back(owner());
   }
-  sig->result = (CType)ranged(r, (uint64_t)CType::Count_ - 1);
+  sig->result = readCType(r);
   sig->resultOwner = owner();
   sig->symbol = r.str();
   sig->file = r.str();
   sig->stdcall = r.b();
   sig->blocking = r.b();
-  // What the parser and sema let through, no more: a damaged signature is no call to make.
-  bool valid = sig->result != CType::Buffer && (sig->resultOwner.name.empty() || sig->result == CType::Pointer);
+  sig->structure = r.str();
+  size_t nrecords = r.count();
+  for (size_t k = 0; k < nrecords && r.ok; ++k) {
+    CStructDef d;
+    d.name = r.str();
+    d.isUnion = r.b();
+    d.opaque = r.b();
+    size_t nfields = r.count();
+    for (size_t f = 0; f < nfields && r.ok; ++f) {
+      CFieldDef field;
+      field.name = r.str();
+      field.type = readCType(r);
+      d.fields.push_back(std::move(field));
+    }
+    sig->records.push_back(std::move(d));
+  }
+  // What the parser and sema let through, no more (the records by the rules sema checks them by, each name once): a
+  // damaged signature is no call to make.
+  CRecordsByName byName;
+  bool valid = true;
+  for (const CStructDef &d : sig->records) valid = byName.emplace(d.name, &d).second && valid;
+  auto fault = [&](const std::string &) { valid = false; };
+  valid = valid && checkCRecords(byName, [&](const std::string &, const std::string &) { valid = false; });
+  auto structure = byName.find(sig->structure);
+  valid = valid && !sig->result.is(CType::Buffer) && (sig->resultOwner.name.empty() || sig->result.isPointer()) &&
+          (sig->result.is(CType::Void) || checkCType(sig->result, true, byName, fault)) &&
+          (sig->structure.empty() || (structure != byName.end() && !structure->second->opaque));
   for (size_t k = 0; k < sig->params.size(); ++k)
-    valid = valid && sig->params[k] != CType::Void && (k < 31 || !sig->out[k]) &&
-            (sig->owners[k].name.empty() || (sig->out[k] && sig->params[k] == CType::Pointer));
+    valid = valid && (k < 31 || !sig->out[k]) && checkCType(sig->params[k], true, byName, fault) &&
+            (!sig->out[k] || sig->params[k].kind != CTypeRef::Kind::Record) &&
+            (sig->owners[k].name.empty() || (sig->out[k] && sig->params[k].isPointer()));
   if (!valid) r.fail();
   c.c = std::move(sig);
   return c;

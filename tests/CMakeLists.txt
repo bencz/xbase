@@ -78,9 +78,9 @@ foreach(t ${XB_RUN_TESTS})
   xb_add_run_test(${t})
 endforeach()
 
-# FFI tests (docs/ffi.md): tests/ffi/calls.prg calls the C functions of a test library (ffi/ffitest.c, built here),
-# which it loads at run time (LIBRARY: the generated ffitest.ch makes FT_FROM the library's LIBRARY clause) and
-# links (FT_FROM nothing); each variant built as xbc builds by default and with -O0, all four giving calls.out.
+# FFI tests (docs/ffi.md): each tests/ffi/<name>.prg calls the C functions of a test library (ffi/ffitest.c, built
+# here), which it loads at run time (LIBRARY: the generated ffitest.ch makes FT_FROM the library's LIBRARY clause) and
+# links (FT_FROM nothing); each variant built as xbc builds by default and with -O0, all four giving <name>.out.
 add_library(xbffitest SHARED ffi/ffitest.c)
 xb_target_warnings(xbffitest)
 target_compile_options(xbffitest PRIVATE ${XB_TARGET_C_FLAGS}) # the programs' target, as the runtime's
@@ -94,28 +94,31 @@ foreach(variant loaded linked)
   endif()
   file(GENERATE OUTPUT ${dir}/ffitest.ch
        CONTENT "#define FT_LIBRARY LIBRARY \"$<TARGET_FILE:xbffitest>\"\n#define FT_FROM ${from}\n")
-  foreach(level "" O0)
-    set(name ffi.${variant})
-    set(options "")
-    if(level)
-      set(name ffi0.${variant})
-      set(options -O0)
-    endif()
-    set(obj ${dir}/calls${level}.o)
-    xb_compile_prg(${CMAKE_CURRENT_SOURCE_DIR}/ffi/calls.prg ${obj} -I${dir} ${options})
-    set(target t_${variant}${level}_ffi)
-    add_executable(${target} ${obj})
-    set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
-    xb_link_program(${target})
-    add_dependencies(${target} xbffitest)
-    if(variant STREQUAL "linked")
-      target_link_libraries(${target} PRIVATE xbffitest)
-    endif()
-    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/work/${name})
-    add_test(NAME ${name}
-      COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:${target}> -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/ffi/calls.out
-              -DEXPECTED_RC=0 -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
-      WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/work/${name})
+  foreach(program calls structs byvalue)
+    foreach(level "" O0)
+      set(name ffi.${program}.${variant})
+      set(options "")
+      if(level)
+        set(name ffi0.${program}.${variant})
+        set(options -O0)
+      endif()
+      set(obj ${dir}/${program}${level}.o)
+      xb_compile_prg(${CMAKE_CURRENT_SOURCE_DIR}/ffi/${program}.prg ${obj} -I${dir} ${options})
+      set(target t_${variant}${level}_ffi_${program})
+      add_executable(${target} ${obj})
+      set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+      xb_link_program(${target})
+      add_dependencies(${target} xbffitest)
+      if(variant STREQUAL "linked")
+        target_link_libraries(${target} PRIVATE xbffitest)
+      endif()
+      file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/work/${name})
+      add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:${target}>
+                -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/ffi/${program}.out -DEXPECTED_RC=0
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/work/${name})
+    endforeach()
   endforeach()
 endforeach()
 
@@ -256,10 +259,45 @@ xb_add_codegen_test(ffi_x86_64_i32 x86_64-linux-gnu "call i64 @Widen32\\(i32 %" 
 xb_add_codegen_test(ffi_long_linux x86_64-linux-gnu "call i64 @Longs\\(i64 " codegen/ffi_calls)
 xb_add_codegen_test(ffi_long_windows x86_64-pc-windows-msvc "call i32 @Longs\\(i32 " codegen/ffi_calls)
 xb_add_codegen_test(ffi_long_cygwin x86_64-pc-cygwin "call i64 @Longs\\(i64 " codegen/ffi_calls)
-xb_add_codegen_test(ffi_stdcall_i686 i686-pc-windows-gnu "call x86_stdcallcc i32 %c.address[.i]*\\(i32 " codegen/ffi_calls)
+xb_add_codegen_test(ffi_stdcall_i686 i686-pc-windows-gnu "call x86_stdcallcc i32 %c.address[.i]*\\(i32 "
+                    codegen/ffi_calls)
 xb_add_codegen_test(ffi_stdcall_names i686-pc-windows-gnu "c\"Std\\\\00Std@12\\\\00_Std@12\\\\00\\\\00\""
                     codegen/ffi_calls)
 xb_add_codegen_test(ffi_stdcall_x86_64 x86_64-pc-windows-gnu "call i32 %c.address[.i]*\\(i32 " codegen/ffi_calls)
+# Structures by value (tests/codegen/ffi_byvalue.prg), as clang lowers the same C declarations on each target:
+# System V's eightbytes and memory, Windows' integers and copies, i686's stack, sret and x87 (a FLOAT alone, not
+# MSVC's), AArch64's homogeneous aggregates (alignstack but on Apple's) and words (big-endian: a 64-bit word), PowerPC
+# 64's ELFv1 (sret, integer words, a FLOAT alone in a floating-point register, 72 bytes whole) and ELFv2; the
+# declaration of a function the linker resolves carries them (32-bit Windows decorates its STDCALL name from them).
+foreach(check
+    "x86_64-linux-gnu|call \\{ i64, i32 \\} @i3\\(i64 [^,]*, i32"
+    "x86_64-linux-gnu|call void @l3\\(ptr [^,]*sret\\(\\{ i64, i64, i64 \\}\\) align 8[^,]*, ptr [^)]*byval"
+    "x86_64-w64-windows-gnu|call i64 @f2\\(i64"
+    "x86_64-w64-windows-gnu|call void @i3\\(ptr nonnull sret[^%]*%[^,]*, ptr nonnull %[^ ,)]*\\)"
+    "i686-linux-gnu|call void @c4\\(ptr [^,]*sret\\(\\{ i8, i8, i8, i8 \\}\\)[^,]*, ptr [^)]*byval[^)]*\\) align 4"
+    "i686-w64-windows-gnu|call i32 @c4\\(ptr [^)]*byval"
+    "aarch64-linux-gnu|call \\{ float, float, float, float \\} @f4\\(\\[4 x float\\] alignstack\\(8\\)"
+    "aarch64-linux-gnu|call i24 @b3\\(i64"
+    "arm64-apple-macos|call \\{ double, double \\} @d2\\(\\[2 x double\\] %"
+    "powerpc64-unknown-linux-gnu|call void @l3\\(ptr nonnull sret[^%]*%[^,]*, \\[3 x i64\\]"
+    "powerpc64le-unknown-linux-gnu|call \\{ i64, i64 \\} @ld\\(\\[2 x i64\\]"
+    "powerpc64le-unknown-linux-gnu|call \\[1 x double\\] @d1\\(double inreg"
+    "powerpc64-unknown-linux-gnu|call void @f1\\(ptr nonnull sret[^%]*%[^,]*, float inreg"
+    "powerpc64-unknown-linux-gnu|call void @big\\(ptr nonnull sret[^%]*%[^,]*, ptr nonnull byval"
+    "i686-w64-windows-gnu|call float @f1\\(ptr [^)]*byval"
+    "i686-pc-windows-msvc|call i64 @d1\\(ptr [^)]*byval"
+    "i686-unknown-netbsd|call void @c4\\(ptr nonnull sret"
+    "aarch64_be-linux-gnu|call i64 @c4\\(i64"
+    "i686-w64-windows-gnu|call void @n4\\(ptr nonnull sret"
+    "i686-w64-windows-gnu|declare x86_stdcallcc void @std3\\(ptr sret\\([^)]*\\) align 4, ptr byval\\(")
+  string(REPLACE "|" ";" parts "${check}")
+  list(GET parts 0 triple)
+  list(GET parts 1 regex)
+  string(MAKE_C_IDENTIFIER "${triple}" id)
+  string(MD5 key "${regex}")
+  string(SUBSTRING "${key}" 0 6 key)
+  xb_add_codegen_test(ffi_byvalue_${id}_${key} ${triple} "${regex}" codegen/ffi_byvalue)
+endforeach()
 # Calls, function references and REQUESTs of an xbase library's functions reach its symbols, on a 32-bit and a
 # big-endian target.
 xb_add_codegen_test(library_call_i686 i686-pc-linux-gnu "call void @\"xbx_GREET\\$TWICE\"" codegen/library_call)

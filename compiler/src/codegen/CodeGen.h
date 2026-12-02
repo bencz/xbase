@@ -9,8 +9,10 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 
+#include <functional>
 #include <initializer_list>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -154,14 +156,57 @@ private:
   void genCFunctions();
   void genCThunk(llvm::Function *thunk, const std::string &declared, const CSignature &sig);
   llvm::Type *cType(CType t);
-  void cExtensions(llvm::CallInst *call, const std::vector<CType> &params, const std::vector<llvm::Type *> &types);
+  void cExtensions(llvm::CallInst *call, const std::vector<std::optional<CType>> &params,
+                   const std::vector<llvm::Type *> &types);
   llvm::Value *cAddress(const std::string &symbol, const std::string &file, llvm::FunctionType *ty, bool stdcall,
-                        llvm::Value *ctx, llvm::Value *ret, llvm::Value *fnName, llvm::Value *argc, llvm::Value *argv,
-                        llvm::BasicBlock *fail);
+                        uint64_t argBytes, llvm::Value *ctx, llvm::Value *ret, llvm::Value *fnName, llvm::Value *argc,
+                        llvm::Value *argv, llvm::BasicBlock *fail);
   llvm::Function *cRelease(const COwner &o);
-  llvm::Value *cCall(const CSignature &sig, llvm::FunctionType *ty, const std::vector<CType> &passedTypes,
-                     llvm::Value *address, const std::vector<llvm::Value *> &args);
-  void cGive(llvm::Value *ctx, llvm::Value *to, CType t, llvm::Value *v, llvm::Value *release, llvm::Value *owner);
+  llvm::Value *cCall(const CSignature &sig, llvm::FunctionType *ty,
+                     const std::vector<std::optional<CType>> &passedTypes,
+                     llvm::Value *address, const std::vector<llvm::Value *> &args,
+                     const std::function<void(llvm::CallInst *)> &decorate);
+  // The structures a signature reaches, by name; their types laid out and described (codegen/CLayout.cpp).
+  using CRecords = std::unordered_map<std::string, const CStructDef *>;
+  void cGive(llvm::Value *ctx, llvm::Value *to, const CTypeRef &t, llvm::Value *v, llvm::Value *release,
+             llvm::Value *owner, const CRecords &records);
+  CRecords recordsOf(const CSignature &sig);
+  size_t recordVariant(const CStructDef &d);
+  std::string cTypeKey(const CTypeRef &t, const CRecords &records);
+  llvm::Type *cMemType(const CTypeRef &t, const CRecords &records);
+  llvm::Constant *cDescriptor(const CTypeRef &t, const CRecords &records);
+  uint64_t cMaxObjectSize();
+  void cTooLarge(const std::string &what);
+  // A structure by value (codegen/CAbi.cpp): its scalars by offset; how it passes as an argument or returns.
+  struct CLeaf {
+    uint64_t offset;
+    CType type;
+  };
+  struct CPass {
+    enum class Kind { Parts, ByVal, Indirect, Sret, Unsupported };
+    Kind kind = Kind::Unsupported;
+    std::vector<llvm::Type *> parts; // Parts: the arguments, each the value at its offset
+    std::vector<uint64_t> offsets;
+    llvm::Type *result = nullptr;    // a returned Parts: the type the call gives
+    llvm::Type *memType = nullptr;   // the record's type in memory
+    uint64_t align = 0;              // ByVal, Sret
+    bool alignStack = false;         // AArch64 (not Apple's): a homogeneous aggregate's stack slot of 8 bytes
+    bool inReg = false;              // PowerPC 64: a FLOAT or DOUBLE alone, in a floating-point register
+    unsigned gprs = 0, sses = 0;     // x86-64 System V: the registers its parts take
+  };
+  struct CRegs { // x86-64 System V: the argument registers left
+    unsigned gprs = 6, sses = 8;
+  };
+  void cLeaves(const CTypeRef &t, uint64_t base, const CRecords &records, std::vector<CLeaf> &out);
+  llvm::Type *cHomogeneous(const std::vector<CLeaf> &leaves, uint64_t size, unsigned max, unsigned &count);
+  llvm::Type *cSingleFloating(const std::vector<CLeaf> &leaves, uint64_t size);
+  bool cRegisterSized(const CTypeRef &t, const CRecords &records);
+  static constexpr uint64_t kLeavesLimit = 64; // no convention looks into the members of a larger record
+  static constexpr uint64_t kPpc64MaxWords = 8; // PowerPC 64: a record of more 64-bit words passes whole (byval)
+  bool cSysVParts(const std::vector<CLeaf> &leaves, uint64_t size, CPass &pass);
+  CPass cPassParam(const CTypeRef &t, const CRecords &records, CRegs &regs);
+  CPass cPassReturn(const CTypeRef &t, const CRecords &records);
+  static bool cElfV2(const llvm::Triple &triple);
   void genFunction(const xir::Function &f);
   void genModuleRegistration(const xir::Module &m);
   void genRequests(const xir::Module &m);
@@ -440,7 +485,8 @@ private:
   llvm::FunctionCallee rtModuleRegister_, rtProgramRun_, rtGcRemember_, rtRefOf_, rtRefElem_;
   llvm::FunctionCallee rtFfiSymbol_, rtFfiInt_, rtFfiDouble_, rtFfiBool_, rtFfiPointer_, rtFfiCString_, rtFfiBuffer_,
       rtFfiWString_, rtFfiFree_, rtFfiGiveInt_, rtFfiGiveDouble_, rtFfiGiveBool_, rtFfiGivePointer_, rtFfiGiveCString_,
-      rtFfiGiveWString_, rtFfiOut_, rtFfiOutBuffer_, rtFfiOutOwned_, rtFfiBlocking_;
+      rtFfiGiveWString_, rtFfiOut_, rtFfiOutBuffer_, rtFfiOutPointer_, rtFfiBlocking_, rtCStructRegister_,
+      rtCStructNew_, rtCStructCopy_;
   llvm::FunctionCallee rtMvMark_, rtMvRelease_, rtMvGet_, rtMvSet_, rtMvRef_, rtMvPrivate_, rtMvPublic_, rtMvParam_;
   llvm::FunctionCallee rtMvField_, rtFieldGet_, rtFieldSet_;
   llvm::FunctionCallee rtSendFrom_, rtClassInstance_, rtClassesRegister_, rtObjectGet_, rtObjectSet_;
@@ -477,6 +523,12 @@ private:
   };
   std::vector<CPending> cPending_;
   std::vector<std::pair<COwner, llvm::Function *>> cReleases_;
+  // The C types laid out: the declarations of each record name seen, the records' types and the descriptors, by key.
+  std::unordered_map<std::string, std::vector<CStructDef>> cRecordDefs_;
+  std::unordered_map<std::string, llvm::Type *> cRecordTypes_;
+  std::unordered_map<std::string, llvm::Constant *> cDescs_;
+  std::vector<llvm::Constant *> cRecordDescs_; // the records' descriptors, which the module registers
+  std::set<std::string> cTooLarge_;             // the C types reported too large
   // Functions with a direct entry (directEntries): their body, which takes the parameters as items in registers
   // (header and value word of each); functions_ holds their dynamic entry, a thunk (genThunk), but for a NAME.plain
   // body, which has none.

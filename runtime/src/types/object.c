@@ -125,6 +125,7 @@ void xb_args_values(xb_ctx *ctx, uint32_t first, uint32_t argc, xb_item *argv) {
 }
 
 int xb_runtime_member(const xb_class *cls, const char *message, size_t *member) {
+  if (cls->ctype && xb_cstruct_member(cls, message, member)) return 1; /* a C structure's field first */
   int assign = message[0] == '_';
   const char *name = message + assign;
   for (uint32_t k = 0; k < cls->nvars; ++k)
@@ -150,6 +151,7 @@ void xb_runtime_perform(xb_ctx *ctx, xb_item *r, size_t member, uint32_t argc, x
       assign_var(ctx, r, &argv[0], k, argc > 1 ? &argv[1] : &nil);
       return;
     }
+    case XB_RT_FIELD: xb_cstruct_field(ctx, r, k, argc, argv); return;
     default: {
       int outer = ctx->async_fuse_method; /* a method up the stack that has not taken its own yet */
       ctx->async_fuse_method = xb_fuse_target(ctx, NULL);

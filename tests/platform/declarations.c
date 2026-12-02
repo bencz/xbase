@@ -45,7 +45,8 @@ static const struct {
 
 static int errors;
 
-static const xb_class probe_class = {"PROBE", 0, NULL, NULL, 0, NULL, NULL}; /* an object of no variable or method */
+/* an object of no variable or method */
+static const xb_class probe_class = {"PROBE", 0, NULL, NULL, 0, NULL, NULL, NULL};
 
 /* The error block: counts the error and breaks out of the call (as a handler with BREAK would: an error without a
  * default or a substitute needs it), which the caller then clears. */

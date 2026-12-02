@@ -584,6 +584,12 @@ struct Request {
   std::string library;           // the xbase library that declares it (sema/Calls), else none
 };
 
+// A STRUCTURE, UNION or OPAQUE STRUCTURE declaration (docs/ffi.md): the C type, where it is declared.
+struct StructDecl {
+  SourceLoc loc;
+  CStructDef def;
+};
+
 struct Module {
   std::string name;              // upper-cased source stem
   std::string file;              // the source's file name, without directories (ProcFile())
@@ -597,6 +603,7 @@ struct Module {
   // storage may hold a cell; any other is only ever read and assigned (macros never see a STATIC).
   std::vector<bool> staticsInCell;
   std::vector<ExternDecl> externs;
+  std::vector<StructDecl> structs;  // STRUCTURE, UNION, OPAQUE STRUCTURE: the C types the module declares
   // The EXTERNAL names; after CallResolver, only those of another module of the program (the runtime's functions
   // are all linked in, and the module's own are here).
   std::vector<Request> requests;

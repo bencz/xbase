@@ -27,6 +27,7 @@ void xbf_LEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_set_int(ret, (int64_t)xb_hash_length(argv[0].v.p));
     return;
   }
+  if (argc && xb_carray_len(ctx, ret, argc, argv)) return; /* a C array's (docs/ffi.md) */
   xb_fn_arg_error(ctx, ret, 1111, "LEN", argc, argv);
 }
 

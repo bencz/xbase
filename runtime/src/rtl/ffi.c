@@ -16,9 +16,10 @@ static void value_of(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, xb_i
   else *out = argv[k];
 }
 
-/* An error of the call of the C function `fn` (the error block may give the call's result instead, into `ret`), shown
- * in its frame, with the arguments' values (an `@` argument's, not the reference: the call is not made). */
-static void fail(xb_ctx *ctx, xb_item *ret, const char *fn, int32_t gencode, int32_t subcode, const char *description,
+/* An error of the call of the C function `fn`, or of a structure's operation (rtl/cstruct.c): the error block may give
+ * the result instead, into `ret`; shown in the function's frame, with the arguments' values (an `@` argument's, not the
+ * reference: the call is not made). */
+void xb_ffi_fail(xb_ctx *ctx, xb_item *ret, const char *fn, int32_t gencode, int32_t subcode, const char *description,
                  const char *filename, uint32_t argc, xb_item *argv) {
   xb_args_values(ctx, 0, argc, argv);
   xb_error_in_described(ctx, fn, ret, gencode, subcode, description, fn, filename, XB_ERR_SUBSTITUTE, argc, argv);
@@ -26,7 +27,7 @@ static void fail(xb_ctx *ctx, xb_item *ret, const char *fn, int32_t gencode, int
 
 /* An argument of a type its C parameter does not take: 0. */
 static int argument_error(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv) {
-  fail(ctx, ret, fn, EG_ARG, XB_CODE_FFI_ARGUMENT, NULL, NULL, argc, argv);
+  xb_ffi_fail(ctx, ret, fn, EG_ARG, XB_CODE_FFI_ARGUMENT, NULL, NULL, argc, argv);
   return 0;
 }
 
@@ -39,14 +40,14 @@ void *xb_ffi_symbol(xb_ctx *ctx, xb_item *ret, void **slot, const char *file, co
   void *library = xb_platform_library_open(file, why, sizeof why);
   if (!library) {
     snprintf(text, sizeof text, "Cannot load %s: %s", file, why);
-    fail(ctx, ret, fn, EG_OPEN, XB_CODE_FFI_LIBRARY, text, file, argc, argv);
+    xb_ffi_fail(ctx, ret, fn, EG_OPEN, XB_CODE_FFI_LIBRARY, text, file, argc, argv);
     return NULL;
   }
   for (const char *name = symbol; !found && *name; name += strlen(name) + 1)
     found = xb_platform_library_symbol(library, name);
   if (!found) {
     snprintf(text, sizeof text, "No function %s in %s", symbol, file);
-    fail(ctx, ret, fn, EG_NOFUNC, XB_CODE_FFI_SYMBOL, text, file, argc, argv);
+    xb_ffi_fail(ctx, ret, fn, EG_NOFUNC, XB_CODE_FFI_SYMBOL, text, file, argc, argv);
     return NULL;
   }
   xb_atomic_storeptr(slot, found, XB_RELEASE); /* two threads that both look find the same address */
@@ -90,10 +91,12 @@ int xb_ffi_bool(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_ite
 /* The owned pointers: objects of the runtime class OwnedPointer, whose variables no message reaches. ADDRESS holds the
  * address in its v.p (NULL once released, the one POINTER item that may hold it), exchanged atomically: the owner
  * runs once, whichever thread releases it. RELEASE holds the compiled function that calls the owner (xb_ffi_release),
- * OWNER the owner's address, both in v.p. */
-enum { O_ADDRESS, O_RELEASE, O_OWNER, O_COUNT_ };
-static const xb_class_var owned_vars[] = {
-  {"(ADDRESS)", XB_VAR_ANY}, {"(RELEASE)", XB_VAR_ANY}, {"(OWNER)", XB_VAR_ANY}};
+ * OWNER the owner's address (NULL: memory xBase made), both in v.p. SIZE: the bytes of memory xBase made (0: C's, of
+ * a size not known). HOLDS: for the memory of a structure (xBase's, or C's a typed pointer gave), a hash of what keeps
+ * alive the memory each pointer stored in it points at, by the pointer's offset (xb_ffi_owned_hold); else NIL. */
+enum { O_ADDRESS, O_RELEASE, O_OWNER, O_SIZE, O_HOLDS, O_COUNT_ };
+static const xb_class_var owned_vars[] = {{"(ADDRESS)", XB_VAR_ANY}, {"(RELEASE)", XB_VAR_ANY}, {"(OWNER)", XB_VAR_ANY},
+                                          {"(SIZE)", XB_VAR_ANY},    {"(HOLDS)", XB_VAR_ANY}};
 _Static_assert(XB_TABLE_SIZE(owned_vars) == O_COUNT_, "one O_ index per OwnedPointer variable");
 _Static_assert(sizeof(xb_ffi_release) == sizeof(void *), "a function's address fits an item's v.p");
 
@@ -126,30 +129,138 @@ static void owned_destroy(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *argv)
 
 static const xb_class_method owned_methods[] = {{"RELEASE", owned_release_method}};
 static const xb_class owned_class = {"OWNEDPOINTER", O_COUNT_,       owned_vars, NULL, XB_TABLE_SIZE(owned_methods),
-                                     owned_methods,  owned_destroy};
+                                     owned_methods,  owned_destroy, NULL};
 
-int xb_ffi_pointer(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
-                   const void *callee, void **out) {
-  xb_item v;
-  value_of(ctx, argc, argv, k, &v);
-  *out = NULL;
-  if (v.type == XB_T_NIL) return 1;
-  if (v.type == XB_T_POINTER) {
-    *out = v.v.p;
+static int is_owned(const xb_item *v) {
+  return v->type == XB_T_OBJECT && ((const xb_object *)v->v.p)->cls == &owned_class;
+}
+
+int xb_ffi_owned_address(const xb_item *v, const void *callee, const void *expect, void **out) {
+  if (!is_owned(v)) return 0;
+  void *at = xb_atomic_loadptr((void *const *)owned_address(v), XB_ACQUIRE);
+  /* the owner itself, called by the program, on the whole address: the collector frees nothing then */
+  if (at && callee && ((const xb_object *)v->v.p)->vars[O_OWNER].v.p == callee && (!expect || expect == at))
+    at = xb_atomic_xchgptr(owned_address(v), NULL, XB_ACQ_REL);
+  *out = at;
+  return 1;
+}
+
+int xb_ffi_owned_alive(const xb_item *v) {
+  return !is_owned(v) || xb_atomic_loadptr((void *const *)owned_address(v), XB_ACQUIRE) != NULL;
+}
+
+int xb_ffi_owned_extent(const xb_item *keep, char **base, uint64_t *size) {
+  if (!is_owned(keep)) return 0;
+  *base = xb_atomic_loadptr((void *const *)owned_address(keep), XB_ACQUIRE);
+  *size = (uint64_t)((const xb_object *)keep->v.p)->vars[O_SIZE].v.i;
+  return *base != NULL;
+}
+
+/* The hash of what `keep` holds, or NULL (it keeps no structure's memory). */
+static xb_hash *holds_of(const xb_item *keep) {
+  if (!is_owned(keep)) return NULL;
+  const xb_item *h = &((const xb_object *)keep->v.p)->vars[O_HOLDS];
+  return h->type == XB_T_HASH ? h->v.p : NULL;
+}
+
+int xb_ffi_owned_holds(const xb_item *keep) { return holds_of(keep) != NULL; }
+
+int xb_ffi_owned_fits(const xb_item *keep, const void *at, uint64_t n, uint64_t size) {
+  char *base;
+  uint64_t extent;
+  if (!xb_ffi_owned_extent(keep, &base, &extent) || !extent) return 1;
+  if ((const char *)at < base || (uint64_t)((const char *)at - base) > extent) return 0;
+  uint64_t room = extent - (uint64_t)((const char *)at - base);
+  return !size || n <= room / size;
+}
+
+/* Whether `p` is in the memory owned pointer `keep` has: from its address on within its size, or its address alone
+ * (C's memory, of a size not known). */
+static int contains(const xb_item *keep, const void *p) {
+  char *base;
+  uint64_t size;
+  if (!xb_ffi_owned_extent(keep, &base, &size)) return 0;
+  return (const char *)p == base || (size && (const char *)p > base && (uint64_t)((const char *)p - base) < size);
+}
+
+int xb_ffi_owned_held(const xb_item *keep, const void *at, const void *p, xb_item *held) {
+  xb_hash *h = holds_of(keep);
+  char *base;
+  uint64_t size;
+  if (!h || !xb_ffi_owned_extent(keep, &base, &size)) return 0;
+  xb_item key;
+  xb_set_int(&key, (int64_t)((const char *)at - base));
+  return xb_hash_get(h, &key, held) && contains(held, p);
+}
+
+int xb_ffi_owned_find(xb_ctx *ctx, const xb_item *keep, const void *p, xb_item *found) {
+  if (contains(keep, p)) {
+    *found = *keep;
     return 1;
   }
-  if (v.type == XB_T_OBJECT && ((const xb_object *)v.v.p)->cls == &owned_class) {
-    const xb_object *o = v.v.p;
-    if (o->vars[O_OWNER].v.p == callee) { /* the owner itself, called by the program: the collector will not */
-      *out = xb_atomic_xchgptr(owned_address(&v), NULL, XB_ACQ_REL);
-    } else {
-      *out = xb_atomic_loadptr((void *const *)owned_address(&v), XB_ACQUIRE);
+  xb_hash *h = holds_of(keep);
+  if (!h || !xb_hash_length(h)) return 0;
+  xb_item copy, key, held;
+  xb_set_nil(&copy);
+  xb_gc_root_push(ctx, &copy);
+  xb_hash_snapshot(&copy, h); /* a local copy: the source may change meanwhile, in another thread */
+  int got = 0;
+  for (int64_t pos = 1; !got && xb_hash_entry(copy.v.p, pos, &key, &held); ++pos)
+    if (contains(&held, p)) {
+      *found = held;
+      got = 1;
     }
-    if (*out) return 1;
-    fail(ctx, ret, fn, EG_ARG, XB_CODE_FFI_RELEASED, "Owned pointer released", NULL, argc, argv);
-    return 0;
+  xb_gc_root_pop(ctx, 1);
+  return got;
+}
+
+int xb_ffi_owned_hold(xb_ctx *ctx, const xb_item *keep, const void *at, const xb_item *held) {
+  xb_hash *h = holds_of(keep);
+  if (!h) return held->type == XB_T_NIL;
+  char *base;
+  uint64_t size;
+  if (!xb_ffi_owned_extent(keep, &base, &size)) return 1; /* released: nothing to hold */
+  xb_item key;
+  xb_set_int(&key, (int64_t)((const char *)at - base));
+  if (held->type == XB_T_NIL) xb_hash_remove(h, &key);
+  else xb_hash_put(ctx, h, &key, held); /* `keep` and `held` are reachable from the caller's roots */
+  return 1;
+}
+
+int xb_ffi_owned_hold_copy(xb_ctx *ctx, const xb_item *dst, const void *to, const xb_item *src, const void *from,
+                           uint64_t n) {
+  xb_hash *h = holds_of(src);
+  char *base;
+  uint64_t size;
+  if (!h || !xb_hash_length(h) || !xb_ffi_owned_extent(src, &base, &size)) return 1;
+  int64_t first = (const char *)from - base;
+  xb_item copy, key, held;
+  xb_set_nil(&copy);
+  xb_gc_root_push(ctx, &copy);
+  xb_hash_snapshot(&copy, h); /* a local copy: the source may change meanwhile, in another thread */
+  int ok = 1;
+  for (int64_t pos = 1; ok && xb_hash_entry(copy.v.p, pos, &key, &held); ++pos) {
+    int64_t at = key.v.i - first;
+    if (at < 0 || (uint64_t)at >= n) continue;
+    if (!to) { /* only whether `dst` can hold it */
+      ok = xb_ffi_owned_holds(dst);
+      continue;
+    }
+    xb_gc_root_push(ctx, &held);
+    ok = xb_ffi_owned_hold(ctx, dst, (const char *)to + at, &held);
+    xb_gc_root_pop(ctx, 1);
   }
-  return argument_error(ctx, ret, fn, argc, argv);
+  xb_gc_root_pop(ctx, 1);
+  return ok;
+}
+
+int xb_ffi_pointer(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
+                   const xb_ctype *pointee, const void *callee, void **out) {
+  xb_item v;
+  value_of(ctx, argc, argv, k, &v);
+  int got = xb_cstruct_pointer(ctx, ret, &v, pointee, callee, out, fn, argc, argv);
+  if (got > 0) return 1;
+  return got < 0 ? 0 : argument_error(ctx, ret, fn, argc, argv);
 }
 
 /* Memory for `count` values of `size` bytes and one more (a terminator), which the thunk frees after the call
@@ -244,22 +355,42 @@ void xb_ffi_give_double(xb_ctx *ctx, xb_item *to, double v) { xb_set_double(to, 
 
 void xb_ffi_give_bool(xb_item *to, int32_t v) { xb_set_logical(to, v != 0); }
 
-void xb_ffi_give_pointer(xb_item *to, void *p, xb_ffi_release release, const void *owner) {
-  if (!p) {
-    xb_set_nil(to);
-    return;
-  }
-  if (!release) {
-    xb_set_ptr(to, XB_T_POINTER, p);
-    return;
-  }
+/* An owned pointer of `p` (`size` bytes, 0: not known), into `to` (a root); `holds`: it keeps a structure's memory. */
+static void owned_new(xb_item *to, void *p, xb_ffi_release release, const void *owner, uint64_t size, int holds) {
   xb_object *o = xb_object_new(&owned_class);
   xb_set_ptr(&o->vars[O_ADDRESS], XB_T_POINTER, p);
   xb_set_ptr(&o->vars[O_RELEASE], XB_T_POINTER, NULL);
   memcpy(&o->vars[O_RELEASE].v.p, &release, sizeof release);
   xb_set_ptr(&o->vars[O_OWNER], XB_T_POINTER, (void *)(uintptr_t)owner);
+  xb_set_int(&o->vars[O_SIZE], (int64_t)size);
   xb_set_object(to, o);
   xb_gc_finalizable(o);
+  if (!holds) return;
+  xb_hash *h = xb_hash_alloc(); /* `to` keeps the object meanwhile */
+  o = to->v.p;
+  xb_set_hash(&o->vars[O_HOLDS], h);
+  xb_gc_write(o);
+}
+
+void xb_ffi_owned_memory(xb_item *to, void *p, uint64_t size) { owned_new(to, p, free, NULL, size, 1); }
+
+void xb_ffi_give_pointer(xb_ctx *ctx, xb_item *to, void *p, const xb_ctype *pointee, xb_ffi_release release,
+                         const void *owner) {
+  if (!p) {
+    xb_set_nil(to);
+    return;
+  }
+  if (!pointee) {
+    if (release) owned_new(to, p, release, owner, 0, 0);
+    else xb_set_ptr(to, XB_T_POINTER, p);
+    return;
+  }
+  xb_item keep; /* what keeps the memory a typed pointer's object points at: its owned pointer, else nothing */
+  xb_set_nil(&keep);
+  xb_gc_root_push(ctx, &keep);
+  if (release) owned_new(&keep, p, release, owner, 0, 1);
+  xb_cstruct_view(ctx, to, p, pointee, &keep);
+  xb_gc_root_pop(ctx, 1);
 }
 
 void xb_ffi_give_cstring(xb_item *to, const char *s) {
@@ -304,16 +435,32 @@ void xb_ffi_out(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, const xb_
   if (k < argc && (argv[k].type == XB_T_CELL || argv[k].type == XB_T_REF)) store(ctx, &argv[k], &value);
 }
 
-void xb_ffi_out_owned(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, void *p, xb_ffi_release release,
-                      const void *owner) {
+void xb_ffi_out_pointer(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, void *p, const xb_ctype *pointee,
+                        xb_ffi_release release, const void *owner) {
   if (k >= argc || (argv[k].type != XB_T_CELL && argv[k].type != XB_T_REF)) return;
   xb_item v;
   xb_ref_get(ctx, &argv[k], &v);
-  if (p && v.type == XB_T_OBJECT && ((const xb_object *)v.v.p)->cls == &owned_class &&
-      ((const xb_object *)v.v.p)->vars[O_OWNER].v.p == owner &&
-      xb_atomic_loadptr((void *const *)owned_address(&v), XB_ACQUIRE) == p)
-    return; /* C left the address it was given: the variable keeps the owned pointer that has it */
-  xb_ffi_give_pointer(&v, p, release, owner);
+  if (p && xb_cstruct_at(&v, p, pointee)) return; /* C left the address of the object it was given: it stays */
+  const xb_item *kept = xb_cstruct_keep(&v); /* a structure's or array's object: what keeps its memory */
+  xb_item keep = kept ? *kept : v, found;
+  xb_gc_root_push(ctx, &keep);
+  int in = p && xb_ffi_owned_find(ctx, &keep, p, &found);
+  xb_gc_root_pop(ctx, 1);
+  if (in) {
+    /* an address in memory an owned pointer has already (C gave it back, a part of it, or what a pointer stored in it
+     * points at: the next node of a list): a value kept by that one, never a second owner of it; a POINTER when a
+     * structure there would reach past that memory */
+    char *base;
+    uint64_t size;
+    int whole = xb_ffi_owned_extent(&found, &base, &size) && (char *)p == base; /* the owned pointer's own address */
+    xb_gc_root_push(ctx, &found);
+    if (pointee && xb_ffi_owned_fits(&found, p, 1, pointee->size)) xb_cstruct_view(ctx, &v, p, pointee, &found);
+    else if (whole && !pointee) v = found;
+    else xb_set_ptr(&v, XB_T_POINTER, p);
+    xb_gc_root_pop(ctx, 1);
+  } else {
+    xb_ffi_give_pointer(ctx, &v, p, pointee, release, owner);
+  }
   store(ctx, &argv[k], &v);
 }
 

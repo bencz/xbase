@@ -29,6 +29,12 @@ StmtPtr Parser::parseStmtKind() {
     endOfStmt();
     return nullptr;
   }
+  if (atStructure()) { // likewise
+    diag_.error(loc, "STRUCTURE must be outside of functions");
+    Module ignored;
+    parseStructure(ignored, "");
+    return nullptr;
+  }
   if (atLinkDecl()) {
     parseLinkDecl();
     return nullptr;

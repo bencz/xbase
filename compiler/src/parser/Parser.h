@@ -60,6 +60,9 @@ private:
   std::unique_ptr<FuncDecl> parseFunc();
   std::optional<ExternDecl> parseExtern();
   std::optional<ExternDecl> parseExternC();
+  bool parseCType(CTypeRef &out);
+  bool atStructure() const;
+  void parseStructure(Module &m, const std::string &outer);
   std::optional<ValueType> parseValueType(bool ranges, std::string &error, bool alternatives = true);
   ValueType parseDeclaredType(bool alternatives = true);
   void parseLinkDecl();
