@@ -585,16 +585,20 @@ bool CodeGen::emitInlineCall(const xir::Instruction &i) {
   case Inline::Max:
   case Inline::Min: { // two numbers compared exactly (two integers as integers, else as doubles: xb_num_compare), or
     // two dates: the first when it wins or ties, as is
-    BasicBlock *nums = newBlock("minmax.num"), *other = newBlock("minmax.other"), *dates = newBlock("minmax.date");
-    BasicBlock *pick = newBlock("minmax.pick");
+    BasicBlock *ints = newBlock("minmax.int"), *nums = newBlock("minmax.num"), *other = newBlock("minmax.other");
+    BasicBlock *dates = newBlock("minmax.date"), *pick = newBlock("minmax.pick");
     Value *ta = argType(0), *tb = argType(1);
-    branchLikely(b_.CreateAnd(isNumberType(ta), isNumberType(tb)), nums, other);
-    b_.SetInsertPoint(nums);
-    Value *x = numberAsDouble(arg(0), ta), *y = numberAsDouble(arg(1), tb);
+    branchLikely(b_.CreateAnd(isType(ta, XB_T_INT), isType(tb, XB_T_INT)), ints, nums); // no conversion for the usual
+    b_.SetInsertPoint(ints);
     Value *ia = intValue(arg(0)), *ib = intValue(arg(1));
-    Value *asInts = kind == Inline::Max ? b_.CreateICmpSGE(ia, ib) : b_.CreateICmpSLE(ia, ib);
-    Value *asDoubles = kind == Inline::Max ? b_.CreateFCmpOGE(x, y) : b_.CreateFCmpOLE(x, y);
-    Value *firstNum = b_.CreateSelect(b_.CreateAnd(isType(ta, XB_T_INT), isType(tb, XB_T_INT)), asInts, asDoubles);
+    Value *firstInt = kind == Inline::Max ? b_.CreateICmpSGE(ia, ib) : b_.CreateICmpSLE(ia, ib);
+    b_.CreateBr(pick);
+    b_.SetInsertPoint(nums);
+    BasicBlock *doubles = newBlock("minmax.double");
+    branchLikely(b_.CreateAnd(isNumberType(ta), isNumberType(tb)), doubles, other);
+    b_.SetInsertPoint(doubles);
+    Value *x = numberAsDouble(arg(0), ta), *y = numberAsDouble(arg(1), tb);
+    Value *firstNum = kind == Inline::Max ? b_.CreateFCmpOGE(x, y) : b_.CreateFCmpOLE(x, y);
     b_.CreateBr(pick);
     b_.SetInsertPoint(other);
     branchLikely(b_.CreateAnd(isType(ta, XB_T_DATE), isType(tb, XB_T_DATE)), dates, slow);
@@ -603,8 +607,9 @@ bool CodeGen::emitInlineCall(const xir::Instruction &i) {
     Value *firstDate = kind == Inline::Max ? b_.CreateICmpSGE(da, db) : b_.CreateICmpSLE(da, db);
     b_.CreateBr(pick);
     b_.SetInsertPoint(pick);
-    PHINode *first = b_.CreatePHI(b_.getInt1Ty(), 2, "first");
-    first->addIncoming(firstNum, nums);
+    PHINode *first = b_.CreatePHI(b_.getInt1Ty(), 3, "first");
+    first->addIncoming(firstInt, ints);
+    first->addIncoming(firstNum, doubles);
     first->addIncoming(firstDate, dates);
     BasicBlock *takeFirst = newBlock("minmax.first"), *takeSecond = newBlock("minmax.second");
     b_.CreateCondBr(first, takeFirst, takeSecond); // a copy each (a select of addresses keeps items in memory)

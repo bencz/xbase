@@ -783,23 +783,23 @@ branch on it, or on the "or" of several, is likely (`classTest`). `stampSources`
   the double quotient truncated equals) with the width `Int()` would give that double, unless the quotient is
   `XB_NUM_FITS_MAX` or `XB_NUM_FITS_MIN`, where the double may lie past the bound; anything else is the division
   (`emitDivMod`) and then `Int()` as above; `Abs()` of an integer not below 0 is it, of a negative one (not INT64_MIN)
-  its negation, of a double its magnitude with its decimals; `Max()` and `Min()` of two numbers (compared as doubles) or
-  two dates copy the first when it wins or ties, else the second; `Round( n, d )` with an integer `d` within 22 places
-  is `xbf_ROUND`'s formula (a table of the exact powers of ten, `fma`, `XB_DBL_INTEGRAL`; the truncation `truncDouble`,
-  through an integer below 2^52, since `llvm.trunc` is a call of the C library where the target lacks the instruction,
-  as x86-64 without SSE4.1 does, and so is `doubleRemainder`'s test of integral operands); `Sqrt()` of a number is
-  `llvm.sqrt` (IEEE's, the same everywhere), `Exp()` and `Log()` call the runtime's `xb_exp` and `xb_log` (`xbmath.h`,
-  the same on every system, not the C library's `llvm.exp` and `llvm.log`; declared without memory access, so that LLVM
-  still folds repeated calls), each with Clipper's results outside the reals and SET DECIMALS decimals; `Mod()` of two
-  numbers and a base other than 0 is `doubleRemainder` moved to the base's sign; outside an inlined body, `PCount()` is
-  the function's own `argc` (less `Self` in a method), and `PValue( n )` with an integer `n` copies the parameter's slot
-  or the argument as passed (`NIL` outside 1 .. `argc`); `ValType()` of a value is the shared one-byte string of its
-  tag's letter (`XB_TYPE_LETTERS`, the runtime's table too; a memo field's value, `XB_STR_MEMO`, calls the function);
-  `AAdd( a, x )` into a local array with room (`len` below `cap`) writes the element past the length, then the length,
-  as `xb_array_append`'s local path does: an array of items takes any value, then the element barrier
-  (`elementBarrier`, shared with element stores), and one of the compact form the value's types choose
-  (`compactFormFor`: logicals when they are a logical and perhaps `NIL`, else integers) takes a value it holds
-  (`storeCompact`, shared with element stores); the value is copied back only when the result is read;
+  its negation, of a double its magnitude with its decimals; `Max()` and `Min()` of two numbers (two integers compared
+  as integers, with no conversion, others as doubles) or two dates copy the first when it wins or ties, else the second;
+  `Round( n, d )` with an integer `d` within 22 places is `xbf_ROUND`'s formula (a table of the exact powers of ten,
+  `fma`, `XB_DBL_INTEGRAL`; the truncation `truncDouble`, through an integer below 2^52, since `llvm.trunc` is a call of
+  the C library where the target lacks the instruction, as x86-64 without SSE4.1 does, and so is `doubleRemainder`'s
+  test of integral operands); `Sqrt()` of a number is `llvm.sqrt` (IEEE's, the same everywhere), `Exp()` and `Log()`
+  call the runtime's `xb_exp` and `xb_log` (`xbmath.h`, the same on every system, not the C library's `llvm.exp` and
+  `llvm.log`; declared without memory access, so that LLVM still folds repeated calls), each with Clipper's results
+  outside the reals and SET DECIMALS decimals; `Mod()` of two numbers and a base other than 0 is `doubleRemainder` moved
+  to the base's sign; outside an inlined body, `PCount()` is the function's own `argc` (less `Self` in a method), and
+  `PValue( n )` with an integer `n` copies the parameter's slot or the argument as passed (`NIL` outside 1 .. `argc`);
+  `ValType()` of a value is the shared one-byte string of its tag's letter (`XB_TYPE_LETTERS`, the runtime's table too;
+  a memo field's value, `XB_STR_MEMO`, calls the function); `AAdd( a, x )` into a local array with room (`len` below
+  `cap`) writes the element past the length, then the length, as `xb_array_append`'s local path does: an array of items
+  takes any value, then the element barrier (`elementBarrier`, shared with element stores), and one of the compact form
+  the value's types choose (`compactFormFor`: logicals when they are a logical and perhaps `NIL`, else integers) takes a
+  value it holds (`storeCompact`, shared with element stores); the value is copied back only when the result is read;
   anything else calls the function, which raises the errors, and so does a `PValue()` of an argument that is a
   reference. A call whose only argument is `...`, to a function that takes references, in a function with no other `...`
   and no `PCount()`/`PValue()`, passes the arguments where they are instead of copying them (`forwardInPlace_`).
@@ -808,11 +808,11 @@ branch on it, or on the "or" of several, is likely (`classTest`). `stampSources`
   4, 2 or 1 bytes overlapping in the middle, `copyBytes`, with no call; more through `memcpy`) when they fit, and calls
   `xb_op_append` otherwise. A `load` that an `append` of its variable reaches with no other load in between ends the
   growth before the value goes on (`shareString`), unless only `Len()` and `Asc()` read its value, in place; a forward
-  data flow finds them (`findSharingLoads`), where a block entered by unwinding (a `BEGIN SEQUENCE` handler, a
-  `FOR EACH` cleanup) starts with every such variable growing, and a block reached growing along some edges only, from
-  which every path ends the growth before any append (a loop that reads what a loop before it built), ends it on those
-  edges instead, so the loop does not test it again; the edge of a `gen.yield` ends it before the frame is saved, since
-  the next step enters through the dispatch. The bit operators and functions take two integers in two instructions and
+  data flow finds them (`findSharingLoads`), where a block entered by unwinding (a `BEGIN SEQUENCE` handler, a `FOR
+  EACH` cleanup) starts with every such variable growing, and a block reached growing along some edges only, from which
+  every path ends the growth before any append (a loop that reads what a loop before it built), ends it on those edges
+  instead, so the loop does not test it again; the edge of a `gen.yield` ends it before the frame is saved, since the
+  next step enters through the dispatch. The bit operators and functions take two integers in two instructions and
   convert doubles on a path of their own, and the fast paths of calls read their operands in place: the argument group
   is built only for the call. Calls set the result slot to `NIL`, then pass `(argc, argv)` pointing at the argument
   slots; a call to an `EXTERN FUNCTION` goes to `xbf_NAME` or `xbp_NAME` (`NATIVE` or not), one to another module's

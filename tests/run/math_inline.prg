@@ -1,8 +1,9 @@
 // The number functions the compiler does in place (Abs, Max, Min, Round, Sqrt, Exp, Log, Mod, Int) give what the
 // runtime's functions give, which a macro calls: the same type, display width, decimals and value, for numbers at
-// every limit (0 and -0, halves, past 2^52, the largest integers and INT64_MIN, infinities, NaN), places within and
-// past 22 and not integers, bases of every sign and zero (whose error's block substitutes a value), dates and other
-// types (errors). Each case shows only when they differ; then the count of cases.
+// every limit (0 and -0, halves, past 2^52, 2^53 and the next integer, which one double holds, the largest integers
+// and INT64_MIN, infinities, NaN), places within and past 22 and not integers, bases of every sign and zero (whose
+// error's block substitutes a value), dates and other types (errors). Each case shows only when they differ; then the
+// count of cases.
 MEMVAR x, y
 
 PROCEDURE Main()
@@ -10,7 +11,8 @@ PROCEDURE Main()
    LOCAL aOne := { {|| Abs( x ) }, {|| Sqrt( x ) }, {|| Exp( x ) }, {|| Log( x ) }, {|| Int( x ) } }
    PRIVATE x, y
    aVal := { 0, 0.0 * -1, 1, -1, 5, -5, 2.5, -2.5, 2.675, -2.675, 0.125, 1000000000000000.5, ;
-      4503599627370497 * 1.0, 9223372036854775807, -9223372036854775807 - 1, 10 ^ 300 * 10 ^ 300, ;
+      4503599627370497 * 1.0, 9007199254740992, 9007199254740993, 9223372036854775807, -9223372036854775807 - 1, ;
+      10 ^ 300 * 10 ^ 300, ;
       -( 10 ^ 300 ) * 10 ^ 300, Log( -1 ) * 0, 123.456, Val( "1.5" ), 7 / 2, SToD( "20240229" ), "a", NIL }
    aPlaces := { -3, -1, 0, 1, 2, 4, 22, 23, -23, 2.5, "2" }
    aBase := { 3, -3, 0.5, -0.5, 0, 7 / 2 }

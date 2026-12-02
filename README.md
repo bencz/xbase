@@ -94,7 +94,7 @@ generators need integer products past 2^53 exact, which `-gc3` computes in doubl
 27), JavaScript (Node.js 24; `loops` sums in `BigInt`, since its sum passes a double's exact integers). Python (PyPy,
 CPython) was not measured in this run; Go was not installed. xbase is dynamically typed, as Harbour and JavaScript are;
 C, Rust, C# and Java are statically typed. Over the benchmarks both ran, xbase's time is, as a geometric mean, 0.07 of
-Harbour's, 0.81 times JavaScript's, 1.29 times C#'s, 1.31 times Java's, 2.21 times Rust's and 2.50 times C's.
+Harbour's, 0.81 times JavaScript's, 1.28 times C#'s, 1.30 times Java's, 2.20 times Rust's and 2.48 times C's.
 
 | benchmark | xbase | Harbour | C | Rust | C# | Java | JavaScript |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -154,11 +154,11 @@ Harbour's, 0.81 times JavaScript's, 1.29 times C#'s, 1.31 times Java's, 2.21 tim
 | julia_set | 199 | 6478 | 182 | 185 | 191 | 187 | 196 |
 | knapsack | 73 | 1139 | 7 | 18 | 16 | 21 | 22 |
 | k_nucleotide | 166 | 2113 | 26 | 66 | 152 | 165 | 225 |
-| levenshtein | 175 | 3153 | 20 | 23 | 84 | 47 | 172 |
+| levenshtein | 107 | 3153 | 20 | 23 | 84 | 47 | 172 |
 | linked_list | 184 | fail | 71 | 90 | 182 | 96 | 142 |
 | linpack | 129 | 2969 | 17 | 11 | 58 | 31 | 58 |
 | log_processing | 107 | 353 | 58 | 64 | 163 | 86 | 155 |
-| longest_common_subsequence | 232 | 3068 | 22 | 21 | 73 | 41 | 116 |
+| longest_common_subsequence | 152 | 3068 | 22 | 21 | 73 | 41 | 116 |
 | long_short_mix | 262 | 581 | 53 | 88 | 356 | 157 | 225 |
 | loops | 211 | 11140 | 162 | 68 | 164 | 199 | 9134 |
 | lru_cache | 207 | 5594 | 78 | 66 | 98 | 96 | 279 |
