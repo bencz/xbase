@@ -3,6 +3,7 @@
 
 #include "parser/Walk.h"
 
+#include <iterator>
 #include <string>
 
 namespace xb {
@@ -61,7 +62,7 @@ private:
     case VarWhere::Static:
       if (v.slot >= m_.statics.size()) fail(where + " past the module's STATICs");
       break;
-    case VarWhere::Memvar: case VarWhere::Field: break;
+    case VarWhere::Memvar: case VarWhere::Field: case VarWhere::Area: break;
     }
   }
 
@@ -102,14 +103,17 @@ const char *unOpName(UnOp op) {
 }
 
 const char *whereName(VarWhere w) {
-  static const char *names[] = {"frame", "capture", "static", "memvar", "field"};
+  static const char *names[] = {"frame", "capture", "static", "memvar", "field", "area"};
+  static_assert(std::size(names) == static_cast<size_t>(VarWhere::Area) + 1, "a name per VarWhere");
   return names[static_cast<size_t>(w)];
 }
 
 const char *stmtName(StmtKind k) {
-  static const char *names[] = {"expr",  "local",  "static",   "private", "public",      "parameters", "memvar",
-                                "field", "return", "if",       "while",   "for",         "for.each",   "switch",
-                                "sequence", "exit", "loop",    "with.object", "yield",   "using",      "await.each"};
+  static const char *names[] = {"expr",     "local",  "static", "private", "public",      "parameters", "memvar",
+                                "field",    "area",   "return", "if",      "while",       "for",        "for.each",
+                                "switch",   "sequence", "exit", "loop",    "with.object", "yield",      "using",
+                                "await.each"};
+  static_assert(std::size(names) == static_cast<size_t>(StmtKind::AwaitEach) + 1, "a name per StmtKind");
   return names[static_cast<size_t>(k)];
 }
 

@@ -109,6 +109,7 @@ enum class VarWhere : uint8_t {
   Static,    // item `slot` of the module's STATICs
   Memvar,    // a memory variable (PRIVATE or PUBLIC), found by name at run time
   Field,     // a field a FIELD statement declares: of the work area `alias` (the current one without)
+  Area,      // an alias an AREA statement declares: the WorkArea object of the open area of that alias
 };
 
 struct VarExpr : Expr {
@@ -303,8 +304,8 @@ struct IIfExpr : Expr {
 };
 
 enum class StmtKind : uint8_t {
-  Expr, Local, Static, Private, Public, Parameters, Memvar, Field, Return, If, While, For, ForEach, Switch, Sequence,
-  Exit, Loop, WithObject, Yield, Using, AwaitEach
+  Expr, Local, Static, Private, Public, Parameters, Memvar, Field, Area, Return, If, While, For, ForEach, Switch,
+  Sequence, Exit, Loop, WithObject, Yield, Using, AwaitEach
 };
 
 struct Stmt {
@@ -598,6 +599,7 @@ struct Module {
   std::vector<LocalDecl> fileStatics; // STATICs before the first function: visible in the whole file
   std::vector<LocalDecl> fileMemvars; // MEMVARs before the first function: declared in the whole file
   std::vector<std::unique_ptr<LocalStmt>> fileFields; // FIELD statements before the first function: the whole file
+  std::vector<LocalDecl> fileAreas;  // AREAs before the first function: declared in the whole file
   std::vector<LocalDecl *> statics;   // every STATIC of the module, in slot order (set by Sema)
   // By static slot, set by Sema: passed by reference (@s) or the variable of a FOR EACH somewhere in the module, so its
   // storage may hold a cell; any other is only ever read and assigned (macros never see a STATIC).

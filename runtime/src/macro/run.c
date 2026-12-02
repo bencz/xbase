@@ -182,8 +182,12 @@ static void run(xb_ctx *ctx, xb_item *ret, const xb_item *code, uint32_t argc, x
       const char *field =
           w & XB_MACRO_NAMED ? xb_str_data(xb_array_items(fa)[w & ~XB_MACRO_NAMED].v.s) : memvar_of(w).name;
       if (!xb_field_try(ctx, r, field, &cache)) {
+        uint32_t aliased = xb_memvar_exists_named(ctx, field, strlen(field)) ? 0 : xb_area_aliased(ctx, field,
+                                                                                                    strlen(field));
         xb_memvar m;
-        if (memvar_at(ctx, fa, w, 0, &m, &slot)) {
+        if (aliased) { /* an open area's alias: its object */
+          xb_area_object(ctx, aliased, r);
+        } else if (memvar_at(ctx, fa, w, 0, &m, &slot)) {
           xb_mv_get(ctx, r, &m);
           memvar_done(ctx, w, &m, slot);
         }

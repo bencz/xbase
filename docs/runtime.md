@@ -1000,7 +1000,9 @@ releases when its activations end.
   assigns the visible one.
 - Assigning a name with no variable visible creates a PRIVATE of the running activation, as in Clipper.
 - A name the compiler leaves undeclared is read with `xb_mv_field`: a field of the current work area of that name
-  first, else the memory variable ([Work areas](#work-areas)); `MEMVAR` and `M->` read the memory variable alone.
+  first, else the memory variable, else the `WorkArea` object of the open area of that alias (`xb_area_aliased`,
+  `xb_area_object`: [data.md](data.md#work-areas-and-queries)), else error 1003 ([Work areas](#work-areas)); `MEMVAR`
+  and `M->` read the memory variable alone. A macro reads such a name the same way.
 - `PARAMETERS` creates a PRIVATE per name holding the argument at its position (NIL past the arguments received); an
   argument passed by reference makes the PRIVATE the caller's variable itself (its cell, or a cell holding the
   element's reference).

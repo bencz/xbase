@@ -499,6 +499,15 @@ void xb_mv_get(xb_ctx *ctx, xb_item *r, const xb_memvar *m) {
   xb_gc_root_pop(ctx, 1);
 }
 
+int xb_mv_get_visible(xb_ctx *ctx, xb_item *r, const xb_memvar *m) {
+  xb_item binding;
+  if (!visible_binding(ctx, m->id, &binding)) return 0;
+  xb_gc_root_push(ctx, &binding);
+  xb_ref_get(ctx, &binding, r);
+  xb_gc_root_pop(ctx, 1);
+  return 1;
+}
+
 void xb_mv_ref(xb_ctx *ctx, xb_item *r, const xb_memvar *m) {
   xb_item b;
   if (visible(ctx, m, &b)) *r = b;

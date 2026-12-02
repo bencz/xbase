@@ -310,11 +310,12 @@ from and written into the bytes a table stores by one rule for every driver (`xb
   scheme. Its orders are `CDX` files.
 - `SDF` and `DELIM` (`text.c`): text files, for the copies between files ([Text files](#text-files)).
 
-A driver tells its tables' extension (`ext`, `dbTableExt()`'s), its memo format (`memo`, rdd/memo.h), its order files'
-format (`index`, rdd/index.h, whose `ext` is `ordBagExt()`'s) and its lock scheme (`lockScheme`). A table's memo format
-comes from its version byte, whatever driver opens it (`0x83` DBT, `0xF5` FPT; a table of plain fields, `0x03`, its
-driver's), so either driver reads and writes the other's tables. `DBFNTX()`, `DBFCDX()`, `SDF()` and `DELIM()` are
-functions only so that `REQUEST DBFCDX` links as in Clipper programs.
+A driver tells its tables' extension (`ext`, `dbTableExt( [cDriver] )`'s: the current area's driver, or the named one,
+xbase's), its memo format (`memo`, rdd/memo.h), its order files' format (`index`, rdd/index.h, whose `ext` is
+`ordBagExt()`'s) and its lock scheme (`lockScheme`). A table's memo format comes from its version byte, whatever driver
+opens it (`0x83` DBT, `0xF5` FPT; a table of plain fields, `0x03`, its driver's), so either driver reads and writes the
+other's tables. `DBFNTX()`, `DBFCDX()`, `SDF()` and `DELIM()` are functions only so that `REQUEST DBFCDX` links as in
+Clipper programs.
 
 *(Planned, [data.md](data.md))*: a registry of the drivers by name, drivers written in xBase, `SET DATABASE`, and SQL
 engines (SQLite, PostgreSQL) as libraries in `libs/`, on the common data layer that queries run on.

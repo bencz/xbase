@@ -33,6 +33,7 @@ void Sema::run(Module &m) {
   for (const LocalDecl &d : m.fileMemvars) declareMemvar(d);
   for (const auto &st : m.fileFields)
     for (const LocalDecl &d : st->decls) declareField(d, st->fieldAlias);
+  for (const LocalDecl &d : m.fileAreas) declareArea(d);
   std::unordered_map<std::string, SourceLoc> seen;
   for (auto &f : m.funcs) {
     // INIT and EXIT procedures have names of their own: nothing calls them.
@@ -135,7 +136,7 @@ void Sema::declare(LocalDecl &d, bool isStatic, Scope &s) {
                                    (tag == XB_T_UINT ? "UNSIGNED" : xb_type_class_name((uint32_t)tag)) +
                                    " (AS is a hint: the value is kept)");
   bool duplicate = frames_.back().names.count(d.name) != 0 || frames_.back().memvars.count(d.name) != 0 ||
-                   frames_.back().fields.count(d.name) != 0;
+                   frames_.back().fields.count(d.name) != 0 || frames_.back().areas.count(d.name) != 0;
   if (duplicate) {
     diag_.error(d.loc, "'" + d.name + "' is already declared");
   } else if (isStatic) {
@@ -158,7 +159,7 @@ void Sema::declare(LocalDecl &d, bool isStatic, Scope &s) {
 // function); it cannot also be one of the frame's LOCALs, parameters or
 // STATICs.
 void Sema::declareMemvar(const LocalDecl &d) {
-  if (frames_.back().names.count(d.name) || frames_.back().fields.count(d.name))
+  if (frames_.back().names.count(d.name) || frames_.back().fields.count(d.name) || frames_.back().areas.count(d.name))
     diag_.error(d.loc, "'" + d.name + "' is already declared");
   frames_.back().memvars.insert(d.name);
 }
@@ -166,9 +167,17 @@ void Sema::declareMemvar(const LocalDecl &d) {
 // FIELD: the name is a field of the work area of `alias` (the current one for "") in the frame, as MEMVAR makes one
 // a memory variable.
 void Sema::declareField(const LocalDecl &d, const std::string &alias) {
-  if (frames_.back().names.count(d.name) || frames_.back().memvars.count(d.name))
+  if (frames_.back().names.count(d.name) || frames_.back().memvars.count(d.name) || frames_.back().areas.count(d.name))
     diag_.error(d.loc, "'" + d.name + "' is already declared");
   frames_.back().fields[d.name] = alias;
+}
+
+// AREA: the name is the WorkArea object of the open area of that alias in the frame (docs/data.md), read only.
+void Sema::declareArea(const LocalDecl &d) {
+  Frame &f = frames_.back();
+  if (f.names.count(d.name) || f.memvars.count(d.name) || f.fields.count(d.name))
+    diag_.error(d.loc, "'" + d.name + "' is already declared");
+  f.areas.insert(d.name);
 }
 
 // PRIVATE, PUBLIC and PARAMETERS create memory variables: the name cannot be a
@@ -256,6 +265,10 @@ bool Sema::resolve(VarExpr &v) {
         v.alias = field->second;
         return true;
       }
+      if (frames_[fi].areas.count(v.name)) {
+        v.where = VarWhere::Area; // AREA in this frame, as MEMVAR
+        return true;
+      }
       if (!frames_[fi].memvars.count(v.name)) continue;
       v.where = VarWhere::Memvar; // MEMVAR in this frame: before a STATIC of an enclosing one
       return true;
@@ -337,7 +350,7 @@ void Sema::block(Block &b, Scope &s) {
   for (auto &st : b) {
     // PARAMETERS may come before the LOCALs, as the reference accepts.
     if (st->kind != StmtKind::Local && st->kind != StmtKind::Static && st->kind != StmtKind::Memvar &&
-        st->kind != StmtKind::Field && st->kind != StmtKind::Parameters)
+        st->kind != StmtKind::Field && st->kind != StmtKind::Area && st->kind != StmtKind::Parameters)
       s.seenExecutable = true;
     stmt(*st, s);
   }
@@ -367,6 +380,11 @@ void Sema::stmt(Stmt &st, Scope &s) {
     if (s.inBlock) diag_.error(st.loc, "MEMVAR is not allowed in a codeblock");
     if (s.seenExecutable || s.blockDepth) diag_.error(st.loc, "MEMVAR declaration follows executable statement");
     for (const LocalDecl &d : static_cast<LocalStmt &>(st).decls) declareMemvar(d);
+    break;
+  case StmtKind::Area:
+    if (s.inBlock) diag_.error(st.loc, "AREA is not allowed in a codeblock");
+    if (s.seenExecutable || s.blockDepth) diag_.error(st.loc, "AREA declaration follows executable statement");
+    for (const LocalDecl &d : static_cast<LocalStmt &>(st).decls) declareArea(d);
     break;
   case StmtKind::Field: {
     if (s.inBlock) diag_.error(st.loc, "FIELD is not allowed in a codeblock");
@@ -575,6 +593,12 @@ void Sema::keepsArgs(bool params) {
   }
 }
 
+// An AREA name is read only: its value is the area's object.
+void Sema::areaAssigned(const Expr &target) {
+  if (target.kind == ExprKind::Var && static_cast<const VarExpr &>(target).where == VarWhere::Area)
+    diag_.error(target.loc, "an AREA name cannot be assigned");
+}
+
 void Sema::expr(Expr &e, Scope &s) {
   switch (e.kind) {
   case ExprKind::Nil: case ExprKind::Logical: case ExprKind::Number: case ExprKind::String:
@@ -671,10 +695,12 @@ void Sema::expr(Expr &e, Scope &s) {
     auto &a = static_cast<AssignExpr &>(e);
     expr(*a.value, s);
     expr(*a.target, s);
+    areaAssigned(*a.target);
     break;
   }
   case ExprKind::IncDec:
     expr(*static_cast<IncDecExpr &>(e).target, s);
+    areaAssigned(*static_cast<IncDecExpr &>(e).target);
     break;
   case ExprKind::Ref: {
     // A variable passed by reference is shared with the callee: a function's
@@ -688,6 +714,7 @@ void Sema::expr(Expr &e, Scope &s) {
       if (v.where == VarWhere::Frame) markBoxed(frames_.back(), v.slot);
       if (v.where == VarWhere::Static) markStaticInCell(v.slot);
       if (v.where == VarWhere::Field) diag_.error(v.loc, "a field cannot be passed by reference");
+      if (v.where == VarWhere::Area) diag_.error(v.loc, "an AREA name cannot be passed by reference");
     }
     break;
   }

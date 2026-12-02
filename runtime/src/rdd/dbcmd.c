@@ -708,11 +708,13 @@ void xbf_DBFCDX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_D
 void xbf_SDF(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 void xbf_DELIM(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 
-/* dbTableExt(): the extension of the tables of the current area's driver (none open: the default driver's). */
+/* dbTableExt( [cDriver] ): the extension of the tables of the current area's driver (none open: the default driver's);
+ * with cDriver (xbase's), of that driver's ("" for a name of none). */
 void xbf_DBTABLEEXT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(argc);
-  XB_UNUSED(argv);
   const xb_area *a = xb_area_current(ctx);
-  const char *ext = (a ? a->rdd : xb_rdd_default(ctx))->ext;
+  const xb_rdd *rdd = argc > 0 && argv[0].type == XB_T_STRING ? xb_db_driver_arg(ctx, argc, argv, 0)
+                      : a                                     ? a->rdd
+                                                              : xb_rdd_default(ctx);
+  const char *ext = rdd ? rdd->ext : "";
   xb_set_str(ret, xb_str_new(ext, strlen(ext)));
 }

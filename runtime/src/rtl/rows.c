@@ -110,17 +110,20 @@ void xbf___ROWTEMPLATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
   xb_set_ptr(ret, XB_T_OBJECT, xb_object_new(cls));
 }
 
+xb_object *xb_row_like(const xb_item *like) {
+  return xb_row_is(like) ? xb_object_new(((const xb_object *)like->v.p)->cls) : NULL;
+}
+
 /* __RowNew( oTemplate, aValues ): a row of oTemplate's columns holding the values (NIL past aValues). */
 void xbf___ROWNEW(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (argc < 2 || !xb_row_is(&argv[0]) || argv[1].type != XB_T_ARRAY) {
     xb_fn_arg_error(ctx, ret, 0, "__ROWNEW", argc, argv);
     return;
   }
-  const xb_class *cls = ((const xb_object *)argv[0].v.p)->cls;
-  xb_object *o = xb_object_new(cls);
+  xb_object *o = xb_row_like(&argv[0]);
   xb_set_ptr(ret, XB_T_OBJECT, o); /* rooted there before the values are copied in */
   const xb_array *values = argv[1].v.p;
-  for (uint32_t k = 0; k < cls->nvars && k < values->len; ++k) xb_object_put_shared(o, k, &xb_array_items(values)[k]);
+  for (uint32_t k = 0; k < o->nvars && k < values->len; ++k) xb_object_put_shared(o, k, &xb_array_items(values)[k]);
 }
 
 /* r:Fields(): the names of its columns, in order. */

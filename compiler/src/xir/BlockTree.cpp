@@ -101,6 +101,10 @@ private:
       kind(v.fieldFirst ? XB_TREE_NAME : XB_TREE_MEMVAR);
       str(v.name);
       return;
+    case VarWhere::Area: // the area's object, found by its name as an undeclared name finds it
+      kind(XB_TREE_NAME);
+      str(v.name);
+      return;
     case VarWhere::Field:
       kind(XB_TREE_FIELD);
       str(v.alias);

@@ -418,6 +418,7 @@ Var *Generator::varOf(const VarExpr &v) {
   }
   case VarWhere::Field:  // no Var: a field, reached by name
   case VarWhere::Memvar: // no Var: reached by name (load, store, the reference of an argument)
+  case VarWhere::Area:   // no Var: the runtime's object of the alias
     return nullptr;
   }
   return nullptr;
@@ -446,6 +447,12 @@ Access Generator::accessOf(const Var &v) {
 Value *Generator::load(const VarExpr &v) {
   if (v.where == VarWhere::Memvar) return cur_.b->memvar(v.fieldFirst ? Op::MvField : Op::MvGet, v.name);
   if (v.where == VarWhere::Field) return cur_.b->field(v.alias, nullptr, v.name);
+  if (v.where == VarWhere::Area) { // the runtime's __AreaObject( "ALIAS" )
+    Callee area;
+    area.name = "__AREAOBJECT";
+    area.native = true;
+    return cur_.b->call(std::move(area), {cur_.b->string(v.name)});
+  }
   Access a = accessOf(v);
   return cur_.b->load(varOf(v), a);
 }

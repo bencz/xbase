@@ -880,7 +880,8 @@ void     xb_program_run(xb_ctx *ctx, xb_func start, uint32_t argc, xb_item *argv
  * for nothing. get and set reach the field `name` of the work area of `alias` (NULL: the current
  * one), or of the one the item `area`, when not NULL, names (an alias or a number); a missing alias (1002) or field
  * (1003) is an error the block may retry; on the blank record after the last a write does nothing. mv_field reads
- * an undeclared name: the current work area's field of that name, else the memory variable (as xb_mv_get). */
+ * an undeclared name: the current work area's field of that name, else the memory variable, else the WorkArea object
+ * of the open area of that alias, else the error of xb_mv_get. */
 #ifdef __cplusplus
 #define XB_ALIGN8 alignas(8)
 #else

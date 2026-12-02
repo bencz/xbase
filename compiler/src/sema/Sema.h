@@ -40,6 +40,8 @@ private:
   void declare(LocalDecl &d, bool isStatic, Scope &s);
   void declareMemvar(const LocalDecl &d);
   void declareField(const LocalDecl &d, const std::string &alias);
+  void declareArea(const LocalDecl &d);
+  void areaAssigned(const Expr &target);
   void createdMemvar(const LocalDecl &d);
   bool memvarCreated(const std::string &name) const;
   bool constantInit(const Expr &e, unsigned blockDepth) const;
@@ -57,6 +59,7 @@ private:
     std::unordered_map<std::string, std::string> fields; // FIELD names: fields, of the work area of the alias given
     std::vector<bool> *boxed;    // the function's table; null for the module and codeblocks
     BlockExpr *block;            // the codeblock, or null
+    std::unordered_set<std::string> areas = {};          // AREA names: the WorkArea objects of those aliases
   };
   std::vector<Frame> frames_;
   Module *module_ = nullptr;

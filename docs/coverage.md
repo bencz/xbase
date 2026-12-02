@@ -11,14 +11,14 @@ Functions: 275 of 551 done. Commands (`std.ch` families): 114 of 157 done.
 Statements are part of the compiler's grammar ([compiler.md](compiler.md#grammar)), not `std.ch` rules.
 
 **FUNCTION**, **PROCEDURE**, **LOCAL**, **STATIC**, **RETURN**, **IF**, **DO CASE**, **SWITCH**, **WHILE**, **FOR**,
-**FOR EACH**, **EXIT**, **LOOP**, **DO ... WITH**, **PRIVATE**, **PUBLIC**, **MEMVAR**, **FIELD**, **PARAMETERS**,
-**INIT PROCEDURE**, **EXIT PROCEDURE**, **EXTERN FUNCTION** (an xbase declaration), **EXTERN C FUNCTION** (a C
-function, xbase's own: [ffi.md](ffi.md)), **STRUCTURE**, **UNION**, **OPAQUE STRUCTURE** and **EXTERN C
-CALLBACK** (C's structures and callbacks, xbase's own), **BEGIN SEQUENCE** (with `WITH` and `ALWAYS`), **TRY** (an xbase
-statement), **WITH OBJECT**, **USING** (an xbase statement), **YIELD** (generators;
-asynchronous ones in `ASYNC` functions), **ASYNC FUNCTION**, **ASYNC PROCEDURE**, **ASYNC METHOD**, the **AWAIT**
-operator and **AWAIT FOR EACH** (xbase's own), **DECLARE**, **EXTERNAL** (Clipper's name list), **ANNOUNCE**, **CLASS
-... ENDCLASS** and **METHOD** (xbase's classes, with **ABSTRACT**, **FINAL**, **INTERFACE ... ENDINTERFACE** and
+**FOR EACH**, **EXIT**, **LOOP**, **DO ... WITH**, **PRIVATE**, **PUBLIC**, **MEMVAR**, **FIELD**, **AREA** (xbase's:
+[data.md](data.md#work-areas-and-queries)), **PARAMETERS**, **INIT PROCEDURE**, **EXIT PROCEDURE**, **EXTERN FUNCTION**
+(an xbase declaration), **EXTERN C FUNCTION** (a C function, xbase's own: [ffi.md](ffi.md)), **STRUCTURE**, **UNION**,
+**OPAQUE STRUCTURE** and **EXTERN C CALLBACK** (C's structures and callbacks, xbase's own), **BEGIN SEQUENCE** (with
+`WITH` and `ALWAYS`), **TRY** (an xbase statement), **WITH OBJECT**, **USING** (an xbase statement), **YIELD**
+(generators; asynchronous ones in `ASYNC` functions), **ASYNC FUNCTION**, **ASYNC PROCEDURE**, **ASYNC METHOD**, the
+**AWAIT** operator and **AWAIT FOR EACH** (xbase's own), **DECLARE**, **EXTERNAL** (Clipper's name list), **ANNOUNCE**,
+**CLASS ... ENDCLASS** and **METHOD** (xbase's classes, with **ABSTRACT**, **FINAL**, **INTERFACE ... ENDINTERFACE** and
 **IMPLEMENTS**); `AS type` after a declared name wherever Harbour takes one (a hint for the optimizer, as Harbour
 ignores it: [compiler.md](compiler.md#grammar))
 
@@ -201,7 +201,10 @@ Expression trees ([data.md](data.md#expression-trees), xbase): a block's `Expres
 (no function: it makes no objects) and its classes **LambdaExpr**, **ParameterExpr**, **ConstantExpr**,
 **VariableExpr**, **FieldExpr**, **UnaryExpr**, **BinaryExpr**, **IIfExpr**, **CallExpr**, **SendExpr**, **MemberExpr**,
 **IndexExpr**, **ArrayExpr**, **HashExpr**, **OtherExpr**. Queries ([data.md](data.md#queries), xbase): the interfaces
-`IQueryable`, `IQueryProvider`, `IGrouping`; **Queryable** (`From`, its operators and values, their `...Async` forms),
+`IQueryable`, `IQueryProvider`, `IGrouping`; the common layer: **Database** (`Open`, `Register`), **Table**,
+**DbfDatabase**, **DbfTable**, **WorkArea**, **AreaQueryProvider**, **dbArea()**, `__DataUnsupported()`,
+`__AreaObject()`, `__AreaGeneration()`, `__AreaCheck()`, `__DataNotOpen()`, `__dbOpenOwn()`, `__dbRow()`,
+`__dbFieldsFit()`, `__dbDrop()`; **Queryable** (`From`, its operators and values, their `...Async` forms),
 **OrderedQueryable**, the abstract `QueryProvider`, **MemoryQueryProvider**, **Grouping**, **SourceExpr**,
 **QueryExpr**, **ValueLookup** (keys equal by value), `__ValueKey()`, `__ValueEqual()`; `Row` objects; `Enumerable`'s
 `AsQueryable`, `Join`, `LeftJoin`, `GroupJoin`, `DefaultIfEmpty`; the query syntax `FROM ... SELECT ...` of `std.ch`.

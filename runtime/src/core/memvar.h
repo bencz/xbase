@@ -81,6 +81,9 @@ void xb_memvar_restore(xb_ctx *ctx, const xb_item *pairs);
  * environment changes it. */
 void xb_memvar_bindings_take(xb_env *e);
 
+/* The memory variable visible as `m` into `r`: 1, or 0 when none is (no error raised). */
+int xb_mv_get_visible(xb_ctx *ctx, xb_item *r, const xb_memvar *m);
+
 /* CLEAR MEMORY: no PRIVATE of the environment, and no PUBLIC of the program, exists any more. */
 void xb_memvar_clear(xb_ctx *ctx);
 

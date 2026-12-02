@@ -108,6 +108,8 @@ CLASS Queryable INHERIT Enumerable IMPLEMENTS IQueryable
    METHOD Contains( xValue ) INLINE ::Value( "CONTAINS", { xValue } )
    METHOD ToArray() INLINE ::Value( "TOARRAY", {} )
    METHOD ToHash( bKey, bValue ) INLINE ::Value( "TOHASH", { bKey, bValue } )
+   METHOD Update( xChanges ) INLINE ::Value( "UPDATE", { xChanges } )
+   METHOD Delete() INLINE ::Value( "DELETE", { NIL } )
 
    METHOD CountAsync( bTest ) INLINE ::ValueAsync( "COUNT", { bTest } )
    METHOD AnyAsync( bTest ) INLINE ::ValueAsync( "ANY", { bTest } )
@@ -121,6 +123,8 @@ CLASS Queryable INHERIT Enumerable IMPLEMENTS IQueryable
    METHOD ContainsAsync( xValue ) INLINE ::ValueAsync( "CONTAINS", { xValue } )
    METHOD ToArrayAsync() INLINE ::ValueAsync( "TOARRAY", {} )
    METHOD ToHashAsync( bKey, bValue ) INLINE ::ValueAsync( "TOHASH", { bKey, bValue } )
+   METHOD UpdateAsync( xChanges ) INLINE ::ValueAsync( "UPDATE", { xChanges } )
+   METHOD DeleteAsync() INLINE ::ValueAsync( "DELETE", { NIL } )
 
    PROTECTED:
    METHOD Then( cOperator, aArguments, nVariables ) INLINE ;
@@ -263,6 +267,9 @@ STATIC FUNCTION Run( oExpr )
       RETURN oSource:ToArray()
    CASE "TOHASH"
       RETURN oSource:ToHash( Spread( a[ 1 ], n ), Spread( a[ 2 ], n ) )
+   CASE "UPDATE"
+   CASE "DELETE" // a collection in memory is no table to change
+      RETURN __DataUnsupported( "MEMORY", oExpr:Operator )
    ENDSWITCH
 RETURN NIL
 
@@ -355,9 +362,11 @@ STATIC FUNCTION ArgumentNode( x )
    ENDSWITCH
 RETURN ConstantExpr():New( x )
 
-// A source's text: a query's tree in parentheses, a collection's class.
+// A source's text: a table's class and name, a query's tree in parentheses, a collection's class.
 STATIC FUNCTION SourceText( x )
-   IF ValType( x ) == "O" .AND. ObjImplements( x, "IQUERYABLE" )
+   IF ValType( x ) == "O" .AND. ObjIsKindOf( x, "TABLE" )
+      RETURN x:ClassName() + "(" + x:Name() + ")"
+   ELSEIF ValType( x ) == "O" .AND. ObjImplements( x, "IQUERYABLE" )
       RETURN "( " + x:Expression():ToString() + " )"
    ENDIF
 RETURN x:ClassName()

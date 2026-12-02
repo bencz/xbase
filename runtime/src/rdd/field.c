@@ -173,7 +173,10 @@ int xb_field_try(xb_ctx *ctx, xb_item *r, const char *name, xb_field_cache *cach
 }
 
 void xb_mv_field(xb_ctx *ctx, xb_item *r, const xb_memvar *m, xb_field_cache *cache) {
-  if (!xb_field_try(ctx, r, m->name, cache)) xb_mv_get(ctx, r, m);
+  if (xb_field_try(ctx, r, m->name, cache) || xb_mv_get_visible(ctx, r, m)) return;
+  uint32_t n = xb_area_aliased(ctx, m->name, strlen(m->name)); /* an open area's alias: its object */
+  if (n) xb_area_object(ctx, n, r);
+  else xb_mv_get(ctx, r, m); /* the error of a name of nothing */
 }
 
 int xb_area_lookup(xb_ctx *ctx, const xb_item *area, uint32_t *n) {

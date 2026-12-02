@@ -123,6 +123,7 @@ StmtPtr Parser::parseStmtKind() {
   if (atStmtKw("MEMVAR")) return parseDecl(StmtKind::Memvar);
   if (atStmtKw("PARAMETERS")) return parseDecl(StmtKind::Parameters);
   if (atStmtKw("FIELD")) return parseDecl(StmtKind::Field);
+  if (atAreaDecl()) return parseDecl(StmtKind::Area);
 
   // A statement `operand = expr` is an assignment (`x = y = 3` is
   // `x := ( y = 3 )`), whose target must be an lvalue (isLvalue), also in
@@ -181,7 +182,8 @@ StmtPtr Parser::parseStmtKind() {
 StmtPtr Parser::parseDecl(StmtKind kind) {
   auto st = std::make_unique<LocalStmt>(cur().loc, kind);
   std::string keyword = cur().upper;
-  bool namesOnly = kind == StmtKind::Memvar || kind == StmtKind::Parameters || kind == StmtKind::Field;
+  bool namesOnly = kind == StmtKind::Memvar || kind == StmtKind::Parameters || kind == StmtKind::Field ||
+                   kind == StmtKind::Area;
   advance();
   bool macros = kind == StmtKind::Private || kind == StmtKind::Public; // PRIVATE &name: named when the code runs
   do {

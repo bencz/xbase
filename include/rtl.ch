@@ -106,6 +106,23 @@ EXTERN FUNCTION __ValueEqual( xValue, xOther ) NATIVE
 // What a query of std.ch's syntax left without SELECT reads as: calls these refuse at compile time (no argument)
 EXTERN FUNCTION __QueryWithoutSelect() NATIVE CHECKED
 EXTERN FUNCTION __OrderedQueryWithoutSelect() NATIVE CHECKED
+// The common layer of data (rtl/database.prg, rdd/tables.prg, rdd/query.c, docs/data.md)
+EXTERN FUNCTION Database() NATIVE
+EXTERN FUNCTION Table() NATIVE
+EXTERN FUNCTION DbfDatabase() NATIVE
+EXTERN FUNCTION DbfTable() NATIVE
+EXTERN FUNCTION WorkArea() NATIVE
+EXTERN FUNCTION AreaQueryProvider() NATIVE
+EXTERN FUNCTION dbArea( [xArea] ) NATIVE
+EXTERN FUNCTION __DataUnsupported( cWhat, cOperation ) NATIVE
+EXTERN FUNCTION __DataNotOpen( cTable ) NATIVE
+EXTERN FUNCTION __AreaCheck( nArea, nGeneration ) NATIVE
+EXTERN FUNCTION __dbFieldsFit( hValues ) NATIVE
+EXTERN FUNCTION __AreaObject( [xArea] ) NATIVE
+EXTERN FUNCTION __AreaGeneration( nArea ) NATIVE
+EXTERN FUNCTION __dbOpenOwn( cFile, cDriver, lReadonly, lExclusive ) NATIVE
+EXTERN FUNCTION __dbRow( oTemplate ) NATIVE
+EXTERN FUNCTION __dbDrop( cFile, [cDriver] ) NATIVE
 EXTERN FUNCTION ClassAssociate( oObject, cType ) NATIVE
 EXTERN FUNCTION ObjHasMethod( oObject, cName ) NATIVE
 EXTERN FUNCTION ObjHasVar( oObject, cName ) NATIVE
@@ -312,7 +329,7 @@ EXTERN FUNCTION dbSetOrder( nOrder ) NATIVE
 EXTERN FUNCTION dbSetRelation( xArea, bExpr, [cExpr], [lScoped] ) NATIVE
 EXTERN FUNCTION dbSkip( [nRecords] ) NATIVE
 EXTERN FUNCTION dbStruct() NATIVE
-EXTERN FUNCTION dbTableExt() NATIVE
+EXTERN FUNCTION dbTableExt( [cDriver] ) NATIVE
 EXTERN FUNCTION dbUnlock() NATIVE
 EXTERN FUNCTION dbUnlockAll() NATIVE
 EXTERN FUNCTION dbUseArea( [lNewArea], [cDriver], [cName], [xAlias], [lShared], [lReadOnly] ) NATIVE

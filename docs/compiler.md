@@ -111,7 +111,9 @@ Statements:
   `->` (`&cAlias->name`, `&( expr )->name`) are fields (`FieldExpr`, assignable); a macro after the arrow
   (`alias->&cName`, `FIELD->&( expr )`, `M->&cName`, also after a macro alias) is the macro of the text they make
   (`parseAliasedMacro`); `alias->( expr, ... )` (also after `( expr )` or a macro, not after `FIELD->alias`) becomes
-  `__AreaEval( alias, {|| expr, ... } )`.
+  `__AreaEval( alias, {|| expr, ... } )`. `AREA name, ...` (xbase's own; the keyword followed by a name, so that a
+  variable or function named `area` stays one) declares names as aliases, as `FIELD` declares fields: the name reads
+  the `WorkArea` object of the open area of that alias ([data.md](data.md#work-areas-and-queries)).
 - `RETURN [expr]` (a `PROCEDURE` cannot return a value)
 - `IF ... [ELSEIF ...] [ELSE ...] ENDIF | END`
 - `DO CASE`, then `CASE cond` arms, an optional `OTHERWISE`, and `ENDCASE | END`; the first true arm runs. Nothing
@@ -394,7 +396,9 @@ in its own initializer, so a codeblock stored in it can call itself; a `LOCAL`'s
 A name that is not a parameter, `LOCAL`, `STATIC` or capture is a memory variable (`VarWhere::Memvar`), as in Clipper;
 read, it is a field of the current work area first (`fieldFirst`, the `mv.field` operation), unless a `MEMVAR` declares
 it. A `FIELD` of a frame makes the name a field there (`VarWhere::Field`, with its `IN` alias), as `MEMVAR` does for
-memory variables, and the two cannot name the same name. A `MEMVAR` of a frame (the file or a function) makes the name a
+memory variables, and an `AREA` the area's object (`VarWhere::Area`, read as a call of the runtime's
+`__AreaObject( "ALIAS" )`; assigning it or passing it by reference is an error); none of them can name a name another
+names. A `MEMVAR` of a frame (the file or a function) makes the name a
 memory variable there, before a `STATIC` of an enclosing frame, and cannot name a `LOCAL`, parameter or `STATIC` of the
 same frame; a function's `LOCAL` hides a file-wide `MEMVAR`. `PRIVATE`, `PUBLIC` and `PARAMETERS` do not declare (as in
 the reference, a `STATIC` of the name stays the `STATIC`), and their names cannot be a `LOCAL` or parameter of the same

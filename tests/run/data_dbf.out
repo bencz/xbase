@@ -1,0 +1,59 @@
+
+-- tables
+DBF .T. .F. .T. .T. .F.
+data_dbf_cli DBFTABLE          4 NOME
+-- queries
+DBFTABLE(data_dbf_cli):WHERE( {| C | ( C:CID == CCITY ) .AND. ( C:ID > 1 ) } ):SELECT( {| C | { "ID" => C:ID, "NOME" => C:NOME } } ) 4=Name4 6=Name6 8=Name8
+         8 Name1          8          4
+[1 4 6 8]          4
+[1 4 6 8]          4
+[3 4 5]          4
+[7]          1
+[6 7 8]          8
+[4 6 8]          4
+[1 4 6 8] [3 4 5]
+[2 3]
+[8 6 4 1]
+[BA1 MG1 RJ2 SP4]
+[]
+[1:10.50 2:- 3:- 4:20.00 4:30.25]
+-- changes
+         1          1
+         2 NAME8     
+         1          8
+         7          1
+DATA/1001 Operation not supported: DBFTABLE:DELETE DATA/1001 Operation not supported: MEMORY:UPDATE
+BASE/1003 Variable does not exist: NOPE
+-- work areas
+WORKAREA DCLI .T. .T. .T.
+[1 4 6 8] .T.
+[7 5 4 6 8] [4 6 8] .T.
+[1 4 6 8] RJ SP
+WORKAREA          3         60.75
+.T. BASE/1003 Variable does not exist: DATA_DBF_NONE
+DBCMD/2001 Workarea not in use: AREA
+DBCMD/2001 Workarea not in use: AREA          8
+         9          9          1
+-- scoped
+[2 5 1 4 6 8] [2 5 1 4 6 8]
+[2 5 1 4 6 8] [2 5 1 4 6 8]
+         6          6
+         2
+[1 4 6 8 2 5] [1 4 6 8 2 5]
+[3 7] [3 7]
+[2 5 3] [2 5 3]
+[1 2 3 4 5 6 7 8] [1 2 3 4 5 6 7 8]
+[2 3 4 5 6] [2 3 4 5 6]
+[3 4 5 6 7 8] [3 4 5 6 7 8]
+         2
+BASE/1340 Zero divisor: /          2          2
+DBFNTX/1020 Data type error: ID          8
+[3]
+DBFNTX/1001 Open error: 
+BASE/1003 Variable does not exist: NOPE
+[1 4 6 8]
+-- errors
+DATA/1001 Operation not supported: NOPE:OPEN DATA/1001 Operation not supported: DBF:BEGIN
+BASE/1070 Argument error: == .F.          1
+MINE here
+9 1468 9

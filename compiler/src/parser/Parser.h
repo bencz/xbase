@@ -50,6 +50,7 @@ private:
   bool isKw(const Token &t, const char *kw) const;
   bool atKw(const char *kw) const { return isKw(cur(), kw); }
   bool atStmtKw(const char *kw) const;
+  bool atAreaDecl() const;
   bool atFuncStart() const;
   bool atInlineIf() const;
   bool atBlockEnd(std::initializer_list<const char *> enders) const;

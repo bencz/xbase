@@ -91,6 +91,9 @@ bool Parser::isKw(const Token &t, const char *kw) const {
 // its statement has a TO. Before `++` or `--` the keywords that start with an
 // expression (`IF --n > 0`) and the block closers stay keywords, as in Clipper:
 // `next++` is an error.
+// AREA name, ...: the keyword followed by a name (`area := 1`, `Area()`, `area:x` are a variable's and a call's).
+bool Parser::atAreaDecl() const { return atStmtKw("AREA") && ahead().kind == Tok::Ident; }
+
 bool Parser::atStmtKw(const char *kw) const {
   if (!atKw(kw)) return false;
   static const char *const keywordBeforeIncDec[] = {"IF",   "WHILE", "ELSEIF", "CASE",  "RETURN", "SWITCH",
@@ -253,7 +256,7 @@ std::unique_ptr<Module> Parser::parseModule(const std::string &moduleName) {
   skipBlankStmts();
   // STATICs, MEMVARs and FIELDs before any other statement or function apply to the whole file.
   while ((atStmtKw("STATIC") && !atFuncStart()) || atExtern() || atStructure() || atLinkDecl() ||
-         atStmtKw("MEMVAR") || atStmtKw("FIELD")) {
+         atStmtKw("MEMVAR") || atStmtKw("FIELD") || atAreaDecl()) {
     if (atStructure()) {
       parseStructure(*mod, "");
     } else if (atLinkDecl()) {
@@ -261,6 +264,9 @@ std::unique_ptr<Module> Parser::parseModule(const std::string &moduleName) {
     } else if (atStmtKw("FIELD")) {
       StmtPtr decl = parseDecl(StmtKind::Field);
       mod->fileFields.emplace_back(static_cast<LocalStmt *>(decl.release()));
+    } else if (atAreaDecl()) {
+      StmtPtr decl = parseDecl(StmtKind::Area);
+      for (LocalDecl &d : static_cast<LocalStmt &>(*decl).decls) mod->fileAreas.push_back(std::move(d));
     } else if (atStmtKw("MEMVAR")) {
       StmtPtr decl = parseDecl(StmtKind::Memvar);
       for (LocalDecl &d : static_cast<LocalStmt &>(*decl).decls) mod->fileMemvars.push_back(std::move(d));

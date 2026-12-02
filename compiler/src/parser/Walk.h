@@ -105,7 +105,7 @@ template <class FE, class FB> void forEachPart(Stmt &s, FE &&expr, FB &&block) {
   switch (s.kind) {
   case StmtKind::Expr: expr(static_cast<ExprStmt &>(s).expr); return;
   case StmtKind::Local: case StmtKind::Static: case StmtKind::Private: case StmtKind::Public:
-  case StmtKind::Parameters: case StmtKind::Memvar: case StmtKind::Field:
+  case StmtKind::Parameters: case StmtKind::Memvar: case StmtKind::Field: case StmtKind::Area:
     decls(static_cast<LocalStmt &>(s).decls);
     return;
   case StmtKind::Return:

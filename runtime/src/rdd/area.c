@@ -97,6 +97,60 @@ int64_t xb_area_named(xb_ctx *ctx, const char *s, size_t len) {
   return n ? (int64_t)n : -1;
 }
 
+uint32_t xb_area_aliased(xb_ctx *ctx, const char *name, size_t len) {
+  return area_of_alias(ctx, name, without_trailing_blanks(name, len));
+}
+
+/* The class function of WorkArea (rdd/tables.prg, a module of the runtime). */
+void xbf_WORKAREA(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv);
+
+int xb_area_object(xb_ctx *ctx, uint32_t n, xb_item *r) {
+  xb_area *a = xb_area_at(ctx, n);
+  if (!a) {
+    xb_area_unused_error(ctx, "AREA");
+    return 0;
+  }
+  if (a->object.type != XB_T_NIL) {
+    *r = a->object;
+    return 1;
+  }
+  xb_item args[2];
+  xb_set_nil(&args[0]);
+  xb_gc_root_push(ctx, &args[0]);
+  xbf_WORKAREA(ctx, &args[0], 0, NULL); /* an object of the class, then New( n ) */
+  xb_set_int(&args[1], n);
+  xb_set_nil(r);
+  if (!xb_pending(ctx)) xb_op_send(ctx, r, "NEW", 2, args);
+  xb_gc_root_pop(ctx, 1);
+  if (xb_pending(ctx)) return 0;
+  if ((a = xb_area_at(ctx, n)) != NULL) a->object = *r; /* the class's code may have closed it */
+  return 1;
+}
+
+/* __AreaObject( [xArea] ): the WorkArea object of the area an alias or a number names (the current area without one);
+ * an alias of no area is BASE/1002, an area with no table DBCMD/2001. */
+void xbf___AREAOBJECT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  uint32_t n = ctx->env->areaCurrent;
+  if (argc > 0 && argv[0].type != XB_T_NIL && !xb_area_lookup(ctx, &argv[0], &n)) return;
+  xb_area_object(ctx, n, ret);
+}
+
+/* __AreaCheck( nArea, nGeneration ): whether the table numbered nGeneration (__AreaGeneration) is still the one open in
+ * the area; else "Workarea not in use" (DBCMD/2001, raised) and .F. */
+void xbf___AREACHECK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  const xb_area *a = xb_area_at(ctx, xb_area_number(xb_num_arg(argc, argv, 0, 0)));
+  int same = a && (int64_t)a->generation == xb_num_arg(argc, argv, 1, -1);
+  if (!same) xb_area_unused_error(ctx, "AREA");
+  xb_set_logical(ret, same);
+}
+
+/* __AreaGeneration( nArea ): the number of the table open in the area (different for each table opened), 0 when none
+ * is. */
+void xbf___AREAGENERATION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  const xb_area *a = xb_area_at(ctx, xb_area_number(xb_num_arg(argc, argv, 0, 0)));
+  xb_set_int(ret, a ? (int64_t)a->generation : 0);
+}
+
 uint32_t xb_area_free(xb_ctx *ctx) {
   uint32_t n = 1;
   while (xb_area_at(ctx, n)) ++n;
@@ -423,6 +477,7 @@ static int area_open(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *pat
   xb_set_nil(&a->filter);
   xb_set_str(&a->filter_text, xb_str_empty());
   xb_set_nil(&a->locate);
+  xb_set_nil(&a->object);
   xb_area_close(ctx, n); /* what an error block opened there meanwhile */
   if (n > ctx->env->areaCap) {
     uint32_t cap = ctx->env->areaCap ? ctx->env->areaCap : 16;
@@ -462,6 +517,7 @@ void xb_areas_mark(xb_env *env, int (*mark)(xb_item *)) {
     mark(&a->filter);
     mark(&a->filter_text);
     mark(&a->locate);
+    mark(&a->object);
     xb_order_conditions *c = &a->pending;
     mark(&c->cond);
     mark(&c->condText);
@@ -709,6 +765,13 @@ int xb_area_field_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r) {
   return 0;
 }
 
+/* The error of a value a field refuses (XB_PUT_TYPE, XB_PUT_WIDTH): 1 when the error block took the default. */
+static int put_refused(xb_ctx *ctx, const xb_area *a, uint32_t field, const xb_item *v, int r) {
+  int32_t subcode = r == XB_PUT_TYPE ? 1020 : 1021;
+  return xb_error_of(ctx, a->rdd->name, r == XB_PUT_TYPE ? EG_DATATYPE : EG_DATAWIDTH, subcode, a->fields[field].name,
+                     NULL, 0, XB_ERR_DEFAULT, 1, v, 0, NULL) == 1;
+}
+
 int xb_area_field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
   if (!xb_area_record_writable(ctx, a) || !xb_area_hot(ctx, a, 0) || a->closed) return 0;
   int32_t err = 0;
@@ -718,7 +781,19 @@ int xb_area_field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v)
     xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
     return 0;
   }
-  int32_t subcode = r == XB_PUT_TYPE ? 1020 : 1021;
-  return xb_error_of(ctx, a->rdd->name, r == XB_PUT_TYPE ? EG_DATATYPE : EG_DATAWIDTH, subcode, a->fields[field].name,
-                     NULL, 0, XB_ERR_DEFAULT, 1, v, 0, NULL) == 1;
+  return put_refused(ctx, a, field, v, r);
+}
+
+int xb_area_field_check(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
+  const xb_field_info *fi = &a->fields[field];
+  int r = XB_PUT_OK;
+  if (fi->type == 'M') {
+    if (v->type != XB_T_STRING) r = XB_PUT_TYPE;
+  } else {
+    char *scratch = malloc(fi->len ? fi->len : 1);
+    if (!scratch) xb_gc_fatal("out of memory");
+    r = xb_field_encode(fi, scratch, v);
+    free(scratch);
+  }
+  return r == XB_PUT_OK || put_refused(ctx, a, field, v, r);
 }

@@ -154,6 +154,7 @@ struct xb_area {
   xb_item filter;           /* SET FILTER: a codeblock or NIL (a root) */
   xb_item filter_text;      /* its text, "" without one (a root) */
   xb_item locate;           /* the FOR block of the last LOCATE, for CONTINUE (a root) */
+  xb_item object;           /* its WorkArea object (rdd/tables.prg) once asked for, NIL before (a root) */
   xb_order **orders;        /* the orders open (rdd/order.h), malloc'ed */
   uint32_t norders, order;  /* order: the controlling one, from 1; 0 for the record order */
   int hot;                  /* the current record changes: the orders keep its keys from before (xb_area_hot) */
@@ -191,6 +192,12 @@ uint32_t xb_area_number(int64_t n);
  * what follows them is ignored), else, trailing blanks aside, one of the letters A to K is area 1 to 11, else an
  * alias (any letter case); -1 for none. */
 int64_t xb_area_named(xb_ctx *ctx, const char *s, size_t len);
+/* The number of the open area whose alias is `len` bytes of `name` (any letter case), 0 for none: an alias alone, not
+ * a number nor a letter A to K. */
+uint32_t xb_area_aliased(xb_ctx *ctx, const char *name, size_t len);
+/* The WorkArea object (rdd/tables.prg) of open area `n` into `r`, made the first time and the same while the table
+ * stays open: 1, or 0 after an error (raised). */
+int xb_area_object(xb_ctx *ctx, uint32_t n, xb_item *r);
 /* The lowest number with no table open. */
 uint32_t xb_area_free(xb_ctx *ctx);
 /* Opens a table in area `n` (closing what is open there) under an alias (trailing blanks dropped): a name that is not
@@ -209,6 +216,12 @@ typedef struct xb_text_open {
  * APPEND FROM): as xb_area_open otherwise; a text file that cannot be created is a Create error (1004). */
 int xb_area_open_with(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *path, int readonly, int exclusive,
                       const xb_text_open *text);
+/* Opens `len` bytes of `name` (the driver's extension added to a name without one) in the lowest free area that is not
+ * the current one (code run meanwhile with the current area current reads its own), without an alias, as
+ * xb_area_open_with does (`text` NULL: a table); the current area stays current. The area's number, 0 after an error
+ * (raised). The copies between files and the data layer's own areas (rdd/query.c). */
+uint32_t xb_area_open_own(xb_ctx *ctx, const char *name, size_t len, const xb_rdd *rdd, int readonly, int exclusive,
+                          const xb_text_open *text);
 /* Writes what is pending and closes the table of area `n`, which is free before a close error is raised. */
 void xb_area_close(xb_ctx *ctx, uint32_t n);
 void xb_area_close_all(xb_ctx *ctx);
@@ -285,6 +298,9 @@ int xb_area_field_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r);
  * area has none of that name (or no area is open). */
 int xb_field_try(xb_ctx *ctx, xb_item *r, const char *name, xb_field_cache *cache);
 int xb_area_field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v);
+/* Whether the field takes the value as xb_area_field_put would (its errors raised, a default taken counting as yes),
+ * nothing written. */
+int xb_area_field_check(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v);
 /* A field's value from its bytes as a table stores them, and into them (XB_PUT_OK, XB_PUT_TYPE: nothing written,
  * XB_PUT_WIDTH: stars written): C, N, D (YYYYMMDD), L; not memos (rdd/field.c). */
 void xb_field_decode(const xb_field_info *fi, const char *p, xb_item *r);
