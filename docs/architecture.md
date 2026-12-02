@@ -81,8 +81,8 @@ missing library or symbol an error the program handles. Planned:
 - the block form `LIBRARY "file" ... ENDLIBRARY`, which gives the library to every declaration inside it;
 - a link dependency of a module (`#pragma link "ws2_32"`), which goes into the object where the format has a directive
   for it (COFF), and otherwise to the linker through the driver;
-- callbacks (C calling xBase functions); structures, unions, opaque structures and pointers to a type are done
-  ([ffi.md](ffi.md#structures)).
+- variadic C functions (`printf`); structures, unions, opaque structures, pointers to a type and callbacks are done
+  ([ffi.md](ffi.md#structures), [ffi.md](ffi.md#callbacks)).
 
 ### Libraries written in xBase
 

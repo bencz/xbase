@@ -40,8 +40,11 @@ static const xb_ctype *type_of_array(const xb_item *a) { return address_of(a, A_
 static const xb_ctype *type_of_record(const xb_item *o) { return ((const xb_object *)o->v.p)->cls->ctype; }
 static int64_t count_of(const xb_item *a) { return ((const xb_object *)a->v.p)->vars[A_COUNT].v.i; }
 
-/* A record's object: its class is one of a C type (only the records' classes are). */
-static int is_record(const xb_item *v) { return v->type == XB_T_OBJECT && ((const xb_object *)v->v.p)->cls->ctype; }
+/* A record's object: its class is one of a STRUCTURE or UNION (a CALLBACK's objects are no memory: rtl/callback.c). */
+static int is_record(const xb_item *v) {
+  const xb_ctype *t = v->type == XB_T_OBJECT ? ((const xb_object *)v->v.p)->cls->ctype : NULL;
+  return t && t->kind == XB_CTYPE_RECORD;
+}
 static int is_array(const xb_item *v) {
   return v->type == XB_T_OBJECT && ((const xb_object *)v->v.p)->cls == &array_class;
 }
@@ -64,6 +67,14 @@ static int same_type(const xb_ctype *a, const xb_ctype *b) {
     return 1;
   }
   case XB_CTYPE_ARRAY: return a->count == b->count && same_type(a->element, b->element);
+  case XB_CTYPE_CALLBACK: { /* its parameters' names are no part of it */
+    if (strcmp(a->name, b->name) != 0 || a->flags != b->flags || a->slots != b->slots || a->count != b->count ||
+        !same_type(a->element, b->element))
+      return 0;
+    for (uint64_t k = 0; k < a->count; ++k)
+      if (!same_type(a->fields[k].type, b->fields[k].type)) return 0;
+    return 1;
+  }
   case XB_CTYPE_TYPED:
     if (!a->element || !b->element) return a->element == b->element;
     if (a->element->kind == XB_CTYPE_RECORD && b->element->kind == XB_CTYPE_RECORD)
@@ -73,13 +84,18 @@ static int same_type(const xb_ctype *a, const xb_ctype *b) {
   }
 }
 
-/* The class of record `t`; NULL with the error raised when another declaration of its name describes another type. */
-static const xb_class *record_class(xb_ctx *ctx, const xb_ctype *t) {
+const xb_class *xb_ctype_class(xb_ctx *ctx, xb_item *ret, const xb_ctype *t, const char *op, uint32_t argc,
+                               xb_item *argv) {
   if (t->cls) return t->cls;
+  const char *kind = t->kind == XB_CTYPE_CALLBACK ? "CALLBACK" : t->flags & XB_CTYPE_UNION ? "UNION" : "STRUCTURE";
   char text[256];
-  snprintf(text, sizeof text, "STRUCTURE %s declared otherwise elsewhere", t->name);
-  xb_ffi_fail(ctx, NULL, t->name, EG_ARG, XB_CODE_CSTRUCT_CLASH, text, NULL, 0, NULL);
+  snprintf(text, sizeof text, "%s %s declared otherwise elsewhere", kind, t->name);
+  xb_ffi_fail(ctx, ret, op ? op : t->name, EG_ARG, XB_CODE_CSTRUCT_CLASH, text, NULL, argc, argv);
   return NULL;
+}
+
+static const xb_class *record_class(xb_ctx *ctx, const xb_ctype *t) {
+  return xb_ctype_class(ctx, NULL, t, NULL, 0, NULL);
 }
 
 /* A new object of record `t` at `at`, kept by `keep` (a root), into `r`. */
@@ -105,7 +121,12 @@ static void new_array(xb_item *r, const xb_ctype *t, void *at, int64_t count, co
 }
 
 void xb_cstruct_new(xb_ctx *ctx, xb_item *ret, const xb_ctype *record) {
-  if (!record_class(ctx, record)) return;
+  const xb_class *cls = record_class(ctx, record);
+  if (!cls) return;
+  if (record->kind == XB_CTYPE_CALLBACK) {
+    xb_callback_new(ctx, ret, cls);
+    return;
+  }
   void *at = calloc(1, (size_t)record->size); /* the compiler keeps a type within the target's objects */
   if (!at) xb_gc_fatal("out of memory");
   xb_item keep;
@@ -166,7 +187,8 @@ static void read_value(xb_ctx *ctx, xb_item *r, const xb_ctype *t, const void *a
   case XB_CTYPE_FLOAT: { float v; memcpy(&v, at, sizeof v); xb_ffi_give_double(ctx, r, v); return; }
   case XB_CTYPE_DOUBLE: { double v; memcpy(&v, at, sizeof v); xb_ffi_give_double(ctx, r, v); return; }
   case XB_CTYPE_BOOLEAN: { uint8_t v; memcpy(&v, at, sizeof v); xb_set_logical(r, v != 0); return; } /* any byte */
-  case XB_CTYPE_CSTRING: case XB_CTYPE_BUFFER: case XB_CTYPE_WSTRING: case XB_CTYPE_POINTER: case XB_CTYPE_TYPED: {
+  case XB_CTYPE_CSTRING: case XB_CTYPE_BUFFER: case XB_CTYPE_WSTRING: case XB_CTYPE_POINTER: case XB_CTYPE_TYPED:
+  case XB_CTYPE_CALLBACK: { /* a C function's address is a POINTER */
     void *p;
     memcpy(&p, at, sizeof p);
     xb_item held;
@@ -302,6 +324,22 @@ static int write_value(xb_ctx *ctx, const xb_ctype *t, char *at, const xb_item *
     xb_gc_root_pop(ctx, 1);
     return 1;
   }
+  case XB_CTYPE_CALLBACK: { /* a callback object (kept alive while the memory is), a C function's POINTER, or NIL */
+    void *p = nil || v->type != XB_T_POINTER ? NULL : v->v.p;
+    xb_item none;
+    xb_set_nil(&none);
+    int got = nil || v->type == XB_T_POINTER ? 1 : xb_callback_pointer(ctx, t, v, &p, op, argc, argv);
+    if (got < 0) return 0;
+    if (!got) goto wrong;
+    if (v->type == XB_T_OBJECT && !xb_ffi_owned_holds(keep)) {
+      xb_ffi_fail(ctx, NULL, op, EG_ARG, XB_CODE_FFI_ARGUMENT, unheld_text, NULL, argc, argv);
+      return 0;
+    }
+    if (!at) return 1;
+    memcpy(at, &p, sizeof p);
+    xb_ffi_owned_hold(ctx, keep, at, v->type == XB_T_OBJECT ? v : &none);
+    return 1;
+  }
   case XB_CTYPE_RECORD: case XB_CTYPE_ARRAY: {
     int record = t->kind == XB_CTYPE_RECORD;
     if (record ? is_record(v) && strcmp(type_of_record(v)->name, t->name) == 0
@@ -345,6 +383,8 @@ static void field_op(char *out, size_t n, const xb_ctype *t, const char *field) 
  * _X assigns field X when there is one, else reads field _X (which __X assigns). */
 int xb_cstruct_member(const xb_class *cls, const char *message, size_t *member) {
   const xb_ctype *t = cls->ctype;
+  if (t->kind != XB_CTYPE_RECORD) // a CALLBACK's parameters are no messages
+    return 0;
   for (int assign = message[0] == '_'; assign >= 0; --assign)
     for (uint64_t k = 0; k < t->count; ++k)
       if (strcmp(t->fields[k].name, message + assign) == 0) {
@@ -501,9 +541,13 @@ void xb_cstruct_register(xb_ctype **records, uint32_t n) {
         if (!grown) xb_gc_fatal("out of memory");
         classes = grown;
       }
-      c = malloc(sizeof *c);
-      if (!c) xb_gc_fatal("out of memory");
-      *c = (xb_class){t->name, R_COUNT_, record_vars, NULL, XB_TABLE_SIZE(record_methods), record_methods, NULL, t};
+      if (t->kind == XB_CTYPE_CALLBACK) {
+        c = xb_callback_class_new(t);
+      } else {
+        c = malloc(sizeof *c);
+        if (!c) xb_gc_fatal("out of memory");
+        *c = (xb_class){t->name, R_COUNT_, record_vars, NULL, XB_TABLE_SIZE(record_methods), record_methods, NULL, t};
+      }
       classes[id] = c;
     } else if (!same_type(c->ctype, t)) {
       t->cls = NULL; /* a clash: a use of it is the error (record_class) */
@@ -708,4 +752,16 @@ int xb_cstruct_at(const xb_item *v, const void *p, const xb_ctype *pointee) {
     return address_of(v, R_ADDRESS) == p &&
            (!pointee || (pointee->kind == XB_CTYPE_RECORD && strcmp(pointee->name, type_of_record(v)->name) == 0));
   return is_array(v) && address_of(v, A_ADDRESS) == p && (!pointee || same_type(pointee, type_of_array(v)));
+}
+
+void xb_cvalue_read(xb_ctx *ctx, xb_item *r, const xb_ctype *t, const void *at) {
+  xb_item nil;
+  xb_set_nil(&nil);
+  read_value(ctx, r, t, at, &nil);
+}
+
+int xb_cvalue_write(xb_ctx *ctx, const xb_ctype *t, void *at, const xb_item *v, const char *op) {
+  xb_item nil;
+  xb_set_nil(&nil);
+  return write_value(ctx, t, NULL, v, &nil, op, 0, NULL) && write_value(ctx, t, at, v, &nil, op, 0, NULL);
 }

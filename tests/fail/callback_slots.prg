@@ -1,0 +1,6 @@
+// SLOTS of no slot.
+EXTERN C CALLBACK OnInt( n AS INT ) AS INT SLOTS 0
+
+PROCEDURE Main()
+   ? 1
+RETURN

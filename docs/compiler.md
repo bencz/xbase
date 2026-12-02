@@ -182,6 +182,9 @@ Statements:
   `std.ch` builds `SYNCHRONIZED` and `AWAIT SYNCHRONIZED` (`USING AWAIT oMutex:HoldAsync()`, the operand of `USING`
   an awaited value) on it ([concurrency.md](concurrency.md#threads)).
 - `EXTERN FUNCTION name( params ) [attributes]` at file level, before or between functions (see [Calls](#calls))
+- `EXTERN C CALLBACK name( params ) [AS type] [attributes]`, the type of a C function C calls back, at file level
+  ([ffi.md](ffi.md#callbacks); `Parser::parseCallback`: a `StructDecl` whose `CStructDef::callback` is set, its
+  parameters as fields)
 - `STRUCTURE name`, `UNION name` ... `ENDSTRUCTURE`, `ENDUNION`, and `OPAQUE STRUCTURE name`, C's structures, at file
   level ([ffi.md](ffi.md#structures); `Parser::parseStructure`, `Module::structs`); in a function's block, an error
 - Classes ([runtime.md](runtime.md#classes)), at file level: `[STATIC | CREATE | SCALAR | ABSTRACT | FINAL ...] CLASS

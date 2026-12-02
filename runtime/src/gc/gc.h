@@ -48,6 +48,19 @@ void  xb_gc_init(void);                    /* by every context made: the heap is
  * it, where every object still needed is rooted. xb_blocking_run (platform.h) runs what may block the thread. */
 void  xb_gc_thread_attach(const void *base);
 void  xb_gc_thread_detach(void);
+/* A callback from C while its thread is in a blocking operation (xb_blocking_run: a BLOCKING C call, rtl/callback.c):
+ * xb_gc_unblock makes the thread run xBase code again (after a collection that runs, as a blocked thread leaving), 1;
+ * 0 when it was in none (nothing to do); xb_gc_reblock, after the callback, puts it back in the operation it was in. */
+typedef struct xb_gc_unblocked {
+  const char *top;
+  uint32_t unsaved;
+} xb_gc_unblocked;
+int   xb_gc_unblock(xb_gc_unblocked *saved);
+void  xb_gc_reblock(const xb_gc_unblocked *saved);
+/* Whether the calling thread is attached; xb_gc_rebind makes `ctx` (registered while another attachment of its
+ * thread ran: a callback's context on a thread C made, rtl/callback.c) allocate through the thread's attachment now. */
+int   xb_gc_attached(void);
+void  xb_gc_rebind(xb_ctx *ctx);
 void  xb_gc_safepoint(void);
 /* While held, collections move nothing: for C code that keeps object addresses where no scan sees them (a map of
  * addresses in malloc'd memory). */

@@ -57,21 +57,36 @@ Type *CodeGen::cType(CType t) {
 }
 
 // STDCALL is 32-bit x86 Windows' convention; elsewhere it is the C one (64-bit Windows has one convention).
-static CallingConv::ID convention(const Triple &triple, bool stdcall) {
+CallingConv::ID CodeGen::cConvention(bool stdcall) {
+  const Triple &triple = mod_.getTargetTriple();
   return stdcall && triple.getArch() == Triple::x86 && triple.isOSWindows() ? CallingConv::X86_StdCall : CallingConv::C;
 }
 
-// The extension the target's C convention asks of the caller for an integer narrower than 64 bits: always for 8 and
-// 16 bits, for 32 as the target says (ppc64, RISC-V, ...).
+// The extension of an integer of C type `c` narrower than 64 bits, passed as `type`, an argument or a result
+// (`result`): by the side that gives it (`relied` false: a thunk's argument, a trampoline's result), or relied on by
+// the side that gets it (a trampoline's argument, codegen/CCallback.cpp). 8 and 16 bits are given extended everywhere,
+// harmless where the convention does not ask it, and relied on as clang does: not on AArch64 (Apple's but) nor 64-bit
+// Windows, whose side that uses the value extends it; 32 bits as the target's convention has it (ppc64, RISC-V, ...).
+Attribute::AttrKind CodeGen::cExtension(Type *type, CType c, bool result, bool relied) {
+  auto *it = dyn_cast<IntegerType>(type);
+  if (!it || it->getBitWidth() >= 64) return Attribute::None;
+  const Triple &triple = mod_.getTargetTriple();
+  bool isSigned = !isCUnsigned(c) && c != CType::Boolean;
+  if (it->getBitWidth() < 32) {
+    bool userExtends = (triple.isAArch64() && !triple.isOSDarwin()) ||
+                       (triple.getArch() == Triple::x86_64 && triple.isOSWindowsOrUEFI());
+    return relied && userExtends ? Attribute::None : isSigned ? Attribute::SExt : Attribute::ZExt;
+  }
+  return result ? TargetLibraryInfo::getExtAttrForI32Return(triple, isSigned)
+                : TargetLibraryInfo::getExtAttrForI32Param(triple, isSigned);
+}
+
+// The extensions of a call's arguments (cExtension).
 void CodeGen::cExtensions(CallInst *call, const std::vector<std::optional<CType>> &params,
                           const std::vector<Type *> &types) {
-  const Triple &triple = mod_.getTargetTriple();
   for (unsigned k = 0; k < types.size(); ++k) {
-    auto *it = dyn_cast<IntegerType>(types[k]);
-    if (!it || it->getBitWidth() >= 64 || !params[k]) continue; // a structure's part: its bytes, extended by none
-    bool isSigned = !isCUnsigned(*params[k]) && *params[k] != CType::Boolean;
-    Attribute::AttrKind ext = it->getBitWidth() < 32 ? (isSigned ? Attribute::SExt : Attribute::ZExt)
-                                                     : TargetLibraryInfo::getExtAttrForI32Param(triple, isSigned);
+    if (!params[k]) continue; // a structure's part: its bits, extended by none
+    Attribute::AttrKind ext = cExtension(types[k], *params[k], false, false);
     if (ext != Attribute::None) call->addParamAttr(k, ext);
   }
 }
@@ -84,7 +99,7 @@ Value *CodeGen::cAddress(const std::string &symbol, const std::string &file, Fun
   if (file.empty()) {
     FunctionCallee callee = mod_.getOrInsertFunction(symbol, ty);
     if (auto *f = dyn_cast<Function>(callee.getCallee()); f && f->getFunctionType() == ty)
-      f->setCallingConv(convention(mod_.getTargetTriple(), stdcall));
+      f->setCallingConv(cConvention(stdcall));
     return callee.getCallee();
   }
   std::string slotName = "xb.ffi.slot." + file + "." + symbol;
@@ -97,7 +112,7 @@ Value *CodeGen::cAddress(const std::string &symbol, const std::string &file, Fun
   // pointer a structure returns through), by MinGW (name@8) or by MSVC (_name@8); the system's libraries export the
   // plain name.
   std::string names = symbol + '\0';
-  if (convention(mod_.getTargetTriple(), stdcall) == CallingConv::X86_StdCall) {
+  if (cConvention(stdcall) == CallingConv::X86_StdCall) {
     std::string decorated = symbol + "@" + std::to_string(argBytes);
     names += decorated + '\0' + "_" + decorated + '\0';
   }
@@ -149,7 +164,7 @@ Function *CodeGen::cRelease(const COwner &o) {
     address = kept;
   }
   CallInst *call = b_.CreateCall(ty, address, {body->getArg(0)});
-  call->setCallingConv(convention(mod_.getTargetTriple(), o.stdcall));
+  call->setCallingConv(cConvention(o.stdcall));
   b_.CreateRetVoid();
   return f;
 }
@@ -159,7 +174,7 @@ Function *CodeGen::cRelease(const COwner &o) {
 Value *CodeGen::cCall(const CSignature &sig, FunctionType *ty, const std::vector<std::optional<CType>> &passedTypes,
                       Value *address,
                       const std::vector<Value *> &args, const std::function<void(CallInst *)> &decorate) {
-  CallingConv::ID cc = convention(mod_.getTargetTriple(), sig.stdcall);
+  CallingConv::ID cc = cConvention(sig.stdcall);
   std::vector<Type *> paramTys(ty->param_begin(), ty->param_end());
   if (!sig.blocking) {
     CallInst *call = b_.CreateCall(ty, address, args);
@@ -261,12 +276,16 @@ void CodeGen::genCThunk(Function *thunk, const std::string &declared, const CSig
     diag_.error({}, "EXTERN C FUNCTION " + declared + ": a STRUCTURE passed or returned by value, which xbase does not "
                     "lower for " + triple.str() + " (pass a POINTER TO it)");
   };
-  // The machine type each scalar parameter passes: its own, a pointer (POINTER TO, an `@` parameter's cell).
-  auto passed = [&](const CTypeRef &t) -> CType { return t.isPointer() ? CType::Pointer : t.scalar; };
+  // The machine type each scalar parameter passes: its own, a pointer (POINTER TO, an `@` parameter's cell, a CALLBACK:
+  // a C function's address). A structure by value (byValue) passes as the target's convention has it.
+  auto passed = [&](const CTypeRef &t) -> CType {
+    return t.isPointer() || cCallback(t, records) ? CType::Pointer : t.scalar;
+  };
+  auto byValue = [&](const CTypeRef &t) { return t.kind == CTypeRef::Kind::Record && !cCallback(t, records); };
   // The C function's type: a structure returned through memory takes a hidden first pointer; one passed in parts takes
   // an argument per part; one passed whole or by a copy, a pointer. `argBytes`: STDCALL's decoration.
   CRegs regs;
-  bool recordResult = sig.result.kind == CTypeRef::Kind::Record;
+  bool recordResult = byValue(sig.result);
   CPass resultPass = recordResult ? cPassReturn(sig.result, records) : CPass{};
   if (recordResult && resultPass.kind == CPass::Kind::Unsupported) unsupported();
   bool sret = recordResult && resultPass.kind == CPass::Kind::Sret;
@@ -281,7 +300,7 @@ void CodeGen::genCThunk(Function *thunk, const std::string &declared, const CSig
   uint64_t argBytes = 0;
   for (size_t k = 0; k < sig.params.size(); ++k) {
     const CTypeRef &t = sig.params[k];
-    if (t.kind == CTypeRef::Kind::Record) {
+    if (byValue(t)) {
       passes[k] = cPassParam(t, records, regs);
       argBytes += alignTo(dl_.getTypeAllocSize(passes[k].memType).getFixedValue(), 4);
       if (passes[k].kind == CPass::Kind::Unsupported) unsupported();
@@ -313,11 +332,17 @@ void CodeGen::genCThunk(Function *thunk, const std::string &declared, const CSig
   BasicBlock *fail = newBlock("c.fail");
   // Memory the conversions made (copies of strings), freed after the call or the failure: null until then.
   std::vector<Value *> scratch(sig.params.size(), nullptr);
-  for (size_t k = 0; k < sig.params.size(); ++k)
-    if (sig.params[k].is(CType::CString) || sig.params[k].is(CType::Buffer) || sig.params[k].is(CType::WString)) {
-      scratch[k] = local(ptrTy_, "c.scratch");
-      b_.CreateStore(ConstantPointerNull::get(ptrTy_), scratch[k]);
-    }
+  // Likewise the slots codeblocks passed for CALLBACK parameters take for the call (xb_ffi_callback_done).
+  std::vector<Value *> slots(sig.params.size(), nullptr);
+  for (size_t k = 0; k < sig.params.size(); ++k) {
+    Value **at = sig.params[k].is(CType::CString) || sig.params[k].is(CType::Buffer) ||
+                         sig.params[k].is(CType::WString) ? &scratch[k]
+                 : cCallback(sig.params[k], records) ? &slots[k]
+                                                     : nullptr;
+    if (!at) continue;
+    *at = local(ptrTy_, "c.scratch");
+    b_.CreateStore(ConstantPointerNull::get(ptrTy_), *at);
+  }
   Value *address = cAddress(sig.symbol, sig.file, ty, sig.stdcall, argBytes, ctx, ret, fnName, argc, argv, fail);
   // The owners' addresses before anything is converted or called: a missing one fails the call first.
   auto *releaseTy = FunctionType::get(Type::getVoidTy(ctx_), {ptrTy_}, false);
@@ -351,7 +376,15 @@ void CodeGen::genCThunk(Function *thunk, const std::string &declared, const CSig
   for (size_t k = 0; k < sig.params.size(); ++k) {
     const CTypeRef &t = sig.params[k];
     Value *index = ConstantInt::get(i32_, k);
-    if (t.kind == CTypeRef::Kind::Record) { // its object's bytes, copied, then passed as the target passes them
+    if (cCallback(t, records)) { // a C function's address: a trampoline's (a callback object's, or a slot for the call)
+      Value *tmp = local(ptrTy_, "c.callback");
+      checked(b_.CreateCall(rtFfiCallback_, {ctx, ret, fnName, argc, argv, index, cDescriptor(t, records), tmp,
+                                             slots[k]}));
+      values[k] = b_.CreateLoad(ptrTy_, tmp);
+      args.push_back(values[k]);
+      continue;
+    }
+    if (byValue(t)) { // its object's bytes, copied, then passed as the target passes them
       Value *tmp = local(ptrTy_, "c.record");
       checked(b_.CreateCall(rtFfiPointer_, {ctx, ret, fnName, argc, argv, index, cDescriptor(t, records),
                                             ConstantPointerNull::get(ptrTy_), tmp}));
@@ -427,7 +460,7 @@ void CodeGen::genCThunk(Function *thunk, const std::string &declared, const CSig
     }
     for (size_t k = 0; k < sig.params.size(); ++k) {
       const CPass &pass = passes[k];
-      if (sig.params[k].kind != CTypeRef::Kind::Record) {
+      if (!byValue(sig.params[k])) {
         ++at;
         continue;
       }
@@ -444,9 +477,14 @@ void CodeGen::genCThunk(Function *thunk, const std::string &declared, const CSig
   };
   auto *declaration = dyn_cast<Function>(address);
   if (declaration && declaration->getFunctionType() == ty &&
-      convention(triple, sig.stdcall) == CallingConv::X86_StdCall)
+      cConvention(sig.stdcall) == CallingConv::X86_StdCall)
     decorate(declaration);
+  // The call, its context the one callbacks on this thread run in meanwhile. An unwind one of them left (an error, a
+  // BREAK, a QUIT) stays pending past what C gave, given as always (an owned pointer then has its owner), for the
+  // caller to see.
+  Value *previous = b_.CreateCall(rtFfiEnter_, {ctx});
   Value *result = cCall(sig, ty, passedTypes, address, args, [&](CallInst *call) { decorate(call); });
+  b_.CreateCall(rtFfiLeave_, {previous});
   Value *item = local(itemTy_, "c.out"); // what each `@` parameter's value goes through to its variable
   Constant *none = ConstantPointerNull::get(ptrTy_);
   for (size_t k = 0; k < sig.params.size(); ++k) {
@@ -471,11 +509,14 @@ void CodeGen::genCThunk(Function *thunk, const std::string &declared, const CSig
     if (resultPass.kind == CPass::Kind::Parts) b_.CreateStore(result, resultBuffer);
     b_.CreateCall(rtCStructCopy_, {ctx, ret, cDescriptor(sig.result, records), resultBuffer});
   } else {
-    cGive(ctx, ret, sig.result, result, resultOwner.first, resultOwner.second, records);
+    cGive(ctx, ret, cCallback(sig.result, records) ? cScalar(CType::Pointer) : sig.result, result, resultOwner.first,
+          resultOwner.second, records);
   }
   auto freeScratch = [&] {
     for (Value *s : scratch)
       if (s) b_.CreateCall(rtFfiFree_, {b_.CreateLoad(ptrTy_, s)});
+    for (Value *s : slots)
+      if (s) b_.CreateCall(rtFfiCallbackDone_, {b_.CreateLoad(ptrTy_, s)});
   };
   freeScratch();
   b_.CreateRetVoid();

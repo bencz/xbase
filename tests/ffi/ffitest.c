@@ -16,6 +16,7 @@
 #include <windows.h>
 #define FT_API __declspec(dllexport)
 #else
+#include <pthread.h>
 #include <time.h>
 #define FT_API __attribute__((visibility("default")))
 #endif
@@ -354,4 +355,90 @@ FT_API ft_big ft_big_next(ft_big v) {
 FT_API ft_i3 FT_STDCALL ft_i3_std(ft_i3 v, int32_t y) {
   v.a += y;
   return v;
+}
+
+/* Callbacks (EXTERN C CALLBACK): one called at once (the sum of its results), the C library's qsort with one, one kept
+ * and called later (on this thread, on one C starts, by an owner releasing a resource), one of many C types, of narrow
+ * integers, of STDCALL, one returning a pointer, one in a structure and in a structure's C array. */
+typedef int32_t (*ft_int_fn)(int32_t);
+FT_API int32_t ft_apply(ft_int_fn f, int32_t x) { return f ? f(x) : -1; }
+FT_API int32_t ft_apply_sum(ft_int_fn f, int32_t n) {
+  int32_t sum = 0;
+  for (int32_t k = 1; k <= n; ++k) sum += f(k);
+  return sum;
+}
+FT_API void ft_sort(int32_t *a, int32_t n, int (*cmp)(const void *, const void *)) {
+  qsort(a, (size_t)n, sizeof *a, cmp);
+}
+static ft_int_fn kept;
+FT_API void ft_keep(ft_int_fn f) { kept = f; }
+FT_API int32_t ft_fire(int32_t x) { return kept ? kept(x) : -1; }
+
+/* The kept callback called on a thread of its own, once, or twice (with x and x + 1: the first result * 1000 + the
+ * second's). */
+typedef struct ft_fire_job {
+  int32_t x, result, twice;
+} ft_fire_job;
+static void ft_fire_job_run(ft_fire_job *job) {
+  job->result = ft_fire(job->x);
+  if (job->twice) job->result = job->result * 1000 + ft_fire(job->x + 1);
+}
+#ifdef _WIN32
+static DWORD WINAPI ft_fire_run(LPVOID p) {
+  ft_fire_job_run(p);
+  return 0;
+}
+static int32_t ft_fire_on_thread(int32_t x, int32_t twice) {
+  ft_fire_job job = {x, 0, twice};
+  HANDLE h = CreateThread(NULL, 0, ft_fire_run, &job, 0, NULL);
+  if (!h) return -2;
+  WaitForSingleObject(h, INFINITE);
+  CloseHandle(h);
+  return job.result;
+}
+#else
+static void *ft_fire_run(void *p) {
+  ft_fire_job_run(p);
+  return NULL;
+}
+static int32_t ft_fire_on_thread(int32_t x, int32_t twice) {
+  ft_fire_job job = {x, 0, twice};
+  pthread_t t;
+  if (pthread_create(&t, NULL, ft_fire_run, &job) != 0) return -2;
+  pthread_join(t, NULL);
+  return job.result;
+}
+#endif
+FT_API int32_t ft_fire_thread(int32_t x) { return ft_fire_on_thread(x, 0); }
+FT_API int32_t ft_fire_thread_twice(int32_t x) { return ft_fire_on_thread(x, 1); }
+
+FT_API double ft_mix_call(double (*f)(double, float, bool, const char *, const ft_point *)) {
+  ft_point p = {3, 4};
+  return f(1.5, 0.25f, true, "hello", &p);
+}
+FT_API int32_t ft_narrow_call(int16_t (*f)(int8_t, uint16_t)) { return f(-5, 60000); }
+FT_API int32_t ft_apply_std(int32_t(FT_STDCALL *f)(int32_t, int32_t)) { return f(10, 3); }
+typedef struct ft_ops {
+  ft_int_fn apply;
+  int32_t bias;
+} ft_ops;
+FT_API int32_t ft_ops_run(const ft_ops *o, int32_t x) { return o->apply(x) + o->bias; }
+typedef struct ft_fns {
+  ft_int_fn f[2];
+  int32_t bias;
+} ft_fns;
+FT_API int32_t ft_fns_size(void) { return (int32_t)sizeof(ft_fns); }
+FT_API int32_t ft_fns_run(const ft_fns *o, int32_t k, int32_t x) { return o->f[k](x) + o->bias; }
+FT_API int32_t ft_nth(ft_int_fn *fns, int32_t k, int32_t x) { return fns[k](x); }
+static int32_t freed;
+FT_API void *ft_res_new(void) { return malloc(1); }
+FT_API void ft_res_free(void *p) {
+  freed = kept ? kept(-7) : -1;
+  free(p);
+}
+FT_API int32_t ft_res_freed(void) { return freed; }
+FT_API int32_t ft_pick(const ft_point *(*f)(const ft_point *, const ft_point *)) {
+  ft_point a = {1, 2}, b = {3, 4};
+  const ft_point *p = f(&a, &b);
+  return p ? p->x * 10 + p->y : -1;
 }

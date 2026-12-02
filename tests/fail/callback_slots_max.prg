@@ -1,0 +1,6 @@
+// SLOTS past the most a CALLBACK may have.
+EXTERN C CALLBACK OnInt( n AS INT ) AS INT SLOTS 5000
+
+PROCEDURE Main()
+   ? 1
+RETURN

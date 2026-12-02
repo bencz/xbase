@@ -205,6 +205,52 @@ void xb_platform_threads_wait(void) {
 
 void xb_thread_yield(void) { SwitchToThread(); }
 
+/* A fiber-local slot, which holds the thread's value with its `done` (a pair: the slot's callback, of the system's
+ * convention, gets only what the slot holds), and calls it when the thread ends. */
+struct xb_thread_value_impl {
+  DWORD index;
+  void (*done)(void *value);
+};
+typedef struct thread_value_pair {
+  void (*done)(void *value);
+  void *value;
+} thread_value_pair;
+
+static VOID NTAPI thread_value_done(PVOID p) {
+  thread_value_pair *pair = p;
+  if (!pair) return;
+  pair->done(pair->value);
+  free(pair);
+}
+
+int xb_thread_value_new(xb_thread_value *v, void (*done)(void *value)) {
+  *v = malloc(sizeof **v);
+  if (*v) {
+    (*v)->done = done;
+    (*v)->index = FlsAlloc(thread_value_done);
+    if ((*v)->index != FLS_OUT_OF_INDEXES) return 1;
+  }
+  free(*v);
+  *v = NULL;
+  return 0;
+}
+
+void xb_thread_value_set(xb_thread_value v, void *value) {
+  thread_value_pair *pair = FlsGetValue(v->index);
+  if (!value) {
+    free(pair);
+    FlsSetValue(v->index, NULL);
+    return;
+  }
+  if (!pair) {
+    pair = malloc(sizeof *pair);
+    if (!pair) return;
+    FlsSetValue(v->index, pair);
+  }
+  pair->done = v->done;
+  pair->value = value;
+}
+
 struct xb_mutex_impl {
   SRWLOCK lock;
 };

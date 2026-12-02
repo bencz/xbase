@@ -156,6 +156,8 @@ private:
   void genCFunctions();
   void genCThunk(llvm::Function *thunk, const std::string &declared, const CSignature &sig);
   llvm::Type *cType(CType t);
+  llvm::CallingConv::ID cConvention(bool stdcall);
+  llvm::Attribute::AttrKind cExtension(llvm::Type *type, CType c, bool result, bool relied);
   void cExtensions(llvm::CallInst *call, const std::vector<std::optional<CType>> &params,
                    const std::vector<llvm::Type *> &types);
   llvm::Value *cAddress(const std::string &symbol, const std::string &file, llvm::FunctionType *ty, bool stdcall,
@@ -176,6 +178,9 @@ private:
   llvm::Type *cMemType(const CTypeRef &t, const CRecords &records);
   llvm::Constant *cDescriptor(const CTypeRef &t, const CRecords &records);
   uint64_t cMaxObjectSize();
+  const CStructDef *cCallback(const CTypeRef &t, const CRecords &records);
+  llvm::Type *cArgType(const CTypeRef &t);
+  llvm::Constant *cTrampolines(llvm::Constant *desc, const CStructDef &d);
   void cTooLarge(const std::string &what);
   // A structure by value (codegen/CAbi.cpp): its scalars by offset; how it passes as an argument or returns.
   struct CLeaf {
@@ -486,7 +491,7 @@ private:
   llvm::FunctionCallee rtFfiSymbol_, rtFfiInt_, rtFfiDouble_, rtFfiBool_, rtFfiPointer_, rtFfiCString_, rtFfiBuffer_,
       rtFfiWString_, rtFfiFree_, rtFfiGiveInt_, rtFfiGiveDouble_, rtFfiGiveBool_, rtFfiGivePointer_, rtFfiGiveCString_,
       rtFfiGiveWString_, rtFfiOut_, rtFfiOutBuffer_, rtFfiOutPointer_, rtFfiBlocking_, rtCStructRegister_,
-      rtCStructNew_, rtCStructCopy_;
+      rtCStructNew_, rtCStructCopy_, rtFfiCallback_, rtFfiCallbackDone_, rtFfiEnter_, rtFfiLeave_, rtCallbackInvoke_;
   llvm::FunctionCallee rtMvMark_, rtMvRelease_, rtMvGet_, rtMvSet_, rtMvRef_, rtMvPrivate_, rtMvPublic_, rtMvParam_;
   llvm::FunctionCallee rtMvField_, rtFieldGet_, rtFieldSet_;
   llvm::FunctionCallee rtSendFrom_, rtClassInstance_, rtClassesRegister_, rtObjectGet_, rtObjectSet_;

@@ -196,9 +196,10 @@ in the phases of [concurrency.md](concurrency.md#phases).
 - FFI ([ffi.md](ffi.md)): `EXTERN C FUNCTION` with the C scalar types, strings, buffers, pointers, `@` parameters,
   libraries loaded at run time (`LIBRARY`, `NAME`, calling conventions), `BLOCKING` and `OWNED BY`, and the unsigned
   64-bit integer ([runtime.md](runtime.md#unsigned-integers)), structures, unions and opaque structures with pointers
-  to a type, C arrays, and structures by value ([ffi.md](ffi.md#structures)), are done, and so is a platform game on
-  SDL3 through them (`samples/platformer`, [projects.md](projects.md)). Next, in order: callbacks (C calling xBase
-  functions); then a driver interface for work areas written in xBase, with `libs/sqlite` and `libs/pgsql` on it.
+  to a type, C arrays, structures by value ([ffi.md](ffi.md#structures)) and callbacks, C calling xBase code
+  ([ffi.md](ffi.md#callbacks)), are done, and so is a platform game on SDL3 through them (`samples/platformer`,
+  [projects.md](projects.md)). Next: a driver interface for work areas written in xBase, with `libs/sqlite` and
+  `libs/pgsql` on it; variadic C functions are planned.
 - Libraries written in xBase ([architecture.md](architecture.md#libraries-written-in-xbase)): project files, libraries
   with module files, stamps, the link step, builds per target and bodies run in place across libraries (their xIR in
   the module file, its classes known to the program) are done ([projects.md](projects.md)); next, guarded calls into

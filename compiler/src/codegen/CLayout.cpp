@@ -59,8 +59,8 @@ Type *CodeGen::cMemType(const CTypeRef &t, const CRecords &records) {
   std::string key = cTypeKey(t, records);
   if (auto it = cRecordTypes_.find(key); it != cRecordTypes_.end()) return it->second;
   const CStructDef &d = *records.at(t.record);
-  Type *type = nullptr;
-  if (!d.opaque) {
+  Type *type = d.callback ? ptrTy_ : nullptr; // a CALLBACK's value: a C function's address
+  if (!d.opaque && !d.callback) {
     std::vector<Type *> fields;
     uint64_t most = 0; // its size at most: each field's and the padding before it (no sum overflows past the limit)
     for (const CFieldDef &f : d.fields) {
@@ -108,8 +108,8 @@ void CodeGen::cTooLarge(const std::string &what) {
 Constant *CodeGen::cDescriptor(const CTypeRef &t, const CRecords &records) {
   std::string key = cTypeKey(t, records);
   if (auto it = cDescs_.find(key); it != cDescs_.end()) return it->second;
-  // xb_ctype: kind, flags, size, count, element, fields, name, cls; xb_cfield: name, offset, type.
-  StructType *descTy = StructType::get(ctx_, {i32_, i32_, i64_, i64_, ptrTy_, ptrTy_, ptrTy_, ptrTy_});
+  // xb_ctype: kind, flags, size, count, element, fields, name, cls, code, slots; xb_cfield: name, offset, type.
+  StructType *descTy = StructType::get(ctx_, {i32_, i32_, i64_, i64_, ptrTy_, ptrTy_, ptrTy_, ptrTy_, ptrTy_, i64_});
   StructType *fieldTy = StructType::get(ctx_, {ptrTy_, i64_, ptrTy_});
   auto *global = new GlobalVariable(mod_, descTy, false, GlobalValue::PrivateLinkage, nullptr, "xb.ctype");
   cDescs_.emplace(key, global); // first: a record's fields may point back at it
@@ -117,8 +117,8 @@ Constant *CodeGen::cDescriptor(const CTypeRef &t, const CRecords &records) {
   Type *mem = cMemType(t, records);
   uint64_t size = mem ? dl_.getTypeAllocSize(mem).getFixedValue() : 0;
   uint32_t kind = 0, flags = 0;
-  uint64_t count = 0;
-  Constant *element = none, *fields = none, *name = none;
+  uint64_t count = 0, slots = 0;
+  Constant *element = none, *fields = none, *name = none, *code = none;
   switch (t.kind) {
   case CTypeRef::Kind::Scalar: kind = (uint32_t)t.scalar; break;
   case CTypeRef::Kind::Array:
@@ -132,16 +132,23 @@ Constant *CodeGen::cDescriptor(const CTypeRef &t, const CRecords &records) {
     break;
   case CTypeRef::Kind::Record: {
     const CStructDef &d = *records.at(t.record);
-    kind = XB_CTYPE_RECORD;
+    kind = d.callback ? XB_CTYPE_CALLBACK : XB_CTYPE_RECORD;
     cRecordDescs_.push_back(global);
-    flags = (d.isUnion ? XB_CTYPE_UNION : 0) | (d.opaque ? XB_CTYPE_OPAQUE : 0);
+    flags = (d.isUnion ? XB_CTYPE_UNION : 0) | (d.opaque ? XB_CTYPE_OPAQUE : 0) | (d.stdcall ? XB_CTYPE_STDCALL : 0);
     count = d.fields.size();
     name = b_.CreateGlobalString(d.name, ".xb.crecord", 0, &mod_);
+    if (d.callback) { // its slots, its result, its trampolines; its parameters in cells of XB_CALLBACK_CELL bytes
+      slots = d.slots;
+      if (!d.result.is(CType::Void)) element = cDescriptor(d.result, records);
+      code = cTrampolines(global, d);
+    }
     if (!d.fields.empty()) {
-      const StructLayout *layout = d.isUnion ? nullptr : dl_.getStructLayout(cast<StructType>(mem));
+      const StructLayout *layout = d.isUnion || d.callback ? nullptr : dl_.getStructLayout(cast<StructType>(mem));
       std::vector<Constant *> items;
       for (size_t k = 0; k < d.fields.size(); ++k) {
-        uint64_t offset = layout ? layout->getElementOffset((unsigned)k).getFixedValue() : 0;
+        uint64_t offset = d.callback ? XB_CALLBACK_CELL * k
+                          : layout   ? layout->getElementOffset((unsigned)k).getFixedValue()
+                                     : 0;
         Constant *fieldName = b_.CreateGlobalString(d.fields[k].name, ".xb.cfield", 0, &mod_);
         items.push_back(ConstantStruct::get(
             fieldTy, {fieldName, ConstantInt::get(i64_, offset), cDescriptor(d.fields[k].type, records)}));
@@ -155,7 +162,8 @@ Constant *CodeGen::cDescriptor(const CTypeRef &t, const CRecords &records) {
   }
   global->setInitializer(ConstantStruct::get(descTy, {ConstantInt::get(i32_, kind), ConstantInt::get(i32_, flags),
                                                       ConstantInt::get(i64_, size), ConstantInt::get(i64_, count),
-                                                      element, fields, name, none}));
+                                                      element, fields, name, none, code,
+                                                      ConstantInt::get(i64_, slots)}));
   return global;
 }
 

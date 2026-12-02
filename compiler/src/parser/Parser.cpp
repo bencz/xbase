@@ -192,12 +192,14 @@ bool Parser::atExtern() const {
 // STRUCTURE name, UNION name, OPAQUE STRUCTURE name: a C structure's declaration, at file level like FUNCTION.
 bool Parser::atStructure() const {
   return ((atStmtKw("STRUCTURE") || atStmtKw("UNION")) && ahead().kind == Tok::Ident) ||
-         (atStmtKw("OPAQUE") && isKw(ahead(), "STRUCTURE"));
+         (atStmtKw("OPAQUE") && isKw(ahead(), "STRUCTURE")) ||
+         (atStmtKw("EXTERNAL") && ahead().upper == "C" && isKw(ahead(2), "CALLBACK"));
 }
 
 // ANNOUNCE name, or EXTERNAL name, ...: anywhere in the module, at file level or in a function.
 bool Parser::atLinkDecl() const {
-  return (atStmtKw("ANNOUNCE") || (atStmtKw("EXTERNAL") && !atExtern())) && ahead().kind == Tok::Ident;
+  return (atStmtKw("ANNOUNCE") || (atStmtKw("EXTERNAL") && !atExtern() && !atStructure())) &&
+         ahead().kind == Tok::Ident;
 }
 
 void Parser::parseLinkDecl() {
@@ -1020,8 +1022,6 @@ std::optional<ExternDecl> Parser::parseExternC() {
       advance();
       CTypeRef t;
       if (!parseCType(t) || t.is(CType::Void)) return fail("expected a C type");
-      if (out && t.kind == CTypeRef::Kind::Record) // C changes a structure it gets by value in its own copy
-        return fail("`@` before a STRUCTURE by value: declare it POINTER TO the structure for C to change it");
       COwner owner;
       if (at(Tok::Ident) && cur().upper == "OWNED") {
         if (!out || !t.isPointer()) return fail("OWNED BY is for an `@` pointer parameter or a pointer result");
@@ -1077,10 +1077,73 @@ std::optional<ExternDecl> Parser::parseExternC() {
   return d;
 }
 
+// EXTERN C CALLBACK name( p1 AS ctype, ... ) [AS ctype] [CDECL | STDCALL] [SLOTS n] (docs/ffi.md, Callbacks): the type
+// of a C function C calls back, which xBase code is (a codeblock, a function reference). Its parameters are kept as
+// a record's fields (CStructDef::callback): sema checks them by the records' rules.
+void Parser::parseCallback(Module &m) {
+  StructDecl decl;
+  decl.loc = cur().loc;
+  decl.def.callback = true;
+  decl.def.slots = kCallbackSlots;
+  auto fail = [&](const std::string &msg) {
+    diag_.error(cur().loc, msg + ", " + found());
+    skipToEndOfStmt();
+    endOfStmt();
+  };
+  advance(); // EXTERN
+  advance(); // C
+  advance(); // CALLBACK
+  if (!at(Tok::Ident)) return fail("expected the callback's name");
+  decl.def.name = cur().upper;
+  if (cTypeOf(cur().upper) != CType::Count_) return fail("'" + cur().upper + "' is a C type's name: no CALLBACK's");
+  advance();
+  if (!accept(Tok::LParen)) return fail("expected '(' after the callback's name");
+  if (!accept(Tok::RParen)) {
+    while (true) {
+      if (at(Tok::At)) return fail("a callback's parameter is no `@` one (a POINTER TO a value is what C changes)");
+      if (!at(Tok::Ident)) return fail("expected a parameter name");
+      CFieldDef f;
+      f.name = cur().upper;
+      advance();
+      if (!at(Tok::Ident) || cur().upper != "AS") return fail("a callback's parameter needs AS and its C type");
+      advance();
+      if (!parseCType(f.type) || f.type.is(CType::Void)) return fail("expected a C type");
+      decl.def.fields.push_back(std::move(f));
+      if (accept(Tok::RParen)) break;
+      if (!accept(Tok::Comma)) return fail("expected ',' or ')'");
+    }
+  }
+  if (at(Tok::Ident) && cur().upper == "AS") {
+    advance();
+    if (!parseCType(decl.def.result)) return fail("expected the result's C type");
+  }
+  while (at(Tok::Ident)) {
+    const std::string &attr = cur().upper;
+    if (attr == "CDECL" || attr == "STDCALL") {
+      decl.def.stdcall = attr == "STDCALL";
+    } else if (attr == "SLOTS") {
+      advance();
+      if (!at(Tok::Number) || !cur().isInt || cur().isUnsigned || cur().ival < 1)
+        return fail("SLOTS needs how many, a positive integer");
+      decl.def.slots = (uint32_t)std::min<int64_t>(cur().ival, kCallbackSlotsMax + 1);
+    } else {
+      return fail("unknown EXTERN C CALLBACK attribute");
+    }
+    advance();
+  }
+  if (!atEndOfStmt()) return fail("expected an EXTERN C CALLBACK attribute");
+  endOfStmt();
+  m.structs.push_back(std::move(decl));
+}
+
 // STRUCTURE name / UNION name, its fields one a line (`name AS ctype`, `[n]` after the type for an array of n, more
 // for an array of arrays), a nested STRUCTURE field / UNION field ... (a structure of its own, OUTER.FIELD), then
 // ENDSTRUCTURE / ENDUNION; OPAQUE STRUCTURE name alone. `outer` names the structure a nested one is a field of.
 void Parser::parseStructure(Module &m, const std::string &outer) {
+  if (atStmtKw("EXTERNAL")) {
+    parseCallback(m);
+    return;
+  }
   SourceLoc loc = cur().loc;
   StructDecl decl;
   decl.loc = loc;

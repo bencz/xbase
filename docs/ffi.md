@@ -18,10 +18,10 @@ EXTERN C FUNCTION sqlite3_close( pDb AS POINTER ) AS INT LIBRARY "libsqlite3.so.
 C's structures and unions are declared with `STRUCTURE` and `UNION` ([Structures](#structures)), and pass by pointer or
 by value. `samples/platformer` is a whole program on a C library this way: a game on SDL3, its opaque handles owned by
 their destroy functions, its rectangles and events structures, its keyboard state a typed pointer
-([projects.md](projects.md)). Callbacks (C calling xBase functions) are planned ([roadmap.md](roadmap.md)); so are
-variadic C functions (`printf`). A variadic function declared with fixed parameters is called wrongly on some targets
-(x86-64 tells such a function how many vector registers it gets, Apple's AArch64 passes the variadic arguments on the
-stack): never declare one.
+([projects.md](projects.md)). C calls xBase code back through `EXTERN C CALLBACK` ([Callbacks](#callbacks)). Variadic C
+functions (`printf`) are planned ([roadmap.md](roadmap.md)). A variadic function declared with fixed parameters is
+called wrongly on some targets (x86-64 tells such a function how many vector registers it gets, Apple's AArch64 passes
+the variadic arguments on the stack): never declare one.
 
 ## Declarations
 
@@ -251,8 +251,72 @@ as the operation. The error block may give the call's result instead (`canSubsti
 | a library that cannot be loaded | `BASE/21` (`EG_OPEN`) 9055 | `Cannot load <file>: <the system's reason>`; `filename` the file |
 | a function not in the library | `BASE/12` (`EG_NOFUNC`) 9056 | `No function <symbol> in <file>`; `filename` the file |
 | an owned pointer released, or the memory it kept used | `BASE/1` (`EG_ARG`) 9057 | `Owned pointer released` |
-| a STRUCTURE another module declares otherwise | `BASE/1` (`EG_ARG`) 9060 | `STRUCTURE <name> declared otherwise elsewhere` |
+| a STRUCTURE, UNION or CALLBACK another module declares otherwise | `BASE/1` (`EG_ARG`) 9060 | `<STRUCTURE, UNION or CALLBACK> <name> declared otherwise elsewhere` |
 | a pointer's elements of no count indexed, counted or enumerated | `BASE/1` (`EG_ARG`) 9061 | `Pointer of no count: AsArray( n ) first` |
+| a CALLBACK whose slots are all taken | `BASE/1` (`EG_ARG`) 9062 | `No slot of CALLBACK <name> left (<n>: SLOTS n declares more)` |
+| a callback object released passed | `BASE/1` (`EG_ARG`) 9057 | `Callback released` |
+| a callback object never given a target passed | `BASE/1` (`EG_ARG`) 9057 | `Callback of no target: New() it` |
+
+## Callbacks
+
+```xbase
+EXTERN C CALLBACK SDL_EventFilter( pData AS POINTER, pEvent AS POINTER TO SDL_Event ) AS BOOLEAN
+EXTERN C FUNCTION SDL_AddEventWatch( bFilter AS SDL_EventFilter, pData AS POINTER ) AS BOOLEAN SDL_LIBRARY
+EXTERN C FUNCTION qsort( p AS POINTER, n AS SIZE_T, nSize AS SIZE_T, bCompare AS Compare )
+EXTERN C CALLBACK Compare( a AS POINTER TO INT32, b AS POINTER TO INT32 ) AS INT
+
+qsort( aInts:Address(), 5, 4, {| a, b | a:AtC( 0 ) - b:AtC( 0 ) } )   // a codeblock for the call
+oWatch := SDL_EventFilter():New( {| p, e | OnEvent( e ) } )           // kept: C calls it later
+SDL_AddEventWatch( oWatch, NIL )
+```
+
+- `EXTERN C CALLBACK name( param AS ctype, ... ) [AS ctype] [CDECL | STDCALL] [SLOTS n]` at file level declares the type
+  of a C function C calls back: its parameters' and result's C types ([Types](#types), a `POINTER TO` a structure, a
+  pointer; no structure by value, no `BUFFER` and no `@` parameter, no string result: what C gives a callback it
+  takes as a pointer, and no memory would hold a string's bytes once the callback returned), its convention (`STDCALL`
+  as for functions: the Windows API's `WNDPROC`) and how many of it may be live at once (`SLOTS`, 32 by default, up to
+  4096). Its name is a C type then, for a parameter of a C function, a structure's field, an element of a C array, a
+  `POINTER TO` or another callback's parameter: a pointer to a C function of that type (its descriptor's `size` a
+  pointer's, its `slots` apart). Two modules that declare one name otherwise share no class: the one registered second
+  raises `BASE/9060` at a use of it, as for a structure.
+- The compiler makes, for each declaration a module uses, that many trampolines: C functions of the callback's type and
+  convention (`codegen/CCallback.cpp`, internal to the module: a few instructions each; no code made while the program
+  runs), each bound to one slot of the callback's class in the runtime (`rtl/callback.c`, the first registered
+  module's). A trampoline stores its arguments into cells of `XB_CALLBACK_CELL` bytes and calls `xb_callback_invoke`,
+  which converts them as a structure's fields are read, runs the slot's target with them, and converts what it gives
+  back as a field is written (`xb_cvalue_read`, `xb_cvalue_write`): as into memory nothing holds, so a result `POINTER`
+  or `POINTER TO` takes an object only when its memory is C's (a structure's argument, given back), and otherwise its
+  `:Address()`, which C must use only while what it points at lives.
+- The value a callback parameter takes: a codeblock or a function reference (`@Name()`), bound to a free slot for the
+  call alone and given back after it (C must not keep it: `qsort`'s comparison, an enumeration's); an object of the
+  callback's class, `NAME():New( bTarget )`, which holds its slot while it lives (C may keep it: an event watch, a
+  timer), runs another target after another `:New( b )`, and gives the slot back at `:Release()` or once the collector
+  finds it unreachable; a POINTER (a C function's address), or NIL (NULL). C must call a slot given back no more: such a
+  call runs nothing and returns zeroes while the slot is free, and the target of whichever object or call takes it
+  next once one does. `:Address()` gives the C function's address. A structure's field of a callback's type takes
+  an object (which the structure's memory keeps alive, as a pointer field keeps what it points at), a POINTER or NIL,
+  and reads as a POINTER.
+- A callback runs in the context of the C call it comes from (`xb_ffi_enter` and `xb_ffi_leave` around every C call, an
+  owner's call when an owned pointer is released among them). During a call that is not `BLOCKING` nothing the collector
+  moves moves while a callback runs (`xb_gc_hold`: C may keep the address of a string's bytes or a structure's memory it
+  was given where no scan sees it); during a `BLOCKING` call, whose arguments are copies, the thread leaves the blocking
+  operation for the callback (`xb_gc_unblock`, after a collection that runs) and goes back to it after
+  (`xb_gc_reblock`). C code of the program's own (a `NATIVE` function, [compiler.md](compiler.md#calls)) that calls C
+  that calls back wraps that call the same way: a callback on a thread that runs xBase code out of such a call ends the
+  program with that message. On a thread no xBase code started (one the C library made: an audio thread), the runtime
+  attaches the thread to the collector for each callback and makes a context for it the first time, kept while the
+  thread lives (freed at its end: `xb_thread_value_new`, `platform.h`), with the settings a new program starts with
+  (`SET` values, no work area open), which runs the destructors a collection there gives it before the thread detaches;
+  objects reached from there are shared objects ([concurrency.md](concurrency.md#shared-objects)). Such a thread
+  attaching stops the program's other threads for a moment, as a collection does: a C function that waits for a thread
+  that calls back (joins it, waits on it, waits on a lock it holds while it calls back) must be `BLOCKING`, else the
+  program waits forever.
+- An error in a callback (and a `BREAK`, a `QUIT`) cannot pass through C's frames: the callback returns zeroes to C and
+  the unwind stays pending, so a callback C calls again meanwhile runs nothing, and the C call, once it has given its
+  result and its `@` parameters (an owned pointer among them gets its owner), raises it where it returns to xBase (the
+  error block ran already, in the callback, as for any error). On a thread C made, a `QUIT` ends the program and the
+  rest ends with the callback; while the program ends (a `QUIT` raised on every context) a callback there runs
+  nothing.
 
 ## Calls
 
@@ -261,15 +325,19 @@ convention, so a function reference (`@strlen()`) and `Eval()` reach it too. The
 
 1. finds the address (above) and the owners';
 2. converts each argument (`xb_ffi_int`, `xb_ffi_double`, `xb_ffi_bool`, `xb_ffi_pointer`, `xb_ffi_cstring`,
-   `xb_ffi_buffer`, `xb_ffi_wstring`, `rtl/ffi.c`): an argument error ends the call there. No conversion allocates
-   collected memory, so no collection moves a string whose bytes an earlier argument gave; the copies are `malloc`'d,
-   freed after the call;
+   `xb_ffi_buffer`, `xb_ffi_wstring`, `xb_ffi_callback`, `rtl/ffi.c`): an argument error ends the call there. No
+   conversion allocates collected memory, so no collection moves a string whose bytes an earlier argument gave (nor
+   one in a callback during the call: [Callbacks](#callbacks)); the copies are `malloc`'d, freed after the call;
 3. calls the function with the target's convention: the integers narrower than 64 bits extended as the caller must
-   (`signext` and `zeroext`, for 32 bits where the target asks it: PowerPC 64, RISC-V, ...), `STDCALL` on 32-bit x86
-   Windows; with `BLOCKING` from a function of its own that `xb_ffi_blocking` runs, with the address, arguments and
-   result in a frame on the thunk's stack;
+   (`signext` and `zeroext`: 8 and 16 bits always, 32 bits where the target asks it: PowerPC 64, RISC-V, ...;
+   `CodeGen::cExtension`, by which a trampoline relies on its 8 and 16-bit arguments extended except on AArch64,
+   Apple's but, and 64-bit Windows, as clang does, and extends its result),
+   `STDCALL` on 32-bit x86 Windows; with `BLOCKING` from a function of its own that `xb_ffi_blocking` runs, with the
+   address, arguments and result in a frame on the thunk's stack;
 4. stores what C left in the `@` parameters into their variables (`xb_ffi_out`, `xb_ffi_out_buffer`,
-   `xb_ffi_out_pointer`), then the result (`xb_ffi_give_*`).
+   `xb_ffi_out_pointer`), then the result (`xb_ffi_give_*`), and gives back the slots the call's codeblocks took; an
+   unwind a callback left pending ([Callbacks](#callbacks)) goes on from there (no error of these steps is raised
+   then).
 
 A C function is not in the program's symbol table: a macro (`&( "strlen()" )`) or `Do( "STRLEN" )` does not find it.
 
@@ -285,6 +353,7 @@ function in place makes the thunks of the C functions it calls.
 | STRUCTURE, UNION, OPAQUE STRUCTURE | `Parser::parseStructure`, `CallResolver::declareStructures` (`sema/Calls.cpp`: NAME(), each signature's structures), `checkCRecords` (`common/CTypes.cpp`) |
 | Layouts and descriptors; structures by value | `codegen/CLayout.cpp`; `codegen/CAbi.cpp` |
 | Structures' and C arrays' objects | `runtime/src/rtl/cstruct.c` |
+| EXTERN C CALLBACK: the declaration, the trampolines; the slots, the objects, a callback's call | `Parser::parseCallback`; `codegen/CCallback.cpp`; `runtime/src/rtl/callback.c` |
 | The declaration | `Parser::parseExternC` (`parser/Parser.cpp`); `ExternDecl::c` (`parser/AST.h`) |
 | The owners found, the checks | `CallResolver::resolveOwners`, `CallResolver::run` (`sema/Calls.cpp`) |
 | The call in xIR, in module files | `Callee::c` (`xir/IR.h`), `writeCallee`/`readCallee` (`xir/Serialize.cpp`) |

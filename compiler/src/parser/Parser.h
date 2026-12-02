@@ -63,6 +63,7 @@ private:
   bool parseCType(CTypeRef &out);
   bool atStructure() const;
   void parseStructure(Module &m, const std::string &outer);
+  void parseCallback(Module &m);
   std::optional<ValueType> parseValueType(bool ranges, std::string &error, bool alternatives = true);
   ValueType parseDeclaredType(bool alternatives = true);
   void parseLinkDecl();

@@ -10,7 +10,7 @@
 #include <stdlib.h>
 
 /* The value argument `k` designates: NIL when it was left out, what a reference designates when it is one. */
-static void value_of(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, xb_item *out) {
+void xb_ffi_arg(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, xb_item *out) {
   if (k >= argc) xb_set_nil(out);
   else if (argv[k].type == XB_T_CELL || argv[k].type == XB_T_REF) xb_ref_get(ctx, &argv[k], out);
   else *out = argv[k];
@@ -21,6 +21,7 @@ static void value_of(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, xb_i
  * reference: the call is not made). */
 void xb_ffi_fail(xb_ctx *ctx, xb_item *ret, const char *fn, int32_t gencode, int32_t subcode, const char *description,
                  const char *filename, uint32_t argc, xb_item *argv) {
+  if (xb_pending(ctx)) return; /* an unwind a callback left, which the call's result follows: that one goes on */
   xb_args_values(ctx, 0, argc, argv);
   xb_error_in_described(ctx, fn, ret, gencode, subcode, description, fn, filename, XB_ERR_SUBSTITUTE, argc, argv);
 }
@@ -57,7 +58,7 @@ void *xb_ffi_symbol(xb_ctx *ctx, xb_item *ret, void **slot, const char *file, co
 int xb_ffi_int(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
                uint32_t is_unsigned, int64_t *out) {
   xb_item v;
-  value_of(ctx, argc, argv, k, &v);
+  xb_ffi_arg(ctx, argc, argv, k, &v);
   *out = 0;
   if (v.type == XB_T_NIL) return 1;
   uint64_t bits; /* C keeps the low ones its type holds */
@@ -70,7 +71,7 @@ int xb_ffi_int(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item
 
 int xb_ffi_double(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k, double *out) {
   xb_item v;
-  value_of(ctx, argc, argv, k, &v);
+  xb_ffi_arg(ctx, argc, argv, k, &v);
   *out = 0;
   if (v.type == XB_T_NIL) return 1;
   if (!xb_is_number(&v)) return argument_error(ctx, ret, fn, argc, argv);
@@ -80,7 +81,7 @@ int xb_ffi_double(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_i
 
 int xb_ffi_bool(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k, int32_t *out) {
   xb_item v;
-  value_of(ctx, argc, argv, k, &v);
+  xb_ffi_arg(ctx, argc, argv, k, &v);
   *out = 0;
   if (v.type == XB_T_NIL) return 1;
   if (v.type != XB_T_LOGICAL) return argument_error(ctx, ret, fn, argc, argv);
@@ -102,29 +103,30 @@ _Static_assert(sizeof(xb_ffi_release) == sizeof(void *), "a function's address f
 
 static void **owned_address(const xb_item *o) { return &((xb_object *)o->v.p)->vars[O_ADDRESS].v.p; }
 
-/* Gives the address up, once: the owner runs on it (outside the collector's pause: it is C, may take long). */
-static void owned_release(const xb_item *o) {
+/* Gives the address up, once: the owner runs on it (outside the collector's pause: it is C, may take long), a C call
+ * of `ctx`'s, whose callbacks run in it. */
+static void owned_release(xb_ctx *ctx, const xb_item *o) {
   void *address = xb_atomic_xchgptr(owned_address(o), NULL, XB_ACQ_REL);
   if (!address) return;
   xb_ffi_release release;
   memcpy(&release, &((xb_object *)o->v.p)->vars[O_RELEASE].v.p, sizeof release);
+  void *previous = xb_ffi_enter(ctx);
   release(address);
+  xb_ffi_leave(previous);
 }
 
 /* oPointer:Release(): calls the owner now (once: later calls, and the collector, do nothing). */
 static void owned_release_method(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   XB_UNUSED(argc);
   xb_set_nil(r);
-  owned_release(&argv[0]);
+  owned_release(ctx, &argv[0]);
 }
 
 /* The class's destructor: an owned pointer the program no longer reaches. */
 static void owned_destroy(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   XB_UNUSED(r);
   XB_UNUSED(argc);
-  owned_release(&argv[0]);
+  owned_release(ctx, &argv[0]);
 }
 
 static const xb_class_method owned_methods[] = {{"RELEASE", owned_release_method}};
@@ -257,7 +259,7 @@ int xb_ffi_owned_hold_copy(xb_ctx *ctx, const xb_item *dst, const void *to, cons
 int xb_ffi_pointer(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
                    const xb_ctype *pointee, const void *callee, void **out) {
   xb_item v;
-  value_of(ctx, argc, argv, k, &v);
+  xb_ffi_arg(ctx, argc, argv, k, &v);
   int got = xb_cstruct_pointer(ctx, ret, &v, pointee, callee, out, fn, argc, argv);
   if (got > 0) return 1;
   return got < 0 ? 0 : argument_error(ctx, ret, fn, argc, argv);
@@ -284,7 +286,7 @@ int xb_ffi_cstring(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_
                    const char **out) {
   *out = NULL;
   xb_item v;
-  value_of(ctx, argc, argv, k, &v);
+  xb_ffi_arg(ctx, argc, argv, k, &v);
   if (v.type == XB_T_NIL) return 1;
   if (v.type == XB_T_POINTER) {
     *out = v.v.p;
@@ -302,7 +304,7 @@ int xb_ffi_cstring(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_
 int xb_ffi_buffer(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k, char **out) {
   *out = NULL;
   xb_item v;
-  value_of(ctx, argc, argv, k, &v);
+  xb_ffi_arg(ctx, argc, argv, k, &v);
   if (v.type == XB_T_NIL) return 1;
   if (v.type == XB_T_POINTER) {
     *out = v.v.p;
@@ -317,7 +319,7 @@ int xb_ffi_wstring(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_
                    uint16_t **out) {
   *out = NULL;
   xb_item v;
-  value_of(ctx, argc, argv, k, &v);
+  xb_ffi_arg(ctx, argc, argv, k, &v);
   if (v.type == XB_T_NIL) return 1;
   if (v.type == XB_T_POINTER) {
     *out = v.v.p;

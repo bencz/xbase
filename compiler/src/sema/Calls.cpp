@@ -41,11 +41,14 @@ void CallResolver::declareStructures(Module &m) {
   std::map<std::string, const StructDecl *> byName;
   for (const StructDecl &s : m.structs) {
     auto [it, fresh] = byName.emplace(s.def.name, &s);
-    if (!fresh && !(it->second->def == s.def) && !it->second->def.opaque && !s.def.opaque) {
-      diag_.error(s.loc, "STRUCTURE " + s.def.name + " is declared otherwise before");
+    const CStructDef &was = it->second->def;
+    bool completes = was.opaque && !s.def.opaque && !s.def.callback; // the full declaration of an OPAQUE one
+    bool opaqueAgain = s.def.opaque && !was.callback;                  // an OPAQUE one after its declaration
+    if (!fresh && !(was == s.def) && !completes && !opaqueAgain) {
+      diag_.error(s.loc, kindOf(s.def) + s.def.name + " is declared otherwise before");
       diag_.note(it->second->loc, "previous declaration is here");
-    } else if (!fresh && it->second->def.opaque && !s.def.opaque) {
-      it->second = &s; // the full declaration of an OPAQUE one
+    } else if (!fresh && completes) {
+      it->second = &s;
     }
   }
   CRecordsByName defs;
@@ -62,15 +65,28 @@ void CallResolver::declareStructures(Module &m) {
         if (it == byName.end()) return;
         out.push_back(it->second->def);
         for (const CFieldDef &f : it->second->def.fields) reach(f.type, out, seen);
+        if (it->second->def.callback) reach(it->second->def.result, out, seen);
       };
   for (ExternDecl &d : m.externs) {
     if (!d.c) continue;
     std::set<std::string> seen;
     auto fault = [&](const std::string &message) { diag_.error(d.loc, message); };
-    for (const CTypeRef &t : d.c->params)
+    auto callback = [&](const CTypeRef &t) { // a type of a CALLBACK: a C function's address
+      auto it = t.kind == CTypeRef::Kind::Record ? defs.find(t.record) : defs.end();
+      return it != defs.end() && it->second->callback;
+    };
+    for (size_t k = 0; k < d.c->params.size(); ++k) {
+      const CTypeRef &t = d.c->params[k];
       if (checkCType(t, true, defs, fault)) reach(t, d.c->records, seen);
-    if (!d.c->result.is(CType::Void) && checkCType(d.c->result, true, defs, fault))
+      if (d.c->out[k] && callback(t))
+        fault("`@` before a CALLBACK: C gets the address of a C function, and gives none back that way");
+      else if (d.c->out[k] && t.kind == CTypeRef::Kind::Record) // C changes a structure it gets by value in its copy
+        fault("`@` before a STRUCTURE by value: declare it POINTER TO the structure for C to change it");
+    }
+    if (!d.c->result.is(CType::Void) && checkCType(d.c->result, true, defs, fault)) {
       reach(d.c->result, d.c->records, seen);
+      if (callback(d.c->result)) d.result = ValueType{(1u << XB_T_POINTER) | (1u << XB_T_NIL)};
+    }
   }
   for (const auto &[name, s] : byName) {
     if (s->def.opaque || name.find('.') != std::string::npos) continue; // a nested one has no NAME()

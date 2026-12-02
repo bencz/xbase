@@ -101,6 +101,8 @@ static inline size_t xb_size_sat(uint64_t n) { return n > SIZE_MAX ? SIZE_MAX : 
  * or FOR EACH of a pointer's elements of no count (EG_ARG). */
 #define XB_CODE_CSTRUCT_CLASH     9060
 #define XB_CODE_CSTRUCT_UNCOUNTED 9061
+/* A CALLBACK whose slots are all taken (rtl/callback.c, EG_ARG). */
+#define XB_CODE_CALLBACK_SLOTS    9062
 
 /* The 0-based index of the 1-based position `n` in `a`, or -1 outside it. */
 static inline int64_t xb_array_index(const xb_array *a, int64_t n) {
@@ -282,6 +284,24 @@ int  xb_cstruct_at(const xb_item *v, const void *p, const struct xb_ctype *point
  * the owned pointer that has `p`: `keep` itself, or one it holds (1). */
 void xb_ffi_fail(xb_ctx *ctx, xb_item *ret, const char *fn, int32_t gencode, int32_t subcode, const char *description,
                  const char *filename, uint32_t argc, xb_item *argv);
+/* Argument `k` of a C call's (NIL past `argc`; a reference's value), into `out`. */
+void xb_ffi_arg(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k, xb_item *out);
+/* C values of a C type at `at`, read into `r` (as a structure's field is: a typed pointer an object kept by nothing)
+ * and written from `v` (checked first: 1, or 0 with the argument error raised, `op` its operation), as into memory
+ * nothing holds: an object, which it could not keep alive, is refused (rtl/cstruct.c). */
+void xb_cvalue_read(xb_ctx *ctx, xb_item *r, const struct xb_ctype *t, const void *at);
+int  xb_cvalue_write(xb_ctx *ctx, const struct xb_ctype *t, void *at, const xb_item *v, const char *op);
+/* The class of C type `t` (a record's, a CALLBACK's); NULL with the error raised, `op` its operation (NULL: the type's
+ * name) with the call's arguments, when another module's declaration of its name describes another type. */
+const xb_class *xb_ctype_class(xb_ctx *ctx, xb_item *ret, const struct xb_ctype *t, const char *op, uint32_t argc,
+                               xb_item *argv);
+/* Callbacks (rtl/callback.c): the class of a CALLBACK (its slots, the descriptor's trampolines); a new object of it,
+ * of no slot yet; the C function a callback object of `cb`'s class passes (1, 0 for another value, -1 with the error
+ * raised: an object of no slot, a type declared otherwise elsewhere). */
+xb_class *xb_callback_class_new(const struct xb_ctype *t);
+void xb_callback_new(xb_ctx *ctx, xb_item *ret, const xb_class *cls);
+int  xb_callback_pointer(xb_ctx *ctx, const struct xb_ctype *cb, const xb_item *v, void **out, const char *op,
+                         uint32_t argc, xb_item *argv);
 int  xb_ffi_owned_address(const xb_item *v, const void *callee, const void *expect, void **out);
 int  xb_ffi_owned_alive(const xb_item *v);
 void xb_ffi_owned_memory(xb_item *to, void *p, uint64_t size);

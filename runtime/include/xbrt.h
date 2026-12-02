@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 74u
+#define XB_ABI_VERSION 75u
 
 /* [ABI] item type tags */
 typedef enum xb_type {
@@ -736,7 +736,8 @@ enum {
   XB_CTYPE_SCALARS_,                 /* the scalar types' count */
   XB_CTYPE_RECORD = XB_CTYPE_SCALARS_, /* a STRUCTURE or a UNION */
   XB_CTYPE_ARRAY,                    /* `count` of `element` */
-  XB_CTYPE_TYPED                     /* POINTER TO `element` */
+  XB_CTYPE_TYPED,                    /* POINTER TO `element` */
+  XB_CTYPE_CALLBACK                  /* an EXTERN C CALLBACK: a pointer to a C function, of its trampolines */
 };
 /* The integer types; those whose values C keeps unsigned; those whose values xBase gives as unsigned integers
  * (XB_T_UINT), every target alike: the 64-bit ones and those of a pointer's width on some (ULONG, SIZE_T, UINTPTR),
@@ -750,13 +751,18 @@ static inline int xb_ctype_is_unsigned(uint32_t k) {
   return xb_ctype_gives_unsigned(k) || k == XB_CTYPE_UINT8 || k == XB_CTYPE_UINT16 || k == XB_CTYPE_UINT32 ||
          k == XB_CTYPE_USHORT || k == XB_CTYPE_UINT;
 }
-#define XB_CTYPE_UNION  1u /* xb_ctype.flags of a RECORD: a UNION (every field at 0) */
+#define XB_CTYPE_UNION  1u /* xb_ctype.flags (a RECORD's): a UNION (every field at 0) */
 #define XB_CTYPE_OPAQUE 2u /* an OPAQUE STRUCTURE: no fields, no size: a pointer's pointee alone */
+#define XB_CTYPE_STDCALL 4u /* a CALLBACK of 32-bit Windows' STDCALL */
+#define XB_CALLBACK_CELL 8u /* the bytes of a cell of a trampoline's arguments and result (xb_callback_invoke) */
 /* [ABI] A C type's descriptor, which the compiler lays out for the target (sizes and offsets from its DataLayout) and
  * emits as data of the module (its `cls` the runtime's): a scalar of `kind`, a RECORD's `count` fields (`fields`, in
  * declaration order) and `name`, an ARRAY's `count` elements of `element`, a TYPED pointer's pointee `element` (NULL:
  * none, void). `size` is C's sizeof. The runtime makes one class per RECORD name (rtl/cstruct.c), whose objects are its
- * values. */
+ * values. A CALLBACK's (`size` a pointer's): its `count` parameters (`fields`: each one's offset in the block of
+ * XB_CALLBACK_CELL cells its trampoline passes, xb_callback_invoke), its result `element` (NULL: none), `name`, its
+ * flag XB_CTYPE_STDCALL, and its `slots` trampolines (`code`, C functions of its type, each bound to one slot of its
+ * class: rtl/callback.c). */
 typedef struct xb_ctype xb_ctype;
 typedef struct xb_cfield {
   const char *name;          /* upper-cased */
@@ -765,20 +771,22 @@ typedef struct xb_cfield {
 } xb_cfield;
 struct xb_ctype {
   uint32_t kind;             /* XB_CTYPE_* */
-  uint32_t flags;            /* XB_CTYPE_UNION, XB_CTYPE_OPAQUE */
+  uint32_t flags;            /* XB_CTYPE_UNION, XB_CTYPE_OPAQUE, XB_CTYPE_STDCALL */
   uint64_t size;
   uint64_t count;
   const xb_ctype *element;
   const xb_cfield *fields;
   const char *name;
-  void *cls;                 /* the runtime's: a RECORD's class, set by xb_cstruct_register (NULL: none, a clash) */
+  void *cls;                 /* the runtime's: a RECORD's or CALLBACK's class (xb_cstruct_register; NULL: a clash) */
+  void *const *code;         /* a CALLBACK's trampolines, `slots` of them; else NULL */
+  uint64_t slots;            /* a CALLBACK's slots; else 0 */
 };
-/* [ABI] The records whose descriptors a module emits (each STRUCTURE or UNION it lays out), registered by its
- * constructor before the program runs: one class per name, every declaration of it describing the same type (else
+/* [ABI] The records whose descriptors a module emits (each STRUCTURE, UNION or CALLBACK it lays out), registered by
+ * its constructor before the program runs: one class per name, every declaration of it describing the same type (else
  * using one of a later module is BASE/9060), an OPAQUE one any (the full one's fields its class's then). */
 void  xb_cstruct_register(xb_ctype **records, uint32_t n);
 /* [ABI] NAME() of a STRUCTURE or UNION: a new object of its record's class, its memory made zeroed (:New( ... ) sets
- * the fields in order). */
+ * the fields in order); of a CALLBACK, a callback object, bound to a slot by :New( bTarget ). */
 void  xb_cstruct_new(xb_ctx *ctx, xb_item *ret, const xb_ctype *record);
 /* [ABI] A STRUCTURE a C function returns by value: a new object of it whose memory is a copy of `bytes`. */
 void  xb_cstruct_copy(xb_ctx *ctx, xb_item *ret, const xb_ctype *record, const void *bytes);
@@ -796,6 +804,21 @@ int   xb_ffi_buffer(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb
 int   xb_ffi_wstring(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
                      uint16_t **out);
 void  xb_ffi_free(void *p);
+/* [ABI] Callbacks (rtl/callback.c, docs/ffi.md): xb_ffi_callback converts argument `k` for a parameter of CALLBACK `cb`
+ * into the C function to pass: 1, or 2 with `*token` set (a codeblock or a function reference, bound to a slot for the
+ * call alone: the thunk gives it back after the call, xb_ffi_callback_done), or 0 with the argument error raised.
+ * xb_ffi_enter, before a C call, makes `ctx` the context callbacks on the thread run in (the one it replaces returned);
+ * xb_ffi_leave, after it, puts that one back (an unwind a callback left, an error, BREAK or QUIT, stays pending: the
+ * thunk returns with it, after the result and the `@` parameters were given, owned pointers among them).
+ * xb_callback_invoke is a trampoline's body: slot `slot` of `cb` called with the arguments in the cells of `args` (each
+ * in the first bytes of its XB_CALLBACK_CELL, as its C type) and its result written to `result` (zeroes when none can
+ * be: the slot free, an error). */
+int   xb_ffi_callback(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_item *argv, uint32_t k,
+                      const xb_ctype *cb, void **out, void **token);
+void  xb_ffi_callback_done(void *token);
+void *xb_ffi_enter(xb_ctx *ctx);
+void  xb_ffi_leave(void *previous);
+void  xb_callback_invoke(const xb_ctype *cb, uint32_t slot, void *args, void *result);
 void  xb_ffi_give_int(xb_item *to, int64_t v, uint32_t is_unsigned);
 void  xb_ffi_give_double(xb_ctx *ctx, xb_item *to, double v);
 void  xb_ffi_give_bool(xb_item *to, int32_t v);

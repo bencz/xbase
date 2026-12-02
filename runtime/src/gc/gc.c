@@ -572,6 +572,43 @@ static void run_stopped(void (*fn)(void *), void *arg, int how) {
 
 void xb_blocking_run(void (*fn)(void *), void *arg) { run_stopped(fn, arg, XB_BLOCK_MAY); }
 
+int xb_gc_unblock(xb_gc_unblocked *saved) {
+  xb_tlh *t = tlh;
+  if (!t || !t->blocking) return 0;
+  saved->top = t->stackTop;
+  saved->unsaved = xb_atomic_load32(&t->unsaved, XB_RELAXED);
+  xb_atomic_store32(&t->state, T_RUNNING, XB_SEQ_CST);
+  if (xb_atomic_load32(&heap.stopping, XB_SEQ_CST)) { /* a collection runs: wait for it, still as blocked */
+    xb_mutex_lock(&heap.lock);
+    if (heap.stopping) {
+      xb_atomic_store32(&t->state, T_BLOCKED, XB_SEQ_CST);
+      xb_cond_broadcast(&heap.stopped);
+      while (xb_atomic_load32(&heap.stopping, XB_SEQ_CST)) xb_cond_wait(&heap.resumed, &heap.lock);
+      xb_atomic_store32(&t->state, T_RUNNING, XB_SEQ_CST);
+    }
+    xb_mutex_unlock(&heap.lock);
+  }
+  t->stackTop = NULL;
+  t->blocking = 0;
+  xb_atomic_store32(&t->unsaved, 0, XB_RELAXED); /* running: it parks at safepoints, its registers saved there */
+  xb_sched_blocking(XB_BLOCK_LEAVE);
+  return 1;
+}
+
+void xb_gc_reblock(const xb_gc_unblocked *saved) {
+  xb_tlh *t = tlh;
+  xb_sched_blocking(XB_BLOCK_MAY);
+  t->blocking = 1;
+  t->stackTop = saved->top; /* the blocking operation's own: the frames under the callback's are scanned as before */
+  xb_atomic_store32(&t->unsaved, saved->unsaved, XB_RELAXED); /* as the operation left it (a nested one changed it) */
+  xb_atomic_store32(&t->state, T_BLOCKED, XB_RELEASE);
+  if (xb_atomic_load32(&heap.stopping, XB_RELAXED)) { /* a collector waits for this thread: no need to wait for it */
+    xb_mutex_lock(&heap.lock);
+    xb_cond_broadcast(&heap.stopped);
+    xb_mutex_unlock(&heap.lock);
+  }
+}
+
 void xb_sleeping_run(void (*fn)(void *), void *arg) { run_stopped(fn, arg, XB_BLOCK_WAITS); }
 
 void xb_waiting_run(void (*fn)(void *), void *arg) { run_stopped(fn, arg, XB_BLOCK_LEAVE); }
@@ -1205,6 +1242,15 @@ int xb_gc_finalizing(int start) {
   }
   uint32_t idle = 0;
   return xb_atomic_cas32(&heap.finalizing, &idle, 1, XB_ACQUIRE);
+}
+
+int xb_gc_attached(void) { return tlh != NULL; }
+
+void xb_gc_rebind(xb_ctx *ctx) {
+  lock_between_collections();
+  ctx->gcThread = tlh;
+  ctx->tlab = tlh ? &tlh->lab : NULL;
+  xb_mutex_unlock(&heap.lock);
 }
 
 void xb_gc_register(xb_ctx *ctx) {

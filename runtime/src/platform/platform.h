@@ -100,6 +100,13 @@ void xb_thread_detach(xb_thread t);
  * to wait for. Called when those threads are known to be leaving (the program's end waited for them). */
 void xb_platform_threads_wait(void);
 void xb_thread_yield(void);
+/* A value each thread holds of its own, given to `done` on that thread when it ends (a thread that set one, to
+ * something not NULL): the system's thread keys with a destructor. xb_thread_value_new makes one (0 when the system has
+ * none left), xb_thread_value_set sets the calling thread's. A thread the program did not start (one a C library made)
+ * gets the call too: what the runtime made for it (rtl/callback.c) goes with it. */
+typedef struct xb_thread_value_impl *xb_thread_value;
+int xb_thread_value_new(xb_thread_value *v, void (*done)(void *value));
+void xb_thread_value_set(xb_thread_value v, void *value);
 
 /* The calling thread's stack as the system reserved it: `*low` the lowest address code may use (above its guard
  * pages), `*high` the end of the stack (it grows down from there): the stack error's limit (core/ctx.c) and the range

@@ -1,1 +1,1 @@
-STRUCTURE must be outside of functions
+a STRUCTURE, UNION or CALLBACK must be outside of functions

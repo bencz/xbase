@@ -1,0 +1,19 @@
+
+block:         42 function:         10 none:         -1
+sum:         30
+sorted:         10         30         50         70         90
+blocking:         42
+nested:         41 many:       5150
+kept:        101        102 thread:        107 again:        -99        -93 P FTINTFN
+thread break:          8          8 after:          6 owner:        -14 released:          0
+mix:       5135.75
+narrow:      -5541        -10
+stdcall:          7
+field:         16 P         19
+pick:         34         -1
+table: .T.       1006       1050         70 P          2
+error in a callback:       1081 +
+no slot:       9062 No slot of CALLBACK FTFEWFN left (2: SLOTS n declares more) then:         10 O
+released:       9057 Callback released
+other type:       9054 FT_APPLY
+clash: 9060 CALLBACK FTCLASHFN declared otherwise elsewhere field 9060, call 9060

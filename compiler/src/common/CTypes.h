@@ -78,14 +78,22 @@ struct CFieldDef {
 };
 
 // STRUCTURE name ... ENDSTRUCTURE, UNION name ... ENDUNION, OPAQUE STRUCTURE name (no fields, no size: what a pointer
-// points at). A structure nested in another's declaration is one of its own, named OUTER.FIELD.
+// points at). A structure nested in another's declaration is one of its own, named OUTER.FIELD. EXTERN C CALLBACK
+// name( params ) AS type is one too (`callback`): its parameters are its fields, and a type that names it is a pointer
+// to a C function of its type (docs/ffi.md, Callbacks).
 struct CStructDef {
   std::string name;                // upper-cased
   bool isUnion = false;
   bool opaque = false;
   std::vector<CFieldDef> fields;
+  bool callback = false;
+  CTypeRef result;                 // a CALLBACK's (VOID: none)
+  bool stdcall = false;            // a CALLBACK of 32-bit Windows' STDCALL
+  uint32_t slots = 0;              // a CALLBACK's trampolines: how many of its objects and calls at once
   bool operator==(const CStructDef &) const = default;
 };
+inline constexpr uint32_t kCallbackSlots = 32;      // a CALLBACK's slots unless SLOTS says
+inline constexpr uint32_t kCallbackSlotsMax = 4096; // SLOTS at most (a trampoline each)
 
 // OWNED BY name: the C function that frees a POINTER a C function gives (its result, or an `@` parameter's), itself
 // declared EXTERN C FUNCTION with one POINTER parameter (sema/Calls finds where it comes from).
@@ -123,6 +131,9 @@ using CFault = std::function<void(const std::string &message)>;
 // field's, an element's, a parameter's or a result's), its arrays of one element at least and nothing of VOID; each
 // fault into `fault` (common/CTypes.cpp).
 bool checkCType(const CTypeRef &t, bool byValue, const CRecordsByName &byName, const CFault &fault);
+
+// What a record declaration is, for messages: "STRUCTURE ", "UNION ", "OPAQUE STRUCTURE ", "CALLBACK ".
+std::string kindOf(const CStructDef &d);
 
 // Whether the records are sound: an OPAQUE one has no fields; every other one has fields, of names its own and of
 // sound types (checkCType), and holds itself by value neither directly nor through a field's record. Each fault into

@@ -4,9 +4,17 @@
 
 namespace xb {
 
+std::string kindOf(const CStructDef &d) {
+  return d.callback ? "CALLBACK " : d.isUnion ? "UNION " : d.opaque ? "OPAQUE STRUCTURE " : "STRUCTURE ";
+}
+
 namespace {
 
-std::string kindOf(const CStructDef &d) { return d.isUnion ? "UNION " : d.opaque ? "OPAQUE STRUCTURE " : "STRUCTURE "; }
+// Whether `t` is a structure or union by value (a CALLBACK's type is a pointer).
+bool recordValue(const CTypeRef &t, const CRecordsByName &byName) {
+  auto it = t.kind == CTypeRef::Kind::Record ? byName.find(t.record) : byName.end();
+  return it != byName.end() && !it->second->callback;
+}
 
 } // namespace
 
@@ -54,6 +62,23 @@ bool checkCRecords(const CRecordsByName &byName,
       if (!d->fields.empty()) here("OPAQUE STRUCTURE " + name + " has fields");
       continue;
     }
+    if (d->callback) { // what a C function gives and takes back: no structure by value, no buffer, no string back
+      std::set<std::string> names;
+      for (const CFieldDef &f : d->fields) {
+        if (!names.insert(f.name).second) here("CALLBACK " + name + " has two parameters named " + f.name);
+        if (checkCType(f.type, true, byName, here) && (recordValue(f.type, byName) || f.type.is(CType::Buffer)))
+          here("CALLBACK " + name + "'s parameter " + f.name + " is a structure by value or a BUFFER: a POINTER TO "
+               "it is what a callback takes");
+      }
+      if (!d->result.is(CType::Void) && checkCType(d->result, true, byName, here) &&
+          (recordValue(d->result, byName) || d->result.is(CType::Buffer) || d->result.is(CType::CString) ||
+           d->result.is(CType::WString)))
+        here("CALLBACK " + name + " returns a structure by value or a string, which no memory would hold for C: a "
+             "POINTER is what it returns");
+      if (d->slots < 1 || d->slots > kCallbackSlotsMax)
+        here("CALLBACK " + name + ": SLOTS from 1 to " + std::to_string(kCallbackSlotsMax));
+      continue;
+    }
     if (d->fields.empty())
       here(kindOf(*d) + name + " has no fields (OPAQUE STRUCTURE declares one known by its address only)");
     std::set<std::string> names;
@@ -75,7 +100,7 @@ bool checkCRecords(const CRecordsByName &byName,
     for (const CFieldDef &f : byName.at(name)->fields) {
       const CTypeRef *t = &f.type;
       while (t->kind == CTypeRef::Kind::Array) t = &t->of[0];
-      if (t->kind == CTypeRef::Kind::Record) cycles(t->record);
+      if (recordValue(*t, byName)) cycles(t->record);
     }
     open.erase(name);
     done.insert(name);

@@ -258,6 +258,20 @@ void xb_platform_threads_wait(void) {}
 
 void xb_thread_yield(void) { sched_yield(); }
 
+struct xb_thread_value_impl {
+  pthread_key_t key;
+};
+
+int xb_thread_value_new(xb_thread_value *v, void (*done)(void *value)) {
+  *v = malloc(sizeof **v);
+  if (*v && pthread_key_create(&(*v)->key, done) == 0) return 1;
+  free(*v);
+  *v = NULL;
+  return 0;
+}
+
+void xb_thread_value_set(xb_thread_value v, void *value) { pthread_setspecific(v->key, value); }
+
 struct xb_mutex_impl {
   pthread_mutex_t m;
 };

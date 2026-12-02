@@ -23,7 +23,7 @@ namespace {
 // as numbers, the runtime's ABI and xbc's version (a reader of other ones reads none of it). Raise kRevision when the
 // layout below or the meaning of an operation or a field changes.
 constexpr const char *kMagic = "XBIR";
-constexpr uint64_t kRevision = 5;
+constexpr uint64_t kRevision = 6;
 // The flags of a function, in their order (functionFlags).
 constexpr unsigned kFunctionFlags = 12;
 
@@ -356,6 +356,12 @@ void writeCallee(Writer &w, WriteState &st, const Callee &c) {
     for (const CFieldDef &f : d.fields) {
       w.str(f.name);
       writeCType(w, f.type);
+    }
+    w.b(d.callback);
+    if (d.callback) {
+      writeCType(w, d.result);
+      w.b(d.stdcall);
+      w.u(d.slots);
     }
   }
 }
@@ -739,6 +745,12 @@ Callee readCallee(Reader &r, ReadState &st) {
       field.name = r.str();
       field.type = readCType(r);
       d.fields.push_back(std::move(field));
+    }
+    d.callback = r.b();
+    if (d.callback) {
+      d.result = readCType(r);
+      d.stdcall = r.b();
+      d.slots = (uint32_t)std::min<uint64_t>(r.u(), kCallbackSlotsMax + 1); // past the limit: checkCRecords refuses
     }
     sig->records.push_back(std::move(d));
   }

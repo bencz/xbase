@@ -42,6 +42,10 @@ void CodeGen::cLeaves(const CTypeRef &t, uint64_t base, const CRecords &records,
   case CTypeRef::Kind::Record: break;
   }
   const CStructDef &d = *records.at(t.record);
+  if (d.callback) { // a C function's address
+    out.push_back({base, CType::Pointer});
+    return;
+  }
   auto *mem = cast<StructType>(cMemType(t, records));
   const StructLayout *layout = d.isUnion ? nullptr : dl_.getStructLayout(mem);
   for (size_t k = 0; k < d.fields.size(); ++k)
@@ -247,6 +251,7 @@ bool CodeGen::cRegisterSized(const CTypeRef &t, const CRecords &records) {
   case CTypeRef::Kind::Array: return cRegisterSized(t.of[0], records);
   case CTypeRef::Kind::Record: break;
   }
+  if (records.at(t.record)->callback) return true; // an address
   for (const CFieldDef &f : records.at(t.record)->fields)
     if (!cRegisterSized(f.type, records)) return false;
   return true;

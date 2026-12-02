@@ -97,6 +97,11 @@ void CodeGen::initTypes() {
   rtFfiDouble_ = rt("xb_ffi_double", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
   rtFfiBool_ = rt("xb_ffi_bool", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_});
   rtFfiPointer_ = rt("xb_ffi_pointer", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_, ptrTy_, ptrTy_});
+  rtFfiCallback_ = rt("xb_ffi_callback", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_, ptrTy_, ptrTy_});
+  rtFfiCallbackDone_ = rt("xb_ffi_callback_done", voidTy, {ptrTy_});
+  rtFfiEnter_ = rt("xb_ffi_enter", ptrTy_, {ptrTy_});
+  rtFfiLeave_ = rt("xb_ffi_leave", voidTy, {ptrTy_});
+  rtCallbackInvoke_ = rt("xb_callback_invoke", voidTy, {ptrTy_, i32_, ptrTy_, ptrTy_});
   rtCStructRegister_ = rt("xb_cstruct_register", voidTy, {ptrTy_, i32_});
   rtCStructNew_ = rt("xb_cstruct_new", voidTy, {ptrTy_, ptrTy_, ptrTy_});
   rtCStructCopy_ = rt("xb_cstruct_copy", voidTy, {ptrTy_, ptrTy_, ptrTy_, ptrTy_});

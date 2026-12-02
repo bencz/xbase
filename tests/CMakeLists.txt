@@ -86,6 +86,8 @@ xb_target_warnings(xbffitest)
 target_compile_options(xbffitest PRIVATE ${XB_TARGET_C_FLAGS}) # the programs' target, as the runtime's
 target_link_options(xbffitest PRIVATE ${XB_TARGET_C_FLAGS})
 set_target_properties(xbffitest PROPERTIES C_VISIBILITY_PRESET hidden)
+find_package(Threads REQUIRED)
+target_link_libraries(xbffitest PRIVATE Threads::Threads) # ft_fire_thread: a thread C starts
 foreach(variant loaded linked)
   set(dir ${CMAKE_CURRENT_BINARY_DIR}/ffi/${variant})
   set(from "")
@@ -94,7 +96,7 @@ foreach(variant loaded linked)
   endif()
   file(GENERATE OUTPUT ${dir}/ffitest.ch
        CONTENT "#define FT_LIBRARY LIBRARY \"$<TARGET_FILE:xbffitest>\"\n#define FT_FROM ${from}\n")
-  foreach(program calls structs byvalue)
+  foreach(program calls structs byvalue callbacks)
     foreach(level "" O0)
       set(name ffi.${program}.${variant})
       set(options "")
@@ -104,6 +106,12 @@ foreach(variant loaded linked)
       endif()
       set(obj ${dir}/${program}${level}.o)
       xb_compile_prg(${CMAKE_CURRENT_SOURCE_DIR}/ffi/${program}.prg ${obj} -I${dir} ${options})
+      file(GLOB modules ${CMAKE_CURRENT_SOURCE_DIR}/ffi/${program}.d/*.prg) # modules of its own, as for run tests
+      foreach(module ${modules})
+        get_filename_component(stem ${module} NAME_WE)
+        xb_compile_prg(${module} ${dir}/${program}${level}.d.${stem}.o -I${dir} --no-entry ${options})
+        list(APPEND obj ${dir}/${program}${level}.d.${stem}.o)
+      endforeach()
       set(target t_${variant}${level}_ffi_${program})
       add_executable(${target} ${obj})
       set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
@@ -297,6 +305,25 @@ foreach(check
   string(MD5 key "${regex}")
   string(SUBSTRING "${key}" 0 6 key)
   xb_add_codegen_test(ffi_byvalue_${id}_${key} ${triple} "${regex}" codegen/ffi_byvalue)
+endforeach()
+# Callbacks' trampolines (tests/codegen/ffi_callbacks.prg), the callee of the target's C convention as clang defines
+# it: 8 and 16-bit arguments relied on as extended by the caller (not on AArch64 but Apple's, nor 64-bit Windows), the
+# result extended always, 32-bit ones as the target says (PowerPC 64), STDCALL on 32-bit Windows, a slot each.
+foreach(check
+    "x86_64-linux-gnu|define internal signext i16 @xb.callback.NARROW[^(]*\\(i8 signext %[^,]*, i16 zeroext"
+    "x86_64-linux-gnu|call void @xb_callback_invoke\\(ptr nonnull @xb.ctype[.0-9]*, i32 1,"
+    "aarch64-linux-gnu|define internal signext i16 @xb.callback.NARROW[^(]*\\(i8 %"
+    "arm64-apple-macos|define internal signext i16 @xb.callback.NARROW[^(]*\\(i8 signext"
+    "x86_64-w64-windows-gnu|define internal signext i16 @xb.callback.NARROW[^(]*\\(i8 %"
+    "i686-w64-windows-gnu|define internal x86_stdcallcc i32 @xb.callback.STD[^(]*\\(i32 %[^,]*, double"
+    "powerpc64-unknown-linux-gnu|define internal signext i32 @xb.callback.STD[^(]*\\(i32 signext")
+  string(REPLACE "|" ";" parts "${check}")
+  list(GET parts 0 triple)
+  list(GET parts 1 regex)
+  string(MAKE_C_IDENTIFIER "${triple}" id)
+  string(MD5 key "${regex}")
+  string(SUBSTRING "${key}" 0 6 key)
+  xb_add_codegen_test(ffi_callbacks_${id}_${key} ${triple} "${regex}" codegen/ffi_callbacks)
 endforeach()
 # Calls, function references and REQUESTs of an xbase library's functions reach its symbols, on a 32-bit and a
 # big-endian target.

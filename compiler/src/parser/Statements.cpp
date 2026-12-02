@@ -30,7 +30,7 @@ StmtPtr Parser::parseStmtKind() {
     return nullptr;
   }
   if (atStructure()) { // likewise
-    diag_.error(loc, "STRUCTURE must be outside of functions");
+    diag_.error(loc, "a STRUCTURE, UNION or CALLBACK must be outside of functions");
     Module ignored;
     parseStructure(ignored, "");
     return nullptr;

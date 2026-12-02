@@ -389,6 +389,13 @@ The compiler's mirror of the layouts, a buffer's among them, is checked as the p
   safepoint or a blocking operation (the registry of shared files', whose holder may park on its way back from a file
   operation; the lock of class preparations, whose holder runs xBase code) is waited for in a blocking operation; others
   (the heap's, the memory variable names') are never held across one.
+- A callback from C during a blocking operation of its thread (a `BLOCKING` C call's, [ffi.md](ffi.md#callbacks)) runs
+  xBase code meanwhile: `xb_gc_unblock` makes the thread run again (as one leaving the operation: after a collection
+  that runs; running, it parks at safepoints with its registers saved, so collections may move objects again),
+  `xb_gc_reblock` puts it back with the stack's scanned range and the saved state of registers it had, so the frames
+  under the callback's are scanned as before. A thread C made attaches for each callback; the context made for it the
+  first time allocates through each new attachment (`xb_gc_rebind`); `xb_gc_attached` tells whether a thread is
+  attached.
 - Threads: a thread that runs xBase code attaches (`xb_gc_thread_attach`, by its first function) and detaches before it
   ends; the second to attach publishes the program's storage first (`publish`: the world stopped as for a collection,
   the items of the roots outside frames, the `STATIC`s and class variables, shared with `xb_share`, every context's
@@ -1544,8 +1551,9 @@ Conventions:
   given an argument that is no string `Split` 9033, `StartsWith` and `EndsWith` 9034, a channel enumerator's
   `MoveNextAsync` (and an asynchronous generator's) while another of its own waits 9035; the CA-Tools math functions
   have 9036 to 9053, a C function's call ([ffi.md](ffi.md#errors)) 9054 to 9057 (`XB_CODE_FFI_*`, `types/types.h`),
-  `UInt64` 9058 and `Int64` 9059 ([Unsigned integers](#unsigned-integers)), and C's structures 9060 and 9061 (a
-  STRUCTURE declared otherwise by another module, a pointer's elements of no count: [ffi.md](ffi.md#structures)).
+  `UInt64` 9058 and `Int64` 9059 ([Unsigned integers](#unsigned-integers)), C's structures 9060 and 9061 (a
+  STRUCTURE declared otherwise by another module, a pointer's elements of no count: [ffi.md](ffi.md#structures)), and
+  a CALLBACK whose slots are all taken 9062 ([ffi.md](ffi.md#callbacks)).
 - `Seconds()` gives the seconds since midnight, local time, to the millisecond, with SET DECIMALS decimals;
   `Time()` the local time as `"hh:mm:ss"`. `ElapsedMs()`, an xbase function, gives the milliseconds since the
   program started from a monotonic clock (`xb_program_elapsed_ms`), for timing: the difference of two calls.

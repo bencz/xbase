@@ -76,6 +76,7 @@ add_executable(xbc
   src/xir/Transform.cpp
   src/xir/Verifier.cpp
   src/codegen/CAbi.cpp
+  src/codegen/CCallback.cpp
   src/codegen/CLayout.cpp
   src/codegen/CodeGen.cpp
   src/codegen/FastPaths.cpp
