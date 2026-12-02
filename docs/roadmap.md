@@ -160,10 +160,11 @@ classes that inherit `Enumerable` (LINQ-like methods, the lazy ones written with
 through collection objects.
 
 Queries (LINQ), in layers. Done: the interfaces `IEnumerable`, `IEnumerator`, `IOrderedEnumerable`, and ordered
-sequences (`OrderBy` with `ThenBy`), and every codeblock's expression tree (`b:Expression()`, [data.md](data.md)).
-*(Planned, [data.md](data.md))*: `IQueryable` and `IQueryProvider`, providers in memory, over `DBF` tables and in SQL
-with bound parameters, the query syntax as rules of `std.ch` (`FROM x IN source JOIN ... WHERE ... ORDER BY ... SELECT
-...`), and work areas and queries used together.
+sequences (`OrderBy` with `ThenBy`), every codeblock's expression tree (`b:Expression()`), `IQueryable` and
+`IQueryProvider` with the memory provider and the awaitable forms (`ToArrayAsync`, `AWAIT FOR EACH`), joins, groups,
+rows, and the query syntax of `std.ch` (`FROM x IN source JOIN ... WHERE ... ORDER BY ... SELECT ...`)
+([data.md](data.md)). *(Planned)*: providers over `DBF` tables and in SQL with bound parameters, and work areas and
+queries used together.
 
 ### Generators
 

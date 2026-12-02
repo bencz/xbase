@@ -88,10 +88,7 @@ int xb_hash_key_ok(const xb_item *key) {
   return key->type == XB_T_STRING || xb_is_number(key) || key->type == XB_T_DATE;
 }
 
-/* A number key as the integer it equals, whatever its type (1.0 and 1U are 1, -0.0 is 0): 1 with `*bits` those of an
- * int64, 2 with those of an unsigned integer past INT64_MAX (an unsigned one, or a double that equals one), 0 for any
- * other double. */
-static int integral_key(const xb_item *n, uint64_t *bits) {
+int xb_number_key(const xb_item *n, uint64_t *bits) {
   if (n->type == XB_T_INT) {
     *bits = (uint64_t)n->v.i;
     return 1;
@@ -129,7 +126,7 @@ static uint32_t keyed_hash(uint32_t flags, const xb_item *k) {
   int integral = 0;
   if (k->type == XB_T_DATE) {
     bits = (uint64_t)k->v.i;
-  } else if ((integral = integral_key(k, &bits)) != 0) {
+  } else if ((integral = xb_number_key(k, &bits)) != 0) {
     kind = integral == 1 ? 'I' : 'U';
   } else {
     memcpy(&bits, &k->v.d, sizeof bits);
@@ -150,7 +147,7 @@ static uint32_t key_hash(uint32_t flags, const xb_item *k) {
   }
   if (k->type == XB_T_DATE) return fold((uint64_t)k->v.i ^ UINT64_C(0xd6e8feb86659fd93));
   uint64_t bits;
-  if (integral_key(k, &bits)) return fold(bits);
+  if (xb_number_key(k, &bits)) return fold(bits);
   memcpy(&bits, &k->v.d, sizeof bits);
   return fold(bits);
 }
@@ -168,7 +165,7 @@ static XB_NOINLINE int key_equal(uint32_t flags, const xb_item *a, const xb_item
   }
   if (a->type == XB_T_DATE || b->type == XB_T_DATE) return a->type == b->type && a->v.i == b->v.i;
   uint64_t i, j;
-  int ia = integral_key(a, &i), ib = integral_key(b, &j);
+  int ia = xb_number_key(a, &i), ib = xb_number_key(b, &j);
   if (ia || ib) return ia == ib && i == j;
   return memcmp(&a->v.d, &b->v.d, sizeof a->v.d) == 0;
 }

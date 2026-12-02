@@ -613,10 +613,11 @@ cache's newest way holds for the object's class (an instance variable read or wr
   named `_X`, which `ObjMethods` leaves out (`ObjHasMethod` finds the method `X`). Generators (`MoveNext`) and the
   classes of [threads](#threads-and-synchronization) (`Thread`, `Mutex`, `MutexHolder`, `Condition`, `Semaphore`,
   `AtomicInt`) answer their messages so. A method named as an operator (`[]`, `+`, ...) is that operator's, as a
-  compiled class's (`xb_class_operator`: a C array's `[]`). A class of a C type (`xb_class.ctype`: one per STRUCTURE or
-  UNION name, made from the compiler's descriptor, `rtl/cstruct.c`) answers its fields first, before its methods
-  (`xb_cstruct_member`: an `XB_RT_FIELD` member, the field's index times 2, plus 1 to assign;
-  [ffi.md](ffi.md#structures)).
+  compiled class's (`xb_class_operator`: a C array's `[]`). A query's rows are objects of a runtime class `ROW` per list
+  of column names, whose variables are the columns (`rtl/rows.c`, [data.md](data.md#queries)). A class of a C type
+  (`xb_class.ctype`: one per STRUCTURE or UNION name, made from the compiler's descriptor, `rtl/cstruct.c`) answers its
+  fields first, before its methods (`xb_cstruct_member`: an `XB_RT_FIELD` member, the field's index times 2, plus 1 to
+  assign; [ffi.md](ffi.md#structures)).
 - `ClassName` works on every value: an object's class name, else `NUMERIC`, `CHARACTER`, `ARRAY`, `BLOCK`, `NIL`,
   `LOGICAL` or `DATE`.
 - Any other message raises `BASE/1004` `No exported method` (`BASE/1005` `No exported variable` for an assignment)
@@ -868,11 +869,13 @@ function and, when it has one, its direct entry with the parameters it takes and
   `h:Keys()`, `n:Round( 2 )`, `d:Year()`, `b:Eval( ... )`); `ARRAY`, `CHARACTER` and `HASH` inherit `Enumerable`, whose
   methods work on any collection through `FOR EACH` over `Self`: `Select( bMap )`, `Where( bTest )`, `Take( n )`, `Skip(
   n )`, `TakeWhile( bTest )`, `SkipWhile( bTest )`, `SelectMany( bMap )`, `Concat( xOther )`, `Zip( xOther, [bCombine]
-  )`, `Distinct( [bKey] )` (equal by `==`; numbers, strings and dates found through a hash) and `Reverse()` are
-  generators (the sequence is made as it is gone through, so they chain); `OrderBy( [bKey] )` and `OrderByDescending(
-  [bKey] )` give an ordered sequence (`OrderedEnumerable`, which implements `IOrderedEnumerable`), ordered as `ASort`
-  orders values (the primitive `__ValueLess`) each time it is gone through, as its source is then, equal keys in their
-  order: `ThenBy( bKey )` and `ThenByDescending( bKey )` order the elements its keys found equal by one more key (a new
+  )`, `Distinct( [bKey] )` (keys equal by value, as `ValueLookup` finds them: [data.md](data.md#queries)), `Join(
+  xInner, bOuterKey, bInnerKey, [bResult], [lLeft] )`, `LeftJoin`, `GroupJoin`, `DefaultIfEmpty( [xDefault] )` and
+  `Reverse()` are generators (the sequence is made as it is gone through, so they chain); `AsQueryable()` gives a query
+  of the collection; `OrderBy( [bKey], [lDescending] )` and `OrderByDescending( [bKey] )` give an ordered sequence
+  (`OrderedEnumerable`, which implements `IOrderedEnumerable`), ordered as `ASort` orders values (the primitive
+  `__ValueLess`) each time it is gone through, as its source is then, equal keys in their order: `ThenBy( bKey,
+  [lDescending] )` and `ThenByDescending( bKey )` order the elements its keys found equal by one more key (a new
   sequence), and `[]` reads the element at a position; `GroupBy( bKey )` gives a hash of each key to the array of its
   elements, `ToHash( bKey, [bValue] )` a hash; and `ToArray()`, `Count( [bTest] )`, `Any( [bTest] )`, `All( bTest )`,
   `First( [bTest] )`, `Last( [bTest] )`, `Contains( x )`, `Aggregate( bFunc, [xSeed] )`, `Sum( [bValue] )`, `Min(

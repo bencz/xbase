@@ -36,6 +36,35 @@
  * waiting for it on its worker, and holds it across the AWAITs of the body. */
 #xcommand AWAIT SYNCHRONIZED <m>       => using AWAIT <m>:HoldAsync()
 
+/* Queries (docs/data.md#query-syntax): FROM x IN source [JOIN y IN source ON key EQUALS key] [LEFT JOIN ...]
+ * [WHERE condition] [GROUP BY key INTO g] [ORDER BY key [DESCENDING], ...] SELECT expression, an expression that is
+ * the chain of Queryable's methods. Clause by clause, left to right: __QueryWithoutSelect( { range variables }, query so
+ * far ) stands for what is read (__OrderedQueryWithoutSelect after ORDER BY, whose keys a comma continues), and every
+ * block takes the range variables (a GROUP BY's group replaces them). A query that ends without SELECT is left a call
+ * of those, which take no arguments: a compile error. The rules tried first are the last ones: ... DESCENDING before the
+ * key alone. */
+#xtranslate FROM <!x!> IN <s> => __QueryWithoutSelect( { <x> }, ( <s> ):AsQueryable() )
+#xtranslate __QueryWithoutSelect( { <v,...> }, <q> ) JOIN <!y!> IN <s> ON <k> EQUALS <ik> => ;
+            __QueryWithoutSelect( { <v>, <y> }, <q>:Join( <s>, {| <v> | <k> }, {| <y> | <ik> } ) )
+#xtranslate __QueryWithoutSelect( { <v,...> }, <q> ) LEFT JOIN <!y!> IN <s> ON <k> EQUALS <ik> => ;
+            __QueryWithoutSelect( { <v>, <y> }, <q>:LeftJoin( <s>, {| <v> | <k> }, {| <y> | <ik> } ) )
+#xtranslate __QueryWithoutSelect( { <v,...> }, <q> ) WHERE <w> => ;
+            __QueryWithoutSelect( { <v> }, <q>:Where( {| <v> | <w> } ) )
+#xtranslate __QueryWithoutSelect( { <v,...> }, <q> ) GROUP BY <k> INTO <!g!> => ;
+            __QueryWithoutSelect( { <g> }, <q>:GroupBy( {| <v> | <k> } ) )
+#xtranslate __QueryWithoutSelect( { <v,...> }, <q> ) ORDER BY <k> => ;
+            __OrderedQueryWithoutSelect( { <v> }, <q>:OrderBy( {| <v> | <k> }, .F. ) )
+#xtranslate __QueryWithoutSelect( { <v,...> }, <q> ) ORDER BY <k> DESCENDING => ;
+            __OrderedQueryWithoutSelect( { <v> }, <q>:OrderBy( {| <v> | <k> }, .T. ) )
+#xtranslate __OrderedQueryWithoutSelect( { <v,...> }, <q> ), <k> => ;
+            __OrderedQueryWithoutSelect( { <v> }, <q>:ThenBy( {| <v> | <k> }, .F. ) )
+#xtranslate __OrderedQueryWithoutSelect( { <v,...> }, <q> ), <k> DESCENDING => ;
+            __OrderedQueryWithoutSelect( { <v> }, <q>:ThenBy( {| <v> | <k> }, .T. ) )
+#xtranslate __OrderedQueryWithoutSelect( { <v,...> }, <q> ) <c: WHERE, JOIN, LEFT, GROUP, ORDER> => ;
+            __QueryWithoutSelect( { <v> }, <q> ) <c>
+#xtranslate __QueryWithoutSelect( { <v,...> }, <q> ) SELECT <e>        => <q>:Select( {| <v> | <e> } )
+#xtranslate __OrderedQueryWithoutSelect( { <v,...> }, <q> ) SELECT <e> => <q>:Select( {| <v> | <e> } )
+
 /* Memory variables: a name or a skeleton (* any characters, ? one) is matched when the code runs. */
 #command RELEASE <vars,...>            => __MemRelease( <"vars"> )
 #command RELEASE ALL                   => __MemReleaseAll( "*", .T. )

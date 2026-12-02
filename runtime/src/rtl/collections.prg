@@ -26,7 +26,7 @@ ENDINTERFACE
 
 // An ordered sequence (OrderBy, OrderByDescending): ThenBy orders the elements its keys found equal by one more.
 INTERFACE IOrderedEnumerable INHERIT IEnumerable
-   METHOD ThenBy( bKey )
+   METHOD ThenBy( bKey, lDescending )
    METHOD ThenByDescending( bKey )
 ENDINTERFACE
 
@@ -44,8 +44,13 @@ CLASS Enumerable
    METHOD Zip( xOther, bCombine )
    METHOD Distinct( bKey )
    METHOD Reverse()
-   METHOD OrderBy( bKey )
+   METHOD OrderBy( bKey, lDescending )
    METHOD OrderByDescending( bKey )
+   METHOD Join( xInner, bOuterKey, bInnerKey, bResult, lLeft )
+   METHOD LeftJoin( xInner, bOuterKey, bInnerKey, bResult ) INLINE ::Join( xInner, bOuterKey, bInnerKey, bResult, .T. )
+   METHOD GroupJoin( xInner, bOuterKey, bInnerKey, bResult )
+   METHOD DefaultIfEmpty( xDefault )
+   METHOD AsQueryable() INLINE Queryable():From( Self )
    METHOD GroupBy( bKey )
    METHOD ToHash( bKey, bValue )
    METHOD ToArray()
@@ -167,29 +172,14 @@ METHOD Zip( xOther, bCombine ) CLASS Enumerable
    NEXT
 RETURN
 
-// The elements whose value (bKey( element ), with bKey) was not met before: equal by ==, a number, a string or a date
-// found through a hash.
+// The elements whose value (bKey( element ), with bKey) was not met before, equal as ValueLookup finds them.
 METHOD Distinct( bKey ) CLASS Enumerable
-   LOCAL x, xKey, hSeen := { => }, aSeen := {}, aFlags := { .F., .F., .F. } // .T., .F., NIL seen
+   LOCAL x, oSeen := ValueLookup():New(), nSeen
    FOR EACH x IN Self
-      xKey := IIF( bKey == NIL, x, Eval( bKey, x ) )
-      IF ValType( xKey ) $ "CNDM" // a memo and a character string of the same text are one key
-         IF xKey $ hSeen
-            LOOP
-         ENDIF
-         hSeen[ xKey ] := .T.
-      ELSEIF ValType( xKey ) $ "LU" // a flag each: constant time
-         IF aFlags[ IIF( xKey == NIL, 3, IIF( xKey, 1, 2 ) ) ]
-            LOOP
-         ENDIF
-         aFlags[ IIF( xKey == NIL, 3, IIF( xKey, 1, 2 ) ) ] := .T.
-      ELSE // arrays, objects, blocks: by identity, against those seen
-         IF AScan( aSeen, {| y | ValType( y ) == ValType( xKey ) .AND. y == xKey } ) > 0
-            LOOP
-         ENDIF
-         AAdd( aSeen, xKey )
+      nSeen := oSeen:Count()
+      IF oSeen:Add( IIF( bKey == NIL, x, Eval( bKey, x ) ) ) > nSeen
+         YIELD x
       ENDIF
-      YIELD x
    NEXT
 RETURN
 
@@ -201,14 +191,55 @@ METHOD Reverse() CLASS Enumerable
    NEXT
 RETURN
 
-// The elements ordered by bKey( element ) (by themselves without bKey), as ASort orders values; elements with equal
-// keys keep their order. An ordered sequence (OrderedEnumerable): ordered when it is gone through, ThenBy adds keys.
-METHOD OrderBy( bKey ) CLASS Enumerable
-RETURN OrderedEnumerable():New( Self, { { bKey, .F. } } )
+// The elements ordered by bKey( element ) (by themselves without bKey), as ASort orders values, from the greatest key
+// with lDescending; elements with equal keys keep their order. An ordered sequence (OrderedEnumerable): ordered when it
+// is gone through, ThenBy adds keys.
+METHOD OrderBy( bKey, lDescending ) CLASS Enumerable
+RETURN OrderedEnumerable():New( Self, { { bKey, lDescending == .T. } } )
 
 // The same, from the greatest key to the smallest.
 METHOD OrderByDescending( bKey ) CLASS Enumerable
 RETURN OrderedEnumerable():New( Self, { { bKey, .T. } } )
+
+// bResult( element, inner ) for each element and each element of the collection xInner whose key is the same
+// (bOuterKey( element ) equal to bInnerKey( inner ) as ValueLookup finds them), in the order of the elements, then of
+// xInner's;
+// without bResult, { element, inner }. With lLeft (LeftJoin), an element that no inner one matches comes once, with NIL
+// for the inner one. xInner is gone through once, when the first element is asked for.
+METHOD Join( xInner, bOuterKey, bInnerKey, bResult, lLeft ) CLASS Enumerable
+   LOCAL x, y, aMatches, aLookup := KeyLookup( xInner, bInnerKey )
+   FOR EACH x IN Self
+      aMatches := Matches( aLookup, Eval( bOuterKey, x ) )
+      IF Len( aMatches ) == 0 .AND. lLeft == .T.
+         YIELD IIF( bResult == NIL, { x, NIL }, Eval( bResult, x, NIL ) )
+      ENDIF
+      FOR EACH y IN aMatches
+         YIELD IIF( bResult == NIL, { x, y }, Eval( bResult, x, y ) )
+      NEXT
+   NEXT
+RETURN
+
+// bResult( element, aInner ) for each element, aInner the elements of xInner whose key is the same (as Join finds them;
+// an empty array for none); without bResult, { element, aInner }.
+METHOD GroupJoin( xInner, bOuterKey, bInnerKey, bResult ) CLASS Enumerable
+   LOCAL x, aMatches, aLookup := KeyLookup( xInner, bInnerKey )
+   FOR EACH x IN Self
+      aMatches := AClone( Matches( aLookup, Eval( bOuterKey, x ) ) )
+      YIELD IIF( bResult == NIL, { x, aMatches }, Eval( bResult, x, aMatches ) )
+   NEXT
+RETURN
+
+// The elements, or xDefault alone when there is none.
+METHOD DefaultIfEmpty( xDefault ) CLASS Enumerable
+   LOCAL x, lAny := .F.
+   FOR EACH x IN Self
+      lAny := .T.
+      YIELD x
+   NEXT
+   IF ! lAny
+      YIELD xDefault
+   ENDIF
+RETURN
 
 // A hash of bKey( element ) to the array of the elements with that key, in the order they come.
 METHOD GroupBy( bKey ) CLASS Enumerable
@@ -344,6 +375,70 @@ METHOD ForEach( bBlock ) CLASS Enumerable
    NEXT
 RETURN Self
 
+// The elements of the collection xInner by their keys bKey( element ), for Join: { the keys' ValueLookup, the array of
+// the elements of each key, by the key's position }.
+STATIC FUNCTION KeyLookup( xInner, bKey )
+   LOCAL x, oKeys := ValueLookup():New(), aElements := {}, nAt
+   FOR EACH x IN xInner
+      nAt := oKeys:Add( Eval( bKey, x ) )
+      IF nAt > Len( aElements )
+         AAdd( aElements, {} )
+      ENDIF
+      AAdd( aElements[ nAt ], x )
+   NEXT
+RETURN { oKeys, aElements }
+
+// The elements KeyLookup found with the key xKey (an empty array for none).
+STATIC FUNCTION Matches( aLookup, xKey )
+   LOCAL nAt := aLookup[ 1 ]:Find( xKey )
+RETURN IIF( nAt == 0, {}, aLookup[ 2 ][ nAt ] )
+
+// Keys found again by value (Distinct, Join, a query's GroupBy): each key Add() meets is given a position, from 1, which
+// an equal key finds again (Find(), 0 for none). Equal: strings by their bytes (a memo is a string), numbers and dates
+// as hash keys compare them, logicals and NIL by value, arrays, hashes (whatever the order of their pairs) and rows by
+// what they hold; any other object, a block, a pointer is only itself (rtl/values.c: __ValueKey, __ValueEqual).
+CLASS ValueLookup
+   EXPORTED:
+   METHOD New() INLINE ::hKeys := { => }, ::hComposites := { => }, ::aOthers := {}, ::nCount := 0, Self
+   METHOD Find( xKey ) INLINE ::Position( xKey, .F. )
+   METHOD Add( xKey ) INLINE ::Position( xKey, .T. )
+   METHOD Count() INLINE ::nCount
+   HIDDEN:
+   VAR hKeys       // strings, numbers and dates, the hash's own keys
+   VAR hComposites // the other values __ValueKey() encodes, by their encoding
+   VAR aOthers     // { key, position } of those that hold something compared by identity
+   VAR nCount
+   METHOD Position( xKey, lAdd )
+ENDCLASS
+
+METHOD Position( xKey, lAdd ) CLASS ValueLookup
+   LOCAL cKey, h, a
+   IF ValType( xKey ) $ "CNDM"
+      h := ::hKeys
+      cKey := xKey
+   ELSEIF ( cKey := __ValueKey( xKey ) ) != NIL
+      h := ::hComposites
+   ELSE
+      FOR EACH a IN ::aOthers
+         IF __ValueEqual( a[ 1 ], xKey )
+            RETURN a[ 2 ]
+         ENDIF
+      NEXT
+      IF ! lAdd
+         RETURN 0
+      ENDIF
+      AAdd( ::aOthers, { xKey, ++::nCount } )
+      RETURN ::nCount
+   ENDIF
+   IF cKey $ h
+      RETURN h[ cKey ]
+   ENDIF
+   IF ! lAdd
+      RETURN 0
+   ENDIF
+   h[ cKey ] := ++::nCount
+RETURN ::nCount
+
 // The smallest value of the elements of oCollection (of bValue( element ), with bValue), or with lGreatest the
 // greatest; NIL when there is none.
 STATIC FUNCTION Extreme( oCollection, bValue, lGreatest )
@@ -366,7 +461,8 @@ CLASS OrderedEnumerable INHERIT Enumerable IMPLEMENTS IOrderedEnumerable
    VAR oSource
    VAR aKeys
    METHOD New( oSource, aKeys ) INLINE ::oSource := oSource, ::aKeys := aKeys, Self
-   METHOD ThenBy( bKey ) INLINE OrderedEnumerable():New( ::oSource, KeysWith( ::aKeys, bKey, .F. ) )
+   METHOD ThenBy( bKey, lDescending ) INLINE ;
+      OrderedEnumerable():New( ::oSource, KeysWith( ::aKeys, bKey, lDescending == .T. ) )
    METHOD ThenByDescending( bKey ) INLINE OrderedEnumerable():New( ::oSource, KeysWith( ::aKeys, bKey, .T. ) )
    METHOD GetEnumerator()
    METHOD ToArray()

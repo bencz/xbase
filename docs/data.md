@@ -1,6 +1,7 @@
 # Data access
 
-*(Done: [expression trees](#expression-trees). The rest is planned: the design the work follows.)*
+*(Done: [expression trees](#expression-trees), [queries](#queries) in memory and their [syntax](#query-syntax). The
+rest is planned: the design the work follows.)*
 
 One layer of classes over every database engine, `DBF` included, on which queries (LINQ) run, with the commands of the
 language (`USE`, `SKIP`, `SEEK`, `REPLACE`, `INDEX ON` and the rest, [rdd.md](rdd.md)) unchanged and working beside
@@ -11,8 +12,9 @@ libraries on the same layer, and run a query in the database when it can be tran
 
 1. **Expression trees** (the compiler, done): every codeblock literal of one expression is kept as data as well as
    compiled, so that a provider can read what it says ([Expression trees](#expression-trees)).
-2. **Queries**: `IQueryable`, `IQueryProvider` and `Queryable`, whose operators add to an expression tree that a
-   provider runs ([Queries](#queries)); the query syntax as rules of `std.ch` ([Query syntax](#query-syntax)).
+2. **Queries** (done in memory): `IQueryable`, `IQueryProvider` and `Queryable`, whose operators add to an expression
+   tree that a provider runs, at once or awaited ([Queries](#queries)); the query syntax as rules of `std.ch` ([Query
+   syntax](#query-syntax)).
 3. **The common layer**: `Database`, `Table`, `Row` and the cursor, in xBase classes in the runtime, with the `DBF`
    engine over the existing drivers ([The common layer](#the-common-layer)).
 4. **Work areas and queries together**: an alias as an object (`cli:Where( ... )`), `AREA`, `USE QUERY`,
@@ -59,37 +61,74 @@ order's key expression (kept as text by the order) with a query's.
 
 ## Queries
 
-Interfaces (beside `IEnumerable`, `IEnumerator` and `IOrderedEnumerable`, [roadmap.md](roadmap.md#enumeration)):
+Interfaces (`rtl/queries.prg`, beside `IEnumerable`, `IEnumerator` and `IOrderedEnumerable`,
+[roadmap.md](roadmap.md#enumeration)):
 
-- `IQueryable INHERIT IEnumerable`: `Provider` and `Expression` (the tree of the whole query).
-- `IQueryProvider`: `CreateQuery( oExpr )` (a new query of the tree) and `Execute( oExpr )` (a single value: `Count`,
-  `First`, `Any`, `Sum`, ...).
+- `IQueryable INHERIT IEnumerable`: `Provider()` and `Expression()`, the tree of the whole query: a `QueryExpr` per
+  operator (`Operator`, its name: `"WHERE"`, `"JOIN"`, `"COUNT"`, ...; `Source`, the query before it; `Arguments`,
+  as given: blocks, collections, values; `Variables()`, how many arguments the blocks after it receive), over a
+  `SourceExpr` (`Value`: the collection queried). `ToString()` shows it, each block by its tree.
+- `IQueryProvider`: `CreateQuery( oExpr )` (a query of a tree), `Execute( oExpr )` (the elements, or a value: `Count`,
+  `First`, `Any`, `Sum`, ...), `ExecuteAsync( oExpr )` (a task of what `Execute` gives) and `EnumerateAsync( oExpr )`
+  (an asynchronous enumerator of the elements). The abstract `QueryProvider` gives a provider all but `Execute`: an
+  `OrderedQueryable` after `OrderBy` and `ThenBy`, `ExecuteAsync` as an `ASYNC` method over `Execute` (a task ended
+  already when it suspends nowhere; an error fails the task), `EnumerateAsync` as an asynchronous generator over
+  `ExecuteAsync`'s elements. A provider that reaches its data through I/O (DBF, SQL) gives its own, which do not hold
+  the thread.
+- `IGrouping INHERIT IEnumerable`: `Key()`; a `Grouping` (`GroupBy`'s) also answers `Len()`, `Count()` and
+  `ToArray()` without going through its elements.
 
-`Queryable` inherits `Enumerable` and implements `IQueryable`. Its operators take blocks (their trees) and only add a
-node to the tree: `Where`, `Select`, `SelectMany`, `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending`,
-`Join`, `GroupJoin`, `GroupBy`, `Distinct`, `Skip`, `Take`, `DefaultIfEmpty`; the ones that give a value (`Count`,
-`Any`, `All`, `First`, `Last`, `Sum`, `Min`, `Max`, `Average`, `Contains`) ask the provider to execute the tree;
-`GetEnumerator()` asks it for the rows. `Join`, `GroupJoin` and `DefaultIfEmpty` are added to `Enumerable` as well, so
-that collections in memory have them.
+`Queryable` inherits `Enumerable` and implements `IQueryable`; `Queryable():From( xCollection )`, as
+`xCollection:AsQueryable()` (an `Enumerable`'s), queries a collection in memory. Its operators keep their blocks as
+given (a provider reads their trees when it runs the query, so the variables they capture are read then) and only add
+a node to the tree: `Where`, `Select`, `SelectMany`, `OrderBy( bKey, [lDescending] )`, `OrderByDescending`, `ThenBy(
+bKey, [lDescending] )` and `ThenByDescending` (an `OrderedQueryable`'s), `Join( xInner, bOuterKey, bInnerKey,
+[bResult], [lLeft] )`, `LeftJoin`, `GroupJoin`, `GroupBy( bKey, [bElement] )`, `Distinct( [bKey] )`, `Skip`, `Take`,
+`DefaultIfEmpty`. The ones that give a value ask the provider for it: `Count`, `Any`, `All`, `First`, `Last`, `Sum`,
+`Min`, `Max`, `Average`, `Contains`, `ToArray`, `ToHash`, each also as a task (`CountAsync`, `AnyAsync`, ...,
+`ToArrayAsync`, `ToHashAsync`); `GetEnumerator()` and `GetAsyncEnumerator()` (`FOR EACH`, `AWAIT FOR EACH`) give its
+elements. `Enumerable`'s other methods (`Reverse`, `Zip`, `Aggregate`, ...) go through the elements in memory.
+
+`Enumerable` has `Join`, `LeftJoin`, `GroupJoin` and `DefaultIfEmpty` too, so that collections in memory have them:
+a join pairs each element with each element of the inner collection whose key is equal, in the order of the elements,
+then of the inner ones (the inner collection gone through once); without a result block an element and an inner one
+come as `{ element, inner }`. `LeftJoin` gives an element no inner one matches once, with NIL; `GroupJoin` gives each
+element with the array of its inner ones.
+
+Keys are equal by one rule, `ValueLookup`'s (`rtl/collections.prg`), which `Distinct`, `GroupBy` and the joins share:
+strings by their bytes (a memo is a string), numbers and dates as hash keys compare them (1, 1.0 and 1U are one key;
+other doubles by their exact value), logicals and NIL by value (NIL matching NIL), arrays element by element, hashes by
+their pairs whatever their order, rows by their columns and values; any other object, a block or a pointer only itself.
+Strings, numbers and dates are found through a hash, the other values through their exact encoding (`__ValueKey()`,
+`rtl/values.c`), and values that hold something compared by identity one by one (`__ValueEqual()`).
 
 Rows:
 
-- A table's rows are `Row` objects: a field by its name as a message (`r:NOME`) or by name or position in brackets
-  (`r["NOME"]`, `r[1]`); `r:Fields()` gives their names.
-- A `Select` whose block gives a hash literal with constant keys names the columns of its rows: the rows are `Row`s
-  with those names (`{ "NOME" => c:NOME, "TOTAL" => p:TOTAL }`, read as `r:NOME`, `r:TOTAL`). A `Select` that gives
-  another kind of value yields those values; its rows have no columns.
-- After a `Join` (without a `Select`), the later blocks take one argument per range variable: `{| c, p | ... }`.
-- A column's type, length and decimals (what `USE QUERY` needs) come from where its value comes from: a field keeps its
-  field's, an SQL column its column's; a computed value's are deduced from the expression (its type, the widths of its
-  operands), or given with `AsField( xValue, cType, nLen, [nDec] )`, which is `xValue` when run in memory.
+- A query's rows are `Row` objects (`rtl/rows.c`): a runtime class per list of column names, made at its first row
+  and kept, whose variables are the columns, so that a column is a message (`r:NOME`, `r:NOME := x`) as fast as any
+  object's variable; `r[ "NOME" ]` (any letter case) and `r[ 1 ]` read one (another name or position is `BASE/1132`),
+  `r:Fields()` gives the names, `r:Values()` the values, `r:ToHash()` both. A column named `FIELDS`, `VALUES` or
+  `TOHASH` hides that method.
+- A `Select` whose block's tree is a hash literal whose keys are strings that differ in more than letter case names the
+  columns of its rows: the rows are `Row`s with those names (`{ "NOME" => c:NOME, "TOTAL" => p:TOTAL }`, read as
+  `r:NOME`, `r:TOTAL`); any other `Select` yields the values its block gives.
+- After a `Join` without a result block, the later blocks take one argument per range variable (`{| c, p | ... }`),
+  and so do the outer key blocks of the joins after it; a `Select` or a `GroupBy` gives elements of one variable again.
+- `GroupBy` gives groups in the order their keys first came, and `Distinct` its elements.
+- `Enumerable`'s other methods on a query after a join without a result block (`TakeWhile`, `Aggregate`, ...) receive
+  the array of the range variables as the element.
+- *(Planned, with `USE QUERY`)*: a column's type, length and decimals come from where its value comes from: a field
+  keeps its field's, an SQL column its column's; a computed value's are deduced from the expression (its type, the
+  widths of its operands), or given with `AsField( xValue, cType, nLen, [nDec] )`, which is `xValue` when run in memory.
 
 A provider runs what it can where the data is and the rest in memory, on the rows it gave: a query has one meaning
 whatever runs it. A part whose meaning would change when translated (a comparison whose SQL collation, blanks or
-`SET EXACT` rule differs from xBase's) is not translated. Providers:
+`SET EXACT` rule differs from xBase's, a join on NIL keys) is not translated. Providers:
 
-- **Memory**: an `Enumerable` source (an array, a hash, a generator); every operator as `Enumerable` runs it. It is the
-  reference the other providers' results are tested against.
+- **Memory** (`MemoryQueryProvider`): each operator is `Enumerable`'s on what the query before it gives (another
+  query is gone through by its own provider); the blocks after a join without a result block receive the range
+  variables spread from the element that holds them. It is the reference the other providers' results are tested
+  against.
 - **DBF** ([The common layer](#the-common-layer)).
 - **SQL**, one per engine ([SQL engines](#sql-engines)).
 
@@ -100,7 +139,7 @@ knows nothing of it:
 
 ```xbase
 q := FROM c IN cli ;
-     JOIN p IN ped ON c:ID == p:CLIENTE ;
+     JOIN p IN ped ON c:ID EQUALS p:CLIENTE ;
      WHERE p:TOTAL > 1000 ;
      ORDER BY p:DATA DESCENDING, c:NOME ;
      SELECT { "NOME" => c:NOME, "DATA" => p:DATA, "TOTAL" => p:TOTAL }
@@ -109,16 +148,21 @@ q := FROM c IN cli ;
 is
 
 ```xbase
-q := cli:Join( ped, {| c | c:ID }, {| p | p:CLIENTE }, {| c, p | { c, p } } ) ;
+q := ( cli ):AsQueryable():Join( ped, {| c | c:ID }, {| p | p:CLIENTE } ) ;
         :Where( {| c, p | p:TOTAL > 1000 } ) ;
-        :OrderByDescending( {| c, p | p:DATA } ):ThenBy( {| c, p | c:NOME } ) ;
+        :OrderBy( {| c, p | p:DATA }, .T. ):ThenBy( {| c, p | c:NOME }, .F. ) ;
         :Select( {| c, p | { "NOME" => c:NOME, "DATA" => p:DATA, "TOTAL" => p:TOTAL } } )
 ```
 
-Clauses: `FROM <x> IN <source>` (first), any number of `JOIN <y> IN <source> ON <outer key> == <inner key>` and `LEFT
-JOIN` (a `GroupJoin` with `DefaultIfEmpty`: the inner variable is NIL where no row matches), `WHERE <condition>`,
-`GROUP BY <key> INTO <g>` (later clauses see the group `g`: `g:Key`, `g:Count()`, `g:Sum( {| r | ... } )`), `ORDER BY
-<key> [DESCENDING], ...`, and `SELECT <expression>` (last; without it, the rows of `FROM`).
+Clauses, read left to right: `FROM <x> IN <source>` first; then any of `JOIN <y> IN <source> ON <outer key> EQUALS
+<inner key>` (`EQUALS`, as C#'s, so that the two keys are two expressions), `LEFT JOIN ...` (the inner variable NIL
+where no element matches), `WHERE <condition>`, `GROUP BY <key> INTO <g>` (the clauses after it see the group `g`
+alone: `g:Key()`, `g:Count()`, `g:Sum( {| r | ... } )`), `ORDER BY <key> [DESCENDING], ...` (a comma after it goes on
+with its keys); `SELECT <expression>` last, which every query has (`SELECT x` gives the elements as they are). Each
+clause is a rule that reads what came before it as `__QueryWithoutSelect( { range variables }, query )`
+(`__OrderedQueryWithoutSelect` after `ORDER BY`), so every block takes the variables in scope there; what a query
+without `SELECT` leaves is a call of those, which take no argument: a compile error that names them. A query used as a
+source (`IN`) or in `SELECT` is written in parentheses.
 
 ## The common layer
 
@@ -149,7 +193,9 @@ the key of an open order (its key expression the same tree as the term's left si
 and sets the order's scope; an `OrderBy` whose key is an open order's navigates in that order; the other terms are
 evaluated with the compiled block on each record, as `SET FILTER` does. A `Join` whose inner key is an open order's key
 of the inner table seeks it for each outer row (what `SET RELATION` does); without one, the smaller side goes into a
-hash table in memory.
+hash table in memory. Its awaitable forms (`ExecuteAsync`, `EnumerateAsync`: `ToArrayAsync()`, `AWAIT FOR EACH`) run the
+table's reads on the blocking pool ([concurrency.md](concurrency.md#database)), so that awaiting a query holds no
+worker.
 
 ## Work areas and queries
 
@@ -218,13 +264,14 @@ parts:
   (quoting, types, functions, paging);
 - its work-area driver, registered by name.
 
-The SQL provider translates fields, constants, captured variables (always bound), comparisons, `.AND.`, `.OR.`,
-`.NOT.`, arithmetic, string concatenation, `$`, and a fixed table of functions with an exact SQL equivalent per dialect
+The SQL provider translates fields, constants, captured variables (always bound), comparisons, `.AND.`, `.OR.`, `.NOT.`,
+arithmetic, string concatenation, `$`, and a fixed table of functions with an exact SQL equivalent per dialect
 (`Upper()`, `Lower()`, `AllTrim()`, `SubStr()`, `Left()`, `Year()`, ...); a `Where` is split at its `.AND.` terms, the
-terms it translates run in the database and the others in memory on the rows that come back; after an operator that
-runs in memory, the operators that follow run there too. `INDEX ON` translates its key the same way (an index of the
-engine on that expression, navigation in its order, `SEEK` a bound comparison); a key it cannot translate is an error
-that says so.
+terms it translates run in the database and the others in memory on the rows that come back; after an operator that runs
+in memory, the operators that follow run there too. A statement runs on the blocking pool when awaited (`ExecuteAsync`),
+and `EnumerateAsync` fetches its rows in blocks as `AWAIT FOR EACH` asks for them. `INDEX ON` translates its key the
+same way (an index of the engine on that expression, navigation in its order, `SEEK` a bound comparison); a key it
+cannot translate is an error that says so.
 
 Engines in order: SQLite (`libs/sqlite`, the system's `libsqlite3`), then PostgreSQL (`libs/pgsql`, `libpq`; tests
 against a temporary container). Each one decides, with the owner, `RecNo()` (SQLite's row id;
@@ -243,8 +290,8 @@ PostgreSQL's), `DELETE` and `PACK`, and locks.
 ## Order of the work
 
 1. Done: expression trees: the compiler's and the macro compiler's, the `Expression` classes.
-2. `IQueryable`, `IQueryProvider`, `Queryable`, the memory provider, `Join`, `GroupJoin`, `DefaultIfEmpty`, `Row`, the
-   query syntax.
+2. Done: `IQueryable`, `IQueryProvider`, `Queryable` and their awaitable forms, the memory provider, `Join`,
+   `LeftJoin`, `GroupJoin`, `DefaultIfEmpty`, `Row`, the query syntax.
 3. The common layer with the `DBF` engine and provider; the alias as an object, `AREA`, `USE QUERY`, `USE ... DATABASE`,
    `SET DATABASE`.
 4. The drivers' registry and the interface of drivers written in xBase (and in C, in `xbrt.h`).

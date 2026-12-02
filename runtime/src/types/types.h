@@ -495,6 +495,10 @@ void     xb_hash_reindex(xb_hash *h);
  * (a store it needs allocated before the lock, rooted in `ctx`), xb_hash_reserve_any makes room, and
  * xb_hash_snapshot puts into `out` (a root) a new local hash of the entries as one locked read saw them. */
 uint32_t xb_hash_length(const xb_hash *h);
+/* A number as a key (hash keys, rtl/values.c): the integer it equals, whatever its type (1.0 and 1U are 1, -0.0 is 0),
+ * 1 with `*bits` those of an int64, 2 with those of an unsigned integer past INT64_MAX (an unsigned one, or a double
+ * that equals one); 0 for any other double, whose own bits tell it. */
+int      xb_number_key(const xb_item *n, uint64_t *bits);
 int      xb_hash_get(xb_hash *h, const xb_item *key, xb_item *value);
 int      xb_hash_lookup(xb_hash *h, const xb_item *key, xb_item *stored, xb_item *value); /* also its key as stored */
 int64_t  xb_hash_position(xb_hash *h, const xb_item *key);

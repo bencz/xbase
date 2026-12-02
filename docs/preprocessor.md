@@ -199,6 +199,7 @@ lists only commands whose runtime support exists and grows with the runtime:
 | `SET CENTURY ON \| OFF \| &var`, `SET CENTURY (<x>)` | `__SetCentury( ... )` |
 | `SET EPOCH TO <y>` | `Set( _SET_EPOCH, <y> )` |
 | `QUIT`, `CANCEL` | `__Quit()` |
+| `FROM <x> IN <s> [JOIN ...] [WHERE ...] [GROUP BY ...] [ORDER BY ...] SELECT <e>` (anywhere in an expression) | the chain of `Queryable`'s methods, clause by clause ([data.md](data.md#query-syntax)) |
 
 `std.ch` includes `include/set.ch`, which defines the `_SET_*` numbers for `Set()`. It contains only `#define` lines
 and C comments, so the runtime includes the same file and the numbers are defined once. It also includes

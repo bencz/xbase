@@ -200,4 +200,8 @@ collections inherit; the built-in types' classes are `SCALAR CLASS`es), **Ordere
 Expression trees ([data.md](data.md#expression-trees), xbase): a block's `Expression()`, the abstract class `Expression`
 (no function: it makes no objects) and its classes **LambdaExpr**, **ParameterExpr**, **ConstantExpr**,
 **VariableExpr**, **FieldExpr**, **UnaryExpr**, **BinaryExpr**, **IIfExpr**, **CallExpr**, **SendExpr**, **MemberExpr**,
-**IndexExpr**, **ArrayExpr**, **HashExpr**, **OtherExpr**.
+**IndexExpr**, **ArrayExpr**, **HashExpr**, **OtherExpr**. Queries ([data.md](data.md#queries), xbase): the interfaces
+`IQueryable`, `IQueryProvider`, `IGrouping`; **Queryable** (`From`, its operators and values, their `...Async` forms),
+**OrderedQueryable**, the abstract `QueryProvider`, **MemoryQueryProvider**, **Grouping**, **SourceExpr**,
+**QueryExpr**, **ValueLookup** (keys equal by value), `__ValueKey()`, `__ValueEqual()`; `Row` objects; `Enumerable`'s
+`AsQueryable`, `Join`, `LeftJoin`, `GroupJoin`, `DefaultIfEmpty`; the query syntax `FROM ... SELECT ...` of `std.ch`.

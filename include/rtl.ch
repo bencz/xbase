@@ -91,6 +91,21 @@ EXTERN FUNCTION IndexExpr() NATIVE
 EXTERN FUNCTION ArrayExpr() NATIVE
 EXTERN FUNCTION HashExpr() NATIVE
 EXTERN FUNCTION OtherExpr() NATIVE
+// Queries (rtl/queries.prg, rtl/rows.c): Queryable():From( xCollection ) and its classes; the rows of a Select
+EXTERN FUNCTION Queryable() NATIVE
+EXTERN FUNCTION OrderedQueryable() NATIVE
+EXTERN FUNCTION MemoryQueryProvider() NATIVE
+EXTERN FUNCTION Grouping() NATIVE
+EXTERN FUNCTION SourceExpr() NATIVE
+EXTERN FUNCTION QueryExpr() NATIVE
+EXTERN FUNCTION __RowTemplate( aNames ) NATIVE
+EXTERN FUNCTION __RowNew( oTemplate, aValues ) NATIVE
+EXTERN FUNCTION ValueLookup() NATIVE
+EXTERN FUNCTION __ValueKey( xValue ) NATIVE
+EXTERN FUNCTION __ValueEqual( xValue, xOther ) NATIVE
+// What a query of std.ch's syntax left without SELECT reads as: calls these refuse at compile time (no argument)
+EXTERN FUNCTION __QueryWithoutSelect() NATIVE CHECKED
+EXTERN FUNCTION __OrderedQueryWithoutSelect() NATIVE CHECKED
 EXTERN FUNCTION ClassAssociate( oObject, cType ) NATIVE
 EXTERN FUNCTION ObjHasMethod( oObject, cName ) NATIVE
 EXTERN FUNCTION ObjHasVar( oObject, cName ) NATIVE
