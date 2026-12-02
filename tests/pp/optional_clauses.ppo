@@ -20,4 +20,9 @@ QOut( "F( 1 2 )" )
 F( 1, "NEW" )
 F( 1, "NEW" )
 T9 FOO 1 BAR 2
+W( a, 1,, .T. )
+W( a, 1, b, .F. )
+W( a, 1, b, .T. )
+W( a, 1, b, .T. )
+W1 a WITH 1 a WITH 2
 RETURN

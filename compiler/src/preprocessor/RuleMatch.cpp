@@ -208,7 +208,16 @@ bool Preprocessor::matchSeq(const Rule &r, const std::vector<PNode> &nodes, cons
       while (o < j && pos < end) {
         size_t p = pos;
         for (size_t c = 0; c < caps.size(); ++c) saved[c] = caps[c].size();
-        if (matchSeq(r, nodes[o].kids, in, p, end, newStop, caps) && p != pos) {
+        bool outer = secondValue_;
+        secondValue_ = false;
+        bool matched = matchSeq(r, nodes[o].kids, in, p, end, newStop, caps) && p != pos;
+        bool second = secondValue_;
+        secondValue_ = outer;
+        if (matched && second) { // a second value with no room: the whole rule fails
+          overflow_ = true;
+          return false;
+        }
+        if (matched) {
           pos = p;
           o = k; // restart: clauses may come in any order
         } else if (overflow_) {
@@ -231,10 +240,7 @@ bool Preprocessor::matchSeq(const Rule &r, const std::vector<PNode> &nodes, cons
       if (!matchMarker(r, m, in, pos, end, stop, mode)) return false;
       if (pos != before) {
         auto &occ = caps[(size_t)node.marker];
-        if (!occ.empty() && !m.repeatable) { // a second value with no room: the whole rule fails
-          overflow_ = true;
-          return false;
-        }
+        if (!occ.empty() && !m.repeatable) secondValue_ = true; // fatal only if its clause matches
         occ.emplace_back(in.begin() + (long)before, in.begin() + (long)pos);
       }
     }

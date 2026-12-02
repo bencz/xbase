@@ -150,9 +150,12 @@ private:
   static Token makeString(const std::string &value, SourceLoc loc, bool space);
 
   Diagnostics &diag_;
-  // Set by matchSeq when a marker that cannot repeat met a second value: the
-  // rule does not match, however its optional clauses are tried.
+  // Set by matchSeq when an optional clause that matched gave a second value to
+  // a marker that cannot repeat: the rule does not match, however its optional
+  // clauses are tried. secondValue_: the clause being tried gave one (it may
+  // still fail to match, and then it counts for nothing).
   mutable bool overflow_ = false;
+  mutable bool secondValue_ = false;
   std::vector<std::string> includeDirs_;
   std::vector<std::string> fileStack_;
   std::vector<std::string> filesRead_;

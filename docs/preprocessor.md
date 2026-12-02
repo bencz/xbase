@@ -116,9 +116,11 @@ or the tokens it covers; otherwise the next rule is tried, and a statement no ru
 is (`? 1 abc` is a syntax error).
 
 - A marker can take several values (its optional clause matched more than once) only if every use of it in the
-  result is inside an optional result clause, which repeats for each value; a second value of any other marker makes
-  the whole rule not match, whatever other order of its optional clauses could have been tried
-  (`#command T [<a>] => F( <a> )` does not match `T 1 2`). A marker outside optional clauses matches at most once.
+  result is inside an optional result clause, which repeats for each value; a second value of any other marker, from
+  an optional clause that matches, makes the whole rule not match, whatever other order of its optional clauses could
+  have been tried (`#command T [<a>] => F( <a> )` does not match `T 1 2`). A clause tried where it does not match
+  counts for nothing (`[<f> WITH <x>] [ALL]` matches `a WITH 1 ALL`: `<f>` is not tried as `ALL`). A marker outside
+  optional clauses matches at most once.
 - In a run of optional clauses, a clause without a keyword (a literal word, or a restricted marker `<x: w1, w2>`) is
   tried after the next clause that has one, so it never takes that keyword as an expression: `[<a>] [TO <b>]` matches
   like `[TO <b>] [<a>]`. Two optional clauses in a row without a keyword make the rule ambiguous, an error.

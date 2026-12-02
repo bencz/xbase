@@ -16,6 +16,8 @@
 #command A6 [FOO <a>] => ? STR( F( [<a>] ) )
 #command ZZ [<a>] [<n: NEW>] => F( <a>, <"n"> )
 #command T9 [FOO [<a>]] [BAR <b>] => F9( <a>, <b> )
+// A keyword-less clause tried where it does not match counts for nothing: the clause after it still matches
+#command W1 [<f> WITH <x> [, <g> WITH <y>]] [FOR <c>] [<all: ALL>] => W( <f>, <x>, <c>, <.all.> )
 PROCEDURE Main()
 TESTA 1 abc
 TESTB 1 2
@@ -38,4 +40,9 @@ A6 FOO 1 FOO 2
 ZZ 1 NEW
 ZZ NEW 1
 T9 FOO 1 BAR 2
+W1 a WITH 1 ALL
+W1 a WITH 1 FOR b
+W1 ALL a WITH 1 FOR b
+W1 a WITH 1, c WITH 2 FOR b ALL
+W1 a WITH 1 a WITH 2
 RETURN
