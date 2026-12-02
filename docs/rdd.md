@@ -316,9 +316,8 @@ comes from its version byte, whatever driver opens it (`0x83` DBT, `0xF5` FPT; a
 driver's), so either driver reads and writes the other's tables. `DBFNTX()`, `DBFCDX()`, `SDF()` and `DELIM()` are
 functions only so that `REQUEST DBFCDX` links as in Clipper programs.
 
-*(Planned)*: `SET DB ENGINE TO <name>` (xbase's own command, over `RddSetDefault()`); later, as libraries in `libs/`,
-SQL engines (SQLite, PostgreSQL), among them an SQLite driver that behaves as `DBF` does (the row id as `RecNo()`,
-navigation in the order of an index, `Deleted()` a column).
+*(Planned, [data.md](data.md))*: a registry of the drivers by name, drivers written in xBase, `SET DATABASE`, and SQL
+engines (SQLite, PostgreSQL) as libraries in `libs/`, on the common data layer that queries run on.
 
 ## LIST and DISPLAY
 
@@ -763,10 +762,8 @@ header's codepage byte, a `USE ... CODEPAGE` clause) that converts on reading an
 
 ## Queries (planned)
 
-The driver interface is navigational, as Clipper's. A later step lets a driver run a query itself: an `Enumerable`
-over a table (`Table( "CLIENTES" ):Where( {| r | r:CIDADE == "SP" } ):OrderBy( ... )`) goes record by record on any
-driver, and an SQL driver may run it in the database when the compiler keeps the expression of the blocks given to a
-query (as data a driver can translate), falling back to the record-by-record way for what it cannot translate.
+Queries (LINQ) over work areas and tables, a work area as an object (`cli:Where( ... )`), a query opened as a work
+area (`USE QUERY`) and the SQL engines are designed in [data.md](data.md).
 
 ## Tests
 
@@ -800,4 +797,5 @@ query (as data a driver can translate), falling back to the record-by-record way
    (`index.h`, NTX behind it), `CDX` indexes (tags, the production file, `ordDestroy()`, sharing).
 6. Done: relations (`SET RELATION`), `AVERAGE`, `COPY`, `APPEND FROM`, `SDF`, `DELIM`, `CREATE`, `SORT`, `TOTAL`,
    `UPDATE`, `JOIN`, `LIST`, `DISPLAY` ([LIST and DISPLAY](#list-and-display)).
-7. `SET DB ENGINE`; then SQL engines as libraries, and queries.
+7. Queries, the common data layer, the drivers' registry and the SQL engines, in the order of
+   [data.md](data.md#order-of-the-work).

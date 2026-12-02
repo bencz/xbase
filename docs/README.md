@@ -14,6 +14,7 @@ Find the task, read the doc it points to, then the code.
 | C functions called from xBase (`EXTERN C FUNCTION`): C types, conversions, libraries loaded at run time, pointers | [ffi.md](ffi.md) |
 | The screen, keyboard and mouse: screen model, the keyboard's queue and wait states, terminal drivers, the native GUI (later) | [terminal.md](terminal.md) |
 | Work areas, field references, database drivers: DBF, DBT and FPT memos, NTX and CDX indexes, relations, sharing and locks | [rdd.md](rdd.md) |
+| Data access (planned): the common layer over every engine, queries (LINQ) on tables and work areas, `USE QUERY`, SQL engines | [data.md](data.md) |
 | Project files (`.xbprj`), libraries and their module files (`.xbm`), the link step, `libs/` and `samples/` | [projects.md](projects.md) |
 | The libraries xbase provides (`libs/`: `cli`, `gt`, the terminal's drivers every program links) | [libraries.md](libraries.md) |
 | Adding or running tests | [testing.md](testing.md) |

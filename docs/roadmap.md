@@ -160,12 +160,10 @@ classes that inherit `Enumerable` (LINQ-like methods, the lazy ones written with
 through collection objects.
 
 Queries (LINQ), in layers. Done: the interfaces `IEnumerable`, `IEnumerator`, `IOrderedEnumerable`, and ordered
-sequences (`OrderBy` with `ThenBy`). *(Planned)*: `IQueryable` and `IQueryProvider`, a `Queryable` whose operators
-add nodes to an expression tree that its provider runs; the compiler capturing a codeblock literal as an expression
-tree (from its syntax tree, its captured variables as parameters) where a parameter declared `AS EXPRESSION` takes it;
-providers that run a tree in memory, over a table of the RDDs (an index's `SEEK` and scope, a filter, the rest in
-memory) and in SQL with bound parameters (after the SQLite RDD and FFI); and a query syntax as a `#command` of
-`std.ch` (`FROM x IN source WHERE ... ORDER BY ... SELECT ...`) that becomes the chain of methods.
+sequences (`OrderBy` with `ThenBy`). *(Planned, [data.md](data.md))*: expression trees (`AS EXPRESSION`),
+`IQueryable` and `IQueryProvider`, providers in memory, over `DBF` tables and in SQL with bound parameters, the query
+syntax as rules of `std.ch` (`FROM x IN source JOIN ... WHERE ... ORDER BY ... SELECT ...`), and work areas and queries
+used together.
 
 ### Generators
 
@@ -198,8 +196,8 @@ in the phases of [concurrency.md](concurrency.md#phases).
   64-bit integer ([runtime.md](runtime.md#unsigned-integers)), structures, unions and opaque structures with pointers
   to a type, C arrays, structures by value ([ffi.md](ffi.md#structures)) and callbacks, C calling xBase code
   ([ffi.md](ffi.md#callbacks)), are done, and so is a platform game on SDL3 through them (`samples/platformer`,
-  [projects.md](projects.md)). Next: a driver interface for work areas written in xBase, with `libs/sqlite` and
-  `libs/pgsql` on it; variadic C functions are planned.
+  [projects.md](projects.md)). Next: the data layer of [data.md](data.md) (queries, then
+  `libs/sqlite` and `libs/pgsql` on it); variadic C functions are planned.
 - Libraries written in xBase ([architecture.md](architecture.md#libraries-written-in-xbase)): project files, libraries
   with module files, stamps, the link step, builds per target and bodies run in place across libraries (their xIR in
   the module file, its classes known to the program) are done ([projects.md](projects.md)); next, guarded calls into
