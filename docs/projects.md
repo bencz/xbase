@@ -247,9 +247,11 @@ link programs with them (no library, project or sample test there).
   (with the `cli` library), `dosui` (a full-screen customer register: menus, `GET`/`READ`, a DBF table), `linqbasics`
   (queries over objects and arrays: the query syntax and methods, rows, groups, joins, values, awaited forms),
   `linqstore` (a small store in DBF tables: queries over tables and joins with objects in memory, `Update` and `Delete`,
-  a work area's alias as an object beside the classic commands; [data.md](data.md)), and `platformer`, built but not run
-  (it needs SDL3 3.4 or later): a platform game in three levels on SDL3 through the FFI ([ffi.md](ffi.md#structures)),
-  in layers of classes: SDL's wrappers (`src/sdl`: the C declarations in `sdl3.ch`, used there only), an engine
+  a work area's alias as an object beside the classic commands; [data.md](data.md)), `invoices` (four DBF tables with
+  the classic commands: `USE ... NEW`, `SELECT`, `INDEX ON`, `SEEK`, `SET RELATION`, `APPEND BLANK`, `REPLACE`, `DELETE
+  FOR`, `SUM`, `COUNT`, `LIST`, and a LINQ query over the same work areas), and `platformer`, built but not run (it
+  needs SDL3 3.4 or later): a platform game in three levels on SDL3 through the FFI ([ffi.md](ffi.md#structures)), in
+  layers of classes: SDL's wrappers (`src/sdl`: the C declarations in `sdl3.ch`, used there only), an engine
   (`src/engine`: the loop at a fixed step, scenes, input, tile maps and bodies, animations, the camera, a parallax
   background) and the game (`src/game`), its pictures and levels in `assets/` (the levels are text files, a character a
   cell; the build puts the program and a copy of them in `<build>/tests/samples/platformer/`). `--offscreen` runs it

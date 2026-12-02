@@ -1,0 +1,41 @@
+
+
+Price list
+----------
+      1  P001 Pencil                   1.50   100 
+      2  P002 Notebook                12.90    40 
+      3  P003 Stapler                 24.00    10 
+      4  P004 Desk lamp               59.90     1 
+
+Invoices of customer C02
+------------------------
+Bruno Costa, Rio de Janeiro
+  Invoice  1002 of 2026.03.03 total      59.90
+  Invoice  1003 of 2026.03.05 total      54.00
+
+All invoices, with the customer's name
+--------------------------------------
+ 1001 2026.03.02 Ana Lima                  40.80
+ 1002 2026.03.03 Bruno Costa               59.90
+ 1003 2026.03.05 Bruno Costa               54.00
+ 1004 2026.03.06 Carla Dias                64.50
+Sum of all invoices:        219.20
+
+Stock after the sales
+---------------------
+      1  P001 Pencil                  86 
+      2  P002 Notebook                33 
+      3  P003 Stapler                  8 
+
+Customers by city
+-----------------
+      2  Rio de Janeiro  Bruno Costa          
+      1  Sao Paulo       Ana Lima             
+      3  Sao Paulo       Carla Dias           
+In Sao Paulo:          2
+
+The invoices over 50.00, with LINQ on the open tables
+-----------------------------------------------------
+ 1004 Carla Dias                64.50
+ 1002 Bruno Costa               59.90
+ 1003 Bruno Costa               54.00

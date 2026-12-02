@@ -1,0 +1,2 @@
+# Several DBF tables with the classic commands: USE, INDEX ON, SEEK, SET RELATION, REPLACE, SUM, LIST (docs/rdd.md).
+sources = invoices.prg
