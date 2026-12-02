@@ -1,0 +1,2 @@
+# A small store in DBF tables, queried and changed with LINQ beside the classic commands (docs/data.md).
+sources = linqstore.prg

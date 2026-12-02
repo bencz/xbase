@@ -1,0 +1,50 @@
+
+
+Customers in SP
+---------------
+Ana                  since 01/15/23
+Carla                since 07/20/24
+
+Orders over 100.00
+------------------
+  104 Carla                    310.90
+  101 Ana                      250.00
+  106 Bruno                    120.00
+
+Totals per customer
+-------------------
+Ana                    2 order(s)     292.00
+Bruno                  2 order(s)     200.50
+Carla                  1 order(s)     310.90
+Diego                  1 order(s)      15.00
+
+Customers and their cities
+--------------------------
+Ana                  Sao Paulo
+Bruno                Rio de Janeiro
+Carla                Sao Paulo
+Diego                Belo Horizonte
+Elisa                (unknown)
+
+Changing records
+----------------
+         2 open orders got 5% off
+         1 cancelled order deleted
+Orders left with SET DELETED ON:
+         5
+
+A work area, the classic way and with LINQ
+------------------------------------------
+Ana Bruno Carla Diego Elisa 
+LINQ on the same area, the record stays on Ana
+    Bruno since 03/02/24
+    Carla since 07/20/24
+    Elisa since 02/01/25
+Still on Ana
+
+Awaited
+-------
+Orders:          6
+Their totals add:     812.28
+Order 101 of customer 1:     250.00
+Order 103 of customer 1:      39.90

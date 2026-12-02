@@ -1,0 +1,55 @@
+
+
+Products under 20.00, the cheapest first
+----------------------------------------
+Pencil                 1.50
+Teaspoons              6.40
+Mug                    8.75
+Notebook              12.90
+
+The same, with the methods
+--------------------------
+Pencil                 1.50
+Teaspoons              6.40
+Mug                    8.75
+Notebook              12.90
+
+Prices with 10% of tax
+----------------------
+Notebook              14.19
+Pencil                 1.65
+Stapler               26.40
+
+Categories
+----------
+Home           2 products, average      34.33
+Kitchen        2 products, average      22.70
+Office         3 products, average      12.80
+
+The three products that sold the most
+-------------------------------------
+Desk lamp            179.70
+Kettle                78.00
+Mug                   52.50
+
+Numbers of the office products
+------------------------------
+How many:                  3
+Their prices add:      38.40
+Cheapest:               1.50
+Dearest:               24.00
+Any over 50.00?   .F.
+All over 1.00?    .T.
+First by name:    Notebook
+
+The same query, run twice
+-------------------------
+Up to 10.00: Pencil, Mug, Teaspoons
+Up to 30.00: Pencil, Notebook, Stapler, Mug, Teaspoons
+
+Sales of five or more, awaited
+------------------------------
+There are          3
+P01            10 on 20260302
+P01             5 on 20260305
+P05             6 on 20260305

@@ -157,13 +157,14 @@ q := ( cli ):AsQueryable():Join( ped, {| c | c:ID }, {| p | p:CLIENTE } ) ;
 
 Clauses, read left to right: `FROM <x> IN <source>` first; then any of `JOIN <y> IN <source> ON <outer key> EQUALS
 <inner key>` (`EQUALS`, as C#'s, so that the two keys are two expressions), `LEFT JOIN ...` (the inner variable NIL
-where no element matches), `WHERE <condition>`, `GROUP BY <key> INTO <g>` (the clauses after it see the group `g`
-alone: `g:Key()`, `g:Count()`, `g:Sum( {| r | ... } )`), `ORDER BY <key> [DESCENDING], ...` (a comma after it goes on
-with its keys); `SELECT <expression>` last, which every query has (`SELECT x` gives the elements as they are). Each
-clause is a rule that reads what came before it as `__QueryWithoutSelect( { range variables }, query )`
-(`__OrderedQueryWithoutSelect` after `ORDER BY`), so every block takes the variables in scope there; what a query
-without `SELECT` leaves is a call of those, which take no argument: a compile error that names them. A query used as a
-source (`IN`) or in `SELECT` is written in parentheses.
+where no element matches), `WHERE <condition>`, `GROUP BY <key> INTO <g>` (the clauses after it see the group `g` alone:
+`g:Key()`, `g:Count()`, `g:Sum( {| r | ... } )`), `ORDER BY <key> [DESCENDING], ...` (a comma after it goes on with its
+keys); `SELECT <expression>` last, which every query has (`SELECT x` gives the elements as they are); a message after
+its expression is that expression's (`SELECT { ... }:Take( 3 )` sends `Take` to the hash), so a query whose result takes
+one more method is written in parentheses or kept in a variable. Each clause is a rule that reads what came before it as
+`__QueryWithoutSelect( { range variables }, query )` (`__OrderedQueryWithoutSelect` after `ORDER BY`), so every block
+takes the variables in scope there; what a query without `SELECT` leaves is a call of those, which take no argument: a
+compile error that names them. A query used as a source (`IN`) or in `SELECT` is written in parentheses.
 
 ## The common layer
 
