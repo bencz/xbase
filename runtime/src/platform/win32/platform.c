@@ -114,6 +114,28 @@ size_t xb_platform_resident_bytes(void) {
   return counters.WorkingSetSize;
 }
 
+uint64_t xb_platform_memory_free(void) {
+  MEMORYSTATUSEX status;
+  status.dwLength = sizeof status;
+  return GlobalMemoryStatusEx(&status) ? status.ullAvailPhys : 0;
+}
+
+/* The version Windows is (RtlGetVersion: GetVersionEx tells the version the program was marked for). */
+typedef LONG(WINAPI *rtl_get_version)(OSVERSIONINFOW *);
+
+void xb_platform_os_name(char *buf, size_t n) {
+  OSVERSIONINFOW v;
+  memset(&v, 0, sizeof v);
+  v.dwOSVersionInfoSize = sizeof v;
+  HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+  rtl_get_version get = ntdll ? (rtl_get_version)(void (*)(void))GetProcAddress(ntdll, "RtlGetVersion") : NULL;
+  if (get && get(&v) == 0)
+    snprintf(buf, n, "Windows %lu.%lu.%lu", (unsigned long)v.dwMajorVersion, (unsigned long)v.dwMinorVersion,
+             (unsigned long)v.dwBuildNumber);
+  else
+    snprintf(buf, n, "Windows");
+}
+
 size_t xb_platform_address_space(void) {
   MEMORYSTATUSEX status;
   status.dwLength = sizeof status;
@@ -628,8 +650,24 @@ int xb_os_file_rename(const char *from, const char *to, int32_t *err) {
     free(wf);
     return 0;
   }
-  BOOL ok = MoveFileW(wf, wt); /* never replaces: an existing name is ERROR_ALREADY_EXISTS */
-  DWORD code = GetLastError();
+  BOOL ok;
+  DWORD code;
+  if (_wcsicmp(wf, wt) == 0 && wcscmp(wf, wt) != 0) {
+    /* Its own name otherwise spelled: the case changes through another name (a move to the same file may keep it). */
+    size_t len = wcslen(wt);
+    wchar_t *step = malloc((len + 6) * sizeof *step);
+    ok = step != NULL;
+    if (ok) {
+      memcpy(step, wt, len * sizeof *step);
+      memcpy(step + len, L".~xb~", 6 * sizeof *step);
+      ok = MoveFileW(wf, step) && (MoveFileW(step, wt) || (MoveFileW(step, wf), FALSE));
+    }
+    code = ok ? 0 : step ? GetLastError() : ERROR_NOT_ENOUGH_MEMORY;
+    free(step);
+  } else {
+    ok = MoveFileW(wf, wt); /* never replaces: an existing name is ERROR_ALREADY_EXISTS */
+    code = GetLastError();
+  }
   free(wf);
   free(wt);
   if (!ok) *err = common_code(code);
@@ -651,16 +689,24 @@ static void fill_entry(xb_dir_entry *e, DWORD attrs, DWORD sizeHigh, DWORD sizeL
   e->second = local.wSecond;
 }
 
-int xb_os_file_info(const char *path, const char *name, xb_dir_entry *e, int32_t *err) {
+int xb_os_file_info(const char *path, char *name, xb_dir_entry *e, int32_t *err) {
   wchar_t *w = wide_path(path, err);
   if (!w) return 0;
   WIN32_FILE_ATTRIBUTE_DATA data;
   BOOL ok = GetFileAttributesExW(w, GetFileExInfoStandard, &data);
   DWORD code = GetLastError();
+  WIN32_FIND_DATAW entry; /* the name as it is spelled: the file systems find it in any letter case */
+  HANDLE find = ok ? FindFirstFileW(w, &entry) : INVALID_HANDLE_VALUE;
   free(w);
   if (!ok) {
     *err = common_code(code);
     return 0;
+  }
+  if (find != INVALID_HANDLE_VALUE) {
+    FindClose(find);
+    char *spelled = utf8_of(entry.cFileName);
+    if (spelled && strlen(spelled) == strlen(name)) memcpy(name, spelled, strlen(name));
+    free(spelled);
   }
   e->name = name;
   fill_entry(e, data.dwFileAttributes, data.nFileSizeHigh, data.nFileSizeLow, &data.ftLastWriteTime);
@@ -721,6 +767,16 @@ void xb_os_dir_close(xb_dir d) {
   FindClose(d->find);
   free(d->name);
   free(d);
+}
+
+int xb_os_names_may_differ_by_case(void) { return 0; }
+
+const char *xb_os_dir_next_name(xb_dir d) {
+  if (!d->pending && !FindNextFileW(d->find, &d->data)) return NULL;
+  d->pending = 0;
+  free(d->name);
+  d->name = utf8_of(d->data.cFileName);
+  return d->name;
 }
 
 int xb_os_names_case_sensitive(const char *dir) {

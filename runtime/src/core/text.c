@@ -22,6 +22,14 @@ void xb_buffer_free(xb_buffer *b) {
   if (b->heap) free(b->p);
 }
 
+char *xb_upper_dup(const char *p, size_t len) {
+  char *upper = malloc(len + 1);
+  if (!upper) xb_gc_fatal("out of memory");
+  for (size_t i = 0; i < len; ++i) upper[i] = xb_ascii_upper(p[i]);
+  upper[len] = '\0';
+  return upper;
+}
+
 int xb_name_is(const char *a, size_t len, const char *upper) {
   for (size_t i = 0; i < len; ++i)
     if (xb_ascii_upper(a[i]) != upper[i] || !upper[i]) return 0;

@@ -27,10 +27,13 @@ int xb_file_copy_within(xb_file f, int64_t from, int64_t to, int64_t len, int32_
  * '.', starts (`*ext`; `len` when it has none). */
 void xb_file_name_parts(const char *name, size_t len, size_t *start, size_t *ext);
 
-/* `len` bytes of `name` with `ext` (".dbf") added when its last component has no extension: malloc'ed, NUL ended. */
+/* `len` bytes of `name` with `ext` (".dbf") added when its last component has no extension: malloc'ed, NUL ended.
+ * The extension takes the name's case, as DOS programs name files: upper case when the name's letters all are
+ * (CLIENTS gives CLIENTS.DBF), else as given (clients.dbf, Clients.dbf). */
 char *xb_file_path_with_ext(const char *name, size_t len, const char *ext);
 
-/* `path` with its last component's extension (if any) replaced by `ext` (".dbt"): malloc'ed, NUL ended. */
+/* `path` with its last component's extension (if any) replaced by `ext` (".dbt"): malloc'ed, NUL ended. The extension
+ * takes the case of the name, or of the extension replaced when the name has no letters (123.DBF gives 123.DBT). */
 char *xb_file_path_replace_ext(const char *path, const char *ext);
 
 #endif

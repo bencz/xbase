@@ -5,6 +5,7 @@
 
 #include "core/file.h"
 #include "core/registry.h"
+#include "core/text.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,12 +34,6 @@ const xb_rdd *xb_rdd_default(xb_ctx *ctx) {
   const xb_rdd *rdd = ctx->env->settings->rddDefault;
   if (!rdd) rdd = xb_registry_preferred(&drivers);
   return rdd ? rdd : xb_rdd_find(xb_rdd_dbf.name, strlen(xb_rdd_dbf.name));
-}
-
-static int same_upper(const char *a, size_t len, const char *upper) {
-  for (size_t i = 0; i < len; ++i)
-    if (!upper[i] || xb_ascii_upper(a[i]) != upper[i]) return 0;
-  return upper[len] == '\0';
 }
 
 void *xb_area_state(const xb_area *a) { return a->state; }
@@ -84,7 +79,7 @@ uint32_t xb_area_number(int64_t n) { return n >= 1 && n <= XB_AREA_MAX ? (uint32
 static uint32_t area_of_alias(xb_ctx *ctx, const char *alias, size_t len) {
   if (len == 0) return 0; /* the areas of the copies between files have no alias */
   for (uint32_t k = 0; k < ctx->env->areaCap; ++k)
-    if (ctx->env->areas[k] && same_upper(alias, len, ctx->env->areas[k]->alias)) return k + 1;
+    if (ctx->env->areas[k] && xb_name_is(alias, len, ctx->env->areas[k]->alias)) return k + 1;
   return 0;
 }
 
@@ -450,8 +445,8 @@ static void alias_error(xb_ctx *ctx, const char *alias, size_t aliasLen, int leg
 }
 
 /* xb_area_open, and xb_area_open_with without an alias (`alias` NULL). */
-static int area_open(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *path, const char *alias, size_t aliasLen,
-                     int readonly, int exclusive, const xb_text_open *text) {
+static int area_open_found(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *path, const char *alias,
+                           size_t aliasLen, int readonly, int exclusive, const xb_text_open *text) {
   static XB_ALIGN8 uint64_t generations;
   xb_area_close(ctx, n);
   aliasLen = alias ? without_trailing_blanks(alias, aliasLen) : 0;
@@ -486,7 +481,7 @@ static int area_open(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *pat
   }
   xb_area *outer = ctx->env->opening; /* an area an error block opens while this one closes another */
   ctx->env->opening = a;
-  if (alias && (!legal || letter_area(alias, aliasLen) || same_upper(alias, aliasLen, "M"))) {
+  if (alias && (!legal || letter_area(alias, aliasLen) || xb_name_is(alias, aliasLen, "M"))) {
     ctx->env->opening = outer;
     close_table(ctx, a);
     alias_error(ctx, alias, aliasLen, legal);
@@ -521,6 +516,16 @@ static int area_open(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *pat
     if (closed) return 0;
   }
   return xb_area_top(ctx, a);
+}
+
+/* Opens the table by the spelling found where `path` names it otherwise spelled (platform.h), so that its memo and
+ * production order files are those beside the table opened. */
+static int area_open(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *path, const char *alias, size_t aliasLen,
+                     int readonly, int exclusive, const xb_text_open *text) {
+  char *found = xb_platform_path_found(path);
+  int ok = area_open_found(ctx, n, rdd, found ? found : path, alias, aliasLen, readonly, exclusive, text);
+  free(found);
+  return ok;
 }
 
 int xb_area_open(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *path, const char *alias, size_t aliasLen,
@@ -769,7 +774,7 @@ int xb_area_seek(xb_ctx *ctx, xb_area *a, const xb_item *v, int soft, int last) 
 
 int64_t xb_area_field_index(const xb_area *a, const char *name, size_t len) {
   for (uint32_t k = 0; k < a->nfields; ++k)
-    if (same_upper(name, len, a->fields[k].name)) return k;
+    if (xb_name_is(name, len, a->fields[k].name)) return k;
   return -1;
 }
 

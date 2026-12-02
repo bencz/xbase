@@ -129,8 +129,6 @@ if(XB_SOURCE_INCLUDE)
                              XB_BUILD_MODULE_DIR="$<TARGET_FILE_DIR:xbrt>"
                              XB_BUILD_LIBS_DIR="${PROJECT_BINARY_DIR}/libs")
 endif()
-target_compile_definitions(xbc PRIVATE XB_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
-  XB_VERSION_MINOR=${PROJECT_VERSION_MINOR} XB_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 separate_arguments(XB_LLVM_DEFS NATIVE_COMMAND ${LLVM_DEFINITIONS})
 target_compile_definitions(xbc PRIVATE ${XB_LLVM_DEFS})
 

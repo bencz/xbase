@@ -32,6 +32,11 @@ extern "C" {
 
 #define XB_ABI_VERSION 77u
 
+/* xbase's version: the project's (the top CMakeLists.txt reads it here), __XBASE__'s and Version()'s. */
+#define XB_VERSION_MAJOR 0
+#define XB_VERSION_MINOR 1
+#define XB_VERSION_PATCH 0
+
 /* [ABI] item type tags */
 typedef enum xb_type {
   XB_T_NIL     = 0,

@@ -95,15 +95,6 @@ static uint32_t number_new(const char *name, size_t len, int permanent) {
   return id;
 }
 
-/* The name's spelling, upper case, in memory of its own. */
-static char *upper_copy(const char *name, size_t len) {
-  char *upper = malloc(len + 1);
-  if (!upper) xb_gc_fatal("out of memory");
-  for (size_t i = 0; i < len; ++i) upper[i] = xb_ascii_upper(name[i]);
-  upper[len] = 0;
-  return upper;
-}
-
 void xb_memvars_add(xb_memvar *memvars, uint32_t n) {
   xb_rwlock_write_lock(names_lock());
   for (uint32_t k = 0; k < n; ++k) {
@@ -157,7 +148,7 @@ int xb_memvar_find_hold(const char *name, size_t len, uint32_t *id) {
 uint32_t xb_memvar_hold(const char *name, size_t len) {
   uint32_t id;
   if (xb_memvar_find_hold(name, len, &id)) return id;
-  char *upper = upper_copy(name, len);
+  char *upper = xb_upper_dup(name, len);
   xb_rwlock_write_lock(names_lock());
   if (xb_names_find(&names, upper, len, &id)) { /* another thread numbered it meanwhile */
     hold(id);
@@ -775,7 +766,7 @@ void xbf_MEMVARBLOCK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (permanent) {
     xb_set_int(&c->value, id);
   } else {
-    char *upper = upper_copy(xb_str_data(argv[0].v.s), argv[0].v.s->len);
+    char *upper = xb_upper_dup(xb_str_data(argv[0].v.s), argv[0].v.s->len);
     xb_set_str(&c->value, xb_str_new(upper, argv[0].v.s->len));
     xb_gc_write(c);
     free(upper);

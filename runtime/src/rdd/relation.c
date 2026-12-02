@@ -194,6 +194,11 @@ void xbf_DBSETRELATION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
   set_relation(ctx, argc, argv, xb_db_logical_arg(argc, argv, 3));
 }
 
+/* dbSetRelat(): dbSetRelation() under the name Clipper documents (its first 10 characters, which Clipper keeps). */
+void xbf_DBSETRELAT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xbf_DBSETRELATION(ctx, ret, argc, argv);
+}
+
 /* ordSetRelation( xArea, bKey, [cKey] ): dbSetRelation() of a scoped relation. */
 void xbf_ORDSETRELATION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
@@ -206,6 +211,11 @@ void xbf_DBCLEARRELATION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv
   XB_UNUSED(argv);
   xb_area *a = xb_area_current(ctx);
   if (a) xb_area_relations_clear(ctx, a);
+}
+
+/* dbClearRel(): dbClearRelation() under the name Clipper documents (its first 10 characters, which Clipper keeps). */
+void xbf_DBCLEARREL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xbf_DBCLEARRELATION(ctx, ret, argc, argv);
 }
 
 /* The current area's relation `nRelation` (1-based; 0 or none: the first), NULL for none. */

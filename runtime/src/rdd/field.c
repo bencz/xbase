@@ -3,8 +3,10 @@
 #include "rdd/rdd.h"
 
 #include "core/numeric.h"
+#include "core/text.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void xb_field_decode(const xb_field_info *fi, const char *p, xb_item *r) {
@@ -208,4 +210,60 @@ void xbf___AREAEVAL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (argc < 2 || argv[1].type != XB_T_BLOCK || !xb_area_enter(ctx, &argv[0], &before)) return;
   xb_block_call(ctx, ret, &argv[1], 0, ret);
   ctx->env->areaCurrent = before;
+}
+
+/* The block FieldBlock() and FieldWBlock() make: cell 0 the field's name (upper case, a plain string: NUL ended),
+ * cell 1 the work area's number (NIL: the area current when the block runs), cell 2 the reference's cache (its key as
+ * an integer). Called with an argument that is not NIL, it assigns it to the field and gives it; a field the area
+ * does not have is BASE/1003 `Variable does not exist`, as a name of nothing is. */
+static void field_block(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, xb_block *self) {
+  const char *name = xb_str_data(self->cells[0]->value.v.s);
+  const xb_item *area = self->cells[1]->value.type == XB_T_NIL ? NULL : &self->cells[1]->value;
+  xb_field_cache cache = {(uint64_t)self->cells[2]->value.v.i};
+  if (argc && argv[0].type != XB_T_NIL) {
+    xb_item v = argv[0];
+    xb_field_set(ctx, area, NULL, name, &cache, &v);
+    *ret = v;
+  } else {
+    xb_field_get(ctx, ret, area, NULL, name, &cache);
+  }
+  self->cells[2]->value.v.i = (int64_t)cache.key;
+}
+
+/* A field's block (field_block): NIL for a name that is not a string. */
+static void field_block_new(xb_ctx *ctx, xb_item *ret, const xb_item *name, const xb_item *area) {
+  if (name->type != XB_T_STRING) return;
+  xb_item held = *name;
+  xb_gc_root_push(ctx, &held);
+  xb_block *b = xb_block_new(ctx, ret, field_block, NULL, 0, 3);
+  for (uint32_t k = 0; k < 3; ++k) {
+    xb_cell *c = xb_gc_alloc(XB_GC_CELL, sizeof(xb_cell)); /* the block is rooted in `ret` */
+    xb_set_nil(&c->value);
+    b->cells[k] = c;
+    xb_gc_write(b);
+  }
+  char *upper = xb_upper_dup(xb_str_data(held.v.s), held.v.s->len);
+  xb_set_str(&b->cells[0]->value, xb_str_new(upper, held.v.s->len));
+  free(upper);
+  xb_gc_write(b->cells[0]);
+  if (area) b->cells[1]->value = *area;
+  xb_set_int(&b->cells[2]->value, 0);
+  xb_gc_root_pop(ctx, 1);
+}
+
+/* FieldBlock( cField ): a block that reads field cField of the work area current when it runs and, called with a
+ * value, assigns it; NIL when cField is not a string. */
+void xbf_FIELDBLOCK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_item nil;
+  xb_set_nil(&nil);
+  field_block_new(ctx, ret, argc ? &argv[0] : &nil, NULL);
+}
+
+/* FieldWBlock( cField, nArea ): the same for the field of work area nArea, whatever area is current; NIL when cField
+ * is not a string or nArea not a number. */
+void xbf_FIELDWBLOCK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  if (argc < 2 || !xb_is_number(&argv[1])) return;
+  xb_item area;
+  xb_set_int(&area, xb_num_to_i64(&argv[1]));
+  field_block_new(ctx, ret, &argv[0], &area);
 }

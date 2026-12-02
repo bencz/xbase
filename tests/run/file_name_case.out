@@ -1,0 +1,15 @@
+
+CASEUP.DBF,CASEUP.DBT caselow.dbf CaseMix.dbf
+-- found apart from case
+.T. .T. .T. .T. .F.
+CASEUP          1 up a memo CASEIDX.NTX
+CASELOW          0 NAME
+-- masks CASEUP.DBF CaseMix.dbf caselow.dbf
+-- low-level functions
+.T.          0
+CaseMix.dbf          0
+CaseMix.dbf
+         0 CASEREN.DBF (none)
+         0          0 CaseRen.Txt
+        -1          5 CaseRen.Txt,caseOther.txt
+         5          0

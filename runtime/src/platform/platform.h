@@ -144,6 +144,13 @@ size_t xb_platform_resident_bytes(void);
  * of the process): SIZE_MAX when it tells none. */
 size_t xb_platform_address_space(void);
 
+/* The physical memory free now, in bytes: 0 when the system does not tell (Memory()). */
+uint64_t xb_platform_memory_free(void);
+
+/* The operating system's name and version ("Linux 6.8.0", "Darwin 23.4.0", "Windows 10.0.22631") into `buf` (`n`
+ * bytes, NUL ended, cut to fit; OS()). */
+void xb_platform_os_name(char *buf, size_t n);
+
 /* One-time process setup, first thing in main. */
 void xb_platform_init(void);
 
@@ -181,7 +188,10 @@ int xb_platform_path_separator(char c);
 /* The system's end of a line of text ("\n"; "\r\n" on Windows): the lines of the text files tables are copied to. */
 const char *xb_platform_eol(void);
 
-/* Files. A file is the system's handle as an integer; paths are UTF-8. A
+/* Files. A file is the system's handle as an integer; paths are UTF-8 and name files as DOS names them: when nothing
+ * has a path's exact spelling, a part of it that is not there is found among its directory's entries apart from the
+ * letter case of ASCII letters (platform/blocking.c), where the file system tells cases apart; a file made where none
+ * was found has the spelling given. A
  * function that fails returns 0 (a count or position: -1) and stores in
  * `*err` the code that FError() reports: a DOS error number, which Windows
  * reports itself and the POSIX errno values are translated to (2 file not
@@ -379,8 +389,13 @@ typedef struct xb_dir_entry {
   int year, month, day, hour, minute, second;
 } xb_dir_entry;
 
-/* The entry of one path, whose last part, the entry's name, is `name`. */
-int xb_platform_file_info(const char *path, const char *name, xb_dir_entry *e, int32_t *err);
+/* The entry of one path, whose last part, the entry's name, is `name`: the entry's spelling is written over it when
+ * the path names it otherwise spelled. */
+int xb_platform_file_info(const char *path, char *name, xb_dir_entry *e, int32_t *err);
+
+/* The path of the file there that `path` names otherwise spelled (malloc'ed), or NULL when it is there as spelled or
+ * nothing is (a table's memo and order files follow the spelling its table was found by). */
+char *xb_platform_path_found(const char *path);
 
 /* The entries of a directory ("" is the current one), "." and ".." included,
  * one per xb_platform_dir_next (0 after the last); an entry's name lives
@@ -389,11 +404,6 @@ typedef struct xb_dir_impl *xb_dir;
 int xb_platform_dir_open(const char *path, xb_dir *d, int32_t *err);
 int xb_platform_dir_next(xb_dir d, xb_dir_entry *e);
 void xb_platform_dir_close(xb_dir d);
-
-/* Whether the file system of a directory ("" is the current one) tells names
- * apart by letter case (Windows: no; macOS: as the volume says; other POSIX
- * systems: yes). */
-int xb_platform_names_case_sensitive(const char *dir);
 
 /* The current directory, malloc'ed (NULL on failure); changing it. */
 char *xb_platform_cwd(int32_t *err);

@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
-project(xbase VERSION 0.1.0 LANGUAGES C CXX)
+# The version is xbrt.h's (XB_VERSION_MAJOR, _MINOR, _PATCH), shared by the compiler and the runtime.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/runtime/include/xbrt.h XB_VERSION_LINES REGEX "^#define XB_VERSION_")
+foreach(part MAJOR MINOR PATCH)
+  string(REGEX MATCH "XB_VERSION_${part} ([0-9]+)" _ "${XB_VERSION_LINES}")
+  set(XB_VERSION_${part} ${CMAKE_MATCH_1})
+endforeach()
+project(xbase VERSION ${XB_VERSION_MAJOR}.${XB_VERSION_MINOR}.${XB_VERSION_PATCH} LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

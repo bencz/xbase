@@ -1712,12 +1712,31 @@ Windows), byte-range locks (`xb_platform_file_lock`: `fcntl`, `LockFileEx`) and 
 (`xb_platform_file_id`), through the registry of shared files ([rdd.md](rdd.md#inside-the-process)); a file can be
 opened without being emptied, created when missing (`xb_platform_file_open_always`). The layer also tells a file's entry
 (`xb_platform_file_info`), lists a directory (`xb_platform_dir_open`, `_next`, `_close`: name, size, attributes, time of
-last change in local time), whether names differ by letter case, the current directory, the free space of a drive and an
-environment variable (for `GetEnv()` only). Paths are UTF-8 (UTF-16 on Windows). A failure gives the code `FError()`
-reports: a DOS error number (2 file not found, 3 path not found, 5 access denied, 25 seek error, ...), which Windows
-reports itself and the POSIX build translates `errno` values to (31, general failure, for those without one). A name
-that is missing is 2 and a directory on its way that is missing is 3, on POSIX systems as on Windows, where `errno`
-alone does not tell them apart.
+last change in local time), the current directory, the free space of a drive and an environment variable (for `GetEnv()`
+only). Paths are UTF-8 (UTF-16 on Windows) and name files as DOS names them, so that programs written for it run
+unchanged where file systems tell letter cases apart:
+
+- An extension the runtime adds to a name (`.dbf`, `.dbt`, `.ntx`, `.txt`, `.mem`, ...: `xb_file_path_with_ext`,
+  `xb_file_path_replace_ext` in `core/file.c`) takes the name's case: upper case when its letters all are (`CLIENTS`
+  gives `CLIENTS.DBF` and `CLIENTS.DBT`), else as given (`clients.dbf`, `Clients.dbf`).
+- When nothing has a path's exact spelling, each part of it that is not there is found among its directory's entries
+  apart from the case of ASCII letters (`platform/blocking.c`, for every function that takes a path: opening, making,
+  testing, deleting, renaming, a file's entry, a directory, `DirChange`), where the file system tells cases apart (not
+  on Windows, nor on a macOS volume that does not): `FILE( "CLIENTS.DBF" )` finds `clients.dbf`, `FCreate()` empties
+  the file there, and a file made where none was found has the spelling given. `Directory()`'s masks match names apart
+  from letter case too.
+
+  The operations on a file that must be there look only after failing (no file, no path), so a file found as spelled
+  costs nothing more; making a file looks first, through the directory's names only. Among names equal apart from
+  case the byte-wise smallest wins, every time; a table is opened by the spelling found (`xb_platform_path_found`), and
+  its memo and production order files are named from it. Renaming a file to its own name otherwise spelled changes its
+  case; to another file's name otherwise spelled is `5`, the name being taken. Windows never looks: its file systems
+  do not tell cases apart.
+
+A failure gives the code `FError()` reports: a DOS error number (2 file not found, 3 path not found, 5 access denied, 25
+seek error, ...), which Windows reports itself and the POSIX build translates `errno` values to (31, general failure,
+for those without one). A name that is missing is 2 and a directory on its way that is missing is 3, on POSIX systems as
+on Windows, where `errno` alone does not tell them apart.
 `xb_platform_path_separator` tells the characters that separate directories (`/`; also `\` and `:` on Windows), and
 `xb_platform_eol` the end of a line of text (LF; CR LF on Windows: the lines of the text files tables are copied to).
 Binary fields of the file formats go through the little-endian helpers of `core/bytes.h`. `SAVE` and `RESTORE` ([Memory
@@ -1732,19 +1751,18 @@ variables](#memory-variables)) use this layer too.
   registry of shared files, so closing a table's file keeps the areas' locks, and neither empties a table nor keeps its
   areas from it ([rdd.md](rdd.md#inside-the-process)). Each function stores the code of its outcome for `FError()`
   (`xb_env.file_error`, 0 after a success); an argument of the wrong type gives the function's failure value and leaves
-  `FError()` alone, but a name that is not a string is `FOpen()`'s `BASE/2021`, and an access of 3 is 5.
-  `FRead( nHandle, @cBuffer, nBytes )` replaces the first bytes of the buffer, which keeps its length; without the
-  buffer passed by reference, or with `nBytes` below 1 or past its length, it reads nothing (a bad handle is still
-  `FError()` 6). `FWrite` writes the whole buffer for a count past its length or below 0, and writes nothing,
-  successfully, for a count of 0. A seek before the start is 25 from any origin (an unknown origin is the start) and
-  leaves the position, which `FSeek` returns. `CurDir()` gives the current drive's directory without its drive and
-  leading separators (its argument is not used); `DiskSpace( [nDrive] )` counts the drive on Windows only.
-  `__DirScan( cSpec )` gives `{ cName, nSize, dDate, cTime, cAttributes }` for each entry, of any attributes (letters in
-  the order `RHSDA`), whose name matches the mask of `cSpec` (`*` and `?`; a mask ending in `.*` also takes a name
-  without a dot, so `*.*` takes every name, as in DOS; letter case counts where the file system tells it, and is folded
-  for ASCII letters only); a mask without wildcards names one entry, and none (a directory's name with its separator)
-  every entry of the directory. A link that leads nowhere is listed as the link itself. On POSIX systems a name starting
-  with a dot (but `.` and `..`) is hidden (`H`); on Windows the attribute is the file system's.
+  `FError()` alone, but a name that is not a string is `FOpen()`'s `BASE/2021`, and an access of 3 is 5. `FRead(
+  nHandle, @cBuffer, nBytes )` replaces the first bytes of the buffer, which keeps its length; without the buffer passed
+  by reference, or with `nBytes` below 1 or past its length, it reads nothing (a bad handle is still `FError()` 6).
+  `FWrite` writes the whole buffer for a count past its length or below 0, and writes nothing, successfully, for a count
+  of 0. A seek before the start is 25 from any origin (an unknown origin is the start) and leaves the position, which
+  `FSeek` returns. `CurDir()` gives the current drive's directory without its drive and leading separators (its argument
+  is not used); `DiskSpace( [nDrive] )` counts the drive on Windows only. `__DirScan( cSpec )` gives `{ cName, nSize,
+  dDate, cTime, cAttributes }` for each entry, of any attributes (letters in the order `RHSDA`), whose name matches the
+  mask of `cSpec` (`*` and `?`; a mask ending in `.*` also takes a name without a dot, so `*.*` takes every name, as in
+  DOS; letter case aside, for ASCII letters); a mask without wildcards names one entry, and none (a directory's name
+  with its separator) every entry of the directory. A link that leads nowhere is listed as the link itself. On POSIX
+  systems a name starting with a dot (but `.` and `..`) is hidden (`H`); on Windows the attribute is the file system's.
 - `rtl/files.prg`: `Directory( [cSpec], [cAttributes] )` lists the files without the attributes D, H and S, and those
   whose such attributes `cAttributes` all names (`V`, the volume label, gives none); `ADir` fills its arrays from it
   (directories, hidden and system files too when the attributes' array is given; 0 without `cSpec`); `File()` is whether
@@ -2146,7 +2164,10 @@ A request to unwind (a `QUIT`, a `BREAK` with no sequence, an error that ended t
 request is then dropped (with a `BREAK` value) and step 5 runs, a new request stopping it. Then every table open is
 written and closed ([Work areas](#work-areas)), whatever ended the program. The exit code is the process's (any thread's
 code sets the same one) and kept throughout: `ErrorLevel( [nNew] )` returns it and sets it from an argument, a number
-wrapped to 32 bits, anything else 0 (the default error handler sets 1). Registration order follows the global
-constructors: the link order on ELF systems, the reverse on MinGW; the levels keep the libraries' modules before the
-program's whatever it is. Inside an `EXIT` procedure the call stack starts with it (the reference shows the function
+wrapped to 32 bits, anything else 0 (the default error handler sets 1). `Version()` gives xbase's name and version
+(`"xbase 0.1.0"`: `XB_VERSION_*` of `xbrt.h`, which the build and `__XBASE__` take too), `OS()` the system's name and
+version (`uname`'s on POSIX systems, `"Windows 10.0.22631"`), `Memory( [n] )` the physical memory free now in kilobytes,
+for every `n` (`xb_platform_memory_free`; Clipper's tell parts of its own memory pool). Registration order follows the
+global constructors: the link order on ELF systems, the reverse on MinGW; the levels keep the libraries' modules before
+the program's whatever it is. Inside an `EXIT` procedure the call stack starts with it (the reference shows the function
 that ended the program, such as `__QUIT`, under it).

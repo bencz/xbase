@@ -109,6 +109,11 @@ void xbf_DBSELECTAREA(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   else if (xb_area_number(n)) ctx->env->areaCurrent = xb_area_number(n);
 }
 
+/* dbSelectAr(): dbSelectArea() under the name Clipper documents (its first 10 characters, which Clipper keeps). */
+void xbf_DBSELECTAR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xbf_DBSELECTAREA(ctx, ret, argc, argv);
+}
+
 /* Select( [cAlias] ): the current area's number, or the one a name gives as xb_area_named reads it (0 for none). */
 void xbf_SELECT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   const xb_str *alias = xb_db_str_arg(argc, argv, 0);
@@ -492,6 +497,11 @@ void xbf_DBCLEARFILTER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
   if (!a) return;
   xb_set_nil(&a->filter);
   xb_set_str(&a->filter_text, xb_str_empty());
+}
+
+/* dbClearFil(): dbClearFilter() under the name Clipper documents (its first 10 characters, which Clipper keeps). */
+void xbf_DBCLEARFIL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xbf_DBCLEARFILTER(ctx, ret, argc, argv);
 }
 
 void xbf_DBFILTER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {

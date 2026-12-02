@@ -228,10 +228,9 @@ void xbf___RUN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_term_suspend(ctx, 0);
 }
 
-static int same_char(char a, char b, int fold) { return fold ? xb_ascii_upper(a) == xb_ascii_upper(b) : a == b; }
-
-/* Whether `name` matches `mask` (`*` any run of characters, `?` one character), letter case aside with `fold`. */
-static int wildcards_match(const char *name, const char *mask, size_t maskLen, int fold) {
+/* Whether `name` matches `mask` (`*` any run of characters, `?` one character), letter case aside, as DOS matches
+ * names (platform.h). */
+static int wildcards_match(const char *name, const char *mask, size_t maskLen) {
   const char *n = name, *afterStar = NULL;
   size_t m = 0, starAt = 0;
   int star = 0;
@@ -240,7 +239,7 @@ static int wildcards_match(const char *name, const char *mask, size_t maskLen, i
       star = 1;
       starAt = ++m;
       afterStar = n;
-    } else if (m < maskLen && (mask[m] == '?' || same_char(*n, mask[m], fold))) {
+    } else if (m < maskLen && (mask[m] == '?' || xb_ascii_upper(*n) == xb_ascii_upper(mask[m]))) {
       ++m;
       ++n;
     } else if (star) {
@@ -256,10 +255,10 @@ static int wildcards_match(const char *name, const char *mask, size_t maskLen, i
 
 /* Whether `name` matches the DOS mask `mask`: a mask ending in ".*" also takes names without a dot, so "*.*" takes
  * every name. */
-static int mask_matches(const char *name, const char *mask, size_t maskLen, int fold) {
-  if (wildcards_match(name, mask, maskLen, fold)) return 1;
+static int mask_matches(const char *name, const char *mask, size_t maskLen) {
+  if (wildcards_match(name, mask, maskLen)) return 1;
   return maskLen >= 2 && mask[maskLen - 2] == '.' && mask[maskLen - 1] == '*' && !strchr(name, '.') &&
-         wildcards_match(name, mask, maskLen - 2, fold);
+         wildcards_match(name, mask, maskLen - 2);
 }
 
 /* Appends { cName, nSize, dDate, cTime, cAttributes } for `e` to the array in `out` (a root): the attributes as
@@ -309,7 +308,11 @@ void xbf___DIRSCAN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   int32_t err = 0;
   xb_dir_entry e;
   if (!strpbrk(mask, "*?")) {
-    if (xb_platform_file_info(spec, mask, &e, &err)) add_entry(ret, &e);
+    char *name = malloc(maskLen + 1); /* the spelling found takes its place */
+    if (!name) xb_gc_fatal("out of memory");
+    memcpy(name, mask, maskLen + 1);
+    if (xb_platform_file_info(spec, name, &e, &err)) add_entry(ret, &e);
+    free(name);
     return;
   }
   char *dir = malloc(maskAt + 1);
@@ -318,10 +321,9 @@ void xbf___DIRSCAN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   dir[maskAt] = '\0';
   xb_dir d;
   int opened = xb_platform_dir_open(dir, &d, &err);
-  int fold = !xb_platform_names_case_sensitive(dir);
   free(dir);
   if (!opened) return;
   while (xb_platform_dir_next(d, &e))
-    if (mask_matches(e.name, mask, maskLen, fold)) add_entry(ret, &e);
+    if (mask_matches(e.name, mask, maskLen)) add_entry(ret, &e);
   xb_platform_dir_close(d);
 }

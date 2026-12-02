@@ -48,17 +48,17 @@ touching the rest (SQL engines later), each as a library when it needs one.
 - `transfer.c`, `transfer.prg`, `text.c`: the copies between files and the text file drivers ([Copies between
   files](#copies-between-files)).
 
-Names: `dbUseArea` and `dbCreate` take the table's name with `.dbf` added when it has no extension, and its alias is
-the file name without directories and extension unless one is given. Once the table is open (an `Open error` comes
-first), the alias, trailing blanks dropped, must be a name (a letter or `_`, then letters, digits and `_`), else
-`DBCMD/1010` `Illegal characters in alias` (`EG_BADALIAS`); one another area has, or a letter that names an area (`A`
-to `K`, and `M`, the memory variables), is `DBCMD/1011` `Alias already in use` (`EG_DUPALIAS`); either closes the
-table again. `USE ... NEW` and `dbUseArea( .T., ... )` select the lowest free area, which stays current even when the
-table cannot be opened; `dbCreate( ..., lNewArea )` leaves the area current before current then. `SELECT`,
-`dbSelectArea`, `Select( cName )` and `alias->` take a number (`SELECT 0`: the lowest free area) or a string read as
-`xb_area_named` reads it: digits after blanks are a number (what follows them is ignored), else, trailing blanks aside,
-one of the letters `A` to `K` is area 1 to 11, else an alias; any other name is `BASE/1002` `Alias does not exist`,
-which may be retried (`Select()` gives 0).
+Names: `dbUseArea` and `dbCreate` take the table's name with `.dbf` added when it has no extension (`.DBF` to a name in
+upper case, and found in any letter case: [runtime.md](runtime.md#files)), and its alias is the file name without
+directories and extension unless one is given. Once the table is open (an `Open error` comes first), the alias, trailing
+blanks dropped, must be a name (a letter or `_`, then letters, digits and `_`), else `DBCMD/1010` `Illegal characters in
+alias` (`EG_BADALIAS`); one another area has, or a letter that names an area (`A` to `K`, and `M`, the memory
+variables), is `DBCMD/1011` `Alias already in use` (`EG_DUPALIAS`); either closes the table again. `USE ... NEW` and
+`dbUseArea( .T., ... )` select the lowest free area, which stays current even when the table cannot be opened;
+`dbCreate( ..., lNewArea )` leaves the area current before current then. `SELECT`, `dbSelectArea`, `Select( cName )` and
+`alias->` take a number (`SELECT 0`: the lowest free area) or a string read as `xb_area_named` reads it: digits after
+blanks are a number (what follows them is ignored), else, trailing blanks aside, one of the letters `A` to `K` is area 1
+to 11, else an alias; any other name is `BASE/1002` `Alias does not exist`, which may be retried (`Select()` gives 0).
 
 Errors carry the subsystem of what raised them (`xb_error_of` in [runtime.md](runtime.md#errors-and-pending-requests)):
 `DBCMD` for the functions, the driver's name (`DBFNTX`) for the table. A table that cannot be opened is `DBFNTX/1001`
@@ -86,7 +86,7 @@ Where xbase does not follow the reference (each checked by `tests/run/rdd_checks
   appends every value, so the file grows with every change until PACK).
 - A `.dbt` shorter than its header's 4 bytes is an `Open error` (the reference opens it); one whose header gives a
   first free block below the end of the file gets new memos after the last one (the reference writes over those
-  there); `DATA.DBT` serves `DATA.DBF` when there is no `DATA.dbt`.
+  there).
 - `__dbLocate` on an area with no table is `2001`, as every other function; the reference's subcode is `35`.
 - The same table opened twice under its alias is `Alias already in use` (with locks, step 4, a table open
   exclusively will be an `Open error`, as in the reference).
@@ -113,6 +113,12 @@ The compiler resolves names; the runtime finds fields by name when the code runs
   )->&name` is not supported (the area there is a value, not text).
 - `alias->( expr, ... )` (also `( expr )->( ... )` and `&cAlias->( ... )`) evaluates the expressions with that area
   current and gives the last one's value: the compiler makes it `__AreaEval( alias, {|| expr, ... } )`.
+- `FieldBlock( cName )` (`field.c`) gives a block that reads field `cName` (any letter case) of the area current when
+  it runs and, called with a value that is not NIL, assigns it and gives it: `xb_field_get`/`xb_field_set` with the
+  block's own cache, so a field the area does not have is `BASE/1003`, and one written at the end is ignored, as above.
+  `FieldWBlock( cName, nArea )` does the same in area `nArea`, whatever area is current. Neither looks at the field
+  when it makes the block (Clipper's rule: any name gives one); a name that is not a string, or an area that is not a
+  number, gives NIL.
 - `FIELD name, ... [IN alias]` declares fields as `MEMVAR` declares memory variables: before the first function for
   the whole file, or in a function; the names are then fields of the alias's area (the current one without `IN`).
 - An undeclared name (no `LOCAL`, `STATIC`, parameter, `MEMVAR` or `FIELD`) is read as a field of the current work
@@ -506,9 +512,8 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   failure (a full disk) loses nothing: copies of the memos after every older one, the records moved to the front with
   their copies' blocks, the copies moved to block 1 when they fit before themselves (else they stay), the records
   renumbered, the older memos cut. ZAP leaves the header only, its first free block 1. The memo file is the table's name
-  with `.dbt` (also beside `DATA.DBF`, as the reference names it); opening finds `DATA.DBT` too when there is no
-  `DATA.dbt`, as tables copied from systems that write names in upper case have it. A table with memo fields and a
-  version byte of another memo format (dBASE IV, ...) is `DBFNTX/1012` `Corruption detected`.
+  with `.dbt` in the name's case (`DATA.DBT` beside `DATA.DBF`), found in any letter case as every file. A table with
+  memo fields and a version byte of another memo format (dBASE IV, ...) is `DBFNTX/1012` `Corruption detected`.
 - **FPT** (`fpt.c`, FoxPro memos as the reference writes them, with the free list of Clipper's FlexFile): a 1024-byte
   header (the first free block and the block size, 64 for new files, big-endian; the FlexFile mark at `0x200`, then,
   little-endian, the byte offsets of the free list's two pages and a counter of changes). A memo starts a block: its

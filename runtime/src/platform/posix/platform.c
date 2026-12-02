@@ -35,6 +35,7 @@
 #include <sys/stat.h>
 #include <sys/ioctl.h>
 #include <sys/statvfs.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -194,6 +195,26 @@ size_t xb_platform_resident_bytes(void) {
 #else
   return 0;
 #endif
+}
+
+uint64_t xb_platform_memory_free(void) {
+#if defined(__APPLE__)
+  vm_statistics64_data_t vm;
+  mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+  if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &count) != KERN_SUCCESS) return 0;
+  return (uint64_t)vm.free_count * (uint64_t)vm_page_size;
+#elif defined(_SC_AVPHYS_PAGES)
+  long pages = sysconf(_SC_AVPHYS_PAGES);
+  return pages > 0 ? (uint64_t)pages * xb_platform_page_size() : 0;
+#else
+  return 0;
+#endif
+}
+
+void xb_platform_os_name(char *buf, size_t n) {
+  struct utsname u;
+  if (uname(&u) == 0) snprintf(buf, n, "%s %s", u.sysname, u.release);
+  else snprintf(buf, n, "POSIX");
 }
 
 size_t xb_platform_address_space(void) {
@@ -725,7 +746,7 @@ static void fill_entry(xb_dir_entry *e, const char *name, const struct stat *st)
 /* The status of a path, or of the link itself when it leads nowhere. */
 static int status_of(const char *path, struct stat *st) { return stat(path, st) == 0 || lstat(path, st) == 0; }
 
-int xb_os_file_info(const char *path, const char *name, xb_dir_entry *e, int32_t *err) {
+int xb_os_file_info(const char *path, char *name, xb_dir_entry *e, int32_t *err) {
   struct stat st;
   if (!status_of(path, &st)) {
     *err = path_error(path, errno);
@@ -792,6 +813,13 @@ void xb_os_dir_close(xb_dir d) {
   closedir(d->dir);
   free(d->path);
   free(d);
+}
+
+int xb_os_names_may_differ_by_case(void) { return 1; }
+
+const char *xb_os_dir_next_name(xb_dir d) {
+  struct dirent *de = readdir(d->dir);
+  return de ? de->d_name : NULL;
 }
 
 int xb_os_names_case_sensitive(const char *dir) {

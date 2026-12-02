@@ -60,21 +60,23 @@ a terminal driver uses, [terminal.md](terminal.md#drivers-written-in-xbase)).
 
 ### Databases (RDD core) (87 of 112 done)
 
-*AFields*, **Alias**, **Bof**, **dbAppend**, **dbClearFilter**, **dbClearIndex**, **dbClearRelation**, **dbCloseAll**,
-**dbCloseArea**, **dbCommit**, **dbCommitAll**, **dbCreate**, **dbCreateIndex**, **dbDelete**, **dbEval**, *Dbf*,
-*DBFBLOB*, *DBFDBT*, *dbFieldInfo*, *dbFileGet*, *dbFilePut*, **dbFilter**, *DBFSMT*, **dbGoBottom**, **dbGoto**,
-**dbGoTop**, *dbInfo*, *dbOrderInfo*, **dbRecall**, *dbRecordInfo*, **dbReindex**, **dbRelation**, **dbRLock**,
-**dbRLockList**, **dbRSelect**, **dbRUnlock**, **dbSeek**, **dbSelectArea**, *dbSetDriver*, **dbSetFilter**,
-**dbSetIndex**, **dbSetOrder**, **dbSetRelation**, **dbSkip**, **dbStruct**, **dbTableExt**, **dbUnlock**,
-**dbUnlockAll**, **dbUseArea**, **Deleted**, **Delim**, **Eof**, **FCount**, **FieldGet**, **FieldName**, **FieldPos**,
-**FieldPut**, **FLock**, **Found**, **Header**, **IndexExt**, **IndexKey**, **IndexOrd**, **LastRec**, **Lock**,
-**LUpdate**, **NetErr**, *ordBagClear*, **ordBagExt**, **ordBagName**, **ordCondSet** (its first 14 arguments),
-**ordCount**, **ordCreate**, *ordCustom*, **ordDescend**, **ordDestroy**, *ordFindRec*, **ordFor**, **ordIsUnique**,
-**ordKey**, *ordKeyAdd*, **ordKeyCount**, *ordKeyDel*, **ordKeyGoto**, **ordKeyNo**, *ordKeyRelPos*, **ordKeyVal**,
-**ordListAdd**, **ordListClear**, **ordListRebuild**, **ordName**, **ordNumber**, **ordScope**, **ordSetFocus**,
-**ordSetRelation**, *ordSkipRaw*, **ordSkipUnique**, *ordWildSeek*, *rddList*, **rddName**, *rddRegister*,
-**rddSetDefault**, *RDDSYS*, **RecCount**, **RecNo**, **RecSize**, **RLock**, **SDF**, **Select**, **Used**, *_DBF*,
-*_dtxCondSet*
+*AFields*, **Alias**, **Bof**, **dbAppend**, **dbClearFilter** (**dbClearFil**, the name Clipper documents),
+**dbClearIndex** (**dbClearInd**, the name Clipper documents), **dbClearRelation** (**dbClearRel**, the name Clipper
+documents), **dbCloseAll**, **dbCloseArea**, **dbCommit**, **dbCommitAll**, **dbCreate**, **dbCreateIndex**
+(**dbCreateInd**, the name Clipper documents), **dbDelete**, **dbEval**, *Dbf*, *DBFBLOB*, *DBFDBT*, *dbFieldInfo*,
+*dbFileGet*, *dbFilePut*, **dbFilter**, *DBFSMT*, **dbGoBottom**, **dbGoto**, **dbGoTop**, *dbInfo*, *dbOrderInfo*,
+**dbRecall**, *dbRecordInfo*, **dbReindex**, **dbRelation**, **dbRLock**, **dbRLockList**, **dbRSelect**, **dbRUnlock**,
+**dbSeek**, **dbSelectArea** (**dbSelectAr**, the name Clipper documents), *dbSetDriver*, **dbSetFilter**,
+**dbSetIndex**, **dbSetOrder**, **dbSetRelation** (**dbSetRelat**, the name Clipper documents), **dbSkip**,
+**dbStruct**, **dbTableExt**, **dbUnlock**, **dbUnlockAll**, **dbUseArea**, **Deleted**, **Delim**, **Eof**, **FCount**,
+**FieldGet**, **FieldName**, **FieldPos**, **FieldPut**, **FLock**, **Found**, **Header**, **IndexExt**, **IndexKey**,
+**IndexOrd**, **LastRec**, **Lock**, **LUpdate**, **NetErr**, *ordBagClear*, **ordBagExt**, **ordBagName**,
+**ordCondSet** (its first 14 arguments), **ordCount**, **ordCreate**, *ordCustom*, **ordDescend**, **ordDestroy**,
+*ordFindRec*, **ordFor**, **ordIsUnique**, **ordKey**, *ordKeyAdd*, **ordKeyCount**, *ordKeyDel*, **ordKeyGoto**,
+**ordKeyNo**, *ordKeyRelPos*, **ordKeyVal**, **ordListAdd**, **ordListClear**, **ordListRebuild**, **ordName**,
+**ordNumber**, **ordScope**, **ordSetFocus**, **ordSetRelation**, *ordSkipRaw*, **ordSkipUnique**, *ordWildSeek*,
+*rddList*, **rddName**, *rddRegister*, **rddSetDefault**, *RDDSYS*, **RecCount**, **RecNo**, **RecSize**, **RLock**,
+**SDF**, **Select**, **Used**, *_DBF*, *_dtxCondSet*
 
 ### Databases (SIx/HiPer-SEEK extensions) (0 of 115 done)
 
@@ -154,13 +156,13 @@ starts or by a runtime switch on the command line, never by an environment varia
 *AltD*, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
 *cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers*, *CLIPPER520*, *CLIPPER530*, **Days**,
 *dbDrop*, *dbExists*, **DBFCDX**, *DBFFPT*, *DBFNSX*, **DBFNTX**, *DbgShadow*, *dbRename*, *DefPath*, *DirRemove*,
-**Do**, **ElapTime**, **Empty**, *ErrorInHandler*, **ErrorLevel**, **Eval**, *FieldBlock*, **FieldDec**, **FieldLen**,
-**FieldType**, *FieldWBlock*, *FKLabel*, *FKMax*, **Get**, **GetE**, *IOUSR_Register*, *IOUSR_SetError*, *IsAffirm*,
-**IsColor**, *IsDefColor*, *IsNegative*, *MakeDir*, *Memory*, **MemVarBlock**, *MMiddleDown*, *NationMsg*, *NetName*,
-*NoSnow*, *OS*, **Pad**, **PCount**, **ProcFile**, **ProcLine**, **ProcName**, **PValue**, *rddInfo*, *ReadKey*,
+**Do**, **ElapTime**, **Empty**, *ErrorInHandler*, **ErrorLevel**, **Eval**, **FieldBlock**, **FieldDec**, **FieldLen**,
+**FieldType**, **FieldWBlock**, *FKLabel*, *FKMax*, **Get**, **GetE**, *IOUSR_Register*, *IOUSR_SetError*, *IsAffirm*,
+**IsColor**, *IsDefColor*, *IsNegative*, *MakeDir*, **Memory**, **MemVarBlock**, *MMiddleDown*, *NationMsg*, *NetName*,
+*NoSnow*, **OS**, **Pad**, **PCount**, **ProcFile**, **ProcLine**, **ProcName**, **PValue**, *rddInfo*, *ReadKey*,
 **RestScreen**, **SaveScreen**, **Secs**, **Set**, **SetCancel**, **SetMode**, *SetTypeahead*, *SIXCDX*,
 *sx_ClearOrder*, *sx_FindRec*, *SYMBOL*, *SYSINIT*, *TBColumn*, *TBrowse*, *TBrowseDB*, *Tone*, *TopBar*, **Trim**,
-**TString**, **Type**, **ValType**, *Version*, *_eInstVar*, *_GetNumCol*, *_IsGraphic*, *_NatMsgVer*, *_NatSortVer*,
+**TString**, **Type**, **ValType**, **Version**, *_eInstVar*, *_GetNumCol*, *_IsGraphic*, *_NatMsgVer*, *_NatSortVer*,
 *_SetVideoMode*
 
 ## xbase functions

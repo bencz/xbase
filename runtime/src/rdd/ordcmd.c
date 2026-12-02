@@ -171,6 +171,11 @@ void xbf_DBCREATEINDEX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
                argc > 2 ? &argv[2] : NULL, argc > 3 ? &argv[3] : NULL);
 }
 
+/* dbCreateInd(): dbCreateIndex() under the name Clipper documents (its first 10 characters, which Clipper keeps). */
+void xbf_DBCREATEIND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xbf_DBCREATEINDEX(ctx, ret, argc, argv);
+}
+
 /* ordDestroy( xOrder, [cBag] ): the order (in file cBag when given) leaves its file and closes; a file left without
  * orders is erased. Nothing when there is no such order. */
 void xbf_ORDDESTROY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -269,6 +274,11 @@ void xbf_DBCLEARINDEX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
   clear_orders(ctx, "DBCLEARINDEX");
+}
+
+/* dbClearInd(): dbClearIndex() under the name Clipper documents (its first 10 characters, which Clipper keeps). */
+void xbf_DBCLEARIND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xbf_DBCLEARINDEX(ctx, ret, argc, argv);
 }
 
 /* ordListRebuild(), dbReindex(): every order's file made again from the records; then the first record. */

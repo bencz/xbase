@@ -119,30 +119,12 @@ static int field_readable(char type, uint32_t len) {
          (type != 'M' || len == DBF_MEMO_LEN || len == DBF_MEMO_BINARY);
 }
 
-/* The memo file of the table at `path` (malloc'ed): the format's extension (".dbt") as created; with `tableCase`, in
- * upper case (".DBT") when the table's extension is, the other name opening looks for where file names keep their
- * case. */
-static char *memo_path(const char *path, const xb_memo_format *format, int tableCase) {
-  size_t start, ext, len = strlen(path);
-  xb_file_name_parts(path, len, &start, &ext);
-  int upper = tableCase && ext + 1 < len;
-  for (size_t i = ext + 1; upper && i < len; ++i) upper = path[i] < 'a' || path[i] > 'z';
-  char *memo = xb_file_path_replace_ext(path, format->ext);
-  for (size_t i = ext + 1; upper && memo[i]; ++i) memo[i] = xb_ascii_upper(memo[i]);
-  return memo;
-}
-
-/* Opens the memo file of the table at `path`: ".dbt", else (not found) ".DBT" beside a table named in upper case.
- * The name tried first in `*tried` (malloc'ed) when it fails. */
+/* Opens the memo file of the table at `path`: the format's extension (".dbt") in the name's case (core/file.h), found
+ * in another letter case too, as every file. Its name in `*tried` (malloc'ed) when it fails. */
 static int open_memo(dbf *d, const char *path, int readonly, int32_t *err, char **tried) {
   const xb_memo_format *mf = d->memoFormat;
-  *tried = memo_path(path, mf, 0);
-  if (mf->open(*tried, readonly, !d->shared, &d->memo, err)) return 1;
-  char *other = memo_path(path, mf, 1);
-  int32_t otherErr = 0;
-  int ok = *err == 2 && strcmp(other, *tried) != 0 && mf->open(other, readonly, !d->shared, &d->memo, &otherErr);
-  free(other);
-  return ok;
+  *tried = xb_file_path_replace_ext(path, mf->ext);
+  return mf->open(*tried, readonly, !d->shared, &d->memo, err);
 }
 
 /* The format of a table's memos by its version byte: a table of plain fields has its driver's; NULL for one of
@@ -216,7 +198,7 @@ static int dbf_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb
   }
   free(h);
   if (ok && memo) {
-    char *memoPath = memo_path(path, rdd->memo, 0);
+    char *memoPath = xb_file_path_replace_ext(path, rdd->memo->ext);
     ok = rdd->memo->create(memoPath, err);
     free(memoPath);
   }

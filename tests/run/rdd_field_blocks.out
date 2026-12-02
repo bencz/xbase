@@ -1,0 +1,21 @@
+
+nodb B
+fb B aa   
+fb other bb   
+fb set cc    dd dd   
+missing B
+missing-other B
+lower B dd   
+err BASE       1003 Variable does not exist AGE
+badarg U U
+fwb B   7          2
+fwb set          9   9          2
+fwb missing B B
+fwb badarea U U
+-- short names
+RecNo()          2
+[]
+[]
+NAME
+[]
+U

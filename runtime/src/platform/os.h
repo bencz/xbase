@@ -23,10 +23,16 @@ int xb_os_path_id(const char *path, xb_file_id *id, int32_t *err);
 int xb_os_file_erase(const char *path, int32_t *err);
 int xb_os_run(const char *command);
 int xb_os_file_rename(const char *from, const char *to, int32_t *err);
-int xb_os_file_info(const char *path, const char *name, xb_dir_entry *e, int32_t *err);
+int xb_os_file_info(const char *path, char *name, xb_dir_entry *e, int32_t *err);
 int xb_os_dir_open(const char *path, xb_dir *d, int32_t *err);
 int xb_os_dir_next(xb_dir d, xb_dir_entry *e);
 void xb_os_dir_close(xb_dir d);
+/* Whether file systems here may tell names apart by letter case (0 on Windows, which never does), and the next name
+ * of a directory without its entry's details (NULL after the last; it lives until the next call). */
+int xb_os_names_may_differ_by_case(void);
+const char *xb_os_dir_next_name(xb_dir d);
+/* Whether the file system of a directory ("" is the current one) tells names apart by letter case (Windows: no; macOS:
+ * as the volume says; other POSIX systems: yes). */
 int xb_os_names_case_sensitive(const char *dir);
 char *xb_os_cwd(int32_t *err);
 int xb_os_chdir(const char *path, int32_t *err);

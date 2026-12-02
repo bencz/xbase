@@ -1,6 +1,8 @@
 #include "xbrt_int.h"
 
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 char xb_type_letter(const xb_item *it) {
   _Static_assert(sizeof XB_TYPE_LETTERS == XB_T_COUNT_ + 1, "a letter per type tag");
@@ -191,6 +193,38 @@ void xbf_ERRORLEVEL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
   xb_set_int(ret, xb_exit_code());
   if (argc) xb_exit_code_set(xb_is_number(&argv[0]) ? xb_num_wrap_int32(&argv[0]) : 0);
+}
+
+static void set_text(xb_item *ret, const char *s) { xb_set_str(ret, xb_str_new(s, strlen(s))); }
+
+/* Version(): xbase's name and version, as Clipper's gives its own ("Clipper (R) 5.3 Intl."). */
+void xbf_VERSION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  char text[32];
+  snprintf(text, sizeof text, "xbase %d.%d.%d", XB_VERSION_MAJOR, XB_VERSION_MINOR, XB_VERSION_PATCH);
+  set_text(ret, text);
+}
+
+/* OS(): the operating system's name and version ("Linux 6.8.0"; Clipper's "DOS 5.00"). */
+void xbf_OS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  char text[256];
+  xb_platform_os_name(text, sizeof text);
+  set_text(ret, text);
+}
+
+/* Memory( [nExp] ): the memory free, in kilobytes: the physical memory free now, for every nExp (Clipper's tell its
+ * pool: 0 the space for strings, 1 its largest block, 2 the space for RUN; xbase's strings and RUN take memory from
+ * the same place). */
+void xbf_MEMORY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_set_int(ret, (int64_t)(xb_platform_memory_free() / 1024));
 }
 
 /* Do( cName | sFunction | bBlock, [xArgs...] ): the result of the function named cName or referenced (@Name())

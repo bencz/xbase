@@ -3,6 +3,104 @@
  * never waits for it. */
 #include "platform/os.h"
 
+#include "xbrt.h" /* xb_ascii_upper */
+
+#include <stdlib.h>
+#include <string.h>
+
+/* Paths name files as DOS names them (platform.h): where the file system tells letter cases apart, a part of a path
+ * that is not there is looked for among its directory's names apart from the case of ASCII letters. */
+
+static int same_letters(const char *a, const char *b, size_t len) {
+  for (size_t i = 0; i < len; ++i)
+    if (xb_ascii_upper(a[i]) != xb_ascii_upper(b[i])) return 0;
+  return 1;
+}
+
+/* The name of directory `d` equal to `part` (`len` bytes) apart from letter case, copied over it: the byte-wise
+ * smallest when several are, so that the same one wins every time. Whether one was; `d` is closed. */
+static int find_name(xb_dir d, char *part, size_t len) {
+  char *best = malloc(len);
+  int found = 0;
+  const char *name;
+  while (best && (name = xb_os_dir_next_name(d)) != NULL) {
+    if (strlen(name) != len || !strcmp(name, ".") || !strcmp(name, "..") || !same_letters(name, part, len)) continue;
+    if (!found || memcmp(name, best, len) < 0) memcpy(best, name, len);
+    found = 1;
+  }
+  xb_os_dir_close(d);
+  if (found) memcpy(part, best, len);
+  free(best); /* none, without memory to look: the part as given */
+  return found;
+}
+
+/* The path with each part that is not there found apart from letter case (`whole`: its last part too, else only its
+ * directories): malloc'ed, the parts found as they are spelled, from the first part found nowhere on as given; NULL
+ * when nothing was found otherwise spelled. */
+static char *found_path(const char *path, int whole) {
+  size_t len = strlen(path), start = 0;
+  char *out = xb_os_names_may_differ_by_case() && len ? malloc(len + 1) : NULL;
+  if (!out) return NULL;
+  memcpy(out, path, len + 1);
+  int changed = 0;
+  while (start < len && xb_platform_path_separator(out[start])) ++start;
+  while (start < len) {
+    size_t end = start;
+    while (end < len && !xb_platform_path_separator(out[end])) ++end;
+    if (end == len && !whole) break;
+    char after = out[end];
+    out[end] = '\0';
+    xb_file_id id;
+    int32_t err;
+    int there = xb_os_path_id(out, &id, &err), found = 0;
+    if (!there) {
+      char first = out[start];
+      out[start] = '\0'; /* the directory: what comes before the part, "" for the current one */
+      xb_dir d;
+      int scan = xb_os_names_case_sensitive(out) && xb_os_dir_open(out, &d, &err);
+      out[start] = first;
+      found = scan && find_name(d, out + start, end - start);
+      changed |= found;
+    }
+    out[end] = after;
+    if (!there && !found) break;
+    start = end;
+    while (start < len && xb_platform_path_separator(out[start])) ++start;
+  }
+  if (changed) return out;
+  free(out);
+  return NULL;
+}
+
+/* An operation on a file that must be there failed with `err`: the path found otherwise spelled to try again, or NULL
+ * (not found: 2; path not found: 3). */
+static char *found_after(const char *path, int32_t err) {
+  return err == 2 || err == 3 ? found_path(path, 1) : NULL;
+}
+
+/* A file about to be made: the one there otherwise spelled, which it is (malloc'ed), or NULL. */
+static char *found_before(const char *path) {
+  xb_file_id id;
+  int32_t err;
+  return xb_os_names_may_differ_by_case() && !xb_os_path_id(path, &id, &err) ? found_path(path, 1) : NULL;
+}
+
+typedef struct os_path_found {
+  const char *path;
+  char *r;
+} os_path_found;
+
+static void run_path_found(void *p) {
+  os_path_found *a = p;
+  a->r = found_before(a->path);
+}
+
+char *xb_platform_path_found(const char *path) {
+  os_path_found a = {path, NULL};
+  xb_blocking_run(run_path_found, &a);
+  return a.r;
+}
+
 typedef struct os_file_open {
   const char *path;
   int32_t mode;
@@ -14,6 +112,9 @@ typedef struct os_file_open {
 static void run_file_open(void *p) {
   os_file_open *a = p;
   a->r = xb_os_file_open(a->path, a->mode, a->f, a->err);
+  char *found = a->r ? NULL : found_after(a->path, *a->err);
+  if (found) a->r = xb_os_file_open(found, a->mode, a->f, a->err);
+  free(found);
 }
 
 int xb_platform_file_open(const char *path, int32_t mode, xb_file *f, int32_t *err) {
@@ -32,7 +133,9 @@ typedef struct os_file_open_always {
 
 static void run_file_open_always(void *p) {
   os_file_open_always *a = p;
-  a->r = xb_os_file_open_always(a->path, a->mode, a->f, a->err);
+  char *found = found_before(a->path);
+  a->r = xb_os_file_open_always(found ? found : a->path, a->mode, a->f, a->err);
+  free(found);
 }
 
 int xb_platform_file_open_always(const char *path, int32_t mode, xb_file *f, int32_t *err) {
@@ -51,7 +154,9 @@ typedef struct os_file_create {
 
 static void run_file_create(void *p) {
   os_file_create *a = p;
-  a->r = xb_os_file_create(a->path, a->attr, a->f, a->err);
+  char *found = found_before(a->path);
+  a->r = xb_os_file_create(found ? found : a->path, a->attr, a->f, a->err);
+  free(found);
 }
 
 int xb_platform_file_create(const char *path, int32_t attr, xb_file *f, int32_t *err) {
@@ -269,6 +374,9 @@ typedef struct os_path_id {
 static void run_path_id(void *p) {
   os_path_id *a = p;
   a->r = xb_os_path_id(a->path, a->id, a->err);
+  char *found = a->r ? NULL : found_after(a->path, *a->err);
+  if (found) a->r = xb_os_path_id(found, a->id, a->err);
+  free(found);
 }
 
 int xb_platform_path_id(const char *path, xb_file_id *id, int32_t *err) {
@@ -286,6 +394,9 @@ typedef struct os_file_erase {
 static void run_file_erase(void *p) {
   os_file_erase *a = p;
   a->r = xb_os_file_erase(a->path, a->err);
+  char *found = a->r ? NULL : found_after(a->path, *a->err);
+  if (found) a->r = xb_os_file_erase(found, a->err);
+  free(found);
 }
 
 int xb_platform_file_erase(const char *path, int32_t *err) {
@@ -303,7 +414,22 @@ typedef struct os_file_rename {
 
 static void run_file_rename(void *p) {
   os_file_rename *a = p;
-  a->r = xb_os_file_rename(a->from, a->to, a->err);
+  xb_file_id fromId, toId;
+  int32_t err;
+  int fromThere = xb_os_path_id(a->from, &fromId, &err);
+  char *from = fromThere ? NULL : found_path(a->from, 1);
+  if (from) fromThere = xb_os_path_id(from, &fromId, &err);
+  /* A new name that is another file otherwise spelled is one that exists (5); the same file's: its case changes. */
+  char *other = fromThere ? found_before(a->to) : NULL, *to = other ? found_path(a->to, 0) : NULL;
+  if (other && xb_os_path_id(other, &toId, &err) && (toId.volume != fromId.volume || toId.index != fromId.index)) {
+    *a->err = 5;
+    a->r = 0;
+  } else {
+    a->r = xb_os_file_rename(from ? from : a->from, to ? to : a->to, a->err);
+  }
+  free(from);
+  free(other);
+  free(to);
 }
 
 int xb_platform_file_rename(const char *from, const char *to, int32_t *err) {
@@ -314,7 +440,7 @@ int xb_platform_file_rename(const char *from, const char *to, int32_t *err) {
 
 typedef struct os_file_info {
   const char *path;
-  const char *name;
+  char *name;
   xb_dir_entry *e;
   int32_t *err;
   int r;
@@ -323,9 +449,16 @@ typedef struct os_file_info {
 static void run_file_info(void *p) {
   os_file_info *a = p;
   a->r = xb_os_file_info(a->path, a->name, a->e, a->err);
+  char *found = a->r ? NULL : found_after(a->path, *a->err);
+  if (found) { /* the entry's name as it is spelled: the last part found, as long as the one given */
+    size_t len = strlen(found);
+    memcpy(a->name, found + len - strlen(a->name), strlen(a->name));
+    a->r = xb_os_file_info(found, a->name, a->e, a->err);
+  }
+  free(found);
 }
 
-int xb_platform_file_info(const char *path, const char *name, xb_dir_entry *e, int32_t *err) {
+int xb_platform_file_info(const char *path, char *name, xb_dir_entry *e, int32_t *err) {
   os_file_info a = {path, name, e, err, 0};
   xb_blocking_run(run_file_info, &a);
   return a.r;
@@ -341,6 +474,9 @@ typedef struct os_dir_open {
 static void run_dir_open(void *p) {
   os_dir_open *a = p;
   a->r = xb_os_dir_open(a->path, a->d, a->err);
+  char *found = a->r ? NULL : found_after(a->path, *a->err);
+  if (found) a->r = xb_os_dir_open(found, a->d, a->err);
+  free(found);
 }
 
 int xb_platform_dir_open(const char *path, xb_dir *d, int32_t *err) {
@@ -370,22 +506,6 @@ static void run_dir_close(void *d) { xb_os_dir_close(d); }
 
 void xb_platform_dir_close(xb_dir d) { xb_blocking_run(run_dir_close, d); }
 
-typedef struct os_names_case_sensitive {
-  const char *dir;
-  int r;
-} os_names_case_sensitive;
-
-static void run_names_case_sensitive(void *p) {
-  os_names_case_sensitive *a = p;
-  a->r = xb_os_names_case_sensitive(a->dir);
-}
-
-int xb_platform_names_case_sensitive(const char *dir) {
-  os_names_case_sensitive a = {dir, 0};
-  xb_blocking_run(run_names_case_sensitive, &a);
-  return a.r;
-}
-
 typedef struct os_cwd {
   int32_t *err;
   char *r;
@@ -411,6 +531,9 @@ typedef struct os_chdir {
 static void run_chdir(void *p) {
   os_chdir *a = p;
   a->r = xb_os_chdir(a->path, a->err);
+  char *found = a->r ? NULL : found_after(a->path, *a->err);
+  if (found) a->r = xb_os_chdir(found, a->err);
+  free(found);
 }
 
 int xb_platform_chdir(const char *path, int32_t *err) {

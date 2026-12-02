@@ -49,12 +49,22 @@ void xb_file_name_parts(const char *name, size_t len, size_t *start, size_t *ext
     }
 }
 
-/* `len` bytes of `name`, then `extLen` bytes of `ext`: malloc'ed, NUL ended. */
-static char *joined(const char *name, size_t len, const char *ext, size_t extLen) {
+/* The case of the letters from `start` to `end` of `name`: 1 all upper case, 0 any lower case, -1 no letter. */
+static int letter_case(const char *name, size_t start, size_t end) {
+  int letters = 0;
+  for (size_t i = start; i < end; ++i) {
+    if (xb_ascii_upper(name[i]) != name[i]) return 0;
+    letters |= xb_ascii_lower(name[i]) != name[i];
+  }
+  return letters ? 1 : -1;
+}
+
+/* `len` bytes of `name`, then `extLen` bytes of `ext`, upper-cased with `upper`: malloc'ed, NUL ended. */
+static char *joined(const char *name, size_t len, const char *ext, size_t extLen, int upper) {
   char *path = malloc(len + extLen + 1);
   if (!path) xb_gc_fatal("out of memory");
   memcpy(path, name, len);
-  memcpy(path + len, ext, extLen);
+  for (size_t i = 0; i < extLen; ++i) path[len + i] = upper ? xb_ascii_upper(ext[i]) : ext[i];
   path[len + extLen] = '\0';
   return path;
 }
@@ -62,13 +72,15 @@ static char *joined(const char *name, size_t len, const char *ext, size_t extLen
 char *xb_file_path_replace_ext(const char *path, const char *ext) {
   size_t start, stem;
   xb_file_name_parts(path, strlen(path), &start, &stem);
-  return joined(path, stem, ext, strlen(ext));
+  int upper = letter_case(path, start, stem);
+  if (upper < 0) upper = letter_case(path, stem, strlen(path));
+  return joined(path, stem, ext, strlen(ext), upper > 0);
 }
 
 char *xb_file_path_with_ext(const char *name, size_t len, const char *ext) {
   size_t start, stem;
   xb_file_name_parts(name, len, &start, &stem);
-  return joined(name, len, ext, stem < len ? 0 : strlen(ext));
+  return joined(name, len, ext, stem < len ? 0 : strlen(ext), letter_case(name, start, len) > 0);
 }
 
 int xb_file_copy_within(xb_file f, int64_t from, int64_t to, int64_t len, int32_t *err) {

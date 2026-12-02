@@ -6,6 +6,8 @@
  * raises an error leaves it pending: the operation fails, and the work area raises nothing more. */
 #include "rdd/rdd.h"
 
+#include "core/text.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -368,11 +370,7 @@ void xbf___RDDREGISTER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
   }
   object_rdd *od = calloc(1, sizeof *od);
   if (!od) xb_gc_fatal("out of memory");
-  size_t len = argv[1].v.s->len;
-  od->name = malloc(len + 1);
-  if (!od->name) xb_gc_fatal("out of memory");
-  for (size_t i = 0; i < len; ++i) od->name[i] = xb_ascii_upper(xb_str_data(argv[1].v.s)[i]);
-  od->name[len] = '\0';
+  od->name = xb_upper_dup(xb_str_data(argv[1].v.s), argv[1].v.s->len);
   od->self = argv[0];
   xb_share(&od->self); /* every thread's work areas reach it */
   xb_gc_add_root(&od->self, 1);
