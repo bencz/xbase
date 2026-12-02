@@ -15,11 +15,13 @@ EXTERN C FUNCTION sqlite3_open( cFile AS CSTRING, @pDb AS POINTER OWNED BY sqlit
 EXTERN C FUNCTION sqlite3_close( pDb AS POINTER ) AS INT LIBRARY "libsqlite3.so.0"
 ```
 
-C's structures and unions are declared with `STRUCTURE` and `UNION` ([Structures](#structures)), and pass by pointer
-or by value. Callbacks (C calling xBase functions) are planned ([roadmap.md](roadmap.md)); so are variadic C functions
-(`printf`). A variadic function declared with fixed parameters
-is called wrongly on some targets (x86-64 tells such a function how many vector registers it gets, Apple's AArch64
-passes the variadic arguments on the stack): never declare one.
+C's structures and unions are declared with `STRUCTURE` and `UNION` ([Structures](#structures)), and pass by pointer or
+by value. `samples/platformer` is a whole program on a C library this way: a game on SDL3, its opaque handles owned by
+their destroy functions, its rectangles and events structures, its keyboard state a typed pointer
+([projects.md](projects.md)). Callbacks (C calling xBase functions) are planned ([roadmap.md](roadmap.md)); so are
+variadic C functions (`printf`). A variadic function declared with fixed parameters is called wrongly on some targets
+(x86-64 tells such a function how many vector registers it gets, Apple's AArch64 passes the variadic arguments on the
+stack): never declare one.
 
 ## Declarations
 

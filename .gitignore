@@ -5,3 +5,5 @@ bench/csharp/bin/
 bench/csharp/obj/
 build-release/
 __pycache__/
+samples/platformer/platformer
+samples/platformer/platformer.exe

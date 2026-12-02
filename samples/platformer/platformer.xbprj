@@ -1,0 +1,6 @@
+# A platform game written in xBase on SDL3 through the FFI (docs/ffi.md): SDL's wrappers (src/sdl), an engine of
+# classes over them (src/engine) and the game (src/game). Needs SDL3 (3.4 or later) installed; run it from this folder,
+# or give its assets with --assets.
+libs = cli
+sources = src/sdl/sdl.prg src/engine/*.prg src/game/*.prg
+includes = src/sdl src/engine src/game

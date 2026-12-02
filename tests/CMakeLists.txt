@@ -569,14 +569,28 @@ add_test(NAME project.library_stamp
 # runs the sample its name starts with (<sample>.out, <sample>.<case>.out) in a folder of its own that holds a copy of
 # the sample's sources and texts (made anew for each run: what the sample writes stays there), with the arguments of
 # <case>.args (one a line), the standard input of <case>.in, and the exit code of <case>.rc (else 0).
+# A sample with an assets/ folder (its pictures and data) is built into a folder of its own, beside a copy of them,
+# where it finds them when run from anywhere.
 file(GLOB XB_SAMPLES LIST_DIRECTORIES true ${PROJECT_SOURCE_DIR}/samples/*)
 foreach(dir ${XB_SAMPLES})
   get_filename_component(sample ${dir} NAME)
-  set(exe ${CMAKE_CURRENT_BINARY_DIR}/samples/${sample}${CMAKE_EXECUTABLE_SUFFIX})
+  set(outdir ${CMAKE_CURRENT_BINARY_DIR}/samples)
+  set(copied "")
+  if(IS_DIRECTORY ${dir}/assets)
+    set(outdir ${CMAKE_CURRENT_BINARY_DIR}/samples/${sample})
+    file(GLOB_RECURSE assets RELATIVE ${dir}/assets ${dir}/assets/*)
+    foreach(asset ${assets})
+      add_custom_command(OUTPUT ${outdir}/assets/${asset}
+                         COMMAND ${CMAKE_COMMAND} -E copy ${dir}/assets/${asset} ${outdir}/assets/${asset}
+                         DEPENDS ${dir}/assets/${asset})
+      list(APPEND copied ${outdir}/assets/${asset})
+    endforeach()
+  endif()
+  set(exe ${outdir}/${sample}${CMAKE_EXECUTABLE_SUFFIX})
   xb_build_project(OUTPUTS ${exe} DEPENDS xblib_cli
-                   ARGS ${dir}/${sample}.xbprj --out-dir=${CMAKE_CURRENT_BINARY_DIR}/samples
+                   ARGS ${dir}/${sample}.xbprj --out-dir=${outdir}
                    COMMENT "xbc ${sample}.xbprj")
-  add_custom_target(t_sample_${sample} ALL DEPENDS ${exe})
+  add_custom_target(t_sample_${sample} ALL DEPENDS ${exe} ${copied})
 endforeach()
 file(GLOB XB_SAMPLE_CASES ${CMAKE_CURRENT_SOURCE_DIR}/samples/*.out)
 foreach(out ${XB_SAMPLE_CASES})

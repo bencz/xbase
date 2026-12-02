@@ -1,0 +1,4 @@
+// The levels in order, a file of this folder a line (src/game/level.prg tells their format).
+level1.txt
+level2.txt
+level3.txt
