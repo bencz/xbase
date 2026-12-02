@@ -414,6 +414,16 @@ int xb_platform_chdir(const char *path, int32_t *err);
  * current directory for any of them). */
 int xb_platform_disk_free(int drive, int64_t *bytes, int32_t *err);
 
+/* The system's default printer (DOS's PRN: the printer when SET PRINTER TO names no file): a print job opened,
+ * written to, and handed to the spooler when it ends, as written (POSIX systems: its bytes kept in a temporary file,
+ * then `lp -o raw`; Windows: the default printer, RAW data); ending it tells whether the spooler took it.
+ * xb_platform_spool_ready: whether the system has a default printer (`lpstat -d` names one; IsPrinter()). */
+typedef struct xb_spool_impl *xb_spool;
+int xb_platform_spool_open(xb_spool *s, int32_t *err);
+int xb_platform_spool_write(xb_spool s, const void *buf, size_t n, int32_t *err);
+int xb_platform_spool_end(xb_spool s);
+int xb_platform_spool_ready(void);
+
 /* The value of an environment variable, malloc'ed; NULL when it is not set.
  * For GetEnv(), a language feature: the runtime never reads one to configure
  * itself. */

@@ -22,6 +22,14 @@ void xb_buffer_free(xb_buffer *b) {
   if (b->heap) free(b->p);
 }
 
+char *xb_text_dup(const char *p, size_t len) {
+  char *copy = malloc(len + 1);
+  if (!copy) xb_gc_fatal("out of memory");
+  memcpy(copy, p, len);
+  copy[len] = '\0';
+  return copy;
+}
+
 char *xb_upper_dup(const char *p, size_t len) {
   char *upper = malloc(len + 1);
   if (!upper) xb_gc_fatal("out of memory");

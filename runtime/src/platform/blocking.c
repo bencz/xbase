@@ -614,3 +614,55 @@ int64_t xb_platform_console_read(xb_console_event *events, size_t n, int64_t ns)
   xb_sleeping_run(run_console_read, &a);
   return a.r;
 }
+
+typedef struct os_spool {
+  xb_spool *out, s;
+  const void *buf;
+  size_t n;
+  int32_t *err;
+  int r;
+} os_spool;
+
+static void run_spool_open(void *p) {
+  os_spool *a = p;
+  a->r = xb_os_spool_open(a->out, a->err);
+}
+
+int xb_platform_spool_open(xb_spool *s, int32_t *err) {
+  os_spool a = {s, NULL, NULL, 0, err, 0};
+  xb_blocking_run(run_spool_open, &a);
+  return a.r;
+}
+
+static void run_spool_write(void *p) {
+  os_spool *a = p;
+  a->r = xb_os_spool_write(a->s, a->buf, a->n, a->err);
+}
+
+int xb_platform_spool_write(xb_spool s, const void *buf, size_t n, int32_t *err) {
+  os_spool a = {NULL, s, buf, n, err, 0};
+  xb_blocking_run(run_spool_write, &a);
+  return a.r;
+}
+
+static void run_spool_end(void *p) {
+  os_spool *a = p;
+  a->r = xb_os_spool_end(a->s);
+}
+
+int xb_platform_spool_end(xb_spool s) {
+  os_spool a = {NULL, s, NULL, 0, NULL, 0};
+  xb_blocking_run(run_spool_end, &a);
+  return a.r;
+}
+
+static void run_spool_ready(void *p) {
+  os_spool *a = p;
+  a->r = xb_os_spool_ready();
+}
+
+int xb_platform_spool_ready(void) {
+  os_spool a = {NULL, NULL, NULL, 0, NULL, 0};
+  xb_blocking_run(run_spool_ready, &a);
+  return a.r;
+}

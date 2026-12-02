@@ -2,6 +2,7 @@
 #include "xbrt_int.h"
 
 #include "core/codepage.h"
+#include "term/console.h"
 #include "term/screen.h"
 
 #include <stdlib.h>
@@ -18,20 +19,29 @@ static unsigned color_arg(const xb_item *argv, uint32_t argc, uint32_t k) {
   return xb_screen_color_of(xb_str_data(argv[k].v.s), argv[k].v.s->len);
 }
 
-/* What a device shows of a value, in attribute `attr`: its display form (term/screen.h), a logical as T or F. */
-static void say(xb_ctx *ctx, const xb_item *value, unsigned attr) {
-  char in_place[XB_TEXT_IN_PLACE];
-  xb_buffer text = {in_place, 0, sizeof in_place, 0};
+/* A value's display form as @ SAY shows it (a logical: T or F), into `text`. */
+static void say_text(xb_ctx *ctx, const xb_item *value, xb_buffer *text) {
   if (value->type == XB_T_LOGICAL) {
-    xb_buffer_put(&text, value->v.l ? "T" : "F", 1);
+    xb_buffer_put(text, value->v.l ? "T" : "F", 1);
   } else {
     const xb_str *s = xb_item_display(ctx, value); /* copied before anything else allocates */
-    xb_buffer_put(&text, xb_str_data(s), s->len);
+    xb_buffer_put(text, xb_str_data(s), s->len);
   }
-  xb_screen_say(xb_codepage_of(ctx), text.p, text.len, attr);
-  xb_term_refresh(ctx);
+}
+
+/* The value's display form on the screen (`device`: on the printer instead with SET DEVICE TO PRINTER). */
+static void say_on(xb_ctx *ctx, const xb_item *value, unsigned attr, int device) {
+  char in_place[XB_TEXT_IN_PLACE];
+  xb_buffer text = {in_place, 0, sizeof in_place, 0};
+  say_text(ctx, value, &text);
+  if (!device || !xb_console_device_out(xb_codepage_of(ctx), text.p, text.len)) {
+    xb_screen_say(xb_codepage_of(ctx), text.p, text.len, attr);
+    xb_term_refresh(ctx);
+  }
   xb_buffer_free(&text);
 }
+
+static void say(xb_ctx *ctx, const xb_item *value, unsigned attr) { say_on(ctx, value, attr, 0); }
 
 /* Row(), Col(): the cursor's row and column (a position SetPos gave may lie outside the screen). */
 void xbf_ROW(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -83,16 +93,18 @@ void xbf_SETPOS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   set_position(ctx, argc, argv);
 }
 
+/* DevPos( nRow, nCol ): with SET DEVICE TO PRINTER the printer's head there (term/console.h), else the cursor. */
 void xbf_DEVPOS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
-  set_position(ctx, argc, argv);
+  if (argc < 2 || !xb_is_number(&argv[0]) || !xb_is_number(&argv[1])) return;
+  if (!xb_console_device_pos(position(argv, argc, 0, 0), position(argv, argc, 1, 0))) set_position(ctx, argc, argv);
 }
 
 /* DevOut( xValue, [cColor] ), DispOut( xValue, [cColor] ): the value's display form at the cursor (@ SAY's), in the
- * color's first pair (the selected one without it). */
+ * color's first pair (the selected one without it); DevOut's on the printer with SET DEVICE TO PRINTER. */
 void xbf_DEVOUT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
-  if (argc) say(ctx, &argv[0], color_arg(argv, argc, 1));
+  if (argc) say_on(ctx, &argv[0], color_arg(argv, argc, 1), 1);
 }
 
 void xbf_DISPOUT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {

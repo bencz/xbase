@@ -24,6 +24,10 @@
 #define _SET_CONSOLE    17
 #define _SET_ALTERNATE  18
 #define _SET_ALTFILE    19
+#define _SET_DEVICE     20 /* "SCREEN" or "PRINTER": where @ SAY goes */
+#define _SET_PRINTER    23
+#define _SET_PRINTFILE  24
+#define _SET_MARGIN     25
 #define _SET_BELL       26 /* the settings of GET, READ and the menus, from _SET_BELL to _SET_MCENTER */
 #define _SET_CONFIRM    27
 #define _SET_ESCAPE     28

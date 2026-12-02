@@ -18,6 +18,7 @@
 
 #include <psapi.h>
 #include <shellapi.h>
+#include <winspool.h> /* the spooler's types; its functions are loaded (load_spooler) */
 
 /* Program output is byte-exact on every platform: no CRLF translation. */
 void xb_platform_init(void) {
@@ -1211,6 +1212,106 @@ int64_t xb_os_input_read(void *buf, size_t n, int64_t ns) {
   DWORD got = 0;
   if (!ReadFile(in, buf, n < FILE_CHUNK ? (DWORD)n : FILE_CHUNK, &got, NULL) || !got) return -1;
   return got;
+}
+
+/* The spooler's functions, loaded when first used (winspool.drv: the programs link nothing more for a printer). */
+typedef BOOL(WINAPI *get_default_printer)(LPWSTR, LPDWORD);
+typedef BOOL(WINAPI *open_printer)(LPWSTR, LPHANDLE, LPPRINTER_DEFAULTSW);
+typedef DWORD(WINAPI *start_doc_printer)(HANDLE, DWORD, LPBYTE);
+typedef BOOL(WINAPI *write_printer)(HANDLE, LPVOID, DWORD, LPDWORD);
+typedef BOOL(WINAPI *end_doc_printer)(HANDLE);
+typedef BOOL(WINAPI *close_printer)(HANDLE);
+
+static struct {
+  INIT_ONCE once;
+  get_default_printer getDefault;
+  open_printer open;
+  start_doc_printer startDoc;
+  write_printer write;
+  end_doc_printer endDoc;
+  close_printer close;
+} spooler = {INIT_ONCE_STATIC_INIT, NULL, NULL, NULL, NULL, NULL, NULL};
+
+static FARPROC spooler_function(HMODULE lib, const char *name) { return lib ? GetProcAddress(lib, name) : NULL; }
+
+static BOOL CALLBACK load_spooler(PINIT_ONCE once, PVOID param, PVOID *context) {
+  (void)once;
+  (void)param;
+  (void)context;
+  HMODULE lib = LoadLibraryW(L"winspool.drv");
+  spooler.getDefault = (get_default_printer)(void (*)(void))spooler_function(lib, "GetDefaultPrinterW");
+  spooler.open = (open_printer)(void (*)(void))spooler_function(lib, "OpenPrinterW");
+  spooler.startDoc = (start_doc_printer)(void (*)(void))spooler_function(lib, "StartDocPrinterW");
+  spooler.write = (write_printer)(void (*)(void))spooler_function(lib, "WritePrinter");
+  spooler.endDoc = (end_doc_printer)(void (*)(void))spooler_function(lib, "EndDocPrinter");
+  spooler.close = (close_printer)(void (*)(void))spooler_function(lib, "ClosePrinter");
+  return TRUE;
+}
+
+static int spooler_loaded(void) {
+  InitOnceExecuteOnce(&spooler.once, load_spooler, NULL, NULL);
+  return spooler.getDefault && spooler.open && spooler.startDoc && spooler.write && spooler.endDoc && spooler.close;
+}
+
+struct xb_spool_impl {
+  HANDLE printer;
+};
+
+int xb_os_spool_open(xb_spool *s, int32_t *err) {
+  DWORD n = 0;
+  if (!spooler_loaded() || (spooler.getDefault(NULL, &n), n == 0)) {
+    *err = 2; /* no default printer */
+    return 0;
+  }
+  wchar_t *name = malloc(n * sizeof *name);
+  xb_spool out = name ? malloc(sizeof *out) : NULL;
+  if (!out) {
+    free(name);
+    *err = ERROR_NOT_ENOUGH_MEMORY;
+    return 0;
+  }
+  DOC_INFO_1W doc = {L"xbase", NULL, L"RAW"};
+  int ok = spooler.getDefault(name, &n) && spooler.open(name, &out->printer, NULL);
+  DWORD code = GetLastError();
+  if (ok && !spooler.startDoc(out->printer, 1, (LPBYTE)&doc)) {
+    code = GetLastError(); /* before ClosePrinter sets its own */
+    spooler.close(out->printer);
+    ok = 0;
+  }
+  free(name);
+  if (!ok) {
+    free(out);
+    *err = common_code(code);
+    return 0;
+  }
+  *s = out;
+  return 1;
+}
+
+int xb_os_spool_write(xb_spool s, const void *buf, size_t n, int32_t *err) {
+  const char *p = buf;
+  while (n > 0) {
+    DWORD put = 0, part = n < FILE_CHUNK ? (DWORD)n : FILE_CHUNK;
+    if (!spooler.write(s->printer, (LPVOID)p, part, &put) || put == 0) {
+      *err = common_code(GetLastError());
+      return 0;
+    }
+    p += put;
+    n -= put;
+  }
+  return 1;
+}
+
+int xb_os_spool_end(xb_spool s) {
+  int handed = spooler.endDoc(s->printer) != 0;
+  spooler.close(s->printer);
+  free(s);
+  return handed;
+}
+
+int xb_os_spool_ready(void) {
+  DWORD n = 0;
+  return spooler_loaded() && (spooler.getDefault(NULL, &n), n > 0);
 }
 
 int xb_os_run(const char *command) {

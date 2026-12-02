@@ -76,13 +76,65 @@ void xbf___STDWRITE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   write_list(ctx, handle == 1 ? stdout : stderr, 0, argc - 1, argv + 1);
 }
 
-/* __TextSave( cFile ) (TEXT TO FILE, and the TO FILE clauses of LIST, DISPLAY and TYPE): the flow's console output also
- * goes to the file cFile (.txt added when it has no extension, made anew), until __TextRestore(); one that cannot be
- * made (or that the console writes to) is the error EG_CREATE 2013, which may be retried (term/console.h). Whether it
- * is open. */
+/* __TextSave( cFile, [lPrinter] ) (TEXT TO FILE, and the TO FILE clauses of LIST, DISPLAY and TYPE): the flow's
+ * console output also goes to the file cFile (.txt added when it has no extension, made anew), until __TextRestore();
+ * one that cannot be made (or that the console writes to) is the error EG_CREATE 2013, which may be retried
+ * (term/console.h). With lPrinter (TO PRINTER) and no file, it goes to the printer. Whether it goes there. */
 void xbf___TEXTSAVE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   const char *name = argc > 0 && argv[0].type == XB_T_STRING ? xb_item_cstr(&argv[0]) : "";
+  if (!name[0] && argc > 1 && argv[1].type == XB_T_LOGICAL && argv[1].v.l) {
+    xb_console_to_printer_open(ctx->env);
+    xb_set_logical(ret, 1);
+    return;
+  }
   xb_set_logical(ret, xb_console_to_file_open(ctx, "__TEXTSAVE", name, strlen(name)));
+}
+
+/* __Eject() (EJECT): a form feed to the printer; PRow() and PCol() 0. */
+void xbf___EJECT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(ret);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_console_eject();
+}
+
+/* PRow(), PCol(): the printer's head, the row and column it printed up to (from 0; the margin counts). */
+void xbf_PROW(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  int32_t row = -1, col = -1;
+  xb_console_printer_head(&row, &col);
+  xb_set_int(ret, row);
+}
+
+void xbf_PCOL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  int32_t row = -1, col = -1;
+  xb_console_printer_head(&row, &col);
+  xb_set_int(ret, col);
+}
+
+/* SetPRC( nRow, nCol ): the printer's head set there, nothing printed (both numbers from 0; else nothing changes). */
+void xbf_SETPRC(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(ret);
+  if (argc < 2 || !xb_is_number(&argv[0]) || !xb_is_number(&argv[1])) return;
+  int64_t r = xb_num_to_i64(&argv[0]), c = xb_num_to_i64(&argv[1]);
+  if (r < 0 || c < 0) return;
+  int32_t row = xb_clamp_i32(r), col = xb_clamp_i32(c);
+  xb_console_printer_head(&row, &col);
+}
+
+/* IsPrinter(): whether the system has a default printer to print to (its spooler: platform.h). */
+void xbf_ISPRINTER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_set_logical(ret, xb_platform_spool_ready());
 }
 
 /* __TextRestore(): the flow's file of __TextSave() closed, its output going to the one before (if any) again. */
@@ -110,9 +162,9 @@ static int type_to_file(xb_ctx *ctx, xb_file typed, const char *name) {
 }
 
 /* __TypeFile( cFile, [lPrint], [cToFile] ) (TYPE): a new line, then the file's bytes up to its end (as it was when
- * opened) or a Ctrl-Z, to the console, and also to the file cToFile (made as __TextSave() makes it) when one is given;
- * lPrint, the printer's, is planned. A file that cannot be opened is the error EG_OPEN 2011, which may be retried; a
- * read that fails ends the text. When cToFile cannot be made, nothing is typed. */
+ * opened) or a Ctrl-Z, to the console, and also to the printer with lPrint (TO PRINTER) and to the file cToFile (made
+ * as __TextSave() makes it) when one is given. A file that cannot be opened is the error EG_OPEN 2011, which may be
+ * retried; a read that fails ends the text. When cToFile cannot be made, nothing is typed. */
 void xbf___TYPEFILE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
   const char *file = argc > 0 && argv[0].type == XB_T_STRING ? xb_item_cstr(&argv[0]) : "";
@@ -125,9 +177,11 @@ void xbf___TYPEFILE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   }
   int32_t err = 0;
   int64_t left = xb_platform_file_seek(f, 0, FS_END, &err); /* what is there now: not what the console adds to it */
-  int toFile = argc > 2 && argv[2].type == XB_T_STRING;
-  int typed = left >= 0 && xb_platform_file_seek(f, 0, FS_SET, &err) == 0 &&
-              (!toFile || (toFile = type_to_file(ctx, f, xb_item_cstr(&argv[2]))) != 0);
+  int toFile = 0; /* the file of cToFile opened: the flow's newest, which closes after */
+  int typed = left >= 0 && xb_platform_file_seek(f, 0, FS_SET, &err) == 0;
+  if (typed && argc > 2 && argv[2].type == XB_T_STRING) typed = toFile = type_to_file(ctx, f, xb_item_cstr(&argv[2]));
+  int toPrinter = typed && argc > 1 && argv[1].type == XB_T_LOGICAL && argv[1].v.l;
+  if (toPrinter) xb_console_to_printer_open(ctx->env);
   if (typed && !(xb_pending_get(ctx) & XB_PENDING_UNWIND)) {
     char chunk[4096];
     xb_buffer text = {chunk, 0, sizeof chunk, 0};
@@ -143,6 +197,7 @@ void xbf___TYPEFILE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     }
     if (newLine) write_text(ctx, NULL, 1, &text);
   }
+  if (toPrinter) xb_console_to_file_close(ctx->env);
   if (toFile) xb_console_to_file_close(ctx->env);
   xb_shared_plain_close(f, &err);
 }

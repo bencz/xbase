@@ -574,11 +574,43 @@ whole and in order. The rules are Clipper's, checked against CA-Clipper 5.3:
   ends a file); `@ ... SAY` and `OutStd` never reach it. A write the file does not take is lost, as the screen's would
   be.
 
-`TYPE <file> [TO FILE <file2>]` (`__TypeFile`) writes a new line, then the file's bytes up to its end as it is when
-opened (so typing the alternate file ends) or a Ctrl-Z, to the console; a read that fails ends the text. A file that
-cannot be opened is the error `Open error` (`EG_OPEN`, 2011), which may be retried; a `<file2>` that is the file typed
-is the `Create error` with the sharing violation (32), which would empty it. `TEXT TO FILE <file>` writes its lines to
-the console and to the file. `LIST` and `DISPLAY`: [rdd.md](rdd.md#list-and-display).
+`TYPE <file> [TO PRINTER] [TO FILE <file2>]` (`__TypeFile`) writes a new line, then the file's bytes up to its end as it
+is when opened (so typing the alternate file ends) or a Ctrl-Z, to the console; a read that fails ends the text. A file
+that cannot be opened is the error `Open error` (`EG_OPEN`, 2011), which may be retried; a `<file2>` that is the file
+typed is the `Create error` with the sharing violation (32), which would empty it. `TEXT TO FILE <file>` writes its
+lines to the console and to the file. `LIST` and `DISPLAY`: [rdd.md](rdd.md#list-and-display).
+
+## The printer
+
+The printer is one more destination of `term/console.c`, the program's (one for every thread), with Clipper's rules,
+checked byte for byte against CA-Clipper 5.3 (`tests/run/printer`):
+
+- `SET PRINTER TO <file> [ADDITIVE]` (`Set( _SET_PRINTFILE, cFile, [lAdditive] )`, which returns the path of the file
+  open before, `""` for none) closes the printer's file (as written: no Ctrl-Z) or hands the default printer's job to
+  the spooler, then opens the file, `.prn` added to a name without an extension: made anew, or with `ADDITIVE`
+  appended to. One that cannot be made is the `Create error` (2014, as Clipper's), after which there is no printer
+  until the next `SET PRINTER TO`: what is printed is lost, never sent to the default printer in its place (Clipper's
+  goes back to it). `SET PRINTER TO` and a device name of DOS's printer (`PRN`, `LPT1` to `LPT9`, any letter case)
+  leave the default printer: the system's, through its spooler (`xb_platform_spool_*`), as written (no filter): on
+  POSIX systems the job's bytes kept in a temporary file, then handed to `lp -o raw` when it ends; on Windows the
+  default printer, RAW data, through the spooler's functions loaded when first used. Its job opens at its first byte
+  and ends at the next `SET PRINTER TO` or the program's end, after which nothing prints; a job that cannot open loses
+  what is printed until then. `IsPrinter()` tells whether the system has a default printer (`lpstat -d` names one; on
+  Windows, its default printer). The tests print to files only.
+- `SET PRINTER ON` (`Set( _SET_PRINTER )`): the console's output (`?`, `??`, the commands that show text) goes to the
+  printer too. A new line is CR LF whatever the system (a printer's), then `SET MARGIN TO <n>`'s blanks (`Set(
+  _SET_MARGIN )`, 0 at the start).
+- `SET DEVICE TO PRINTER` (`Set( _SET_DEVICE, "PRINTER" )`, which gives `"PRINTER"` or `"SCREEN"`; Clipper's gives
+  back the string set): `@ SAY` (`DevPos`, `DevOut`, `DevOutPict`) prints instead
+  of showing; `DispOut` and the other screen functions still show. `DevPos( nRow, nCol )` moves the head: a row before
+  the head's ejects the page; CR LF down to the row; then blanks to the column (the margin added), after a CR when the
+  head is past it.
+- `EJECT` (`__Eject()`) writes a form feed and a CR. `PRow()` and `PCol()` tell where the head is (the margin counts),
+  `SetPRC( nRow, nCol )` sets it without printing; `SET PRINTER TO` keeps it, as Clipper does. A row or column below 0
+  is 0 (Clipper's wrap to 65535, and print as many new lines), and a move, `SetPRC()` and `SET MARGIN` stop at 65535
+  (`tests/run/printer_limits`).
+- `TO PRINTER` (`LIST`, `DISPLAY`, `TYPE`, `TEXT TO PRINTER`: `__TextSave( , .T. )`) prints the command's output, the
+  flow's own as a `TO FILE` file is, beside such a file when the command has both, and once when `SET PRINTER` is on.
 
 ## GET and READ
 
@@ -671,10 +703,8 @@ with SIGTTOU held off, so no change of them ever stops the program.
    `SET COLOR`, `SET CURSOR`, `?` on the screen), the colors, `box.ch` and `setcurs.ch`.
 2. Done: the keyboard's queue, `Inkey`, `NextKey`, `LastKey`, `KEYBOARD`, `SetKey`, `SET KEY`, `SET FUNCTION`,
    `SET TYPEAHEAD`, `SET EVENTMASK`, `WAIT`, `ACCEPT`, `INPUT`, `inkey.ch` and `K_RESIZE`; the console's destinations
-   (`SET CONSOLE`, `SET ALTERNATE`, `TO FILE`), `LIST`, `DISPLAY`, `TYPE` and `TEXT TO FILE`. Planned, at a time the
-   owner chooses: the printer (`SET PRINTER`, `SET DEVICE TO PRINTER`, `SET MARGIN`, `EJECT`, `PRow`, `PCol`,
-   `SetPRC`, `IsPrinter`, the `TO PRINTER` clauses), whose destination where no printer device exists is to be
-   decided.
+   (`SET CONSOLE`, `SET ALTERNATE`, `TO FILE`), `LIST`, `DISPLAY`, `TYPE` and `TEXT TO FILE`; the printer
+   ([The printer](#the-printer)).
 3. Done: the VT driver and its pty tests, the terminal's escape sequences as keys, the mouse and its functions,
    resizes, `SetCancel()`; the drivers' registry, their interface in C and in xBase (with what a window's needs), and
    the VT and Dump drivers in xBase in the `gt` library every program links.

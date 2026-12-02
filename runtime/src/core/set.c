@@ -145,6 +145,35 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
                                   argc > 2 && argv[2].type == XB_T_LOGICAL && argv[2].v.l);
       break;
     }
+    case _SET_PRINTER: /* the program's printer: one for every thread (term/console.h) */
+      xb_set_logical(ret, xb_console_printer(value ? set_logical(value, -1) : -1));
+      break;
+    case _SET_DEVICE: { /* a string: "PRINTER" (any letter case, blanks after it aside), else the screen; another
+                           value leaves it. It gives "PRINTER" or "SCREEN" (Clipper's gives the string set). */
+      int printer = -1;
+      if (value && value->type == XB_T_STRING) {
+        size_t len = value->v.s->len;
+        while (len && xb_str_data(value->v.s)[len - 1] == ' ') --len;
+        printer = xb_name_is(xb_str_data(value->v.s), len, "PRINTER");
+      }
+      const char *was = xb_console_device(printer) ? "PRINTER" : "SCREEN";
+      xb_set_str(ret, xb_str_new(was, strlen(was)));
+      break;
+    }
+    case _SET_PRINTFILE: { /* as _SET_ALTFILE: the path ("" for the default printer); a name opens that one */
+      char *was = xb_console_printer_path();
+      xb_set_str(ret, xb_str_new(was ? was : "", was ? strlen(was) : 0));
+      free(was);
+      if (value && value->type == XB_T_STRING)
+        xb_console_printer_open(ctx, "SET", xb_str_data(value->v.s), value->v.s->len,
+                                argc > 2 && argv[2].type == XB_T_LOGICAL && argv[2].v.l);
+      break;
+    }
+    case _SET_MARGIN: /* columns from 0; a negative number or another value leaves it */
+      xb_set_int(ret, xb_console_margin(-1));
+      if (value && xb_is_number(value) && xb_num_to_i64(value) >= 0)
+        xb_console_margin(xb_clamp_i32(xb_num_to_i64(value)));
+      break;
     case _SET_BELL:
     case _SET_CONFIRM:
     case _SET_ESCAPE:

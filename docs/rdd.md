@@ -375,7 +375,7 @@ as `?` shows it, each followed by a blank. Without expressions the line holds ev
 none). `LIST`'s scope is all the records; `DISPLAY`'s the current record, even past the last one, unless it is given
 `ALL`, a condition (`FOR`, `WHILE`), `NEXT`, `RECORD` or `REST`, as `dbEval` takes them. With no table in use the
 command is the error `Workarea not in use` (`DBCMD/2001`), and with a `TO FILE` file that cannot be made it lists
-nothing. `TO PRINTER` comes with the printer, planned.
+nothing. `TO PRINTER` prints the lines too ([terminal.md](terminal.md#the-printer)).
 
 ## Copies between files
 

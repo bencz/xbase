@@ -1157,6 +1157,51 @@ int64_t xb_os_input_read(void *buf, size_t n, int64_t ns) {
   return got > 0 ? got : -1;
 }
 
+#if !defined(P_tmpdir)
+#define P_tmpdir "/tmp"
+#endif
+
+/* A print job: its bytes in a temporary file until it ends, then `lp` takes the file (no pipe: a printer command that
+ * fails would end the program with SIGPIPE). */
+struct xb_spool_impl {
+  int fd;
+  char path[sizeof P_tmpdir + 16];
+};
+
+int xb_os_spool_open(xb_spool *s, int32_t *err) {
+  xb_spool out = malloc(sizeof *out);
+  if (!out) {
+    *err = 8;
+    return 0;
+  }
+  snprintf(out->path, sizeof out->path, "%s/xbprintXXXXXX", P_tmpdir);
+  out->fd = mkstemp(out->path);
+  if (out->fd < 0) {
+    *err = dos_error(errno);
+    free(out);
+    return 0;
+  }
+  *s = out;
+  return 1;
+}
+
+int xb_os_spool_write(xb_spool s, const void *buf, size_t n, int32_t *err) {
+  return write_all((xb_file)s->fd, -1, buf, n, err);
+}
+
+int xb_os_spool_end(xb_spool s) {
+  close(s->fd);
+  char command[sizeof s->path + 32];
+  snprintf(command, sizeof command, "lp -s -o raw '%s' >/dev/null 2>&1", s->path); /* as written, as Windows' */
+  int handed = xb_os_run(command) == 0;
+  unlink(s->path);
+  free(s);
+  return handed;
+}
+
+/* A default destination of the spooler (`lpstat -d` names one). */
+int xb_os_spool_ready(void) { return xb_os_run("lpstat -d 2>/dev/null | grep -q 'destination:'") == 0; }
+
 int xb_os_run(const char *command) {
   int status = system(command);
   if (status == -1) return -1;

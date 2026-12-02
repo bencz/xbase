@@ -22,7 +22,9 @@ void xb_buffer_free(xb_buffer *b);
 /* The `len` bytes at `a`, letters in any case, are the name `upper` (upper case, NUL-terminated). */
 int xb_name_is(const char *a, size_t len, const char *upper);
 
-/* The `len` bytes at `p` with their letters in upper case, in memory of their own (malloc'ed, NUL ended). */
+/* The `len` bytes at `p`, as they are or with their letters in upper case, in memory of their own (malloc'ed, NUL
+ * ended). */
+char *xb_text_dup(const char *p, size_t len);
 char *xb_upper_dup(const char *p, size_t len);
 
 #endif

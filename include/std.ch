@@ -235,12 +235,12 @@
          <v1> := <v1> / M->__Avg [ ; <vN> := <vN> / M->__Avg ]
 
 /* LIST and DISPLAY (docs/rdd.md#list-and-display): DISPLAY's scope is the current record unless one is given. */
-#command LIST [<list,...>] [<off: OFF>] [TO FILE <(file)>] [FOR <for>] [WHILE <while>] [NEXT <next>] ;
-              [RECORD <rec>] [<rest: REST>] [ALL] => ;
-         __dbList( <.off.>, { <{list}> }, .T., <{for}>, <{while}>, <next>, <rec>, <.rest.>, .F., <(file)> )
-#command DISPLAY [<list,...>] [<off: OFF>] [TO FILE <(file)>] [FOR <for>] [WHILE <while>] [NEXT <next>] ;
-                 [RECORD <rec>] [<rest: REST>] [<all: ALL>] => ;
-         __dbList( <.off.>, { <{list}> }, <.all.>, <{for}>, <{while}>, <next>, <rec>, <.rest.>, .F., <(file)> )
+#command LIST [<list,...>] [<off: OFF>] [<print: TO PRINTER>] [TO FILE <(file)>] [FOR <for>] [WHILE <while>] ;
+              [NEXT <next>] [RECORD <rec>] [<rest: REST>] [ALL] => ;
+         __dbList( <.off.>, { <{list}> }, .T., <{for}>, <{while}>, <next>, <rec>, <.rest.>, <.print.>, <(file)> )
+#command DISPLAY [<list,...>] [<off: OFF>] [<print: TO PRINTER>] [TO FILE <(file)>] [FOR <for>] [WHILE <while>] ;
+                 [NEXT <next>] [RECORD <rec>] [<rest: REST>] [<all: ALL>] => ;
+         __dbList( <.off.>, { <{list}> }, <.all.>, <{for}>, <{while}>, <next>, <rec>, <.rest.>, <.print.>, <(file)> )
 
 #command ?  [<explist,...>]            => QOut( <explist> )
 #command ?? [<explist,...>]            => QQOut( <explist> )
@@ -358,6 +358,7 @@
    form that takes the lines (see preprocessor.md). TO FILE echoes them to a file. */
 #command TEXT                          => text QOut, QQOut
 #command TEXT TO FILE <(file)>         => __TextSave( <(file)> ) ; text QOut, __TextRestore
+#command TEXT TO PRINTER               => __TextSave( , .T. ) ; text QOut, __TextRestore
 
 /* The console's destinations (docs/terminal.md#the-consoles-destinations). */
 #command SET CONSOLE <x:ON,OFF,&>      => Set( _SET_CONSOLE, <(x)> )
@@ -367,7 +368,18 @@
 #command SET ALTERNATE TO              => Set( _SET_ALTFILE, "" )
 #command SET ALTERNATE TO <(file)> [<add: ADDITIVE>] => Set( _SET_ALTFILE, <(file)>, <.add.> )
 #command CLOSE ALTERNATE               => Set( _SET_ALTFILE, "" )
-#command TYPE <(file)> [TO FILE <(dest)>] => __TypeFile( <(file)>, .F. [, <(dest)>] )
+#command TYPE <(file)> [<print: TO PRINTER>] [TO FILE <(dest)>] => __TypeFile( <(file)>, <.print.> [, <(dest)>] )
+
+/* The printer (docs/terminal.md#the-printer). */
+#command SET PRINTER <x:ON,OFF,&>      => Set( _SET_PRINTER, <(x)> )
+#command SET PRINTER (<x>)             => Set( _SET_PRINTER, <x> )
+#command SET PRINTER TO                => Set( _SET_PRINTFILE, "" )
+#command SET PRINTER TO <(file)> [<add: ADDITIVE>] => Set( _SET_PRINTFILE, <(file)>, <.add.> )
+#command SET DEVICE TO SCREEN          => Set( _SET_DEVICE, "SCREEN" )
+#command SET DEVICE TO PRINTER         => Set( _SET_DEVICE, "PRINTER" )
+#command SET MARGIN TO <n>             => Set( _SET_MARGIN, <n> )
+#command SET MARGIN TO                 => Set( _SET_MARGIN, 0 )
+#command EJECT                         => __Eject()
 
 /* Settings (see set.ch); the runtime's Set() holds the values. */
 

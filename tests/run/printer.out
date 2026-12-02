@@ -1,0 +1,12 @@
+[start] 0 0 [] .F. [SCREEN] 0
+[after say] 2 8 [PRINTER]
+[back col] 4 4
+[up] 1 2
+[eject] 0 0
+[setprc] 5 7
+[qout] 7 14
+[closed] 8 14 []
+printer_1.prn: <CR><LF><CR><LF>     abc  def<CR><LF><CR><LF> 12.50<CR>   x<FF><CR><CR><LF>up<FF><CR><CR><LF>after setprc  T<CR><LF>qout lineqqout<CR><LF>   with margin
+[pos] 12 7
+printer_2.lst: <CR><LF>first<CR><LF>    m0    m6<CR><LF><CR><LF>     dvadd
+printer_3.prn: <FF><CR>zero<CR>  Z<CR><LF>line of text

@@ -1,0 +1,9 @@
+
+neg          2          1
+setprc      65535      65535
+setprc neg      65535      65535
+margin      65535
+col      65540
+.T.
+        20       2014 Create error printer_limits_none/x.prn
+[]

@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 275 of 551 done. Commands (`std.ch` families): 114 of 157 done.
+Functions: 290 of 557 done. Commands (`std.ch` families): 118 of 157 done.
 
 ## Statements (grammar)
 
@@ -30,23 +30,23 @@ Grouped by their leading words; each group covers every variant of the command.
 ALL**, **CLEAR GETS**, **CLEAR MEMORY**, **CLEAR SCREEN**, **CLEAR TYPEAHEAD**, **CLOSE**, **CLOSE ALL**, **CLOSE
 ALTERNATE**, **CLOSE DATABASES**, **CLOSE FORMAT**, **CLOSE INDEXES**, *CLOSE PROCEDURE*, **CLS**, **COMMIT**,
 **CONTINUE**, **COPY**, *COPY FILE*, **COUNT**, **CREATE**, **DELETE**, *DELETE FILE*, **DELETE TAG**, *DIR*,
-**DISPLAY**, *DO*, *EJECT*, **END**, **ENDCASE**, **ENDDO**, **ENDFOR**, **ENDIF**, **ENDSEQUENCE**, *ERASE*, **FIND**,
-**GO**, **GOTO**, **INDEX ON**, **INPUT**, **JOIN**, **KEYBOARD**, *LABEL FORM*, **LIST**, **LOCATE**, *MENU*, **NEXT**,
-**PACK**, **QUIT**, **READ**, **READ SAVE**, **RECALL**, **REINDEX**, **RELEASE**, **RELEASE ALL**, *RENAME*,
+**DISPLAY**, *DO*, **EJECT**, **END**, **ENDCASE**, **ENDDO**, **ENDFOR**, **ENDIF**, **ENDSEQUENCE**, *ERASE*,
+**FIND**, **GO**, **GOTO**, **INDEX ON**, **INPUT**, **JOIN**, **KEYBOARD**, *LABEL FORM*, **LIST**, **LOCATE**, *MENU*,
+**NEXT**, **PACK**, **QUIT**, **READ**, **READ SAVE**, **RECALL**, **REINDEX**, **RELEASE**, **RELEASE ALL**, *RENAME*,
 **REPLACE**, *REPORT FORM*, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**, **SAVE
 SCREEN**, **SAVE TO**, **SEEK**, **SELECT**, **SET ALTERNATE**, *SET AUTOPEN*, *SET AUTORDER*, *SET AUTOSHARE*, **SET
 BELL**, **SET CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET CONFIRM**, **SET
 CONSOLE**, **SET CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME*, **SET DECIMALS**, *SET DEFAULT*, **SET DELETED**, **SET
-DELIMITERS**, *SET DESCENDING*, *SET DEVICE*, *SET DIRCASE*, *SET DIRSEPARATOR*, *SET ECHO*, *SET EOL*, **SET EPOCH**,
+DELIMITERS**, *SET DESCENDING*, **SET DEVICE**, *SET DIRCASE*, *SET DIRSEPARATOR*, *SET ECHO*, *SET EOL*, **SET EPOCH**,
 **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, *SET FILECASE*, **SET FILTER**, **SET FIXED**,
 **SET FORMAT**, **SET FUNCTION**, *SET HARDCOMMIT*, *SET HEADING*, **SET INDEX**, **SET INTENSITY**, **SET KEY**, **SET
-LANGUAGE** (an xbase command), *SET MARGIN*, *SET MBLOCKSIZE*, *SET MEMOBLOCK*, *SET MENU*, **SET MESSAGE**, *SET
-MFILEEXT*, *SET OPTIMIZE*, **SET ORDER**, *SET PATH*, *SET PRINTER*, *SET PROCEDURE*, **SET RELATION**, *SET SAFETY*,
+LANGUAGE** (an xbase command), **SET MARGIN**, *SET MBLOCKSIZE*, *SET MEMOBLOCK*, *SET MENU*, **SET MESSAGE**, *SET
+MFILEEXT*, *SET OPTIMIZE*, **SET ORDER**, *SET PATH*, **SET PRINTER**, *SET PROCEDURE*, **SET RELATION**, *SET SAFETY*,
 **SET SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**, *SET STATUS*, *SET STEP*,
 *SET STRICTREAD*, **SET TALK**, *SET TIME*, **SET TYPEAHEAD**, **SET UNIQUE**, *SET VIDEOMODE*, **SET WRAP**, **SKIP**,
-**SORT**, **STORE**, **SUM**, **TEXT** (but `TO PRINTER`), *TEXTBLOCK*, **TOTAL**, **TYPE**, **UNLOCK**, **UPDATE**,
-**USE**, **WAIT**, **ZAP**; xbase's own: **SET WINDOW** ([terminal.md](terminal.md#settings-without-a-clipper-form)),
-**SYNCHRONIZED**, **AWAIT SYNCHRONIZED** ([concurrency.md](concurrency.md#threads))
+**SORT**, **STORE**, **SUM**, **TEXT**, *TEXTBLOCK*, **TOTAL**, **TYPE**, **UNLOCK**, **UPDATE**, **USE**, **WAIT**,
+**ZAP**; xbase's own: **SET WINDOW** ([terminal.md](terminal.md#settings-without-a-clipper-form)), **SYNCHRONIZED**,
+**AWAIT SYNCHRONIZED** ([concurrency.md](concurrency.md#threads))
 
 Other standard headers, each to be provided with the matching runtime support: `common.ch` (provided: the logical
 constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDATE ... IF ... TO`), `inkey.ch`
@@ -58,7 +58,7 @@ a terminal driver uses, [terminal.md](terminal.md#drivers-written-in-xbase)).
 
 ## Functions
 
-### Databases (RDD core) (87 of 112 done)
+### Databases (RDD core) (93 of 118 done)
 
 *AFields*, **Alias**, **Bof**, **dbAppend**, **dbClearFilter** (**dbClearFil**, the name Clipper documents),
 **dbClearIndex** (**dbClearInd**, the name Clipper documents), **dbClearRelation** (**dbClearRel**, the name Clipper
@@ -112,7 +112,7 @@ documents), **dbCloseAll**, **dbCloseArea**, **dbCommit**, **dbCommitAll**, **db
 **FErase**, **FError**, **File**, **FOpen**, **FRead**, **FReadStr**, **FRename**, **FSeek**, *FSetDevMod*, **FWrite**,
 **GetEnv**, *IsDisk*, **MemoRead**, **MemoWrit** ([runtime.md](runtime.md#files))
 
-### Screen, keyboard, mouse and UI (56 of 124 done)
+### Screen, keyboard, mouse and UI (59 of 124 done)
 
 Built on one terminal interface (screen model of character and color cells, cursor; the keyboard's queue) with drivers
 ([terminal.md](terminal.md)): plain standard output (pipes, tests, servers), a dump of the screen for tests and xbase's
@@ -127,10 +127,10 @@ starts or by a runtime switch on the command line, never by an environment varia
 **Inkey**, *IsQuick*, *IsShortcut*, **LastKey**, *ListBDefCo*, *ListBox*, **MaxCol**, **MaxRow**, **MCol**, **MDblClk**,
 *MemoEdit*, *MenuDefCol*, *MenuItem*, *MenuModal*, **MHide**, **MLeftDown**, **MPresent**, **MRestState**,
 **MRightDown**, **MRow**, **MSaveState**, **MSetBounds**, **MSetCursor**, **MSetPos**, **MShow**, **NextKey**,
-**OutErr**, **OutStd**, *PCol*, *Popup*, *PRow*, *PushButton*, **QOut**, **QQOut**, *RadGrDefCo*, *RadioButton*,
+**OutErr**, **OutStd**, **PCol**, *Popup*, **PRow**, *PushButton*, **QOut**, **QQOut**, *RadGrDefCo*, *RadioButton*,
 *RadioGroup*, *RadItDefCo*, **RangeCheck**, **ReadExit**, **ReadFormat**, **ReadInsert**, **ReadKill**, **ReadModal**,
 *ReadStats*, **ReadUpdated**, **ReadVar**, **Row**, **Scroll**, *ScrollBar*, **SetBlink**, *SetClrPair*, **SetColor**,
-**SetCursor**, **SetKey**, **SetPos**, *SetPosBS*, *SetPRC*, *ShowGetMsg*, *ShowMsg*, *TApplyKey*, *TBAddCol*,
+**SetCursor**, **SetKey**, **SetPos**, *SetPosBS*, **SetPRC**, *ShowGetMsg*, *ShowMsg*, *TApplyKey*, *TBAddCol*,
 *TBApplyKey*, *TBBBlock*, *TBClose*, *TBColumnNew*, *TBCreate*, *TBDelCol*, *TBDisplay*, *TBEditCell*, *TBFBlock*,
 *TBGoBot*, *TBGoTop*, *TBInsCol*, *TBModal*, *TBMouse*, *TBReader*, *TBrowseNew*, *TBSBlock*, *TBSkip*, **Updated**,
 *_CHECKBOX_*, *_LISTBOX_*, *_PUSHBUTT_*, *_RADIOGRP_*
@@ -139,10 +139,10 @@ starts or by a runtime switch on the command line, never by an environment varia
 
 *DosError*, **ErrorBlock**, **ErrorNew**, **ErrorSys**
 
-### Numbers and math (20 of 21 done)
+### Numbers and math (21 of 21 done)
 
-**Abs**, **Bin2I**, **Bin2L**, **Bin2W**, **Descend**, **Exp**, **I2Bin**, **Int**, *IsPrinter*, **L2Bin**, **LenNum**,
-**Log**, **Max**, **Min**, **Mod**, **Round**, **Sqrt**, **Str**, **SubStr**, **Transform**, **Val**
+**Abs**, **Bin2I**, **Bin2L**, **Bin2W**, **Descend**, **Exp**, **I2Bin**, **Int**, **IsPrinter**, **L2Bin**,
+**LenNum**, **Log**, **Max**, **Min**, **Mod**, **Round**, **Sqrt**, **Str**, **SubStr**, **Transform**, **Val**
 
 ### Strings (32 of 33 done)
 
@@ -151,7 +151,7 @@ starts or by a runtime switch on the command line, never by an environment varia
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
 **Stuff**, **Upper**, *Word*
 
-### Language, settings and runtime (33 of 94 done)
+### Language, settings and runtime (38 of 94 done)
 
 *AltD*, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
 *cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers*, *CLIPPER520*, *CLIPPER530*, **Days**,
