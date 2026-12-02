@@ -1,0 +1,4 @@
+# CA-Clipper 5.3 link script (EXOSPACE @CLIPTEST.LNK): the recursion tests need a stack above the default.
+FILE CLIPTEST
+FILE FUNCS
+STACK 16000
