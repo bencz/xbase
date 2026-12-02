@@ -6,20 +6,9 @@
 
 #include "xbrt_int.h"
 
-#define XB_FIELD_NAME_SIZE 11 /* 10 characters and a NUL */
 #define XB_AREA_MAX 65535      /* work areas are numbered 1 to this */
 #define XB_DBCMD "DBCMD"       /* the subsystem of the database functions' errors */
-#define XB_LASTREC_FRESH UINT32_MAX /* xb_rdd.lastrec: the count read again whatever is known */
 
-typedef struct xb_field_info {
-  char name[XB_FIELD_NAME_SIZE]; /* upper case */
-  char type;                     /* C N D L M */
-  uint32_t len;                  /* bytes in the record */
-  uint32_t dec;
-  uint32_t offset;               /* from the start of the record, whose first byte is the deletion flag */
-} xb_field_info;
-
-typedef struct xb_area xb_area;
 typedef struct xb_order xb_order;
 
 /* A relation (SET RELATION) from a parent area into a child: when the parent's record changes, the child goes where
@@ -41,7 +30,6 @@ typedef struct xb_relation {
 #define XB_FOX_LOCK 0x40000000u
 #define XB_FOX_HIGH_LOCK 0x7FFFFFFEu
 #define XB_FOX_HIGH_FILE 0x07FFFFFFu
-enum { XB_LOCKS_CLIPPER, XB_LOCKS_FOXPRO };
 
 /* ordCondSet()'s settings for the next order made in an area: the condition (block and text), WHILE, the EVAL block
  * and its interval (roots), the record to start at, NEXT, RECORD (0: none), REST, DESCENDING, ADDITIVE and
@@ -51,86 +39,6 @@ typedef struct xb_order_conditions {
   int64_t every, start, next, record;
   int rest, descend, additive, current;
 } xb_order_conditions;
-
-/* Field writes: done, a value of the wrong type (nothing written), a number too wide (stars written), a file that
- * could not be written (a memo; the error's code given). */
-enum { XB_PUT_OK, XB_PUT_TYPE, XB_PUT_WIDTH, XB_PUT_FAILED };
-
-/* Why a table could not be opened: the FError() code, and the file that failed with the generic code and subcode of
- * its error (an Open error, or Corruption detected for a file the driver cannot read; `file` NULL: the table itself,
- * 1001; else a file of the table's, malloc'ed, as its memo file, 1002). */
-typedef struct xb_open_failure {
-  int32_t oscode;
-  int32_t gencode;
-  int32_t subcode;
-  char *file;
-} xb_open_failure;
-
-/* A driver. The operations work on the raw table; those that fail give the FError() code of the failure. */
-typedef struct xb_rdd {
-  const char *name;
-  const char *ext;                   /* its files' extension (dbTableExt()), added to a name without one */
-  int text;                          /* a text file's (SDF, DELIM): it keeps no structure, records are lines */
-  int delimited;                     /* DELIM's: fields separated, character ones delimited */
-  const struct xb_memo_format *memo; /* the memos of the tables it creates (rdd/memo.h) */
-  const struct xb_index_format *index; /* their format (rdd/index.h); NULL: not yet there */
-  int lockScheme;                    /* XB_LOCKS_CLIPPER, XB_LOCKS_FOXPRO */
-  /* Whether the driver can make a table of these fields (types, lengths, decimals, sizes), completing them as it
-   * stores them (the length of a date, ...); the caller has checked the names. */
-  int (*check)(const struct xb_rdd *rdd, xb_field_info *fields, uint32_t count);
-  /* Creates the table (`count` fields, checked), overwriting a file of the name. */
-  int (*create)(const struct xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count,
-                int32_t *err);
-  /* Opens the table into `a` (its state, fields and field count), `exclusive` or shared with other users (a sharing
-   * they do not allow: 32), with its memo file. */
-  int (*open)(xb_area *a, const char *path, int readonly, int exclusive, xb_open_failure *why);
-  /* A text driver's open: the file with the fields given (offsets set here), `create`d to be written in record
-   * order, or read; `delimiter` DELIM's delimiter and separator (NIL or NULL: the defaults). */
-  int (*open_with)(xb_area *a, const char *path, const xb_field_info *fields, uint32_t count, int create,
-                   const xb_item *delimiter, xb_open_failure *why);
-  /* Writes what is pending and frees the state. */
-  int (*close)(xb_area *a, int32_t *err);
-  /* The number of records. A shared table's grows with other programs' appends: it is read again from the file when
-   * the count known is below `upTo` (XB_LASTREC_FRESH: always), so a move to a record known to exist reads nothing. */
-  uint32_t (*lastrec)(xb_area *a, uint32_t upTo);
-  /* Makes record `recno` current (outside 1 .. lastrec: the blank record after the last), its bytes unread. */
-  int (*go)(xb_area *a, uint32_t recno, int32_t *err);
-  /* Writes the current record when it changed; with `header`, the header too when the table changed (COMMIT). */
-  int (*flush)(xb_area *a, int header, int32_t *err);
-  /* Has the system write to the disk what it holds of the files the area writes (COMMIT, after flush). */
-  int (*sync)(xb_area *a, int32_t *err);
-  /* Adds a blank record after the last and makes it current (its number in `recno`); shared, it is written at once
-   * and locked (unless the file is). */
-  int (*append)(xb_area *a, uint32_t *recno, int32_t *err);
-  /* Takes (`on`) or releases record `recno`'s lock, 0 the file's, not waiting: held by another user, 0 with 33. An
-   * exclusive table's locks cost nothing (always 1). */
-  int (*lock)(xb_area *a, uint32_t recno, int on, int32_t *err);
-  int (*get)(xb_area *a, uint32_t field, xb_item *r, int32_t *err);
-  int (*put)(xb_area *a, uint32_t field, const xb_item *v, int32_t *err);
-  /* The bytes of a field in the current record, as stored (`len` of them; after load). */
-  const unsigned char *(*field_bytes)(xb_area *a, uint32_t field);
-  /* The fields' bytes of the current record, side by side past the deleted mark (record_size() - 1 of them, a field's
-   * at its offset - 1; a text file's memos take none; after load), and all of them replaced at once: a record copied
-   * between two tables of the same fields. */
-  const unsigned char *(*record_bytes)(xb_area *a);
-  int (*put_record_bytes)(xb_area *a, const unsigned char *bytes, int32_t *err);
-  /* Reads the current record, which navigation leaves unread until it is used: before deleted(), set_deleted() and
-   * field_bytes() (get() and put() read it themselves). A record that cannot be read leaves the blank one. */
-  int (*load)(xb_area *a, int32_t *err);
-  /* Shared: the current record is read again at its next use (another program may have changed it), unless it has
-   * changes not yet written. */
-  void (*refresh)(xb_area *a);
-  int (*deleted)(xb_area *a);
-  void (*set_deleted)(xb_area *a, int deleted);
-  /* Removes the deleted records; removes every record. */
-  int (*pack)(xb_area *a, int32_t *err);
-  int (*zap)(xb_area *a, int32_t *err);
-  uint32_t (*header_size)(xb_area *a);
-  uint32_t (*record_size)(xb_area *a);
-  int64_t (*last_update)(xb_area *a); /* a day number, 0 when the table says none */
-  /* Marks in the table's header whether it has a production order file (FoxPro's flag), written at once. */
-  int (*set_production)(xb_area *a, int on, int32_t *err);
-} xb_rdd;
 
 struct xb_area {
   uint32_t number;          /* in the task's table of areas, from 1 */
@@ -305,6 +213,9 @@ int xb_area_field_check(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *
  * XB_PUT_WIDTH: stars written): C, N, D (YYYYMMDD), L; not memos (rdd/field.c). */
 void xb_field_decode(const xb_field_info *fi, const char *p, xb_item *r);
 int xb_field_encode(const xb_field_info *fi, char *p, const xb_item *v);
+/* Whether a field takes a value (XB_PUT_*): a memo a string (its bytes the driver's: nothing written), the others as
+ * xb_field_encode writes them into `p`. */
+int xb_field_store(const xb_field_info *fi, char *p, const xb_item *v);
 /* The 0-based position of a field (any letter case), or -1. */
 int64_t xb_area_field_index(const xb_area *a, const char *name, size_t len);
 
@@ -358,6 +269,8 @@ const xb_rdd *xb_db_driver_arg(xb_ctx *ctx, uint32_t argc, const xb_item *argv, 
  * (1004) raised and retried as the error block asks: 1, or 0. */
 int xb_db_struct(const xb_item *spec, xb_field_info **fields, uint32_t *count);
 int xb_db_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count);
+/* Fields as dbStruct() gives them ({ cName, cType, nLength, nDecimals } each) into `r`, which the caller roots. */
+void xb_db_struct_list(xb_item *r, const xb_field_info *fields, uint32_t count);
 /* The scope of a command (FOR, WHILE, NEXT, RECORD, REST: the arguments from `k`): `visit` for each record of it
  * that the FOR block takes, until it returns 0 (stop) or -1 (error). The scope starts at the top unless WHILE, NEXT,
  * RECORD or REST says otherwise; NEXT n ends on its last record (none for n below 1). It is 0 after an error, or when
@@ -375,7 +288,7 @@ void xb_areas_mark(xb_env *env, int (*mark)(xb_item *));
 
 /* The structures a DBF table can have (completing the lengths of dates, logicals and memos), which text files share:
  * the DBF driver's check. */
-int xb_dbf_check(const xb_rdd *rdd, xb_field_info *fields, uint32_t count);
+int xb_dbf_check(xb_ctx *ctx, const xb_rdd *rdd, xb_field_info *fields, uint32_t count);
 /* Whether a byte is a true logical's in a table or a text file: T, t, Y or y. */
 static inline int xb_field_true(char c) { return c == 'T' || c == 't' || c == 'Y' || c == 'y'; }
 /* Whether `n` bytes are a number's text with `dec` decimals: an optional minus, digits, and with decimals a dot and

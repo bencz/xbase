@@ -159,7 +159,8 @@ static int has_memo(const xb_field_info *fields, uint32_t count) {
   return 0;
 }
 
-int xb_dbf_check(const xb_rdd *rdd, xb_field_info *fields, uint32_t count) {
+int xb_dbf_check(xb_ctx *ctx, const xb_rdd *rdd, xb_field_info *fields, uint32_t count) {
+  XB_UNUSED(ctx);
   uint32_t recordLen = 1;
   if (count > DBF_MAX_FIELDS) return 0;
   for (uint32_t k = 0; k < count; ++k) {
@@ -177,8 +178,9 @@ int xb_dbf_check(const xb_rdd *rdd, xb_field_info *fields, uint32_t count) {
   return 1;
 }
 
-static int dbf_create(const xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count,
+static int dbf_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count,
                       int32_t *err) {
+  XB_UNUSED(ctx);
   size_t headerLen = DBF_HEADER + (size_t)count * DBF_FIELD + 2;
   unsigned char *h = calloc(headerLen + 1, 1);
   if (!h) xb_gc_fatal("out of memory");
@@ -221,7 +223,8 @@ static int dbf_create(const xb_rdd *rdd, const char *path, const xb_field_info *
   return ok;
 }
 
-static int dbf_open(xb_area *a, const char *path, int readonly, int exclusive, xb_open_failure *why) {
+static int dbf_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int exclusive, xb_open_failure *why) {
+  XB_UNUSED(ctx);
   int32_t *err = &why->oscode;
   dbf *d = calloc(1, sizeof *d);
   if (!d) xb_gc_fatal("out of memory");
@@ -400,7 +403,8 @@ static int write_record(dbf *d, int32_t *err) {
                                    err);
 }
 
-static int dbf_flush(xb_area *a, int header, int32_t *err) {
+static int dbf_flush(xb_ctx *ctx, xb_area *a, int header, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
   if (d->dirty) {
     if (!write_record(d, err)) return 0;
@@ -414,15 +418,17 @@ static int dbf_flush(xb_area *a, int header, int32_t *err) {
   return !header || !d->changed || d->shared || write_header(d, err); /* shared: only append writes it */
 }
 
-static int dbf_sync(xb_area *a, int32_t *err) {
+static int dbf_sync(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
   if (d->readonly) return 1;
   return xb_platform_file_sync(xb_shared_handle(d->s), err) && (!d->hasMemo || d->memoFormat->sync(d->memo, err));
 }
 
-static int dbf_close(xb_area *a, int32_t *err) {
+static int dbf_close(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
-  int ok = dbf_flush(a, 1, err);
+  int ok = dbf_flush(ctx, a, 1, err);
   int32_t closeErr = 0;
   if (!xb_shared_close(d->s, &closeErr) && ok) {
     *err = closeErr;
@@ -458,7 +464,8 @@ static int count_again(dbf *d, int32_t *err) {
   return 1;
 }
 
-static uint32_t dbf_lastrec(xb_area *a, uint32_t upTo) {
+static uint32_t dbf_lastrec(xb_ctx *ctx, xb_area *a, uint32_t upTo) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
   int32_t ignored;
   if (d->shared && !a->snapshot && d->count < upTo) count_again(d, &ignored);
@@ -501,7 +508,8 @@ static int read_record(dbf *d, uint32_t recno, int ahead, int32_t *err) {
 }
 
 /* Makes record `recno` current; its bytes are read when first used (dbf_load). */
-static int dbf_go(xb_area *a, uint32_t recno, int32_t *err) {
+static int dbf_go(xb_ctx *ctx, xb_area *a, uint32_t recno, int32_t *err) {
+  XB_UNUSED(ctx);
   XB_UNUSED(err);
   dbf *d = state(a);
   if (recno >= 1 && recno <= d->count) {
@@ -515,7 +523,8 @@ static int dbf_go(xb_area *a, uint32_t recno, int32_t *err) {
   return 1;
 }
 
-static int dbf_load(xb_area *a, int32_t *err) {
+static int dbf_load(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
   if (d->loaded) return 1;
   if (!read_record(d, d->recno, !d->shared || a->flocked || a->snapshot, err)) { /* else the blank record */
@@ -584,9 +593,10 @@ static int append_shared(xb_area *a, dbf *d, int32_t *err) {
   return ok;
 }
 
-static int dbf_append(xb_area *a, uint32_t *recno, int32_t *err) {
+static int dbf_append(xb_ctx *ctx, xb_area *a, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
-  if (!dbf_flush(a, 0, err)) return 0;
+  if (!dbf_flush(ctx, a, 0, err)) return 0;
   if (d->shared) {
     if (!append_shared(a, d, err)) return 0;
     d->loaded = 1;
@@ -599,7 +609,8 @@ static int dbf_append(xb_area *a, uint32_t *recno, int32_t *err) {
   return 1;
 }
 
-static void dbf_refresh(xb_area *a) {
+static void dbf_refresh(xb_ctx *ctx, xb_area *a) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
   if (d->shared && !d->dirty && d->recno <= d->count) d->loaded = 0;
 }
@@ -607,7 +618,8 @@ static void dbf_refresh(xb_area *a) {
 /* Record `recno`'s lock (0: the file's), taken (`on`) or released; held by nobody else: 1, else 0 with 33. A lock
  * had on the current record (or the file) makes it read again: what was read before may be another program's past.
  * Records read ahead are dropped when the file lock comes or goes. */
-static int dbf_lock(xb_area *a, uint32_t recno, int on, int32_t *err) {
+static int dbf_lock(xb_ctx *ctx, xb_area *a, uint32_t recno, int on, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
   if (!d->shared || d->readonly) return 1;
   uint64_t pos, len;
@@ -647,9 +659,10 @@ static void put_memo_block(char *p, uint32_t len, uint32_t block) {
   for (int i = DBF_MEMO_LEN - 1; block && i >= 0; --i, block /= 10) p[i] = (char)('0' + block % 10);
 }
 
-static int dbf_get(xb_area *a, uint32_t field, xb_item *r, int32_t *err) {
+static int dbf_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
-  if (!dbf_load(a, err)) return 0;
+  if (!dbf_load(ctx, a, err)) return 0;
   const xb_field_info *fi = &a->fields[field];
   const char *p = (const char *)d->record + fi->offset;
   if (fi->type != 'M') {
@@ -661,9 +674,10 @@ static int dbf_get(xb_area *a, uint32_t field, xb_item *r, int32_t *err) {
   return 1;
 }
 
-static int dbf_put(xb_area *a, uint32_t field, const xb_item *v, int32_t *err) {
+static int dbf_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
-  if (!dbf_load(a, err)) return XB_PUT_FAILED;
+  if (!dbf_load(ctx, a, err)) return XB_PUT_FAILED;
   const xb_field_info *fi = &a->fields[field];
   char *p = (char *)d->record + fi->offset;
   int r = XB_PUT_OK;
@@ -681,23 +695,26 @@ static int dbf_put(xb_area *a, uint32_t field, const xb_item *v, int32_t *err) {
   return r;
 }
 
-static const unsigned char *dbf_field_bytes(xb_area *a, uint32_t field) {
+static const unsigned char *dbf_field_bytes(xb_ctx *ctx, xb_area *a, uint32_t field) {
+  XB_UNUSED(ctx);
   return state(a)->record + a->fields[field].offset;
 }
 
-static const unsigned char *dbf_record_bytes(xb_area *a) { return state(a)->record + 1; }
+static const unsigned char *dbf_record_bytes(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); return state(a)->record + 1; }
 
-static int dbf_put_record_bytes(xb_area *a, const unsigned char *bytes, int32_t *err) {
+static int dbf_put_record_bytes(xb_ctx *ctx, xb_area *a, const unsigned char *bytes, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
-  if (!dbf_load(a, err)) return 0;
+  if (!dbf_load(ctx, a, err)) return 0;
   memcpy(d->record + 1, bytes, d->recordLen - 1);
   d->dirty = d->changed = 1;
   return 1;
 }
 
-static int dbf_deleted(xb_area *a) { return state(a)->record[0] == DBF_DELETED; }
+static int dbf_deleted(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); return state(a)->record[0] == DBF_DELETED; }
 
-static void dbf_set_deleted(xb_area *a, int deleted) {
+static void dbf_set_deleted(xb_ctx *ctx, xb_area *a, int deleted) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
   d->record[0] = deleted ? DBF_DELETED : ' ';
   d->dirty = d->changed = 1;
@@ -805,18 +822,20 @@ static int pack(xb_area *a, int32_t *err) {
   return ok && (!memos || d->memoFormat->pack_end(d->memo, from, shift, err));
 }
 
-static int dbf_pack(xb_area *a, int32_t *err) {
+static int dbf_pack(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
   d->aheadCount = 0;
   drop_pages(d);
-  int ok = dbf_flush(a, 0, err) && drain(d, err) && pack(a, err);
+  int ok = dbf_flush(ctx, a, 0, err) && drain(d, err) && pack(a, err);
   d->recno = d->count + 1; /* the record read last is no longer the current one */
   blank(a, d);
   d->loaded = 1;
   return ok;
 }
 
-static int dbf_zap(xb_area *a, int32_t *err) {
+static int dbf_zap(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
   d->aheadCount = 0;
   drop_pages(d);
@@ -829,16 +848,18 @@ static int dbf_zap(xb_area *a, int32_t *err) {
   return cut(d, err) && (!d->hasMemo || d->memoFormat->zap(d->memo, err));
 }
 
-static uint32_t dbf_header_size(xb_area *a) { return state(a)->headerLen; }
-static uint32_t dbf_record_size(xb_area *a) { return state(a)->recordLen; }
+static uint32_t dbf_header_size(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); return state(a)->headerLen; }
+static uint32_t dbf_record_size(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); return state(a)->recordLen; }
 
-static int64_t dbf_last_update(xb_area *a) {
+static int64_t dbf_last_update(xb_ctx *ctx, xb_area *a) {
+  XB_UNUSED(ctx);
   const unsigned char *h = state(a)->header;
   return xb_date_encode(1900 + h[DBF_UPDATED], h[DBF_UPDATED + 1], h[DBF_UPDATED + 2]);
 }
 
 /* The flag is written with the header (its date and count too) in an exclusive table, alone in a shared one. */
-static int dbf_set_production(xb_area *a, int on, int32_t *err) {
+static int dbf_set_production(xb_ctx *ctx, xb_area *a, int on, int32_t *err) {
+  XB_UNUSED(ctx);
   dbf *d = state(a);
   unsigned char flags = (unsigned char)(on ? d->header[DBF_FLAGS] | DBF_HAS_PRODUCTION
                                            : d->header[DBF_FLAGS] & ~DBF_HAS_PRODUCTION);

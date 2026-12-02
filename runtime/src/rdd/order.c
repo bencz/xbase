@@ -42,7 +42,7 @@ static int eval_in(xb_ctx *ctx, xb_area *a, const xb_item *block, xb_item *r) {
 static int record_key(xb_ctx *ctx, xb_area *a, xb_order *o, unsigned char *out, int *in) {
   if (o->field >= 0) { /* a character field's bytes */
     if (!xb_area_load(ctx, a) || a->closed) return 0;
-    memcpy(out, a->rdd->field_bytes(a, (uint32_t)o->field), o->info.keyLen);
+    memcpy(out, a->rdd->field_bytes(ctx, a, (uint32_t)o->field), o->info.keyLen);
     *in = 1;
     if (o->cond.type != XB_T_BLOCK) return 1;
   }
@@ -228,7 +228,7 @@ static void sort_entries(sorting *v, uint32_t n, const sorting_by *by) {
 
 /* Writes the collected entries, sorted as the file stores them (unique: the first of equal keys), as the order's tag
  * (`fresh`: in a file made anew): 1, 0 after a failure of the file (in `err`), -1 when no memory holds the sort. */
-static int write_sorted(xb_area *a, xb_order *o, collected *c, int fresh, int32_t *err) {
+static int write_sorted(xb_ctx *ctx, xb_area *a, xb_order *o, collected *c, int fresh, int32_t *err) {
   xb_index_info stored = o->info;
   stored.descend = o->format->stored_descending(&o->info);
   const xb_index_info *info = &stored;
@@ -259,7 +259,7 @@ static int write_sorted(xb_area *a, xb_order *o, collected *c, int fresh, int32_
     recnos[n++] = c->recnos[order[i].at];
   }
   int ok = o->format->build(&o->bag->bag, o->bag->path, o->name, fresh, &o->info, keys, recnos, n,
-                            a->rdd->lastrec(a, XB_LASTREC_FRESH), a->readonly, !a->shared, &o->tag, err);
+                            a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH), a->readonly, !a->shared, &o->tag, err);
   free(order);
   free(keys);
   free(recnos);
@@ -339,7 +339,7 @@ static uint32_t recno_of(int64_t n) { return n > 0 && n <= UINT32_MAX ? (uint32_
  * taken; in record order, the blocks moving the record do not change which records are taken. 0 after an error
  * (raised). */
 static int collect(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions *cond, collected *c) {
-  uint32_t last = c->cap = a->rdd->lastrec(a, XB_LASTREC_FRESH);
+  uint32_t last = c->cap = a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH);
   int hasWhile = cond->whileBlock.type == XB_T_BLOCK;
   int walk = cond->record > 0 || cond->next > 0 || cond->rest || hasWhile || cond->current;
   int64_t next = cond->record > 0 ? 1 : cond->next > 0 ? cond->next : 0;
@@ -384,7 +384,7 @@ static int build(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions
   xb_area_pin(a);
   int ok = collect(ctx, a, o, cond, &c) && !a->closed;
   int32_t err = 0;
-  int written = ok ? write_sorted(a, o, &c, fresh, &err) : 1;
+  int written = ok ? write_sorted(ctx, a, o, &c, fresh, &err) : 1;
   if (written < 0) xb_area_memory_error(ctx, "ORDCREATE");
   else if (!written) xb_error_of(ctx, a->rdd->name, EG_CREATE, 1004, "", o->bag->path, err, 0, 0, NULL, 0, NULL);
   ok = ok && written > 0;
@@ -630,7 +630,7 @@ int xb_order_destroy(xb_ctx *ctx, xb_area *a, xb_order *o) {
   int ok = xb_order_close(ctx, a, o);
   if (ok && erase) {
     xb_platform_file_erase(path, &err); /* closed: a file another user still has open stays */
-    if (production && !a->closed && !a->rdd->set_production(a, 0, &err)) {
+    if (production && !a->closed && !a->rdd->set_production(ctx, a, 0, &err)) {
       xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
       ok = 0;
     }
@@ -696,7 +696,7 @@ static int sync(xb_ctx *ctx, xb_area *a, xb_order *o, uint32_t *found) {
   *found = a->recno;
   int at = o->format->at(o->tag, a->recno);
   if (at && !a->shared) return 1;
-  if (a->shared) a->rdd->refresh(a); /* the key as the record is now */
+  if (a->shared) a->rdd->refresh(ctx, a); /* the key as the record is now */
   unsigned char key[XB_INDEX_KEY_MAX];
   int in;
   if (!record_key(ctx, a, o, key, &in)) return -1;

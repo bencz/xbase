@@ -46,13 +46,7 @@ static int unwinding(xb_ctx *ctx) { return (xb_pending_get(ctx) & XB_PENDING_UNW
  * result into `r`, rooted by the caller. */
 static void send(xb_ctx *ctx, xb_object_driver *od, const char *message, xb_item *r, uint32_t argc,
                  const xb_item *args) {
-  xb_item argv[3];
-  argv[0] = od->self;
-  for (uint32_t k = 0; k < argc; ++k) argv[k + 1] = args[k];
-  for (uint32_t k = 0; k <= argc; ++k) xb_gc_root_push(ctx, &argv[k]);
-  xb_set_nil(r);
-  xb_op_send(ctx, r, message, argc + 1, argv);
-  xb_gc_root_pop(ctx, argc + 1);
+  xb_object_send(ctx, r, &od->self, message, argc, args);
 }
 
 /* Sends a message whose result is a logical (anything else: `otherwise`). */

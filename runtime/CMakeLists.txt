@@ -21,6 +21,7 @@ add_library(xbrt STATIC
   src/core/set.c
   src/core/sched.c
   src/core/shared_file.c
+  src/core/registry.c
   src/core/sync.c
   src/core/text.c
   src/platform/blocking.c
@@ -43,6 +44,7 @@ add_library(xbrt STATIC
   src/rdd/dbt.c
   src/rdd/fpt.c
   src/rdd/ntx.c
+  src/rdd/objdriver.c
   src/rdd/ordcmd.c
   src/rdd/relation.c
   src/rdd/text.c
@@ -130,7 +132,7 @@ target_link_libraries(xbrt PUBLIC ${XB_RUNTIME_SYSTEM_LIBS})
 set(XB_RUNTIME_PRG src/rtl/arrays.prg src/rtl/collections.prg src/rtl/console.prg src/rtl/database.prg
     src/rtl/dates.prg src/rtl/errorsys.prg src/rtl/expressions.prg src/rtl/files.prg src/rtl/get.prg src/rtl/getsys.prg
     src/rtl/keyboard.prg src/rtl/languages.prg src/rtl/queries.prg src/rtl/screen.prg src/rtl/terminal.prg
-    src/rtl/time.prg src/rdd/list.prg src/rdd/tables.prg src/rdd/transfer.prg)
+    src/rtl/time.prg src/rdd/drivers.prg src/rdd/list.prg src/rdd/tables.prg src/rdd/transfer.prg)
 foreach(prg ${XB_RUNTIME_PRG})
   get_filename_component(stem ${prg} NAME_WE)
   set(obj ${CMAKE_CURRENT_BINARY_DIR}/${stem}_prg.o)

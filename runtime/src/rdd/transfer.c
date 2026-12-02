@@ -53,7 +53,7 @@ static int new_file(xb_ctx *ctx, const char *fn, uint32_t argc, xb_item *argv, u
   *own = malloc((count ? count : 1) * sizeof **own);
   if (!*own) xb_gc_fatal("out of memory");
   if (count) memcpy(*own, fields, count * sizeof **own);
-  if (*rdd && count && (*rdd)->check(*rdd, *own, count)) return 1;
+  if (*rdd && count && (*rdd)->check(ctx, *rdd, *own, count)) return 1;
   free(*own);
   *own = NULL;
   xb_error_of(ctx, XB_DBCMD, EG_ARG, *rdd ? 1014 : 1015, fn, NULL, 0, 0, argc, argv, 0, NULL);
@@ -130,8 +130,8 @@ static int stored_form(const xb_field_info *fi, const unsigned char *p) {
  * logicals, which become 0 and .F.). 0 after an error (raised). */
 static int copy_fields(xb_ctx *ctx, transfer *t, xb_area *src, xb_area *dst) {
   unsigned char *bytes = t->bytes;
-  const unsigned char *from = src->rdd->record_bytes(src);
-  memcpy(bytes, dst->rdd->record_bytes(dst), dst->rdd->record_size(dst) - 1);
+  const unsigned char *from = src->rdd->record_bytes(ctx, src);
+  memcpy(bytes, dst->rdd->record_bytes(ctx, dst), dst->rdd->record_size(ctx, dst) - 1);
   uint32_t later = 0; /* the fields written as values come after the bytes */
   for (uint32_t k = 0; k < t->count; ++k) {
     const xb_field_info *fi = &src->fields[t->from[k]], *to = &dst->fields[t->to[k]];
@@ -156,7 +156,7 @@ static int copy_fields(xb_ctx *ctx, transfer *t, xb_area *src, xb_area *dst) {
     else t->later[later++] = k;
   }
   int32_t err = 0;
-  int ok = dst->rdd->put_record_bytes(dst, bytes, &err);
+  int ok = dst->rdd->put_record_bytes(ctx, dst, bytes, &err);
   if (!ok) xb_area_error(ctx, dst, EG_WRITE, 1011, "", err);
   for (uint32_t i = 0; ok && i < later; ++i) {
     uint32_t k = t->later[i];
@@ -182,31 +182,31 @@ static int copy_record(xb_ctx *ctx, xb_area *src, void *arg) {
   int ok = 1;
   int32_t err = 0;
   if (t->whole) {
-    ok = dst->rdd->put_record_bytes(dst, src->rdd->record_bytes(src), &err);
+    ok = dst->rdd->put_record_bytes(ctx, dst, src->rdd->record_bytes(ctx, src), &err);
     if (!ok) xb_area_error(ctx, dst, EG_WRITE, 1011, "", err);
   } else {
     ok = copy_fields(ctx, t, src, dst);
   }
-  if (!dst->closed && (!ok || (t->deletedToo && !src->closed && src->rdd->deleted(src))))
-    dst->rdd->set_deleted(dst, 1);
+  if (!dst->closed && (!ok || (t->deletedToo && !src->closed && src->rdd->deleted(ctx, src))))
+    dst->rdd->set_deleted(ctx, dst, 1);
   return ok ? 1 : -1;
 }
 
 /* A copy from `src` into `dst` of the fields `list` names (names, or rows of a structure; NULL: every field of the
  * target) that both have, by name: its plan in `t` (transfer_end frees it). The source is pinned and read in order
  * until transfer_end. */
-static void transfer_begin(transfer *t, xb_area *src, xb_area *dst, const xb_array *list) {
+static void transfer_begin(xb_ctx *ctx, transfer *t, xb_area *src, xb_area *dst, const xb_array *list) {
   memset(t, 0, sizeof *t);
   t->source = src;
   t->target = dst;
   t->text = src->rdd->text;
   t->deletedToo = 1;
-  t->last = src->rdd->lastrec(src, XB_LASTREC_FRESH);
+  t->last = src->rdd->lastrec(ctx, src, XB_LASTREC_FRESH);
   size_t cap = list ? (list->len ? list->len : 1) : (dst->nfields ? dst->nfields : 1);
   t->from = malloc(cap * sizeof *t->from);
   t->to = malloc(cap * sizeof *t->to);
   t->later = malloc(cap * sizeof *t->later);
-  t->bytes = malloc(dst->rdd->record_size(dst));
+  t->bytes = malloc(dst->rdd->record_size(ctx, dst));
   t->pair = malloc(cap);
   if (!t->from || !t->to || !t->later || !t->bytes || !t->pair) xb_gc_fatal("out of memory");
   for (size_t k = 0; k < (list ? list->len : dst->nfields); ++k) {
@@ -273,7 +273,7 @@ void xbf___DBTRANS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   }
   if (!xb_area_writable(ctx, dst)) return;
   transfer t;
-  transfer_begin(&t, src, dst, list);
+  transfer_begin(ctx, &t, src, dst, list);
   if (t.count) xb_db_scope(ctx, src, argc, argv, 2, copy_record, &t);
   transfer_end(&t);
 }
@@ -285,7 +285,7 @@ static int copy_into_new(xb_ctx *ctx, xb_area *src, const xb_str *name, const xb
   uint32_t n = open_other(ctx, name, rdd, 1, fields, count, NULL);
   if (!n) return 0;
   transfer t;
-  transfer_begin(&t, src, xb_area_at(ctx, n), NULL);
+  transfer_begin(ctx, &t, src, xb_area_at(ctx, n), NULL);
   run(ctx, &t, arg);
   xb_area *dst = t.target;
   transfer_end(&t);
@@ -376,7 +376,7 @@ static int take_key(xb_ctx *ctx, xb_area *src, void *arg) {
   unsigned char *out = s->keys + s->count * s->width;
   for (uint32_t k = 0; k < s->nkeys; ++k) {
     const xb_field_info *fi = &src->fields[s->key[k].field];
-    put_key(fi, src->rdd->field_bytes(src, s->key[k].field), s->key[k].descend, s->key[k].nocase, out);
+    put_key(fi, src->rdd->field_bytes(ctx, src, s->key[k].field), s->key[k].descend, s->key[k].nocase, out);
     out += key_width(fi);
   }
   s->recnos[s->count++] = src->recno;
@@ -518,7 +518,7 @@ static int total_record(xb_ctx *ctx, xb_area *src, void *arg) {
   if (ok && take) ok = xb_area_load(ctx, src) && !src->closed;
   for (uint32_t i = 0; ok && take && i < g->count; ++i) {
     xb_item v;
-    xb_field_decode(&src->fields[g->from[i]], (const char *)src->rdd->field_bytes(src, g->from[i]), &v);
+    xb_field_decode(&src->fields[g->from[i]], (const char *)src->rdd->field_bytes(ctx, src, g->from[i]), &v);
     g->sums[i] += v.type == XB_T_INT ? (double)v.v.i : v.v.d;
   }
   xb_gc_root_pop(ctx, 2);

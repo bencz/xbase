@@ -35,6 +35,9 @@ METHOD New( cWhere, hOptions ) CLASS DbfDatabase
       ::cDirectory := Left( ::cDirectory, Len( ::cDirectory ) - 1 )
    ENDDO
    ::cDriver := IIF( "DRIVER" $ hOptions, hOptions[ "DRIVER" ], RddSetDefault() )
+   IF ! "DRIVER" $ hOptions .AND. ! Lower( dbTableExt( ::cDriver ) ) == ".dbf" // a default of another engine's tables
+      ::cDriver := "DBFNTX"
+   ENDIF
    ::lShared := IIF( "SHARED" $ hOptions, hOptions[ "SHARED" ], .T. )
    ::lReadonly := IIF( "READONLY" $ hOptions, hOptions[ "READONLY" ], .F. )
 RETURN Self

@@ -72,6 +72,11 @@ int xb_field_encode(const xb_field_info *fi, char *p, const xb_item *v) {
   }
 }
 
+int xb_field_store(const xb_field_info *fi, char *p, const xb_item *v) {
+  if (fi->type == 'M') return v->type == XB_T_STRING ? XB_PUT_OK : XB_PUT_TYPE;
+  return xb_field_encode(fi, p, v);
+}
+
 /* A field reference's cache (xb_field_cache): one word, read and written atomically (a thread finds either its
  * table's entry whole or another one): the generation of the work area it found the field in (xb_area.generation: one
  * opening of a table), the area's number and the field's index; none past 2^32 openings. */

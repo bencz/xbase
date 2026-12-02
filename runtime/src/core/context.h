@@ -57,8 +57,9 @@ typedef struct xb_env {
    * is (BEGIN SEQUENCE WITH sets it each time): neither would take a copy of the settings. */
   xb_item  language;
   /* Work areas (rdd/rdd.h): by number, NULL where no table is open; the current one's number (1 at the start);
-   * NetErr(). */
+   * NetErr(). An area whose table opened, not yet among them (its driver's items marked meanwhile). */
   struct xb_area **areas;
+  struct xb_area *opening;
   uint32_t areaCap, areaCurrent;
   int      netErr;
   struct xb_env *outer;    /* the environment set aside while this one runs (xb_env_enter), NULL: none; a root too */

@@ -39,8 +39,9 @@ static text *state(xb_area *a) { return a->state; }
 static int is_memo(const xb_field_info *fi) { return fi->type == 'M'; }
 
 
-static int text_create(const xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count,
+static int text_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count,
                        int32_t *err) {
+  XB_UNUSED(ctx);
   XB_UNUSED(rdd);
   XB_UNUSED(fields);
   XB_UNUSED(count);
@@ -295,7 +296,8 @@ static void get_delimited(text *t, const xb_area *a) {
 }
 
 /* Reads the current record's line, when it is not read yet. */
-static int text_load(xb_area *a, int32_t *err) {
+static int text_load(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  XB_UNUSED(ctx);
   text *t = state(a);
   if (t->loaded || t->writing) return 1;
   t->loaded = 1;
@@ -340,8 +342,9 @@ static void delimiters(text *t, const xb_item *v) {
   }
 }
 
-static int text_open_with(xb_area *a, const char *path, const xb_field_info *fields, uint32_t count, int create,
-                          const xb_item *delimiter, xb_open_failure *why) {
+static int text_open_with(xb_ctx *ctx, xb_area *a, const char *path, const xb_field_info *fields, uint32_t count,
+                          int create, const xb_item *delimiter, xb_open_failure *why) {
+  XB_UNUSED(ctx);
   text *t = calloc(1, sizeof *t);
   xb_field_info *own = malloc(count * sizeof *own);
   if (!t || !own) xb_gc_fatal("out of memory");
@@ -382,7 +385,8 @@ static int text_open_with(xb_area *a, const char *path, const xb_field_info *fie
 }
 
 /* A text file is opened only with a structure (text_open_with). */
-static int text_open(xb_area *a, const char *path, int readonly, int exclusive, xb_open_failure *why) {
+static int text_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int exclusive, xb_open_failure *why) {
+  XB_UNUSED(ctx);
   XB_UNUSED(a);
   XB_UNUSED(path);
   XB_UNUSED(readonly);
@@ -391,7 +395,8 @@ static int text_open(xb_area *a, const char *path, int readonly, int exclusive, 
   return 0;
 }
 
-static int text_close(xb_area *a, int32_t *err) {
+static int text_close(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  XB_UNUSED(ctx);
   text *t = state(a);
   int ok = 1;
   if (t->writing) {
@@ -416,12 +421,14 @@ static int text_close(xb_area *a, int32_t *err) {
   return ok;
 }
 
-static uint32_t text_lastrec(xb_area *a, uint32_t upTo) {
+static uint32_t text_lastrec(xb_ctx *ctx, xb_area *a, uint32_t upTo) {
+  XB_UNUSED(ctx);
   XB_UNUSED(upTo);
   return state(a)->count;
 }
 
-static int text_go(xb_area *a, uint32_t recno, int32_t *err) {
+static int text_go(xb_ctx *ctx, xb_area *a, uint32_t recno, int32_t *err) {
+  XB_UNUSED(ctx);
   text *t = state(a);
   if (t->writing && !write_pending(t, a, err)) return 0;
   if (t->writing || recno < 1 || recno > t->count) {
@@ -433,18 +440,21 @@ static int text_go(xb_area *a, uint32_t recno, int32_t *err) {
   return 1;
 }
 
-static int text_flush(xb_area *a, int header, int32_t *err) {
+static int text_flush(xb_ctx *ctx, xb_area *a, int header, int32_t *err) {
+  XB_UNUSED(ctx);
   XB_UNUSED(header);
   text *t = state(a);
   return !t->writing || (write_pending(t, a, err) && drain(t, err));
 }
 
-static int text_sync(xb_area *a, int32_t *err) {
+static int text_sync(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  XB_UNUSED(ctx);
   text *t = state(a);
   return !t->writing || xb_platform_file_sync(t->f, err);
 }
 
-static int text_append(xb_area *a, uint32_t *recno, int32_t *err) {
+static int text_append(xb_ctx *ctx, xb_area *a, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   text *t = state(a);
   if (!t->writing) {
     *err = XB_FERR_ACCESS;
@@ -457,7 +467,8 @@ static int text_append(xb_area *a, uint32_t *recno, int32_t *err) {
   return 1;
 }
 
-static int text_lock(xb_area *a, uint32_t recno, int on, int32_t *err) {
+static int text_lock(xb_ctx *ctx, xb_area *a, uint32_t recno, int on, int32_t *err) {
+  XB_UNUSED(ctx);
   XB_UNUSED(a);
   XB_UNUSED(recno);
   XB_UNUSED(on);
@@ -465,61 +476,71 @@ static int text_lock(xb_area *a, uint32_t recno, int on, int32_t *err) {
   return 1;
 }
 
-static int text_get(xb_area *a, uint32_t field, xb_item *r, int32_t *err) {
-  if (!text_load(a, err)) return 0;
+static int text_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r, int32_t *err) {
+  XB_UNUSED(ctx);
+  if (!text_load(ctx, a, err)) return 0;
   const xb_field_info *fi = &a->fields[field];
   if (is_memo(fi)) xb_set_str(r, xb_str_empty());
   else xb_field_decode(fi, (const char *)state(a)->record + fi->offset, r);
   return 1;
 }
 
-static int text_put(xb_area *a, uint32_t field, const xb_item *v, int32_t *err) {
+static int text_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v, int32_t *err) {
+  XB_UNUSED(ctx);
   XB_UNUSED(err);
   const xb_field_info *fi = &a->fields[field];
   if (is_memo(fi)) return v->type == XB_T_STRING ? XB_PUT_OK : XB_PUT_TYPE;
   return xb_field_encode(fi, (char *)state(a)->record + fi->offset, v);
 }
 
-static const unsigned char *text_field_bytes(xb_area *a, uint32_t field) {
+static const unsigned char *text_field_bytes(xb_ctx *ctx, xb_area *a, uint32_t field) {
+  XB_UNUSED(ctx);
   return state(a)->record + a->fields[field].offset;
 }
 
-static const unsigned char *text_record_bytes(xb_area *a) { return state(a)->record + 1; }
+static const unsigned char *text_record_bytes(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); return state(a)->record + 1; }
 
-static int text_put_record_bytes(xb_area *a, const unsigned char *bytes, int32_t *err) {
+static int text_put_record_bytes(xb_ctx *ctx, xb_area *a, const unsigned char *bytes, int32_t *err) {
+  XB_UNUSED(ctx);
   XB_UNUSED(err);
   text *t = state(a);
   memcpy(t->record + 1, bytes, t->width);
   return 1;
 }
 
-static void text_refresh(xb_area *a) { XB_UNUSED(a); }
-static int text_deleted(xb_area *a) {
+static void text_refresh(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); XB_UNUSED(a); }
+static int text_deleted(xb_ctx *ctx, xb_area *a) {
+  XB_UNUSED(ctx);
   XB_UNUSED(a);
   return 0;
 }
-static void text_set_deleted(xb_area *a, int deleted) {
+static void text_set_deleted(xb_ctx *ctx, xb_area *a, int deleted) {
+  XB_UNUSED(ctx);
   XB_UNUSED(a);
   XB_UNUSED(deleted);
 }
 
 /* PACK, ZAP: a text file has no deleted records to remove, and is not emptied. */
-static int text_refuse(xb_area *a, int32_t *err) {
+static int text_refuse(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  XB_UNUSED(ctx);
   XB_UNUSED(a);
   *err = XB_FERR_ACCESS;
   return 0;
 }
 
-static uint32_t text_header_size(xb_area *a) {
+static uint32_t text_header_size(xb_ctx *ctx, xb_area *a) {
+  XB_UNUSED(ctx);
   XB_UNUSED(a);
   return 0;
 }
-static uint32_t text_record_size(xb_area *a) { return state(a)->width + 1; }
-static int64_t text_last_update(xb_area *a) {
+static uint32_t text_record_size(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); return state(a)->width + 1; }
+static int64_t text_last_update(xb_ctx *ctx, xb_area *a) {
+  XB_UNUSED(ctx);
   XB_UNUSED(a);
   return 0;
 }
-static int text_set_production(xb_area *a, int on, int32_t *err) {
+static int text_set_production(xb_ctx *ctx, xb_area *a, int on, int32_t *err) {
+  XB_UNUSED(ctx);
   XB_UNUSED(a);
   XB_UNUSED(on);
   XB_UNUSED(err);

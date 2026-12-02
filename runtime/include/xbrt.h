@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 76u
+#define XB_ABI_VERSION 77u
 
 /* [ABI] item type tags */
 typedef enum xb_type {
@@ -2041,6 +2041,124 @@ void xb_term_post_mouse(int action, int button, int32_t row, int32_t col);
 /* The driver took the whole screen: the line output ends, the console's text goes on the model alone and the standard
  * output's on the screen (a driver with `lines`, from its `show`). */
 void xb_term_whole_screen(void);
+
+/* [ABI] Database drivers (docs/rdd.md#drivers). A work area (xb_area, the runtime's) holds an open table of a driver;
+ * a driver written in C registers itself (xb_rdd_register) from a constructor of its object or a library's INIT
+ * procedure, before the program's code: one registered under a name the runtime has replaces that driver; one
+ * registered with `keep` gives way to a driver of its name, not the runtime's, registered before or after it; one
+ * registered as the default (or a replacement of it) is the one USE takes without VIA. Drivers written in xBase
+ * inherit DatabaseDriver (rdd/drivers.prg). */
+typedef struct xb_area xb_area;
+#define XB_FIELD_NAME_SIZE 11 /* 10 characters and a NUL */
+#define XB_LASTREC_FRESH UINT32_MAX /* xb_rdd.lastrec: the count read again whatever is known */
+enum { XB_LOCKS_CLIPPER, XB_LOCKS_FOXPRO };
+
+typedef struct xb_field_info {
+  char name[XB_FIELD_NAME_SIZE]; /* upper case */
+  char type;                     /* C N D L M */
+  uint32_t len;                  /* bytes in the record */
+  uint32_t dec;
+  uint32_t offset;               /* from the start of the record, whose first byte is the deletion flag */
+} xb_field_info;
+
+/* Field writes: done, a value of the wrong type (nothing written), a number too wide (stars written), a file that
+ * could not be written (a memo; the error's code given). */
+enum { XB_PUT_OK, XB_PUT_TYPE, XB_PUT_WIDTH, XB_PUT_FAILED };
+
+/* Why a table could not be opened: the FError() code, and the file that failed with the generic code and subcode of
+ * its error (an Open error, or Corruption detected for a file the driver cannot read; `file` NULL: the table itself,
+ * 1001; else a file of the table's, malloc'ed, as its memo file, 1002). */
+typedef struct xb_open_failure {
+  int32_t oscode;
+  int32_t gencode;
+  int32_t subcode;
+  char *file;
+} xb_open_failure;
+
+/* A driver. The operations work on the raw table; those that fail give the FError() code of the failure (an
+ * operation that raised its own error, which is then pending, gives none: the work area raises nothing more). A
+ * driver of the runtime's own files (DBF, SDF, DELIM) has `memo`, `index`, `text` and `open_with`; another sets them
+ * NULL and 0, keeps its state with xb_area_set_state and gives its fields with xb_area_set_fields. */
+typedef struct xb_rdd {
+  const char *name;
+  const char *ext;                   /* its files' extension (dbTableExt()), added to a name without one */
+  int text;                          /* a text file's (SDF, DELIM): it keeps no structure, records are lines */
+  int delimited;                     /* DELIM's: fields separated, character ones delimited */
+  const struct xb_memo_format *memo; /* the memos of the tables it creates (rdd/memo.h); NULL: none in files */
+  const struct xb_index_format *index; /* their format (rdd/index.h); NULL: no order of the program's */
+  int lockScheme;                    /* XB_LOCKS_CLIPPER, XB_LOCKS_FOXPRO */
+  /* Whether the driver can make a table of these fields (types, lengths, decimals, sizes), completing them as it
+   * stores them (the length of a date, ...); the caller has checked the names. */
+  int (*check)(xb_ctx *ctx, const struct xb_rdd *rdd, xb_field_info *fields, uint32_t count);
+  /* Creates the table (`count` fields, checked), overwriting a file of the name. */
+  int (*create)(xb_ctx *ctx, const struct xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count,
+                int32_t *err);
+  /* Opens the table into `a` (its state, fields and field count), `exclusive` or shared with other users (a sharing
+   * they do not allow: 32), with its memo file. */
+  int (*open)(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int exclusive, xb_open_failure *why);
+  /* A text driver's open: the file with the fields given (offsets set here), `create`d to be written in record
+   * order, or read; `delimiter` DELIM's delimiter and separator (NIL or NULL: the defaults). */
+  int (*open_with)(xb_ctx *ctx, xb_area *a, const char *path, const xb_field_info *fields, uint32_t count, int create,
+                   const xb_item *delimiter, xb_open_failure *why);
+  /* Writes what is pending and frees the state. */
+  int (*close)(xb_ctx *ctx, xb_area *a, int32_t *err);
+  /* The number of records. A shared table's grows with other programs' appends: it is read again from the file when
+   * the count known is below `upTo` (XB_LASTREC_FRESH: always), so a move to a record known to exist reads nothing. */
+  uint32_t (*lastrec)(xb_ctx *ctx, xb_area *a, uint32_t upTo);
+  /* Makes record `recno` current (outside 1 .. lastrec: the blank record after the last), its bytes unread. */
+  int (*go)(xb_ctx *ctx, xb_area *a, uint32_t recno, int32_t *err);
+  /* Writes the current record when it changed; with `header`, the header too when the table changed (COMMIT). */
+  int (*flush)(xb_ctx *ctx, xb_area *a, int header, int32_t *err);
+  /* Has the system write to the disk what it holds of the files the area writes (COMMIT, after flush). */
+  int (*sync)(xb_ctx *ctx, xb_area *a, int32_t *err);
+  /* Adds a blank record after the last and makes it current (its number in `recno`); shared, it is written at once
+   * and locked (unless the file is). */
+  int (*append)(xb_ctx *ctx, xb_area *a, uint32_t *recno, int32_t *err);
+  /* Takes (`on`) or releases record `recno`'s lock, 0 the file's, not waiting: held by another user, 0 with 33. An
+   * exclusive table's locks cost nothing (always 1). */
+  int (*lock)(xb_ctx *ctx, xb_area *a, uint32_t recno, int on, int32_t *err);
+  int (*get)(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r, int32_t *err);
+  int (*put)(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v, int32_t *err);
+  /* The bytes of a field in the current record, as stored (`len` of them; after load). */
+  const unsigned char *(*field_bytes)(xb_ctx *ctx, xb_area *a, uint32_t field);
+  /* The fields' bytes of the current record, side by side past the deleted mark (record_size() - 1 of them, a field's
+   * at its offset - 1; a text file's memos take none; after load), and all of them replaced at once: a record copied
+   * between two tables of the same fields. */
+  const unsigned char *(*record_bytes)(xb_ctx *ctx, xb_area *a);
+  int (*put_record_bytes)(xb_ctx *ctx, xb_area *a, const unsigned char *bytes, int32_t *err);
+  /* Reads the current record, which navigation leaves unread until it is used: before deleted(), set_deleted() and
+   * field_bytes() (get() and put() read it themselves). A record that cannot be read leaves the blank one. */
+  int (*load)(xb_ctx *ctx, xb_area *a, int32_t *err);
+  /* Shared: the current record is read again at its next use (another program may have changed it), unless it has
+   * changes not yet written. */
+  void (*refresh)(xb_ctx *ctx, xb_area *a);
+  int (*deleted)(xb_ctx *ctx, xb_area *a);
+  void (*set_deleted)(xb_ctx *ctx, xb_area *a, int deleted);
+  /* Removes the deleted records; removes every record. */
+  int (*pack)(xb_ctx *ctx, xb_area *a, int32_t *err);
+  int (*zap)(xb_ctx *ctx, xb_area *a, int32_t *err);
+  uint32_t (*header_size)(xb_ctx *ctx, xb_area *a);
+  uint32_t (*record_size)(xb_ctx *ctx, xb_area *a);
+  int64_t (*last_update)(xb_ctx *ctx, xb_area *a); /* a day number, 0 when the table says none */
+  /* Marks in the table's header whether it has a production order file (FoxPro's flag), written at once. */
+  int (*set_production)(xb_ctx *ctx, xb_area *a, int on, int32_t *err);
+  /* Marks the items the driver keeps for the area (NULL: none), for the collector. */
+  void (*mark)(xb_area *a, int (*mark)(xb_item *));
+} xb_rdd;
+
+/* Registers a driver, kept for the program (the structure is not copied); see above. Whether it is its name's driver
+ * (not, with `keep`, when another has the name). */
+int   xb_rdd_register(const xb_rdd *rdd, int asDefault, int keep);
+/* A driver's state of an open area (NULL until set); its fields, an array the driver keeps (freed by it at close:
+ * xb_area_fields gives it back). */
+void *xb_area_state(const xb_area *a);
+void  xb_area_set_state(xb_area *a, void *state);
+void  xb_area_set_fields(xb_area *a, xb_field_info *fields, uint32_t count);
+xb_field_info *xb_area_fields(const xb_area *a);
+/* The area's current record number, and whether it was opened shared or read-only. */
+uint32_t xb_area_recno(const xb_area *a);
+int   xb_area_is_shared(const xb_area *a);
+int   xb_area_is_readonly(const xb_area *a);
 
 /* [ABI] Program entry, emitted by xbc in the start module: `argv` holds the
  * command-line arguments after the program's name, as strings, which it

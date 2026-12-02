@@ -202,9 +202,10 @@ Expression trees ([data.md](data.md#expression-trees), xbase): a block's `Expres
 **VariableExpr**, **FieldExpr**, **UnaryExpr**, **BinaryExpr**, **IIfExpr**, **CallExpr**, **SendExpr**, **MemberExpr**,
 **IndexExpr**, **ArrayExpr**, **HashExpr**, **OtherExpr**. Queries ([data.md](data.md#queries), xbase): the interfaces
 `IQueryable`, `IQueryProvider`, `IGrouping`; the common layer: **Database** (`Open`, `Register`), **Table**,
-**DbfDatabase**, **DbfTable**, **WorkArea**, **AreaQueryProvider**, **dbArea()**, `__DataUnsupported()`,
-`__AreaObject()`, `__AreaGeneration()`, `__AreaCheck()`, `__DataNotOpen()`, `__dbOpenOwn()`, `__dbRow()`,
-`__dbFieldsFit()`, `__dbDrop()`; **Queryable** (`From`, its operators and values, their `...Async` forms),
+**DbfDatabase**, **DbfTable**, **WorkArea**, **AreaQueryProvider**, **dbArea()**, drivers written in xBase
+(**DatabaseDriver**, the abstract `DriverTable`, `__RddRegister()`: [rdd.md](rdd.md#drivers-written-in-xbase)),
+`__DataUnsupported()`, `__AreaObject()`, `__AreaGeneration()`, `__AreaCheck()`, `__DataNotOpen()`, `__dbOpenOwn()`,
+`__dbRow()`, `__dbFieldsFit()`, `__dbDrop()`; **Queryable** (`From`, its operators and values, their `...Async` forms),
 **OrderedQueryable**, the abstract `QueryProvider`, **MemoryQueryProvider**, **Grouping**, **SourceExpr**,
 **QueryExpr**, **ValueLookup** (keys equal by value), `__ValueKey()`, `__ValueEqual()`; `Row` objects; `Enumerable`'s
 `AsQueryable`, `Join`, `LeftJoin`, `GroupJoin`, `DefaultIfEmpty`; the query syntax `FROM ... SELECT ...` of `std.ch`.

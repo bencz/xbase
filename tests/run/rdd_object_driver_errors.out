@@ -1,0 +1,25 @@
+
+.T.
+.T.
+.T.
+.F.
+.T.
+.T.
+FAKE second 1
+mine 1
+replacing 1
+-- GoTo fails
+      1010 Read error
+.T.          3 [                    ]
+.F. second 1
+-- Fields fails
+      1081 Argument error
+         1 closed second badfields
+-- CLOSE ALL
+Argument error
+closed mine anything
+closed replacing anything
+closed second anything
+closed second badclose
+closed second badgoto
+         0          0

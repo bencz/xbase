@@ -149,7 +149,7 @@ static void create_order(xb_ctx *ctx, const char *fn, const xb_str *bag, const x
   if (o) {
     a->order = xb_area_add_order(a, o);
     int32_t err = 0;
-    if (o->bag->production && !wasOpen && !a->rdd->set_production(a, 1, &err))
+    if (o->bag->production && !wasOpen && !a->rdd->set_production(ctx, a, 1, &err))
       xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
     if (!a->closed) xb_area_top(ctx, a);
   }
@@ -448,7 +448,7 @@ void xbf_ORDKEYCOUNT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_area *a = scope_area(ctx, "ORDKEYCOUNT");
   if (!a) return;
   xb_order *o = order_at(a, order_arg(a, argc, argv, 0));
-  uint64_t n = a->rdd->lastrec(a, XB_LASTREC_FRESH);
+  uint64_t n = a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH);
   xb_area_pin(a);
   int ok = !o || (xb_area_cold(ctx, a) && !a->closed && xb_order_count(ctx, a, o, &n));
   xb_area_unpin(a);

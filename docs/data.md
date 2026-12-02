@@ -257,12 +257,13 @@ aSP := cli:Where( {| c | c:CIDADE == "SP" } ):Select( {| c | c:NOME } ):ToArray(
 
 ## Drivers
 
-The work areas' drivers (`xb_rdd`, [rdd.md](rdd.md#drivers)) get a registry by name, as the terminal's drivers have
-([terminal.md](terminal.md)): the runtime registers `DBFNTX`, `DBFCDX`, `SDF` and `DELIM` at start; a library
-registers its drivers in its initialization, before the program's code, replacing a driver of the same name or adding
-one (linking the library is all it takes); `USE ... VIA`, `RddSetDefault()` and the engines of `Database` find them by
-name. A driver is written either in C, against an interface moved into `xbrt.h` (versioned with the ABI), or in xBase,
-by inheriting a base class whose methods the runtime calls through an adapter, as the terminal's object drivers are.
+The work areas' drivers (`xb_rdd`, [rdd.md](rdd.md#drivers)) have a registry by name (done), as the terminal's drivers
+have ([terminal.md](terminal.md)): the runtime's `DBFNTX`, `DBFCDX`, `SDF` and `DELIM`; a library registers its
+drivers in its initialization, before the program's code, replacing a driver of the same name or adding one (linking
+the library is all it takes); `USE ... VIA` and `RddSetDefault()` find them by name. A driver is written either in C,
+against the interface of `xbrt.h` (versioned with the ABI), or in xBase, by inheriting `DatabaseDriver`, whose
+messages the runtime sends through an adapter, as it does the terminal's object drivers
+([rdd.md](rdd.md#drivers-written-in-xbase)).
 
 A work area over a library's engine moves on that engine's cursor. What only the file formats have (the file protocol's
 locks, `PACK` of deleted records, order files) is the driver's to have or not, and `Supports()` tells; how `RecNo()`,
@@ -308,7 +309,8 @@ PostgreSQL's), `DELETE` and `PACK`, and locks.
 2. Done: `IQueryable`, `IQueryProvider`, `Queryable` and their awaitable forms, the memory provider, `Join`,
    `LeftJoin`, `GroupJoin`, `DefaultIfEmpty`, `Row`, the query syntax.
 3. Done: the common layer with the `DBF` engine and provider; the alias as an object, `dbArea()`, `AREA`.
-4. The drivers' registry and the interface of drivers written in xBase (and in C, in `xbrt.h`); `USE QUERY` (its rows
-   in memory served by a driver written in xBase), `USE ... DATABASE`, `SET DATABASE`.
+4. Done: the drivers' registry and the interface of drivers written in xBase and in C, in `xbrt.h`
+   ([rdd.md](rdd.md#drivers)). Next: `USE QUERY` (its rows in memory served by a driver written in xBase), `USE ...
+   DATABASE`, `SET DATABASE`.
 5. `libs/sqlite`.
 6. `libs/pgsql`.

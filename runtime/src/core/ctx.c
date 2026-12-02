@@ -80,6 +80,7 @@ static void env_free(xb_ctx *ctx, xb_env *env) {
   if (env->areas) free(env->areas);
   env->privates = NULL;
   env->areas = NULL;
+  env->opening = NULL;
   if (!env->borrowsSettings) settings_release(env->settings);
   env->settings = NULL;
   env->borrowsSettings = 0;
@@ -189,6 +190,7 @@ xb_env *xb_env_inherit(xb_ctx *ctx) {
   env->privateLen = env->privateCap = 0;
   env->file_error = 0;
   env->areas = NULL;
+  env->opening = NULL;
   env->areaCap = 0;
   env->areaCurrent = 1;
   env->netErr = 0;

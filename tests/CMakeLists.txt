@@ -597,10 +597,13 @@ add_test(NAME project.library_stamp
 # the sample's sources and texts (made anew for each run: what the sample writes stays there), with the arguments of
 # <case>.args (one a line), the standard input of <case>.in, and the exit code of <case>.rc (else 0).
 # A sample with an assets/ folder (its pictures and data) is built into a folder of its own, beside a copy of them,
-# where it finds them when run from anywhere.
+# where it finds them when run from anywhere. A folder without its project file (a sample being written) is skipped.
 file(GLOB XB_SAMPLES LIST_DIRECTORIES true ${PROJECT_SOURCE_DIR}/samples/*)
 foreach(dir ${XB_SAMPLES})
   get_filename_component(sample ${dir} NAME)
+  if(NOT EXISTS ${dir}/${sample}.xbprj)
+    continue()
+  endif()
   set(outdir ${CMAKE_CURRENT_BINARY_DIR}/samples)
   set(copied "")
   if(IS_DIRECTORY ${dir}/assets)

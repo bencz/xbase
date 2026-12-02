@@ -123,6 +123,9 @@ EXTERN FUNCTION __AreaGeneration( nArea ) NATIVE
 EXTERN FUNCTION __dbOpenOwn( cFile, cDriver, lReadonly, lExclusive ) NATIVE
 EXTERN FUNCTION __dbRow( oTemplate ) NATIVE
 EXTERN FUNCTION __dbDrop( cFile, [cDriver] ) NATIVE
+// Drivers written in xBase (rdd/drivers.prg, rdd/objdriver.c)
+EXTERN FUNCTION DatabaseDriver() NATIVE
+EXTERN FUNCTION __RddRegister( oDriver, cName, lDefault, lKeep ) NATIVE
 EXTERN FUNCTION ClassAssociate( oObject, cType ) NATIVE
 EXTERN FUNCTION ObjHasMethod( oObject, cName ) NATIVE
 EXTERN FUNCTION ObjHasVar( oObject, cName ) NATIVE

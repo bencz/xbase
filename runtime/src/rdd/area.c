@@ -4,20 +4,36 @@
 #include "rdd/order.h"
 
 #include "core/file.h"
+#include "core/registry.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* The names of the drivers: DBF is DBFNTX, as in Clipper. */
-static const struct {
-  const char *alias;
-  const xb_rdd *rdd;
-} driver_names[] = {{"DBF", &xb_rdd_dbf},
-                    {"DBFNTX", &xb_rdd_dbf},
-                    {"DBFCDX", &xb_rdd_dbfcdx},
-                    {"SDF", &xb_rdd_sdf},
-                    {"DELIM", &xb_rdd_delim}};
+/* The drivers by name (core/registry.h): the runtime's (DBF names its DBFNTX driver, as in Clipper), then those
+ * registered (xb_rdd_register); the default of environments that chose none (RddSetDefault()) is the one registered
+ * as the default, else DBFNTX's driver. */
+static void seed(xb_registry *r) {
+  xb_registry_seed(r, "DBF", &xb_rdd_dbf);
+  xb_registry_seed(r, xb_rdd_dbf.name, &xb_rdd_dbf);
+  xb_registry_seed(r, xb_rdd_dbfcdx.name, &xb_rdd_dbfcdx);
+  xb_registry_seed(r, xb_rdd_sdf.name, &xb_rdd_sdf);
+  xb_registry_seed(r, xb_rdd_delim.name, &xb_rdd_delim);
+}
+
+static xb_registry drivers = {.seed = seed};
+
+int xb_rdd_register(const xb_rdd *rdd, int asDefault, int keep) {
+  return xb_registry_add(&drivers, rdd->name, rdd, asDefault, keep);
+}
+
+const xb_rdd *xb_rdd_find(const char *name, size_t len) { return xb_registry_find(&drivers, name, len); }
+
+const xb_rdd *xb_rdd_default(xb_ctx *ctx) {
+  const xb_rdd *rdd = ctx->env->settings->rddDefault;
+  if (!rdd) rdd = xb_registry_preferred(&drivers);
+  return rdd ? rdd : xb_rdd_find(xb_rdd_dbf.name, strlen(xb_rdd_dbf.name));
+}
 
 static int same_upper(const char *a, size_t len, const char *upper) {
   for (size_t i = 0; i < len; ++i)
@@ -25,16 +41,16 @@ static int same_upper(const char *a, size_t len, const char *upper) {
   return upper[len] == '\0';
 }
 
-const xb_rdd *xb_rdd_find(const char *name, size_t len) {
-  for (size_t k = 0; k < sizeof driver_names / sizeof driver_names[0]; ++k)
-    if (same_upper(name, len, driver_names[k].alias)) return driver_names[k].rdd;
-  return NULL;
+void *xb_area_state(const xb_area *a) { return a->state; }
+void xb_area_set_state(xb_area *a, void *state) { a->state = state; }
+void xb_area_set_fields(xb_area *a, xb_field_info *fields, uint32_t count) {
+  a->fields = fields;
+  a->nfields = count;
 }
-
-const xb_rdd *xb_rdd_default(xb_ctx *ctx) {
-  const xb_rdd *rdd = ctx->env->settings->rddDefault;
-  return rdd ? rdd : &xb_rdd_dbf;
-}
+xb_field_info *xb_area_fields(const xb_area *a) { return a->fields; }
+uint32_t xb_area_recno(const xb_area *a) { return a->recno; }
+int xb_area_is_shared(const xb_area *a) { return a->shared; }
+int xb_area_is_readonly(const xb_area *a) { return a->readonly; }
 
 xb_area *xb_area_at(xb_ctx *ctx, uint32_t n) {
   return n >= 1 && n <= ctx->env->areaCap ? ctx->env->areas[n - 1] : NULL;
@@ -159,6 +175,7 @@ uint32_t xb_area_free(xb_ctx *ctx) {
 
 void xb_area_error(xb_ctx *ctx, const xb_area *a, int32_t gencode, int32_t subcode, const char *operation,
                    int32_t oscode) {
+  if (xb_pending(ctx)) return; /* the driver raised its own */
   xb_error_of(ctx, a->rdd->name, gencode, subcode, operation, NULL, oscode, 0, 0, NULL, 0, NULL);
 }
 
@@ -236,7 +253,7 @@ int xb_area_exclusive(xb_ctx *ctx, xb_area *a) {
 static int settle(xb_ctx *ctx, xb_area *a) {
   int32_t err = 0;
   if (!xb_area_cold(ctx, a) || a->closed) return 0;
-  if (a->rdd->flush(a, 0, &err)) return 1;
+  if (a->rdd->flush(ctx, a, 0, &err)) return 1;
   xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
   return 0;
 }
@@ -261,7 +278,7 @@ static int release(xb_ctx *ctx, xb_area *a, uint32_t i) {
   memmove(&a->locks[i], &a->locks[i + 1], (a->nlocks - i - 1) * sizeof *a->locks);
   --a->nlocks;
   lock_set_remove(a, recno);
-  if (a->rdd->lock(a, recno, 0, &err)) return 1;
+  if (a->rdd->lock(ctx, a, recno, 0, &err)) return 1;
   xb_area_error(ctx, a, EG_LOCK, 1038, "", err);
   return 0;
 }
@@ -280,12 +297,12 @@ int xb_area_lock(xb_ctx *ctx, xb_area *a, uint32_t recno, int add) {
   int ok = settle(ctx, a);
   int32_t err = 0;
   if (ok && !recno) { /* the file: the record locks go first, whether it is had or not */
-    ok = release_records(ctx, a, 0) && a->rdd->lock(a, 0, 1, &err);
+    ok = release_records(ctx, a, 0) && a->rdd->lock(ctx, a, 0, 1, &err);
     a->flocked = ok;
   } else if (ok) {
     if (!add) ok = release_records(ctx, a, recno);
     if (ok && !lock_held(a, recno)) {
-      ok = a->rdd->lock(a, recno, 1, &err);
+      ok = a->rdd->lock(ctx, a, recno, 1, &err);
       if (ok) add_lock(a, recno);
     }
   }
@@ -314,7 +331,7 @@ int xb_area_unlock(xb_ctx *ctx, xb_area *a, uint32_t recno) {
   } else if (ok) {
     ok = release_records(ctx, a, 0);
     int32_t err = 0;
-    if (a->flocked && !a->rdd->lock(a, 0, 0, &err)) {
+    if (a->flocked && !a->rdd->lock(ctx, a, 0, 0, &err)) {
       xb_area_error(ctx, a, EG_LOCK, 1038, "", err);
       ok = 0;
     }
@@ -330,7 +347,7 @@ int xb_area_append(xb_ctx *ctx, xb_area *a, int release) {
   int ok = xb_area_drop_pending(ctx, a) && !a->closed && xb_area_cold(ctx, a) && !a->closed &&
            (!a->shared || !release || xb_area_unlock_records(ctx, a));
   uint32_t recno = 0;
-  if (ok && !a->rdd->append(a, &recno, &err)) {
+  if (ok && !a->rdd->append(ctx, a, &recno, &err)) {
     if (a->shared && err == XB_FERR_LOCKED) xb_error_of(ctx, a->rdd->name, EG_APPENDLOCK, 1024, "", NULL, err,
                                                         XB_ERR_DEFAULT, 0, NULL, 0, NULL);
     else xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
@@ -373,7 +390,7 @@ void xb_area_unpin(xb_area *a) {
 /* Closes the table of `a`, already taken out of the table of areas, then raises a close error. */
 static void close_table(xb_ctx *ctx, xb_area *a) {
   int32_t err = 0;
-  int ok = a->rdd->close(a, &err);
+  int ok = a->rdd->close(ctx, a, &err);
   a->nfields = 0;
   a->closed = 1;
   if (!ok) xb_area_error(ctx, a, EG_CLOSE, 1012, "", err);
@@ -454,18 +471,23 @@ static int area_open(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *pat
   xb_order_conditions_clear(&a->pending);
   for (uint16_t tries = 1;; ++tries) {
     xb_open_failure why = {0, text && text->create ? EG_CREATE : EG_OPEN, text && text->create ? 1004 : 1001, NULL};
-    if (text ? rdd->open_with(a, path, text->fields, text->count, text->create, text->delimiter, &why)
-             : rdd->open(a, path, readonly, exclusive, &why))
+    if (text ? rdd->open_with(ctx, a, path, text->fields, text->count, text->create, text->delimiter, &why)
+             : rdd->open(ctx, a, path, readonly, exclusive, &why))
       break;
-    int r = xb_error_of(ctx, rdd->name, why.gencode, why.subcode, "", why.file ? why.file : path, why.oscode,
-                        XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries, NULL);
+    int r = 0; /* the driver raised its own when one is pending */
+    if (!xb_pending(ctx))
+      r = xb_error_of(ctx, rdd->name, why.gencode, why.subcode, "", why.file ? why.file : path, why.oscode,
+                      XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries, NULL);
     free(why.file);
     if (r != 2) {
       free(a);
       return 0;
     }
   }
+  xb_area *outer = ctx->env->opening; /* an area an error block opens while this one closes another */
+  ctx->env->opening = a;
   if (alias && (!legal || letter_area(alias, aliasLen) || same_upper(alias, aliasLen, "M"))) {
+    ctx->env->opening = outer;
     close_table(ctx, a);
     alias_error(ctx, alias, aliasLen, legal);
     return 0;
@@ -489,6 +511,7 @@ static int area_open(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *pat
     ctx->env->areaCap = cap;
   }
   ctx->env->areas[n - 1] = a;
+  ctx->env->opening = outer;
   if (rdd->index && rdd->index->tagged) {
     a->production = xb_file_path_replace_ext(path, rdd->index->ext);
     xb_area_pin(a);
@@ -511,6 +534,7 @@ int xb_area_open_with(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *pa
 }
 
 void xb_areas_mark(xb_env *env, int (*mark)(xb_item *)) {
+  if (env->opening && env->opening->rdd->mark) env->opening->rdd->mark(env->opening, mark);
   for (uint32_t k = 0; k < env->areaCap; ++k) {
     xb_area *a = env->areas[k];
     if (!a) continue;
@@ -518,6 +542,7 @@ void xb_areas_mark(xb_env *env, int (*mark)(xb_item *)) {
     mark(&a->filter_text);
     mark(&a->locate);
     mark(&a->object);
+    if (!a->closed && a->rdd->mark) a->rdd->mark(a, mark);
     xb_order_conditions *c = &a->pending;
     mark(&c->cond);
     mark(&c->condText);
@@ -536,14 +561,14 @@ void xb_areas_mark(xb_env *env, int (*mark)(xb_item *)) {
 static int go_raw(xb_ctx *ctx, xb_area *a, uint32_t recno) {
   int32_t err = 0;
   if (!xb_area_cold(ctx, a) || a->closed) return 0;
-  uint32_t last = a->rdd->lastrec(a, recno ? recno : XB_LASTREC_FRESH);
+  uint32_t last = a->rdd->lastrec(ctx, a, recno ? recno : XB_LASTREC_FRESH);
   a->found = 0;
-  if (!a->rdd->flush(a, 0, &err)) {
+  if (!a->rdd->flush(ctx, a, 0, &err)) {
     xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
     return 0;
   }
   if (recno < 1 || recno > last) recno = last + 1;
-  int ok = a->rdd->go(a, recno, &err);
+  int ok = a->rdd->go(ctx, a, recno, &err);
   a->recno = ok ? recno : last + 1;
   a->eof = a->recno > last;
   if (a->nrelations) xb_area_sync_children(ctx, a);
@@ -553,7 +578,7 @@ static int go_raw(xb_ctx *ctx, xb_area *a, uint32_t recno) {
 
 int xb_area_visible(xb_ctx *ctx, xb_area *a) {
   if (ctx->env->settings->set_deleted && (!xb_area_load(ctx, a) || a->closed)) return -1;
-  if (ctx->env->settings->set_deleted && a->rdd->deleted(a)) return 0;
+  if (ctx->env->settings->set_deleted && a->rdd->deleted(ctx, a)) return 0;
   if (a->filter.type != XB_T_BLOCK) return 1;
   xb_item r, block = a->filter;
   xb_set_nil(&r);
@@ -573,7 +598,7 @@ static int step(xb_ctx *ctx, xb_area *a, int dir, uint32_t *recno) {
   if (o) return xb_order_step(ctx, a, o, dir, recno);
   /* the count read again only to reach past the records known: from EOF backward (the last), or forward */
   uint32_t upTo = a->eof ? (dir < 0 ? XB_LASTREC_FRESH : 0) : dir < 0 ? a->recno - 1 : a->recno + 1;
-  uint32_t last = a->rdd->lastrec(a, upTo);
+  uint32_t last = a->rdd->lastrec(ctx, a, upTo);
   if (a->eof) *recno = dir < 0 ? last : 0;
   else *recno = dir < 0 ? a->recno - 1 : a->recno + 1;
   return *recno >= 1 && *recno <= last;
@@ -583,7 +608,7 @@ static int step(xb_ctx *ctx, xb_area *a, int dir, uint32_t *recno) {
 static int edge(xb_ctx *ctx, xb_area *a, int dir, uint32_t *recno) {
   xb_order *o = xb_area_order(a);
   if (o) return xb_order_edge(ctx, a, o, dir, recno);
-  uint32_t last = a->rdd->lastrec(a, dir > 0 ? 1 : XB_LASTREC_FRESH);
+  uint32_t last = a->rdd->lastrec(ctx, a, dir > 0 ? 1 : XB_LASTREC_FRESH);
   *recno = dir > 0 ? 1 : last;
   return last > 0;
 }
@@ -750,8 +775,8 @@ int64_t xb_area_field_index(const xb_area *a, const char *name, size_t len) {
 
 int xb_area_load(xb_ctx *ctx, xb_area *a) {
   int32_t err = 0;
-  if (a->rdd->load(a, &err)) return 1;
-  a->recno = a->rdd->lastrec(a, XB_LASTREC_FRESH) + 1; /* the driver is on the blank record after the last */
+  if (a->rdd->load(ctx, a, &err)) return 1;
+  a->recno = a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH) + 1; /* the driver is on the blank record after the last */
   a->bof = a->eof = 1;
   xb_area_error(ctx, a, EG_READ, 1010, "", err);
   return 0;
@@ -759,7 +784,7 @@ int xb_area_load(xb_ctx *ctx, xb_area *a) {
 
 int xb_area_field_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r) {
   int32_t err = 0;
-  if (a->rdd->get(a, field, r, &err)) return 1;
+  if (a->rdd->get(ctx, a, field, r, &err)) return 1;
   xb_set_nil(r);
   xb_area_error(ctx, a, EG_READ, 1010, "", err);
   return 0;
@@ -775,7 +800,7 @@ static int put_refused(xb_ctx *ctx, const xb_area *a, uint32_t field, const xb_i
 int xb_area_field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
   if (!xb_area_record_writable(ctx, a) || !xb_area_hot(ctx, a, 0) || a->closed) return 0;
   int32_t err = 0;
-  int r = a->rdd->put(a, field, v, &err);
+  int r = a->rdd->put(ctx, a, field, v, &err);
   if (r == XB_PUT_OK) return 1;
   if (r == XB_PUT_FAILED) {
     xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
@@ -786,14 +811,9 @@ int xb_area_field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v)
 
 int xb_area_field_check(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
   const xb_field_info *fi = &a->fields[field];
-  int r = XB_PUT_OK;
-  if (fi->type == 'M') {
-    if (v->type != XB_T_STRING) r = XB_PUT_TYPE;
-  } else {
-    char *scratch = malloc(fi->len ? fi->len : 1);
-    if (!scratch) xb_gc_fatal("out of memory");
-    r = xb_field_encode(fi, scratch, v);
-    free(scratch);
-  }
+  char *scratch = malloc(fi->len ? fi->len : 1);
+  if (!scratch) xb_gc_fatal("out of memory");
+  int r = xb_field_store(fi, scratch, v);
+  free(scratch);
   return r == XB_PUT_OK || put_refused(ctx, a, field, v, r);
 }

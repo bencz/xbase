@@ -162,6 +162,18 @@ void xb_runtime_perform(xb_ctx *ctx, xb_item *r, size_t member, uint32_t argc, x
   }
 }
 
+void xb_object_send(xb_ctx *ctx, xb_item *r, const xb_item *receiver, const char *message, uint32_t argc,
+                    const xb_item *args) {
+  xb_item argv[XB_SEND_ARGS + 1];
+  argv[0] = *receiver;
+  for (uint32_t k = 0; k < argc && k < XB_SEND_ARGS; ++k) argv[k + 1] = args[k];
+  uint32_t n = argc < XB_SEND_ARGS ? argc + 1 : XB_SEND_ARGS + 1;
+  for (uint32_t k = 0; k < n; ++k) xb_gc_root_push(ctx, &argv[k]);
+  xb_set_nil(r);
+  xb_op_send(ctx, r, message, n, argv);
+  xb_gc_root_pop(ctx, n);
+}
+
 void xb_op_send(xb_ctx *ctx, xb_item *r, const char *message, uint32_t argc, xb_item *argv) {
   if (argv[0].type == XB_T_OBJECT) {
     xb_object *o = argv[0].v.p;

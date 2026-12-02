@@ -290,22 +290,23 @@ set (`xb_area.relations`, `xb_relation`: the child's number, the block and its t
 
 ## Drivers
 
-A driver is a table of operations on the raw table (`xb_rdd` in `rdd.h`; an open failure names the file that failed, the
-table or a file of its own): check a structure (the types, lengths and sizes it can make; `dbCreate` checks the names),
-create, open, close, the record count, go to a record (the blank one after the last outside the table; the record's
-bytes are read when first used: `load`, which `get` and `put` do themselves), flush (the record, and on `COMMIT` the
-header), sync (on `COMMIT`, after the flushes: the system writes to the disk what it holds of the files the area writes,
-its table, memo and index files, or its text file, as the reference does: `xb_platform_file_sync`, `fsync` or
-`FlushFileBuffers`; a table open read-only syncs nothing), append, read and write a field, a field's bytes, the record's
-fields' bytes and their replacement at once (`record_bytes`, `put_record_bytes`: a copy between tables of the same
-fields), the deletion flag, pack, zap, and the header's sizes and date, the production-file flag of the header
-(`set_production`), and reading the current record again in shared mode before an order is placed from it (`refresh`).
-Operations that fail give the `FError()` code of the failure; the work area raises the error. A field's value is read
-from and written into the bytes a table stores by one rule for every driver (`xb_field_decode`, `xb_field_encode` in
-`field.c`; memos are the driver's). `RddSetDefault()` and `USE ... VIA` choose the driver:
+A driver is a table of operations on the raw table (`xb_rdd`, part of the ABI in `xbrt.h`, each operation given the
+context; an open failure names the file that failed, the table or a file of its own): check a structure (the types,
+lengths and sizes it can make; `dbCreate` checks the names), create, open, close, the record count, go to a record (the
+blank one after the last outside the table; the record's bytes are read when first used: `load`, which `get` and `put`
+do themselves), flush (the record, and on `COMMIT` the header), sync (on `COMMIT`, after the flushes: the system writes
+to the disk what it holds of the files the area writes, its table, memo and index files, or its text file, as the
+reference does: `xb_platform_file_sync`, `fsync` or `FlushFileBuffers`; a table open read-only syncs nothing), append,
+read and write a field, a field's bytes, the record's fields' bytes and their replacement at once (`record_bytes`,
+`put_record_bytes`: a copy between tables of the same fields), the deletion flag, pack, zap, and the header's sizes and
+date, the production-file flag of the header (`set_production`), and reading the current record again in shared mode
+before an order is placed from it (`refresh`). Operations that fail give the `FError()` code of the failure; the work
+area raises the error, unless the driver raised one of its own, then pending (a driver written in xBase). A field's
+value is read from and written into the bytes a table stores by one rule for every driver (`xb_field_decode`,
+`xb_field_encode` in `field.c`; memos are the driver's). `RddSetDefault()` and `USE ... VIA` choose the driver:
 
-- `DBFNTX` (the default, as in Clipper; `DBF` is the same): new tables get `DBT` memos, orders are `NTX`, shared tables
-  are locked by Clipper's scheme.
+- `DBFNTX` (the default, as in Clipper; `DBF` names the runtime's `DBFNTX` driver): new tables get `DBT` memos, orders
+  are `NTX`, shared tables are locked by Clipper's scheme.
 - `DBFCDX`: the same `DBF` code (`xb_rdd_dbfcdx`); new tables get `FPT` memos, shared tables are locked by FoxPro's
   scheme. Its orders are `CDX` files.
 - `SDF` and `DELIM` (`text.c`): text files, for the copies between files ([Text files](#text-files)).
@@ -317,8 +318,46 @@ opens it (`0x83` DBT, `0xF5` FPT; a table of plain fields, `0x03`, its driver's)
 other's tables. `DBFNTX()`, `DBFCDX()`, `SDF()` and `DELIM()` are functions only so that `REQUEST DBFCDX` links as in
 Clipper programs.
 
-*(Planned, [data.md](data.md))*: a registry of the drivers by name, drivers written in xBase, `SET DATABASE`, and SQL
-engines (SQLite, PostgreSQL) as libraries in `libs/`, on the common data layer that queries run on.
+The drivers are found by name in the registry the terminal's drivers have too (`core/registry.c`, any letter case, under
+a lock): the runtime's (`DBF`, `DBFNTX`, `DBFCDX`, `SDF`, `DELIM`), then those registered with `xb_rdd_register( rdd,
+asDefault, keep )` before the program's code (from a constructor of its object or a library's `INIT` procedure; whether
+it is its name's driver). A driver registered under a name the runtime has replaces that driver; with `keep` it gives
+way to a driver of that name, not the runtime's, registered before or after it. The one registered as the default, or a
+replacement of it under its name, is what `USE` without `VIA` opens in environments that set none (`RddSetDefault()`);
+with none registered, the driver named `DBFNTX`. A driver written in C keeps its state of an area with
+`xb_area_set_state` (`xb_area_state`) and gives its fields with `xb_area_set_fields`; `xb_area_recno`,
+`xb_area_is_shared` and `xb_area_is_readonly` tell the rest; it sets `memo`, `index` and `text` to none (a table without
+orders: `INDEX ON` and the order functions are `Operation not supported`), and `mark` when it keeps items for the area
+(`tests/run/rdd_c_driver.c`).
+
+### Drivers written in xBase
+
+A library's class inherits `DatabaseDriver` (`rdd/drivers.prg`), gives `Open( cPath, lReadonly, lExclusive )` (and
+`Create( cPath, aStruct )` for `dbCreate()`), and registers an object of it by name from an `INIT` procedure
+(`oDriver:Register( [lDefault], [lKeep] )`, `__RddRegister()`: whether it was). `Open()` gives an object of a class that
+inherits `DriverTable`, or NIL (the work area's open error): `Fields()` (`dbStruct()`'s form, checked as `DBF` checks a
+structure), `LastRec()`, `GoTo( nRecord )`, `Get( nField )`, and as the table can: `Put( nField, xValue )`, `Append()`
+(the new record's number), `Deleted()`, `SetDeleted( lDeleted )`, `Flush( lHeader )`, `Sync()`, `Lock( nRecord, lOn )`,
+`Pack()`, `Zap()`, `LastUpdate()`, `Close()`; what a table does not have is `DATA/1001`. The adapter
+(`rdd/objdriver.c`) is a C driver whose operations send those messages, with the context:
+
+- A field holds what a `DBF` field would: `Put()` gets the value as such a field keeps it (`Nam` of `Name3` in a field
+  of 3, `1.500` in one of 3 decimals, the stars of a number too wide, read back as 0) after the work area's check of
+  its type (`DATA/1020`, nothing written) and width (`DATA/1021`, after the write, as `DBF`'s); a memo takes the
+  string. A field's bytes (orders, copies between tables) are its value encoded as a `DBF` field (a memo's: blanks), and
+  a record copied into such a table is written field by field.
+- Outside `1` .. `LastRec()`, and after a `GoTo()` that failed, the area is on the blank record, whose values the
+  adapter gives (blanks, 0, an empty date, `.F.`, `""`) without `Get()`.
+- A method answers .F. for "not done"; anything else (NIL, a number) is done. A message that raises an error leaves it
+  pending: the operation fails, and the work area raises nothing more.
+- `Close()` runs whatever is pending (`CLOSE ALL` after an area's error, `QUIT`); an error it raises replaces what was
+  pending. A table whose `Fields()` fails is closed.
+
+The objects stay for the run (roots of the collector), shared between threads. The `DbfDatabase` engine
+([data.md](data.md)) takes `RddSetDefault()` only when it is a driver of `.dbf` tables, `DBFNTX` otherwise.
+
+*(Planned, [data.md](data.md))*: `USE QUERY` (a query's rows served by a driver written in xBase), `SET DATABASE`, and
+SQL engines (SQLite, PostgreSQL) as libraries in `libs/`, on the common data layer that queries run on.
 
 ## LIST and DISPLAY
 

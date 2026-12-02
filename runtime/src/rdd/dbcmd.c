@@ -188,7 +188,7 @@ void xbf_RECNO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 static void lastrec(xb_ctx *ctx, xb_item *ret) {
   xb_area *a = xb_area_current(ctx);
-  xb_set_int(ret, a ? a->rdd->lastrec(a, XB_LASTREC_FRESH) : 0);
+  xb_set_int(ret, a ? a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH) : 0);
 }
 void xbf_LASTREC(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
@@ -264,19 +264,14 @@ void xbf_FIELDTYPE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_str(ret, fi ? xb_str_new(&fi->type, 1) : xb_str_empty());
 }
 
-/* dbStruct(): { cName, cType, nLength, nDecimals } for each field, {} with no table. */
-void xbf_DBSTRUCT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(argc);
-  XB_UNUSED(argv);
-  const xb_area *a = xb_area_current(ctx);
-  uint32_t n = a ? a->nfields : 0;
+void xb_db_struct_list(xb_item *r, const xb_field_info *fields, uint32_t n) {
   xb_array *list = xb_array_alloc(n);
-  xb_set_array(ret, list);
+  xb_set_array(r, list);
   for (uint32_t k = 0; k < n; ++k) {
     xb_array *row = xb_array_alloc(4);
     xb_set_array(&xb_array_items(list)[k], row);
     xb_gc_write_item(list, k);
-    const xb_field_info *fi = &a->fields[k];
+    const xb_field_info *fi = &fields[k];
     xb_item *cols = xb_array_items(row);
     xb_set_str(&cols[0], xb_str_new(fi->name, strlen(fi->name)));
     xb_gc_write_item(row, 0);
@@ -285,6 +280,14 @@ void xbf_DBSTRUCT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_set_int(&cols[2], fi->len);
     xb_set_int(&cols[3], fi->dec);
   }
+}
+
+/* dbStruct(): { cName, cType, nLength, nDecimals } for each field, {} with no table. */
+void xbf_DBSTRUCT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  const xb_area *a = xb_area_current(ctx);
+  xb_db_struct_list(ret, a ? a->fields : NULL, a ? a->nfields : 0);
 }
 
 int xb_db_struct(const xb_item *spec, xb_field_info **out, uint32_t *count) {
@@ -324,7 +327,7 @@ int xb_db_struct(const xb_item *spec, xb_field_info **out, uint32_t *count) {
 int xb_db_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count) {
   for (uint16_t tries = 1;; ++tries) {
     int32_t err = 0;
-    if (rdd->create(rdd, path, fields, count, &err)) return 1;
+    if (rdd->create(ctx, rdd, path, fields, count, &err)) return 1;
     if (xb_error_of(ctx, rdd->name, EG_CREATE, 1004, "", path, err, XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries,
                     NULL) != 2)
       return 0;
@@ -340,7 +343,7 @@ void xbf_DBCREATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   const xb_rdd *rdd = xb_db_driver_arg(ctx, argc, argv, 2);
   xb_field_info *fields = NULL;
   uint32_t n = 0;
-  if (!name || !rdd || !xb_db_struct(argc > 1 ? &argv[1] : NULL, &fields, &n) || !rdd->check(rdd, fields, n)) {
+  if (!name || !rdd || !xb_db_struct(argc > 1 ? &argv[1] : NULL, &fields, &n) || !rdd->check(ctx, rdd, fields, n)) {
     free(fields);
     xb_error_of(ctx, XB_DBCMD, EG_ARG, 1014, "DBCREATE", NULL, 0, 0, argc, argv, 0, NULL);
     return;
@@ -371,7 +374,7 @@ static void mark_deleted(xb_ctx *ctx, const char *fn, int deleted) {
   xb_area *a = xb_db_record(ctx, fn);
   if (a && xb_area_record_writable(ctx, a) && !a->eof && xb_area_hot(ctx, a, 0) && !a->closed && xb_area_load(ctx, a) &&
       !a->closed)
-    a->rdd->set_deleted(a, deleted);
+    a->rdd->set_deleted(ctx, a, deleted);
 }
 void xbf_DBDELETE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
@@ -390,7 +393,7 @@ void xbf_DELETED(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
   xb_area *a = xb_area_record(ctx);
-  xb_set_logical(ret, a && xb_area_load(ctx, a) && xb_area_current(ctx) == a && a->rdd->deleted(a));
+  xb_set_logical(ret, a && xb_area_load(ctx, a) && xb_area_current(ctx) == a && a->rdd->deleted(ctx, a));
 }
 
 /* __dbPack(), __dbZap(): the deleted records, or all of them, go; then the first record. */
@@ -402,8 +405,8 @@ static void shrink(xb_ctx *ctx, const char *fn, int all) {
   int cold = xb_area_cold(ctx, a) && !a->closed;
   xb_area_unpin(a);
   if (!cold) return;
-  if (!(all ? a->rdd->zap(a, &err) : a->rdd->pack(a, &err))) {
-    a->recno = a->rdd->lastrec(a, XB_LASTREC_FRESH) + 1; /* where the driver is left */
+  if (!(all ? a->rdd->zap(ctx, a, &err) : a->rdd->pack(ctx, a, &err))) {
+    a->recno = a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH) + 1; /* where the driver is left */
     a->bof = a->eof = 1;
     xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
     return;
@@ -430,7 +433,7 @@ static void commit(xb_ctx *ctx, xb_area *a) {
   int32_t err = 0;
   xb_area_pin(a);
   if (xb_area_cold(ctx, a) && !a->closed && xb_area_orders_commit(ctx, a) &&
-      (!a->rdd->flush(a, 1, &err) || !a->rdd->sync(a, &err)))
+      (!a->rdd->flush(ctx, a, 1, &err) || !a->rdd->sync(ctx, a, &err)))
     xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
   xb_area_unpin(a);
 }
@@ -453,21 +456,21 @@ void xbf_HEADER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
   xb_area *a = xb_area_current(ctx);
-  xb_set_int(ret, a ? a->rdd->header_size(a) : 0);
+  xb_set_int(ret, a ? a->rdd->header_size(ctx, a) : 0);
 }
 
 void xbf_RECSIZE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
   xb_area *a = xb_area_current(ctx);
-  xb_set_int(ret, a ? a->rdd->record_size(a) : 0);
+  xb_set_int(ret, a ? a->rdd->record_size(ctx, a) : 0);
 }
 
 void xbf_LUPDATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
   xb_area *a = xb_area_current(ctx);
-  xb_set_date(ret, a ? a->rdd->last_update(a) : 0);
+  xb_set_date(ret, a ? a->rdd->last_update(ctx, a) : 0);
 }
 
 /* dbSetFilter( bCondition, [cText] ), dbClearFilter(), dbFilter(): the records the block rejects do not show. */

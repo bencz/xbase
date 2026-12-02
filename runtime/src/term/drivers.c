@@ -12,8 +12,8 @@
 
 #include "core/codepage.h"
 #include "core/firstthread.h"
-#include "core/grow.h"
 #include "core/memvar.h"
+#include "core/registry.h"
 #include "core/sched.h"
 #include "core/sync.h"
 #include "platform/atomic.h"
@@ -32,17 +32,15 @@ static int stream_console(const xb_codepage *cp, const char *text, size_t len) {
 }
 
 static const xb_term_driver kStream = {.name = "STREAM", .console = stream_console, .input = xb_platform_input_read};
-static const xb_term_driver *const kBuiltIn[] = {&kStream};
 
-/* The drivers by name, under a word lock: the runtime's, each replaced by one registered under its name, then the
- * others registered; the default one registered, if any; the name //TERM: gave. */
+static void seed(xb_registry *r) { xb_registry_seed(r, kStream.name, &kStream); }
+
+/* The drivers by name (core/registry.h), and the name //TERM: gave (under its own word lock). */
+static xb_registry registry = {.seed = seed};
 static struct {
   uint32_t lock;
-  const xb_term_driver **list;
-  size_t len, cap;
-  const xb_term_driver *preferred;
-  char *chosen;
-} registry;
+  char *name;
+} chosen;
 
 /* The driver in use, with its object when it is written in xBase (whose functions are messages sent with a context,
  * never under a lock) and what it said when it opened: the Stream driver until the terminal opens. Published whole,
@@ -149,70 +147,19 @@ int xb_term_resizable(xb_ctx *ctx, int on) {
   return was;
 }
 
-/* Whether two drivers' names are one, letter case aside. */
-static int same_name(const char *a, const char *b) {
-  for (; *a && *b; ++a, ++b)
-    if (xb_ascii_upper(*a) != xb_ascii_upper(*b)) return 0;
-  return !*a && !*b;
-}
-
-/* Under the registry's lock: a driver added to the list. */
-static void add_locked(const xb_term_driver *d) {
-  registry.list = xb_grow_for_one(registry.list, registry.len, &registry.cap, sizeof *registry.list);
-  registry.list[registry.len++] = d;
-}
-
-/* Under the registry's lock: the runtime's drivers in the list, the first time it is used. */
-static void seed_locked(void) {
-  if (registry.list) return;
-  for (size_t k = 0; k < sizeof kBuiltIn / sizeof kBuiltIn[0]; ++k) add_locked(kBuiltIn[k]);
-}
-
-/* Whether a driver is one of the runtime's own. */
-static int is_built_in(const xb_term_driver *d) {
-  for (size_t k = 0; k < sizeof kBuiltIn / sizeof kBuiltIn[0]; ++k)
-    if (kBuiltIn[k] == d) return 1;
-  return 0;
-}
-
-/* Under the registry's lock: the driver of a name (any letter case), NULL for none; `at` its place. */
-static const xb_term_driver *find_locked(const char *name, size_t *at) {
-  seed_locked();
-  for (size_t k = 0; k < registry.len; ++k)
-    if (same_name(name, registry.list[k]->name)) {
-      if (at) *at = k;
-      return registry.list[k];
-    }
-  return NULL;
-}
-
 int xb_term_register_keeping(const xb_term_driver *d, int asDefault, int keep) {
-  xb_word_lock(&registry.lock);
-  size_t at;
-  const xb_term_driver *was = find_locked(d->name, &at);
-  int kept = was && keep && !is_built_in(was);
-  if (kept) {
-    /* another's driver of the name stays */
-  } else if (was) {
-    registry.list[at] = d;
-    if (registry.preferred == was) registry.preferred = d; /* the default is the name's driver */
-  } else {
-    add_locked(d);
-  }
-  if (asDefault && !kept) registry.preferred = d;
-  xb_word_unlock(&registry.lock);
-  return !kept;
+  return xb_registry_add(&registry, d->name, d, asDefault, keep);
 }
 
 void xb_term_register(const xb_term_driver *d, int asDefault) { xb_term_register_keeping(d, asDefault, 0); }
 
 void xb_term_start(const char *name) {
-  xb_word_lock(&registry.lock);
-  free(registry.chosen);
-  registry.chosen = malloc(strlen(name) + 1);
-  if (!registry.chosen) xb_gc_fatal("out of memory");
-  memcpy(registry.chosen, name, strlen(name) + 1);
-  xb_word_unlock(&registry.lock);
+  xb_word_lock(&chosen.lock);
+  free(chosen.name);
+  chosen.name = malloc(strlen(name) + 1);
+  if (!chosen.name) xb_gc_fatal("out of memory");
+  memcpy(chosen.name, name, strlen(name) + 1);
+  xb_word_unlock(&chosen.lock);
 }
 
 /* The model's new size, the mouse's bounds the whole screen; 0 when it cannot be had. */
@@ -275,12 +222,13 @@ static int wants_main_loop(const in_use *u) {
 void xb_term_open(xb_ctx *ctx) {
   if (openedOnce) return;
   openedOnce = 1;
-  xb_word_lock(&registry.lock);
-  const xb_term_driver *want = registry.chosen ? find_locked(registry.chosen, NULL) : NULL;
-  if (!want) want = registry.preferred ? registry.preferred : find_locked(xb_platform_terminal_driver(), NULL);
-  const xb_term_driver *fallback = find_locked(kStream.name, NULL);
+  xb_word_lock(&chosen.lock);
+  const xb_term_driver *want = chosen.name ? xb_registry_find(&registry, chosen.name, strlen(chosen.name)) : NULL;
+  xb_word_unlock(&chosen.lock);
+  if (!want) want = xb_registry_preferred(&registry);
+  if (!want) want = xb_registry_find(&registry, xb_platform_terminal_driver(), strlen(xb_platform_terminal_driver()));
+  const xb_term_driver *fallback = xb_registry_find(&registry, kStream.name, strlen(kStream.name));
   if (!want) want = fallback;
-  xb_word_unlock(&registry.lock);
   if (!open_driver(ctx, want, &opened)) { /* the Stream driver, the runtime's own when its replacement refuses too */
     if (fallback == want || !open_driver(ctx, fallback, &opened)) opened = (in_use){&kStream, NULL, 0, 0};
   }
