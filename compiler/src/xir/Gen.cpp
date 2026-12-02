@@ -3,6 +3,7 @@
 #include "xir/Gen.h"
 
 #include "xir/Analysis.h"
+#include "xir/BlockTree.h"
 #include "xir/passes/Passes.h"
 
 #include "xbrt.h" // XB_BLOCK_PREFIX
@@ -315,6 +316,10 @@ Function *Generator::genCodeblockFunction(const BlockExpr &blk) {
   std::string name = cur_.scope + ".block" + std::to_string(++blockCount_);
   Function *fn = genCodeblockBody(blk, name, false);
   blockFunctions_[&blk] = fn;
+  fn->tree = blockTree(blk, [&](const CallExpr &c) {
+    if (c.callee) return c.callee->args || c.callee->params || c.callee->privates || c.callee->c.has_value();
+    return !c.external && funcs_.at(c.name)->internal;
+  });
   bool plain = false;
   for (uint32_t s = 0; s < blk.params.size(); ++s) plain = plain || !sharedParam(blk, s);
   if (plain && hasDirectEntry(*fn)) {

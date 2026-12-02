@@ -1175,8 +1175,7 @@ void CodeGen::emitMakeBlock(const xir::Instruction &i) {
   // (xb_block in xbrt.h).
   auto direct = direct_.find(i.blockFn->plainTwin ? i.blockFn->plainTwin : i.blockFn);
   Value *entry = direct != direct_.end() ? static_cast<Value *>(direct->second) : ConstantPointerNull::get(ptrTy_);
-  auto fn = blockEntries_.find(i.blockFn);
-  Value *function = fn != blockEntries_.end() ? fn->second : functions_.at(i.blockFn);
+  Value *function = blockFunction(i.blockFn);
   b_.CreateCall(rtBlockNew_, {fnCtx_, blockTemp_, function, entry,
                               ConstantInt::get(i32_, i.blockFn->numParams), ConstantInt::get(i32_, ncells)});
   b_.CreateCall(rtRootPush_, {fnCtx_, blockTemp_});

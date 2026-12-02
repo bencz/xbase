@@ -494,6 +494,14 @@ item values and block parameters when `--dump-xir-types` is given too ([xir.md](
   body (`Generator::blockFunctions_`): a block captures no parameter that is not shared, so each level of nesting does
   not double the blocks. `dropReferenceBodies` drops a dropped block's plain body with it, and after optimization
   `dropUnmadePlainBodies` drops those of blocks that no `block` instruction makes any more (inlined where evaluated).
+- A codeblock of one expression gets its expression tree ([data.md](data.md#expression-trees)) from its syntax tree,
+  the same at every level (folding runs before Sema, the AST passes change no block's expression): `xir/BlockTree.cpp`
+  writes the bytes of `xbrt.h`'s format (`XB_TREE_*`; operators as their messages, `XB_OPERATOR_*`; a parameter by
+  its slot, a captured variable by its cell, a `STATIC` by its slot in the module's table, a call only the block makes
+  as written marked, `XB_TREE_CALL_BOUND`: of a `STATIC` or C function, or of a function declared `ARGS`, `PARAMS` or
+  `PRIVATES`) into `Function::tree`, which module files keep. The module's constructor registers the trees of the
+  blocks some `block` instruction still makes (`xb.module.trees`, `xb_block_trees_register`, with the block's function
+  as `xb_block.fn` holds it): a block run in place keeps no function alive, and making a block costs nothing more.
 - `.AND.`, `.OR.` and `IIF` branch; their results are block parameters. Conditions are `truth` tests of items. The left
   side of `.AND.`/`.OR.` must be logical; when it does not settle the result, the right side's value is the result as it
   is, whatever its type (`.T. .AND. 5` is 5, as in Clipper), and only a condition tests it. A left side that is no

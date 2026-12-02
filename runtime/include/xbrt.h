@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 75u
+#define XB_ABI_VERSION 76u
 
 /* [ABI] item type tags */
 typedef enum xb_type {
@@ -1211,6 +1211,50 @@ void     xb_macro_text(xb_ctx *ctx, xb_item *r, const xb_item *text);
 xb_block *xb_block_new(xb_ctx *ctx, xb_item *r, xb_block_fn fn, xb_direct direct, uint32_t nparams,
                        uint32_t ncells);
 void     xb_block_call(xb_ctx *ctx, xb_item *ret, const xb_item *block, uint32_t argc, xb_item *argv);
+
+/* [ABI] A codeblock's expression tree (docs/data.md): what a codeblock literal of one expression says, written by the
+ * compiler (and the macro compiler) as bytes, read only when asked (b:Expression()). The bytes: the parameters' count
+ * and names, then the body's node. A node is an XB_TREE_* byte and its operands, children in prefix order: an unsigned
+ * integer in LEB128 (`u`), a signed one zigzag-encoded so (`s`), a double its 8 bytes little-endian (`d`), a string its
+ * length (`u`) and bytes (`str`). Operators are their messages (XB_OPERATOR_*). */
+enum {
+  XB_TREE_PARAM,   /* u: the block's parameter, from 0 */
+  XB_TREE_NIL,
+  XB_TREE_TRUE,
+  XB_TREE_FALSE,
+  XB_TREE_INT,     /* s value, u display width */
+  XB_TREE_UINT,    /* u value */
+  XB_TREE_DOUBLE,  /* d value, u display width, u decimals */
+  XB_TREE_STRING,  /* str */
+  XB_TREE_CAPTURE, /* u cell, str name: a variable the block captures (self->cells[cell]) */
+  XB_TREE_STATIC,  /* u slot, str name: a STATIC of the module (its table of STATICs, xb_block_trees_register) */
+  XB_TREE_MEMVAR,  /* str name: a memory variable (MEMVAR, M->name) */
+  XB_TREE_NAME,    /* str name: a name nothing declares (a field of the current work area, else a memory variable) */
+  XB_TREE_FIELD,   /* str alias, str name: alias->name, FIELD->name ("" alias), a FIELD-declared name */
+  XB_TREE_UNARY,   /* str operator, node */
+  XB_TREE_BINARY,  /* str operator, node, node (.AND. and .OR. among them) */
+  XB_TREE_IIF,     /* node condition, node, node */
+  XB_TREE_CALL,    /* str name, u flags (XB_TREE_CALL_BOUND), u count, the arguments' nodes */
+  XB_TREE_SEND,    /* str message, u count, node receiver, the arguments' nodes: object:message( args ) */
+  XB_TREE_MEMBER,  /* str message, node receiver: object:message, without arguments */
+  XB_TREE_INDEX,   /* node, node: base[ index ] */
+  XB_TREE_ARRAY,   /* u count, the elements' nodes */
+  XB_TREE_HASH,    /* u count, each key's node and value's node */
+  XB_TREE_OTHER    /* what a tree does not show (an assignment, a macro, a codeblock, ...) */
+};
+/* XB_TREE_CALL: a call only the block itself makes as written: of a STATIC function or a C function (EXTERN C
+ * FUNCTION), which no name reaches at run time, or of one that reads or changes its caller's activation (ARGS, PARAMS,
+ * PRIVATES in rtl.ch: PCount(), ...). */
+#define XB_TREE_CALL_BOUND 1u
+/* [ABI] The trees of a module's codeblocks, registered by its constructor (`statics`: the module's table of STATICs,
+ * `nstatics` of them): each its block's function (xb_block.fn) and bytes. */
+typedef struct xb_block_tree {
+  xb_block_fn fn;
+  const unsigned char *bytes;
+  uint32_t size;
+} xb_block_tree;
+void     xb_block_trees_register(const xb_block_tree *trees, uint32_t n, xb_item *statics, uint32_t nstatics);
+
 /* FOR ... TO ... STEP test: 1 = keep looping. */
 int32_t  xb_for_test(xb_ctx *ctx, const xb_item *counter, const xb_item *limit, const xb_item *step);
 

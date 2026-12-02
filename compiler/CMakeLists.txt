@@ -45,6 +45,7 @@ add_executable(xbc
   src/opt/VariableFacts.cpp
   src/xir/Analysis.cpp
   src/xir/Builder.cpp
+  src/xir/BlockTree.cpp
   src/xir/Gen.cpp
   src/xir/GenExpr.cpp
   src/xir/GenStmt.cpp

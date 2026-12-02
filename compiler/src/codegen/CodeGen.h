@@ -491,7 +491,8 @@ private:
   llvm::FunctionCallee rtFfiSymbol_, rtFfiInt_, rtFfiDouble_, rtFfiBool_, rtFfiPointer_, rtFfiCString_, rtFfiBuffer_,
       rtFfiWString_, rtFfiFree_, rtFfiGiveInt_, rtFfiGiveDouble_, rtFfiGiveBool_, rtFfiGivePointer_, rtFfiGiveCString_,
       rtFfiGiveWString_, rtFfiOut_, rtFfiOutBuffer_, rtFfiOutPointer_, rtFfiBlocking_, rtCStructRegister_,
-      rtCStructNew_, rtCStructCopy_, rtFfiCallback_, rtFfiCallbackDone_, rtFfiEnter_, rtFfiLeave_, rtCallbackInvoke_;
+      rtBlockTreesRegister_, rtCStructNew_, rtCStructCopy_, rtFfiCallback_, rtFfiCallbackDone_, rtFfiEnter_,
+      rtFfiLeave_, rtCallbackInvoke_;
   llvm::FunctionCallee rtMvMark_, rtMvRelease_, rtMvGet_, rtMvSet_, rtMvRef_, rtMvPrivate_, rtMvPublic_, rtMvParam_;
   llvm::FunctionCallee rtMvField_, rtFieldGet_, rtFieldSet_;
   llvm::FunctionCallee rtSendFrom_, rtClassInstance_, rtClassesRegister_, rtObjectGet_, rtObjectSet_;
@@ -541,6 +542,7 @@ private:
   // Codeblocks with a body for arguments without references (Function::plainTwin): their function (xb_block.fn),
   // which goes to that body's direct entry or to their own body (genBlockEntry).
   std::unordered_map<const xir::Function *, llvm::Function *> blockEntries_;
+  llvm::Function *blockFunction(const xir::Function *f) const;
 
   llvm::GlobalVariable *statics_ = nullptr;   // the STATICs of the module being added
   llvm::Constant *scalarReplaced_ = nullptr; // xb_scalar_replaced (xbrt.h)

@@ -75,6 +75,22 @@ EXTERN FUNCTION Hash( ... ) NATIVE
 // OrderedEnumerable() the class of OrderBy's sequences
 EXTERN FUNCTION Enumerable() NATIVE
 EXTERN FUNCTION OrderedEnumerable() NATIVE
+// Expression trees (rtl/expressions.prg): the classes of a codeblock's tree, b:Expression()
+EXTERN FUNCTION LambdaExpr() NATIVE
+EXTERN FUNCTION ParameterExpr() NATIVE
+EXTERN FUNCTION ConstantExpr() NATIVE
+EXTERN FUNCTION VariableExpr() NATIVE
+EXTERN FUNCTION FieldExpr() NATIVE
+EXTERN FUNCTION UnaryExpr() NATIVE
+EXTERN FUNCTION BinaryExpr() NATIVE
+EXTERN FUNCTION IIfExpr() NATIVE
+EXTERN FUNCTION CallExpr() NATIVE
+EXTERN FUNCTION SendExpr() NATIVE
+EXTERN FUNCTION MemberExpr() NATIVE
+EXTERN FUNCTION IndexExpr() NATIVE
+EXTERN FUNCTION ArrayExpr() NATIVE
+EXTERN FUNCTION HashExpr() NATIVE
+EXTERN FUNCTION OtherExpr() NATIVE
 EXTERN FUNCTION ClassAssociate( oObject, cType ) NATIVE
 EXTERN FUNCTION ObjHasMethod( oObject, cName ) NATIVE
 EXTERN FUNCTION ObjHasVar( oObject, cName ) NATIVE
@@ -511,6 +527,9 @@ EXTERN FUNCTION __ScreenKeep() NATIVE
 EXTERN FUNCTION __SetFormat( [bFormat] ) NATIVE
 EXTERN FUNCTION __SetFunction( nFunction, [cText] ) NATIVE
 EXTERN FUNCTION __Split( cText, cSeparator ) NATIVE
+EXTERN FUNCTION __BlockTree( bBlock ) NATIVE
+EXTERN FUNCTION __CallWith( xFunction, [aArgs] ) NATIVE
+EXTERN FUNCTION __SendWith( xValue, cMessage, [aArgs] ) NATIVE
 EXTERN FUNCTION __Affix( cText, cPart, lEnd ) NATIVE
 EXTERN FUNCTION __ArrayFill( aTarget, xValue, nFirst, nLast ) NATIVE
 EXTERN FUNCTION __RangeCount( nRest, [nCount] ) NATIVE

@@ -1068,11 +1068,11 @@ static void gen_assign(gen *g, fn *f, const node *target, const node *value, int
   }
 }
 
-static void fn_init(gen *g, fn *f, const node *params) {
+static void fn_init(gen *g, fn *f, const node *params, int block) {
   memset(f, 0, sizeof *f);
   f->params = params;
   f->nparams = params ? params->n : 0;
-  xb_set_array(&f->self, xb_array_alloc(1)); /* item 1: the code, stored when it is complete */
+  xb_set_array(&f->self, xb_array_alloc(block ? 2 : 1)); /* item 1: the code, stored when it is complete */
   xb_gc_root_push(g->ctx, &f->self);
 }
 
@@ -1092,14 +1092,239 @@ static void fn_finish(gen *g, fn *f, xb_item *out) {
   free(f->code);
 }
 
+/* Trees: the bytes of xbrt.h's format, in a buffer (an fn's code). */
+static void tree_u(fn *t, uint64_t v) {
+  do {
+    unsigned char c = (unsigned char)(v & 0x7F);
+    v >>= 7;
+    if (v) c |= 0x80;
+    bytes(t, &c, 1);
+  } while (v);
+}
+
+static void tree_s(fn *t, int64_t v) { tree_u(t, ((uint64_t)v << 1) ^ (uint64_t)(v >> 63)); }
+
+static void tree_kind(fn *t, unsigned kind) {
+  unsigned char c = (unsigned char)kind;
+  bytes(t, &c, 1);
+}
+
+static void tree_str(fn *t, const char *s, size_t n) {
+  tree_u(t, n);
+  bytes(t, s, n);
+}
+
+static void tree_number(fn *t, const xb_folded *v) {
+  if (v->is_int) {
+    tree_kind(t, XB_TREE_INT);
+    tree_s(t, v->i);
+    tree_u(t, v->width);
+    return;
+  }
+  uint64_t bits;
+  memcpy(&bits, &v->d, 8);
+  tree_kind(t, XB_TREE_DOUBLE);
+  for (unsigned k = 0; k < 8; ++k) {
+    unsigned char c = (unsigned char)(bits >> (8 * k));
+    bytes(t, &c, 1);
+  }
+  tree_u(t, v->width);
+  tree_u(t, v->dec);
+}
+
+/* The operators' messages (XB_OPERATOR_*), by MU_* and MB_*. */
+static const char *const unary_messages[] = {[MU_NEG] = XB_OPERATOR_NEG, [MU_NOT] = XB_OPERATOR_NOT,
+                                             [MU_BITNOT] = XB_OPERATOR_BITNOT};
+static const char *const binary_messages[] = {
+  [MB_ADD] = XB_OPERATOR_ADD,       [MB_SUB] = XB_OPERATOR_SUB,       [MB_MUL] = XB_OPERATOR_MUL,
+  [MB_DIV] = XB_OPERATOR_DIV,       [MB_MOD] = XB_OPERATOR_MOD,       [MB_POW] = XB_OPERATOR_POW,
+  [MB_EQ] = XB_OPERATOR_EQ,         [MB_EXACTEQ] = XB_OPERATOR_EXACT_EQ, [MB_NE] = XB_OPERATOR_NE,
+  [MB_LT] = XB_OPERATOR_LT,         [MB_LE] = XB_OPERATOR_LE,         [MB_GT] = XB_OPERATOR_GT,
+  [MB_GE] = XB_OPERATOR_GE,         [MB_IN] = XB_OPERATOR_IN,         [MB_BITAND] = XB_OPERATOR_BITAND,
+  [MB_BITOR] = XB_OPERATOR_BITOR,   [MB_BITXOR] = XB_OPERATOR_BITXOR, [MB_SHL] = XB_OPERATOR_SHL,
+  [MB_SHR] = XB_OPERATOR_SHR,
+};
+
+static void tree_node(fn *t, fn *f, const node *n);
+static int folded_number(const node *n, xb_folded *out);
+static int folded_logical(const node *n, int *out);
+/* A folded string: its bytes, in `own` when they were made here (fstr_free frees them). */
+typedef struct fstr {
+  const char *p;
+  size_t len;
+  char *own;
+} fstr;
+static int folded_string(const node *n, fstr *out);
+static void fstr_free(fstr *s);
+static const node *chosen(const node *n);
+
+static void tree_nodes(fn *t, fn *f, node *const *list, uint32_t n) {
+  for (uint32_t k = 0; k < n; ++k) tree_node(t, f, list[k]);
+}
+
+/* The tree of node `n` of codeblock `f` (its body generated: the variables it captures are known), folded as the
+ * compiler folds the same text (opt/Fold): constants of numbers, strings and logicals, what a folded IIF(), .AND.,
+ * .OR. or list chooses. */
+static void tree_node(fn *t, fn *f, const node *n) {
+  if (n->kind == N_UNARY || n->kind == N_BINARY || n->kind == N_CALL || n->kind == N_IIF || n->kind == N_LIST ||
+      n->kind == N_AND || n->kind == N_OR) {
+    const node *c = chosen(n);
+    if (c) {
+      tree_node(t, f, c);
+      return;
+    }
+    xb_folded v;
+    int l;
+    if (folded_number(n, &v)) {
+      tree_number(t, &v);
+      return;
+    }
+    if (folded_logical(n, &l)) {
+      tree_kind(t, l ? XB_TREE_TRUE : XB_TREE_FALSE);
+      return;
+    }
+    fstr s;
+    if (folded_string(n, &s)) {
+      tree_kind(t, XB_TREE_STRING);
+      tree_str(t, s.p, s.len);
+      fstr_free(&s);
+      return;
+    }
+  }
+  xb_folded v;
+  uint32_t index;
+  switch (n->kind) {
+  case N_NIL: tree_kind(t, XB_TREE_NIL); return;
+  case N_TRUE: tree_kind(t, XB_TREE_TRUE); return;
+  case N_FALSE: tree_kind(t, XB_TREE_FALSE); return;
+  case N_NUMBER:
+    if (n->tok->isUnsigned) {
+      tree_kind(t, XB_TREE_UINT);
+      tree_u(t, (uint64_t)n->tok->ival);
+    } else if (folded_number(n, &v)) {
+      tree_number(t, &v);
+    } else {
+      tree_kind(t, XB_TREE_OTHER);
+    }
+    return;
+  case N_STRING:
+    tree_kind(t, XB_TREE_STRING);
+    tree_str(t, n->tok->text + 1, n->tok->len - 2);
+    return;
+  case N_VAR:
+    if (!n->flag && param_of(f, n->name, &index)) {
+      tree_kind(t, XB_TREE_PARAM);
+      tree_u(t, index);
+    } else if (!n->flag && capture_of(f, n->name, &index)) {
+      tree_kind(t, XB_TREE_CAPTURE);
+      tree_u(t, 1 + (uint64_t)index); /* cell 0 holds the function */
+      tree_str(t, n->name, n->nameLen);
+    } else {
+      tree_kind(t, n->flag ? XB_TREE_MEMVAR : XB_TREE_NAME);
+      tree_str(t, n->name, n->nameLen);
+    }
+    return;
+  case N_FIELD:
+    if (n->a) break;
+    tree_kind(t, XB_TREE_FIELD);
+    tree_str(t, n->alias ? n->alias : "", n->alias ? n->aliasLen : 0);
+    tree_str(t, n->name, n->nameLen);
+    return;
+  case N_CALL: { /* the function's name as its symbol spells it; one of the runtime's that reads its caller's
+                   activation is bound to the block (XB_TREE_CALL_BOUND) */
+    const xb_symbol_entry *e = xb_symbol_find(n->name, n->nameLen);
+    tree_kind(t, XB_TREE_CALL);
+    if (e) tree_str(t, e->ref.name, strlen(e->ref.name));
+    else tree_str(t, n->name, n->nameLen);
+    tree_u(t, e && e->activation ? XB_TREE_CALL_BOUND : 0);
+    tree_u(t, n->n);
+    tree_nodes(t, f, n->list, n->n);
+    return;
+  }
+  case N_UNARY:
+    if (n->op < 0) { /* unary plus: the value as it is */
+      tree_node(t, f, n->a);
+      return;
+    }
+    if (n->op >= (int)(sizeof unary_messages / sizeof *unary_messages) || !unary_messages[n->op]) break;
+    tree_kind(t, XB_TREE_UNARY);
+    tree_str(t, unary_messages[n->op], strlen(unary_messages[n->op]));
+    tree_node(t, f, n->a);
+    return;
+  case N_BINARY:
+  case N_AND:
+  case N_OR: {
+    const char *op = n->kind == N_AND ? XB_OPERATOR_AND : n->kind == N_OR ? XB_OPERATOR_OR : binary_messages[n->op];
+    tree_kind(t, XB_TREE_BINARY);
+    tree_str(t, op, strlen(op));
+    tree_node(t, f, n->a);
+    tree_node(t, f, n->b);
+    return;
+  }
+  case N_IIF:
+    tree_kind(t, XB_TREE_IIF);
+    tree_node(t, f, n->a);
+    tree_node(t, f, n->b);
+    tree_node(t, f, n->c);
+    return;
+  case N_ARRAY:
+    tree_kind(t, XB_TREE_ARRAY);
+    tree_u(t, n->n);
+    tree_nodes(t, f, n->list, n->n);
+    return;
+  case N_HASH:
+    tree_kind(t, XB_TREE_HASH);
+    tree_u(t, n->n);
+    tree_nodes(t, f, n->list, 2 * n->n);
+    return;
+  case N_INDEX:
+    tree_kind(t, XB_TREE_INDEX);
+    tree_node(t, f, n->a);
+    tree_node(t, f, n->b);
+    return;
+  case N_SEND:
+    if (!n->flag) {
+      tree_kind(t, XB_TREE_MEMBER);
+      tree_str(t, n->name, n->nameLen);
+      tree_node(t, f, n->a);
+      return;
+    }
+    tree_kind(t, XB_TREE_SEND);
+    tree_str(t, n->name, n->nameLen);
+    tree_u(t, n->n);
+    tree_node(t, f, n->a);
+    tree_nodes(t, f, n->list, n->n);
+    return;
+  default: break;
+  }
+  tree_kind(t, XB_TREE_OTHER);
+}
+
+/* A codeblock of one expression: its tree into item XB_MACRO_TREE_ITEM of its function. */
+static void gen_tree(fn *child, const node *n) {
+  if (n->n != 1) return;
+  fn t = {0};
+  tree_u(&t, child->nparams);
+  for (uint32_t k = 0; k < child->nparams; ++k) {
+    const node *param = child->params->list[k];
+    tree_str(&t, param->name, param->nameLen);
+  }
+  tree_node(&t, child, n->list[0]);
+  xb_array *a = child->self.v.p;
+  xb_set_str(&xb_array_items(a)[XB_MACRO_TREE_ITEM], xb_str_new((const char *)t.code, t.len));
+  xb_gc_write_item(a, XB_MACRO_TREE_ITEM);
+  free(t.code);
+}
+
 static void gen_block(gen *g, fn *f, const node *n) {
   fn child;
-  fn_init(g, &child, n->a);
+  fn_init(g, &child, n->a, 1);
   child.parent = f;
   for (uint32_t k = 0; k < n->n; ++k) {
     gen_expr(g, &child, n->list[k]);
     if (k + 1 < n->n) emit(&child, MO_POP, 1, 0);
   }
+  gen_tree(&child, n);
   xb_item code;
   uint32_t ncap = child.ncap, *from = child.capFrom;
   free(child.capName);
@@ -1137,13 +1362,6 @@ static void gen_call(gen *g, fn *f, const node *n) {
 static int folded_number(const node *n, xb_folded *out);
 static int folded_logical(const node *n, int *out);
 
-/* A folded string: its bytes, in `own` when they were made here (fstr_free frees them). */
-typedef struct fstr {
-  const char *p;
-  size_t len;
-  char *own;
-} fstr;
-static int folded_string(const node *n, fstr *out);
 static void fstr_free(fstr *s) {
   free(s->own);
   s->own = NULL;
@@ -1665,16 +1883,16 @@ uint32_t xb_macro_compile(xb_ctx *ctx, xb_item *code, const char *text, size_t l
   gen g = {ctx, e->kind == N_BLOCK ? XB_MACRO_BLOCK : 0u, ctx->env->areaCurrent};
   fn top;
   if (goal == MG_ASSIGN) { /* `target := the function's argument` */
-    fn_init(&g, &top, NULL);
+    fn_init(&g, &top, NULL, 0);
     top.nparams = 1;
     node arg = {.kind = N_ARG, .op = -1};
     gen_assign(&g, &top, e, &arg, -1, 0, 0, 0);
   } else if (goal == MG_REF) { /* `@target`, as an argument passed by reference */
-    fn_init(&g, &top, NULL);
+    fn_init(&g, &top, NULL, 0);
     node ref = {.kind = N_REF, .op = -1, .a = e};
     gen_expr(&g, &top, &ref);
   } else {
-    fn_init(&g, &top, NULL);
+    fn_init(&g, &top, NULL, 0);
     gen_expr(&g, &top, e);
   }
   fn_finish(&g, &top, code);

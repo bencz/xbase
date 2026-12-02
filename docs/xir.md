@@ -192,7 +192,8 @@ result. Implemented (`xir/passes/`):
   whose decimals are SET DECIMALS' is an instruction, not a constant, and stays a load. A `STATIC` that its initializer
   alone writes, with an array literal of constants (NIL, logicals, numbers; no `...`), and whose array no code changes
   or lets out (no instruction of the module names it but loads whose every use is an element read `s[i]` or `Len( s )`;
-  a codeblock of the module reads it the same way) is a table (`Var::table`, its elements the literal's constants in
+  a codeblock of the module reads it the same way, but one with an expression tree, whose `Expression()` gives the
+  array: [data.md](data.md#expression-trees)) is a table (`Var::table`, its elements the literal's constants in
   `Var::items`, listed as `table $sN:` under the module): each element read becomes `table.index $sN, i`, which reads
   the elements as constant data (`bitlookup`'s nibble table, `md5_sha1`'s constants). The array stays in the `STATIC`,
   where an index out of bounds or no number finds it; that error gives its handler the array (its arguments), which code

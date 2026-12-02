@@ -197,3 +197,7 @@ Objects ([runtime.md](runtime.md#classes)): **ClassAssociate** (`ASSOCIATE CLASS
 collections inherit; the built-in types' classes are `SCALAR CLASS`es), **OrderedEnumerable** (the class of
 `OrderBy`'s ordered sequences), **ObjHasMethod**, **ObjHasVar**, **ObjImplements**, **ObjIsKindOf**, **ObjMethods**,
 **ObjSend**, **ObjVars**; the interfaces `IEnumerable`, `IEnumerator`, `IOrderedEnumerable` and `IDisposable`.
+Expression trees ([data.md](data.md#expression-trees), xbase): a block's `Expression()`, the abstract class `Expression`
+(no function: it makes no objects) and its classes **LambdaExpr**, **ParameterExpr**, **ConstantExpr**,
+**VariableExpr**, **FieldExpr**, **UnaryExpr**, **BinaryExpr**, **IIfExpr**, **CallExpr**, **SendExpr**, **MemberExpr**,
+**IndexExpr**, **ArrayExpr**, **HashExpr**, **OtherExpr**.

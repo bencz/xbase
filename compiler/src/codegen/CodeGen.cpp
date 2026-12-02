@@ -15,6 +15,7 @@
 
 #include <cstdio>
 #include <optional>
+#include <unordered_set>
 
 using namespace llvm;
 
@@ -103,6 +104,7 @@ void CodeGen::initTypes() {
   rtFfiLeave_ = rt("xb_ffi_leave", voidTy, {ptrTy_});
   rtCallbackInvoke_ = rt("xb_callback_invoke", voidTy, {ptrTy_, i32_, ptrTy_, ptrTy_});
   rtCStructRegister_ = rt("xb_cstruct_register", voidTy, {ptrTy_, i32_});
+  rtBlockTreesRegister_ = rt("xb_block_trees_register", voidTy, {ptrTy_, i32_, ptrTy_, i32_});
   rtCStructNew_ = rt("xb_cstruct_new", voidTy, {ptrTy_, ptrTy_, ptrTy_});
   rtCStructCopy_ = rt("xb_cstruct_copy", voidTy, {ptrTy_, ptrTy_, ptrTy_, ptrTy_});
   rtFfiCString_ = rt("xb_ffi_cstring", i32_, {ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_, i32_, ptrTy_});
@@ -679,6 +681,13 @@ Argument *CodeGen::directArg(DirectArg::Kind kind, uint32_t param) {
   report_fatal_error("xbc: no such argument of a direct entry");
 }
 
+// The function a codeblock's xb_block.fn holds: its entry when it has a body for arguments without references
+// (blockEntries_), else its own.
+Function *CodeGen::blockFunction(const xir::Function *f) const {
+  auto entry = blockEntries_.find(f);
+  return entry != blockEntries_.end() ? entry->second : functions_.at(f);
+}
+
 // The function of a codeblock with a body for arguments without references (xb_block.fn, blockEntries_): when none of
 // the arguments given for the parameters that body has as LOCALs (those not shared) is a reference, that body's direct
 // entry with their words (NIL's past argc; those past its parameters left out), else its own body, which reaches them
@@ -1188,6 +1197,29 @@ void CodeGen::genModuleRegistration(const xir::Module &m) {
     auto *records = new GlobalVariable(mod_, ty, true, GlobalValue::PrivateLinkage,
                                        ConstantArray::get(ty, cRecordDescs_), "xb.module.crecords");
     b_.CreateCall(rtCStructRegister_, {records, ConstantInt::get(i32_, cRecordDescs_.size())});
+  }
+  // The trees of the codeblocks it makes (xb_block_tree: the block's function as xb_block.fn holds it, the bytes, their
+  // size); a block no instruction makes any more (run in place) keeps no function alive.
+  std::unordered_set<const xir::Function *> made;
+  for (auto &f : m.functions)
+    for (auto &b : f->blocks)
+      for (auto &i : b->insts)
+        if (i->op == xir::Op::MakeBlock) made.insert(i->blockFn);
+  auto *treeTy = StructType::get(ctx_, {ptrTy_, ptrTy_, i32_});
+  std::vector<Constant *> trees;
+  for (auto &f : m.functions) {
+    if (f->tree.empty() || !made.count(f.get())) continue;
+    Constant *fn = blockFunction(f.get());
+    auto *bytes = new GlobalVariable(mod_, ArrayType::get(i8_, f->tree.size()), true, GlobalValue::PrivateLinkage,
+                                     ConstantDataArray::getString(ctx_, f->tree, false), "xb.block.tree");
+    trees.push_back(ConstantStruct::get(treeTy, {fn, bytes, ConstantInt::get(i32_, f->tree.size())}));
+  }
+  if (!trees.empty()) {
+    auto *ty = ArrayType::get(treeTy, trees.size());
+    auto *list = new GlobalVariable(mod_, ty, true, GlobalValue::PrivateLinkage, ConstantArray::get(ty, trees),
+                                    "xb.module.trees");
+    b_.CreateCall(rtBlockTreesRegister_, {list, ConstantInt::get(i32_, trees.size()), statics,
+                                          ConstantInt::get(i32_, m.statics.size())});
   }
   b_.CreateCall(rtModuleRegister_, {init, statics, ConstantInt::get(i32_, m.statics.size()), table,
                                     ConstantInt::get(i32_, m.initProcs.size()),

@@ -8,6 +8,7 @@
 // defined later in block order).
 #include "xir/Serialize.h"
 
+#include "common/ByteWriter.h"
 #include "xbrt.h" // XB_ABI_VERSION, XB_T_COUNT_
 
 #include <algorithm>
@@ -23,7 +24,7 @@ namespace {
 // as numbers, the runtime's ABI and xbc's version (a reader of other ones reads none of it). Raise kRevision when the
 // layout below or the meaning of an operation or a field changes.
 constexpr const char *kMagic = "XBIR";
-constexpr uint64_t kRevision = 6;
+constexpr uint64_t kRevision = 7;
 // The flags of a function, in their order (functionFlags).
 constexpr unsigned kFunctionFlags = 12;
 
@@ -48,28 +49,7 @@ uint64_t fingerprint() {
   return h;
 }
 
-class Writer {
-public:
-  std::string out;
-  void u(uint64_t v) {
-    do {
-      uint8_t b = v & 0x7F;
-      v >>= 7;
-      out += (char)(b | (v ? 0x80 : 0));
-    } while (v);
-  }
-  void s(int64_t v) { u(((uint64_t)v << 1) ^ (uint64_t)(v >> 63)); }
-  void b(bool v) { out += (char)(v ? 1 : 0); }
-  void d(double v) {
-    uint64_t bits;
-    std::memcpy(&bits, &v, sizeof bits);
-    for (int k = 0; k < 8; ++k) out += (char)(uint8_t)(bits >> (8 * k));
-  }
-  void str(const std::string &v) {
-    u(v.size());
-    out += v;
-  }
-};
+using Writer = ByteWriter;
 
 class Reader {
 public:
@@ -389,6 +369,7 @@ void writeBody(Writer &w, WriteState &st, const Module &m, const Function &f) {
   w.u(order.size());
   for (const Constant *c : order) writeConstant(w, *c);
   writeFunction(w, st, f.plainTwin);
+  w.str(f.tree);
   w.u(f.blocks.size());
   for (auto &b : f.blocks) {
     w.str(b->name);
@@ -778,6 +759,7 @@ void readBody(Reader &r, ReadState &st, Module &m, Function &f) {
   std::vector<Constant *> constants(r.count());
   for (Constant *&c : constants) c = r.ok ? readConstant(r, f) : nullptr;
   f.plainTwin = readFunction(r, st);
+  f.tree = r.str();
   size_t nblocks = r.count();
   std::vector<size_t> sizes, unwinds;
   for (size_t k = 0; k < nblocks && r.ok; ++k) {

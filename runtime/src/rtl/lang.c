@@ -1,5 +1,7 @@
 #include "xbrt_int.h"
 
+#include <stdlib.h>
+
 char xb_type_letter(const xb_item *it) {
   _Static_assert(sizeof XB_TYPE_LETTERS == XB_T_COUNT_ + 1, "a letter per type tag");
   if (it->type == XB_T_STRING && it->width == XB_STR_MEMO) return XB_MEMO_LETTER;
@@ -228,4 +230,27 @@ void xbf_DO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   } else {
     xb_fn_arg_error(ctx, ret, 3012, "DO", argc, argv);
   }
+}
+
+xb_item *xb_args_with(xb_ctx *ctx, const xb_item *argv, uint32_t argc, const xb_array *list, uint32_t *count) {
+  uint64_t n = argc + (list ? list->len : 0);
+  if (n > UINT32_MAX) n = UINT32_MAX; /* more than any call takes: the call fails on its own */
+  xb_item *all = malloc((size_t)(n ? n : 1) * sizeof *all);
+  if (!all) xb_gc_fatal("out of memory");
+  for (uint32_t k = 0; k < n; ++k) {
+    all[k] = k < argc ? argv[k] : xb_array_items(list)[k - argc];
+    xb_gc_root_push(ctx, &all[k]);
+  }
+  *count = (uint32_t)n;
+  return all;
+}
+
+/* __CallWith( cName | sFunction | bBlock, [aArgs] ): Do() with the elements of aArgs as the arguments. */
+void xbf___CALLWITH(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  const xb_array *list = argc > 1 && argv[1].type == XB_T_ARRAY ? argv[1].v.p : NULL;
+  uint32_t n;
+  xb_item *all = xb_args_with(ctx, argv, argc ? 1 : 0, list, &n);
+  xbf_DO(ctx, ret, n, all);
+  xb_gc_root_pop(ctx, n);
+  free(all);
 }

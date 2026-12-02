@@ -61,6 +61,7 @@ add_library(xbrt STATIC
   src/term/screen.c
   src/rtl/agen.c
   src/rtl/arrays.c
+  src/rtl/blocktree.c
   src/rtl/channels.c
   src/rtl/callback.c
   src/rtl/cstruct.c
@@ -124,8 +125,8 @@ target_link_libraries(xbrt PUBLIC ${XB_RUNTIME_SYSTEM_LIBS})
 # The runtime's functions written in xBase, compiled by the xbc of this build as modules of the runtime
 # (xbc --runtime) for XB_TARGET (top-level CMakeLists.txt).
 set(XB_RUNTIME_PRG src/rtl/arrays.prg src/rtl/collections.prg src/rtl/console.prg src/rtl/dates.prg src/rtl/errorsys.prg
-    src/rtl/files.prg src/rtl/get.prg src/rtl/getsys.prg src/rtl/keyboard.prg src/rtl/languages.prg src/rtl/screen.prg
-    src/rtl/terminal.prg src/rtl/time.prg src/rdd/list.prg src/rdd/transfer.prg)
+    src/rtl/expressions.prg src/rtl/files.prg src/rtl/get.prg src/rtl/getsys.prg src/rtl/keyboard.prg
+    src/rtl/languages.prg src/rtl/screen.prg src/rtl/terminal.prg src/rtl/time.prg src/rdd/list.prg src/rdd/transfer.prg)
 foreach(prg ${XB_RUNTIME_PRG})
   get_filename_component(stem ${prg} NAME_WE)
   set(obj ${CMAKE_CURRENT_BINARY_DIR}/${stem}_prg.o)

@@ -557,6 +557,15 @@ body. Compiled code calls the block of an `Eval` itself: its direct entry when n
 takes as many parameters as arguments, or fewer when at most four arguments are given, else its function; `Eval` for
 anything else.
 
+A codeblock of one expression has its expression tree ([data.md](data.md#expression-trees)): bytes in the format of
+`xbrt.h` (`XB_TREE_*`), which the compiler writes for each block literal its module makes and the module's constructor
+registers with its function and the module's `STATIC`s (`xb_block_trees_register`; sorted by function at the first
+lookup, nothing per block made), and which the macro compiler keeps in a block's function. `__BlockTree( bBlock )`
+(`rtl/blocktree.c`) reads them as nested arrays, the values of the block's captured variables and of the `STATIC`s it
+reads taken then; `b:Expression()` (the `BLOCK` class) makes the `LambdaExpr` of `rtl/expressions.prg` from them, NIL
+for a block without a tree. `__CallWith( xFunction, [aArgs] )` and `__SendWith( xValue, cMessage, [aArgs] )` are
+`Do()` and `ObjSend()` with an array of arguments (`xb_args_with`), with which a tree's values are evaluated.
+
 ## Function references
 
 `@Name()`, in compiled code or in a macro, is a value that designates a function: an `XB_T_SYMBOL` item whose `v.p` is a
@@ -1054,16 +1063,16 @@ the `xb_macro_*` entry points in `xbrt.h`, see [compiler.md](compiler.md#grammar
   its own (the variable's text); a name joined to other identifiers there is one the substitution below could not make,
   an error. A text nested deeper than 1024 levels (parentheses, a chain of operators, `a[1][2]...`), the compiler's
   limit, is error 1449, so that compiling it keeps the stack small.
-- `compile.c` parses the text into a tree, then generates code for a stack machine: a function is an array, its
-  code (a string of bytes) and its constants. `run.c` runs it with the runtime's operators (`xb_op_*`, as compiled code
-  calls them); nothing is folded, so `&( "7 % 3" )` is `1.00`, as `n % m` is (the reference folds some constants). The
-  machine's items live in a frame linked into the context's chain (the collector sees them): up to 32 items in the
-  evaluator's own stack frame (an allocation per evaluation would cost about a quarter of a macro block's `Eval()`), a
-  larger one allocated. The frame of an
-  expression's evaluation is not an activation (`XB_PROC_TRANSPARENT`): a PRIVATE the macro creates (`&c := 1` with no
-  variable of that name) belongs to the function running it, which takes a mark for it (see
-  [compiler.md](compiler.md#xir-to-llvm)), and `RELEASE ALL` there reaches it. A codeblock from text is an activation
-  of its own, which ends its PRIVATEs.
+- `compile.c` parses the text into a tree, then generates code for a stack machine: a function is an array, its code (a
+  string of bytes), a codeblock's expression tree (`XB_MACRO_TREE_ITEM`, [Codeblocks](#codeblocks); NIL for a block of
+  more than one expression) and its constants. `run.c` runs it with the runtime's operators (`xb_op_*`, as compiled code
+  calls them); constants are folded as the compiler folds them (`xb_fold_*`), so `&( "7 % 3" )` is `1`, as `7 % 3` is,
+  and `n % m` `1.00`. The machine's items live in a frame linked into the context's chain (the collector sees them): up
+  to 32 items in the evaluator's own stack frame (an allocation per evaluation would cost about a quarter of a macro
+  block's `Eval()`), a larger one allocated. The frame of an expression's evaluation is not an activation
+  (`XB_PROC_TRANSPARENT`): a PRIVATE the macro creates (`&c := 1` with no variable of that name) belongs to the function
+  running it, which takes a mark for it (see [compiler.md](compiler.md#xir-to-llvm)), and `RELEASE ALL` there reaches
+  it. A codeblock from text is an activation of its own, which ends its PRIVATEs.
 - What a text compiles to depends on the text alone (the symbol table is complete before the program runs, names keep
   their numbers), so each thread context keeps the last texts compiled and their functions (`xb_ctx.macro_cache`, 64
   entries in sets of two, the set chosen by the text's hash, which the string keeps once computed, `xb_str_hash`; a
@@ -2082,17 +2091,18 @@ name, and the names of its memory variables ([Memory variables](#memory-variable
 (`core/symbols.c`): upper-cased names numbered by a table of names (`core/names.c`, the one memory variables use too;
 lookups by a name in any letter case upper-case it first, `xb_names_find_upper`) and what each designates, which the
 runtime's own functions join when the program starts (`xb_program_run`), from a table generated from `include/rtl.ch` at
-build time (`runtime/symbols.cmake`, with which parameters take references, read from the declarations by
-`runtime/rtl_declarations.cmake`); a program function hides a runtime function of its name, and of the functions of one
-name that modules register, the one of the highest level stays (`xb_module_register`'s level, `XB_LEVEL_PROGRAM`: a
-module of the program over one of a library, [projects.md](projects.md); the first registered among equals); classes
-likewise (`xb_classes_register`). The table refers to every runtime function, so every program links them all in. `Do(
-cName | bBlock, [args] )` calls a function found there (letter case aside; spaces are part of the name, which ends at a
-NUL), a codeblock or a function reference ([Function references](#function-references)), with its arguments: a reference
-goes on as passed to a compiled function and to a runtime function's parameter declared `@`, other runtime parameters
-receive the value. Do shows as `DO` on the call stack, and ends the PRIVATEs that a runtime function creates for its
-caller (`RESTORE`), as a compiled caller does; an unknown name is `BASE/1001` `Undefined function` (not substitutable),
-anything else as its first argument `BASE/3012`.
+build time (`runtime/symbols.cmake`, with which parameters take references and which functions read or change their
+caller's activation, `ARGS`, `PARAMS`, `PRIVATES`, read from the declarations by `runtime/rtl_declarations.cmake`); a
+program function hides a runtime function of its name, and of the functions of one name that modules register, the one
+of the highest level stays (`xb_module_register`'s level, `XB_LEVEL_PROGRAM`: a module of the program over one of a
+library, [projects.md](projects.md); the first registered among equals); classes likewise (`xb_classes_register`). The
+table refers to every runtime function, so every program links them all in. `Do( cName | bBlock, [args] )` calls a
+function found there (letter case aside; spaces are part of the name, which ends at a NUL), a codeblock or a function
+reference ([Function references](#function-references)), with its arguments: a reference goes on as passed to a compiled
+function and to a runtime function's parameter declared `@`, other runtime parameters receive the value. Do shows as
+`DO` on the call stack, and ends the PRIVATEs that a runtime function creates for its caller (`RESTORE`), as a compiled
+caller does; an unknown name is `BASE/1001` `Undefined function` (not substitutable), anything else as its first
+argument `BASE/3012`.
 
 `main` (in `runtime/src/core/main.c`) runs the platform setup (`xb_platform_init`: on Windows, standard output and error
 in binary mode so programs write the same bytes everywhere) and takes the command-line arguments in UTF-8

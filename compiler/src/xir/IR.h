@@ -347,6 +347,9 @@ public:
   // so it has no dynamic entry. The codeblock's own body (`plainTwin` set) reaches them through what it is given.
   bool plainBody = false;
   Function *plainTwin = nullptr;
+  // A codeblock's expression tree (XB_TREE_* in xbrt.h: xir/BlockTree.h), the bytes the module registers for its
+  // function; empty for a block of more than one expression, an extended block or any other function.
+  std::string tree;
   bool usesRest = false;          // has an args.rest (`...`)
   // Of a module compiled elsewhere (Module::library): a carried runtime source's, compiled in the runtime, or an xbase
   // library's, compiled in the library, where a program reaches it by its symbol there (XB_LIBRARY_FUNC_PREFIX,

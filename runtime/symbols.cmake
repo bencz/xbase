@@ -1,11 +1,12 @@
 # Writes the runtime's symbol table (${OUT}): every NATIVE function
 # include/rtl.ch (${RTL}) declares, by upper-cased name, with the mask of its
-# parameters that receive references and whether it is RESERVED, for lookups
+# parameters that receive references, whether it is RESERVED and whether it
+# reads its caller's activation (ARGS, PARAMS, PRIVATES), for lookups
 # by name at run time
 # (core/symbols.c). The runtime.declarations test checks that rtl.ch and the
 # xbf_ definitions match.
 include(${CMAKE_CURRENT_LIST_DIR}/rtl_declarations.cmake)
-xb_rtl_functions(${RTL} names masks reserved)
+xb_rtl_functions(${RTL} names masks reserved activation)
 list(LENGTH names count)
 set(text "/* Generated from include/rtl.ch by runtime/symbols.cmake. */\n#include \"xbrt_int.h\"\n\n")
 foreach(n ${names})
@@ -16,7 +17,8 @@ set(k 0)
 foreach(n ${names})
   list(GET masks ${k} m)
   list(GET reserved ${k} r)
-  string(APPEND text "  {\"${n}\", xbf_${n}, ${m}u, ${r}},\n")
+  list(GET activation ${k} a)
+  string(APPEND text "  {\"${n}\", xbf_${n}, ${m}u, ${r}, ${a}},\n")
   math(EXPR k "${k} + 1")
 endforeach()
 string(APPEND text "};\nconst uint32_t xb_runtime_symbol_count = ${count};\n")

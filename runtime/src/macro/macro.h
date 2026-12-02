@@ -64,6 +64,12 @@ typedef enum mgoal {
  * with XB_MACRO_SYNTAX `*code` is NIL. */
 uint32_t xb_macro_compile(xb_ctx *ctx, xb_item *code, const char *text, size_t len, mgoal goal);
 
+/* A codeblock's function keeps the block's tree (XB_TREE_* in xbrt.h; NIL: none) as item XB_MACRO_TREE_ITEM (from
+ * 0), before its constants. Whether `b` is a block the macro compiler made with a tree: its bytes, until the next
+ * allocation. */
+#define XB_MACRO_TREE_ITEM 1
+int xb_macro_block_tree(const xb_block *b, const unsigned char **bytes, size_t *size);
+
 /* The stack machine's operations (see compile.c for their operands). */
 /* An MO_BLOCK capture's source: a parameter of the creator, or (with this bit) one of the creator's captures. */
 #define XB_MACRO_FROM_CAPTURE 0x80000000u

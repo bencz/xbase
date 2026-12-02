@@ -302,7 +302,8 @@ bool readsTable(const Instruction &u, const Value *load) {
 
 // The STATICs of `arrays` (each initialized with its array literal) whose array no code changes or lets out: no
 // instruction of the module but the init's store names them, besides loads whose every use reads the table; marked
-// tables, their elements the literal's constants.
+// tables, their elements the literal's constants. A codeblock with an expression tree lets out what its body reads
+// (b:Expression() gives the STATIC's value).
 void markTables(Module &m, const std::unordered_map<const Var *, const Instruction *> &arrays) {
   std::unordered_set<const Var *> out;
   for (auto &f : m.functions)
@@ -310,7 +311,7 @@ void markTables(Module &m, const std::unordered_map<const Var *, const Instructi
       for (auto &i : b->insts) {
         for (const Var *c : i->captures) out.insert(c);
         if (!i->var || !arrays.count(i->var)) continue;
-        if (f.get() == m.init ? i->op != Op::Store : i->op != Op::Load) {
+        if (f.get() == m.init ? i->op != Op::Store : i->op != Op::Load || !f->tree.empty()) {
           out.insert(i->var);
           continue;
         }

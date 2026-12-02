@@ -1,6 +1,6 @@
 # Data access
 
-*(Planned: this document is the design the work follows; nothing in it is implemented yet.)*
+*(Done: [expression trees](#expression-trees). The rest is planned: the design the work follows.)*
 
 One layer of classes over every database engine, `DBF` included, on which queries (LINQ) run, with the commands of the
 language (`USE`, `SKIP`, `SEEK`, `REPLACE`, `INDEX ON` and the rest, [rdd.md](rdd.md)) unchanged and working beside
@@ -9,8 +9,8 @@ libraries on the same layer, and run a query in the database when it can be tran
 
 ## Layers
 
-1. **Expression trees** (the compiler): a codeblock written where a parameter declared `AS EXPRESSION` takes it is
-   kept as data as well as compiled, so that a provider can read what it says ([Expression trees](#expression-trees)).
+1. **Expression trees** (the compiler, done): every codeblock literal of one expression is kept as data as well as
+   compiled, so that a provider can read what it says ([Expression trees](#expression-trees)).
 2. **Queries**: `IQueryable`, `IQueryProvider` and `Queryable`, whose operators add to an expression tree that a
    provider runs ([Queries](#queries)); the query syntax as rules of `std.ch` ([Query syntax](#query-syntax)).
 3. **The common layer**: `Database`, `Table`, `Row` and the cursor, in xBase classes in the runtime, with the `DBF`
@@ -23,30 +23,39 @@ libraries on the same layer, and run a query in the database when it can be tran
 
 ## Expression trees
 
-A parameter declared `AS EXPRESSION` (`METHOD Where( bTest AS EXPRESSION )`) receives, for a codeblock literal written
-as its argument, a codeblock that also carries its tree, like C#'s `Expression<Func<...>>`. A message's receiver is
-not known when compiling, so the message's name decides: a block literal is an argument at a position that a function
-declared there, or a method of that name in any class the compiler sees (the program's, its libraries' module files',
-the runtime's), declares `AS EXPRESSION`. The compiler writes the tree, from the block's syntax tree, as constant data
-of the module beside the block; it costs nothing at run time until a provider asks for it, and is then built once. A
-block the macro compiler makes from text has its tree as well; a block that has none (one held in a variable that was
-written without one) is run as a block, in memory. The tree is made of `Expression` objects:
+Every codeblock of one expression carries its tree, like C#'s `Expression<Func<...>>`, with nothing to declare: a
+block's receiver is not known when compiling, so no declaration could say where a tree is wanted, and a tree costs
+nothing until it is asked for. The compiler writes the tree of each block literal from its syntax tree, as constant
+bytes of the module beside the block's function ([compiler.md](compiler.md#syntax-tree-to-xir)); the macro compiler
+does the same for the blocks it makes from text ([runtime.md](runtime.md#codeblocks)). A block of more than one
+expression, or an extended one, has none. `b:Expression()` builds the tree when asked (`rtl/expressions.prg`), a new
+one each time: a `LambdaExpr` (its `Parameters`, the names; its `Body`; its `Block`), or NIL for a block without
+one. The block runs as any block (`Eval()`); a provider runs it, in memory, for what it does not translate.
 
 | Node | Holds |
 |---|---|
-| `ParameterExpr` | a parameter of the block (`c` in `{| c | ... }`) |
-| `ConstantExpr` | a literal value |
-| `CapturedExpr` | a variable the block captures: its value is read when the query runs, and SQL gets it as a bound parameter, never as text |
-| `MemberExpr` | a message without arguments to a node (`c:CIDADE`): a field of a row |
-| `BinaryExpr`, `UnaryExpr` | an operator and its operands (`==`, `=`, `<`, `$`, `+`, `.AND.`, `.NOT.`, ...) |
-| `CallExpr` | a function call (`Upper( c:NOME )`) |
-| `SendExpr` | a message with arguments |
-| `IIfExpr` | `IIf()` |
-| `ArrayExpr`, `HashExpr` | an array or hash literal (`{ "NOME" => c:NOME }`) |
+| `ParameterExpr` | a parameter of the block (`c` in `{| c | ... }`): `Position` (from 1), `Name` |
+| `ConstantExpr` | a literal: `Value`, `Unsigned` (written `1U`) |
+| `VariableExpr` | a variable: `Name`, `Scope` and `Value`. A variable the block captures (`"LOCAL"`) or a `STATIC` (`"STATIC"`) holds its value of when the tree was built (SQL gets it as a bound parameter, never as text); a memory variable (`"MEMVAR"`) and a name nothing declares (`"NAME"`: a field of the current work area, else a memory variable) are read when evaluated |
+| `FieldExpr` | `alias->name`, `FIELD->name` (`Alias` empty): `Alias`, `Name` |
+| `UnaryExpr`, `BinaryExpr` | an operator, as its message (`XB_OPERATOR_*`: `u-`, `!`, `~`; `+`, `==`, `=`, `$`, `.AND.`, `.OR.`, ...): `Operator`, `Operand`, `Left`, `Right` |
+| `IIfExpr` | `IIF()`: `Condition`, `IfTrue`, `IfFalse` |
+| `CallExpr` | a function call (`Upper( c:NOME )`): `Name` (as the function's symbol spells it), `Arguments`, `Bound`: a call only the block makes as written, of a `STATIC` or C function (which no name reaches at run time) or of one that reads or changes its caller's activation (`PCount()`, ...: `ARGS`, `PARAMS`, `PRIVATES` in `rtl.ch`) |
+| `MemberExpr` | a message without arguments (`c:CIDADE`: a field of a row): `Object`, `Message` |
+| `SendExpr` | a message with arguments: `Object`, `Message`, `Arguments` |
+| `IndexExpr` | `base[ index ]`: `Object`, `Index` |
+| `ArrayExpr`, `HashExpr` | an array or hash literal (`{ "NOME" => c:NOME }`): `Elements`; `Keys` and `Values` |
+| `OtherExpr` | what a tree does not show: an assignment, `++`, a macro, a codeblock, a macro message, an alias given by an expression, `Super`, `@` |
 
-The block runs as any block (`Eval()`), and its tree is `b:Expression()` (NIL for a block without one). The macro
-compiler builds the same trees from text, so that a provider can compare an order's key expression (kept as text by
-the order) with a query's.
+Every node answers `Kind()` (`"BINARY"`, ...), `Children()`, `ToString()` (the expression as it would be written, names
+in upper case) and `IsValue()`, whether it depends on none of the block's parameters: such a node's `Evaluate()` gives
+what the block would compute for it (a call through `__CallWith()`, a message through `__SendWith()`), and another's
+is an error (`BASE/1`, "Expression depends on the block's parameters"), as is a bound call's. Unary plus is its
+operand; constants are folded as the compiler folds them (numbers, strings, logicals, and what a folded `IIF()`,
+`.AND.`, `.OR.` or list chooses); a literal whose decimals are SET DECIMALS' takes them when the tree is built. The
+trees of the same text are the same compiled at any level or by the macro compiler, but for the names a program
+declares (`MEMVAR`, `FIELD`), which only compiled code knows (a macro's are names), so that a provider can compare an
+order's key expression (kept as text by the order) with a query's.
 
 ## Queries
 
@@ -56,8 +65,8 @@ Interfaces (beside `IEnumerable`, `IEnumerator` and `IOrderedEnumerable`, [roadm
 - `IQueryProvider`: `CreateQuery( oExpr )` (a new query of the tree) and `Execute( oExpr )` (a single value: `Count`,
   `First`, `Any`, `Sum`, ...).
 
-`Queryable` inherits `Enumerable` and implements `IQueryable`. Its operators take `AS EXPRESSION` blocks and only add
-a node to the tree: `Where`, `Select`, `SelectMany`, `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending`,
+`Queryable` inherits `Enumerable` and implements `IQueryable`. Its operators take blocks (their trees) and only add a
+node to the tree: `Where`, `Select`, `SelectMany`, `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending`,
 `Join`, `GroupJoin`, `GroupBy`, `Distinct`, `Skip`, `Take`, `DefaultIfEmpty`; the ones that give a value (`Count`,
 `Any`, `All`, `First`, `Last`, `Sum`, `Min`, `Max`, `Average`, `Contains`) ask the provider to execute the tree;
 `GetEnumerator()` asks it for the rows. `Join`, `GroupJoin` and `DefaultIfEmpty` are added to `Enumerable` as well, so
@@ -233,7 +242,7 @@ PostgreSQL's), `DELETE` and `PACK`, and locks.
 
 ## Order of the work
 
-1. Expression trees: `AS EXPRESSION`, the `Expression` classes, the trees of the macro compiler.
+1. Done: expression trees: the compiler's and the macro compiler's, the `Expression` classes.
 2. `IQueryable`, `IQueryProvider`, `Queryable`, the memory provider, `Join`, `GroupJoin`, `DefaultIfEmpty`, `Row`, the
    query syntax.
 3. The common layer with the `DBF` engine and provider; the alias as an object, `AREA`, `USE QUERY`, `USE ... DATABASE`,

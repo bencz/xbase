@@ -157,3 +157,13 @@ void xbf_OBJSEND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_op_send(ctx, ret, message, argc - 1, argv + 1);
   xb_name_upper_free(message, buf);
 }
+
+/* __SendWith( xValue, cMessage, [aArgs] ): ObjSend() with the elements of aArgs as the arguments. */
+void xbf___SENDWITH(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  const xb_array *list = argc > 2 && argv[2].type == XB_T_ARRAY ? argv[2].v.p : NULL;
+  uint32_t n;
+  xb_item *all = xb_args_with(ctx, argv, argc < 2 ? argc : 2, list, &n);
+  xbf_OBJSEND(ctx, ret, n, all);
+  xb_gc_root_pop(ctx, n);
+  free(all);
+}

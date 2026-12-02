@@ -443,6 +443,16 @@ static void block_fn(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, xb
   run(ctx, ret, &self->cells[0]->value, argc, argv, self);
 }
 
+int xb_macro_block_tree(const xb_block *b, const unsigned char **bytes, size_t *size) {
+  if (b->fn != block_fn || b->ncells < 1 || b->cells[0]->value.type != XB_T_ARRAY) return 0;
+  const xb_array *fa = b->cells[0]->value.v.p;
+  const xb_item *tree = fa->len > XB_MACRO_TREE_ITEM ? &xb_array_items(fa)[XB_MACRO_TREE_ITEM] : NULL;
+  if (!tree || tree->type != XB_T_STRING) return 0;
+  *bytes = (const unsigned char *)xb_str_data(tree->v.s);
+  *size = tree->v.s->len;
+  return 1;
+}
+
 /* A text that keeps inserting itself (c := "&c") stops being expanded after
  * this many insertions in a row with nothing written out, or when the text
  * grows past about this size; what is left is copied as written. */

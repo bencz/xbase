@@ -497,6 +497,8 @@ SCALAR CLASS DATE
    METHOD DToS() INLINE DToS( Self )
 ENDCLASS
 
+// Blocks: Expression() is the block's tree (rtl/expressions.prg), NIL for one that has none.
 SCALAR CLASS BLOCK
    METHOD Eval( ... ) INLINE Eval( Self, ... )
+   METHOD Expression() INLINE LambdaExpr():FromBlock( Self )
 ENDCLASS

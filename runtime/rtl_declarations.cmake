@@ -1,11 +1,13 @@
 # The functions include/rtl.ch declares, for the scripts that read it
 # (runtime/symbols.cmake, tests/declarations_test.cmake).
 #
-# xb_rtl_functions(<file> <names> <byref> [<reserved>]): in <names> the
-# upper-cased name of every NATIVE declaration, in <byref> the matching mask of
-# its parameters that receive references (bit k: parameter k; bit 31 also
-# every parameter past it, so `@...` at position k sets bits k to 31), in
-# <reserved> 1 for a RESERVED declaration, else 0.
+# xb_rtl_functions(<file> <names> <byref> [<reserved> [<activation>]]): in
+# <names> the upper-cased name of every NATIVE declaration, in <byref> the
+# matching mask of its parameters that receive references (bit k: parameter k;
+# bit 31 also every parameter past it, so `@...` at position k sets bits k to
+# 31), in <reserved> 1 for a RESERVED declaration, else 0, in <activation> 1
+# for one that reads or changes its caller's activation (ARGS, PARAMS,
+# PRIVATES), else 0.
 function(xb_rtl_functions file out_names out_byref)
   file(READ ${file} text)
   string(REGEX REPLACE ";[ \t]*\r?\n[ \t]*" " " text "${text}") # a line ended by ';' goes on in the next one
@@ -13,6 +15,7 @@ function(xb_rtl_functions file out_names out_byref)
   set(names "")
   set(masks "")
   set(reserved "")
+  set(activation "")
   foreach(line ${lines})
     if(NOT line MATCHES "\\)[^\n]*[ \t]NATIVE([ \t]|$)")
       continue()
@@ -40,10 +43,18 @@ function(xb_rtl_functions file out_names out_byref)
     else()
       list(APPEND reserved 0)
     endif()
+    if(line MATCHES "\\)[^\n]*[ \t](ARGS|PARAMS|PRIVATES)([ \t]|$)")
+      list(APPEND activation 1)
+    else()
+      list(APPEND activation 0)
+    endif()
   endforeach()
   set(${out_names} ${names} PARENT_SCOPE)
   set(${out_byref} ${masks} PARENT_SCOPE)
   if(ARGC GREATER 3)
     set(${ARGV3} ${reserved} PARENT_SCOPE)
+  endif()
+  if(ARGC GREATER 4)
+    set(${ARGV4} ${activation} PARENT_SCOPE)
   endif()
 endfunction()
