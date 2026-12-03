@@ -257,7 +257,9 @@ function. The final passes, in order (`kFinal`): `join-strings`, `typed-continua
 - `inline-functions`: a call of a function of the module, or of a public function of a module compiled elsewhere
   (`Module::library`, below: a carried runtime source's, or an xbase library's from its module file; a method too, which
   `resolve-sends` made a call of), not an `INIT` or `EXIT` procedure, a generator, nor one that calls itself, of at most
-  30 instructions, or 200 when the call passes a codeblock literal (which the body may then run in place too). A
+  30 instructions, or 200 when the call passes a codeblock literal (which the body may then run in place too), or 150
+for a call in a loop of a `STATIC FUNCTION` of the module that at most three calls of the module name (its copies
+cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% fewer instructions). A
   function versioned for references runs, for arguments without a reference, the body after its `params.ref` test (which
   they pass), entered as that test's way on enters it: with its arguments when the simplification merged the block after
   the test into it (a loop's header, given the loop's first values), copied as the body's constants are (any other value

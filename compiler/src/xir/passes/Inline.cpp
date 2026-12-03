@@ -30,6 +30,10 @@ constexpr size_t kMaxFunctionInstructions = 30;
 // ... unless the call passes a codeblock literal, which the inlined body may then run in place too (inline-blocks):
 // up to this.
 constexpr size_t kMaxFunctionWithBlockInstructions = 200;
+// ... or, called in a loop, a STATIC function of the module that at most kMaxHotCallSites calls of the module name (its
+// copies cost little code, and the call goes from the loop, its types with it): up to this.
+constexpr size_t kMaxHotFunctionInstructions = 150;
+constexpr size_t kMaxHotCallSites = 3;
 // Nothing is inlined into a function that has grown past this.
 constexpr size_t kMaxCallerInstructions = 3000;
 
@@ -291,7 +295,7 @@ std::optional<Inlined> blockOf(const Function &f, const Instruction &call,
 // A call of a function of the module, or of a public function of a module compiled elsewhere (`from` its module): what
 // runs in its place, or nothing. Arguments without references run the body for them (after the versioning test, which
 // they pass); with one, the body versioned for references.
-std::optional<Inlined> functionOf(const Module &m, const Function &f, const Instruction &call) {
+std::optional<Inlined> functionOf(const Module &m, const Function &f, const Instruction &call, bool hot) {
   if (call.op != Op::Call) return std::nullopt;
   Function *callee = call.callee.function;
   const Module *from = nullptr;
@@ -329,7 +333,10 @@ std::optional<Inlined> functionOf(const Module &m, const Function &f, const Inst
   }
   bool passesBlock = std::any_of(call.operands().begin(), call.operands().end(),
                                  [](const Value *v) { return asInstruction(v, Op::MakeBlock); });
-  if (!inlinable(*callee, body, passesBlock ? kMaxFunctionWithBlockInstructions : kMaxFunctionInstructions) ||
+  size_t limit = passesBlock ? kMaxFunctionWithBlockInstructions
+                 : hot && callee->internal && !from && !callee->carried ? kMaxHotFunctionInstructions
+                                                                        : kMaxFunctionInstructions;
+  if (!inlinable(*callee, body, limit) ||
       ((from || callee->carried) && (!from || !selfContained(body, *from, m))))
     return std::nullopt;
   return Inlined{callee, std::move(body), start, 0, {}, {}, std::move(startArgs), from, &m};
@@ -392,10 +399,20 @@ bool unshareVariables(Function &f) {
 bool inlineFunctions(Module &m, Function &f) {
   if (isResumable(f)) return false;
   bool trimmed = trimInlinedBodies(f);
+  std::unordered_map<const Function *, size_t> sites; // the calls of each function of the module, in all of it
+  for (auto &g : m.functions)
+    for (auto &b : g->blocks)
+      for (auto &i : b->insts)
+        if (i->op == Op::Call && i->callee.function) ++sites[i->callee.function];
+  CFG cfg(f);
+  Loops loops(cfg);
   std::vector<std::pair<Instruction *, Inlined>> found;
   for (auto &b : f.blocks)
-    for (auto &i : b->insts)
-      if (auto in = functionOf(m, f, *i)) found.push_back({i.get(), std::move(*in)});
+    for (auto &i : b->insts) {
+      bool hot = i->op == Op::Call && i->callee.function && loops.depth(b.get()) > 0 &&
+                 sites[i->callee.function] <= kMaxHotCallSites;
+      if (auto in = functionOf(m, f, *i, hot)) found.push_back({i.get(), std::move(*in)});
+    }
   return inlineFound(f, found, false) || trimmed;
 }
 
