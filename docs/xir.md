@@ -1,8 +1,10 @@
 # xIR
 
-**Status: phase 1 is implemented** (`compiler/src/xir/`, lowered to LLVM by `compiler/src/codegen/`, see
-[compiler.md](compiler.md#code-generation)); the later phases are planned. This is the design the implementation
-follows.
+**Status:** implemented (`compiler/src/xir/`, lowered to LLVM by `compiler/src/codegen/`, see
+[compiler.md](compiler.md#code-generation)): the core (phase 1), native frames (phase 2), the pass manager with the
+passes [Passes](#passes) lists (phase 3, in progress), unwind edges, `BEGIN SEQUENCE` and resumable functions (phase
+5). Planned: the passes [Passes](#passes) lists as planned, and statepoints (phase 4). [Phases](#phases) tells each
+one's state. This is the design the implementation follows.
 
 xIR is xbase's mid-level intermediate representation, between the syntax tree and LLVM. It exists so that the
 optimizations that need xBase semantics (types of dynamic values, Clipper's operator rules, the GC, exceptions,
@@ -693,4 +695,5 @@ Phase 1 replaced the code generator without changing behavior or speed; the late
    object pointers are at each call (stack maps, relative to the frame's anchor), instead of frame slots holding
    every item; relocation of what registers point to (the collector evacuates already, pinning those objects),
    barrier elision.
-5. Unwind edges and `BEGIN SEQUENCE` (done); resumable functions (async/await, yield); classes.
+5. Unwind edges and `BEGIN SEQUENCE` (done); resumable functions (async/await, yield; done:
+   [Resumable functions](#resumable-functions)); classes.
