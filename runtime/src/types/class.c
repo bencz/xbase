@@ -35,6 +35,7 @@
 #include "xbclass.h"
 
 #include <stdio.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -70,6 +71,7 @@ typedef struct cls {
   member className;         /* ClassName without a member (XB_MK_CLASS_NAME) */
   uint32_t state;           /* cls_state; ready is published (release) after everything else */
   int finalized;            /* a class of its line has a destructor */
+  int operators;            /* a method of its line answers an operator (XB_OPERATOR_*): has_operator looks it up */
   char *broken;             /* the rule of FINAL, ABSTRACT or IMPLEMENTS it breaks (xb_class_check): no objects */
   const char *refused;      /* why it makes no objects (`broken`, or it is ABSTRACT), else NULL: one test per object */
   xb_class_make make;       /* published in def->make when compiled code may make its objects itself (xbrt.h) */
@@ -193,6 +195,13 @@ static int table_member(void *data, const char *name, int setter, const member *
 }
 
 /* The tables of a class whose line is known (see the top of the file). */
+/* Whether a message is an operator's (XB_OPERATOR_*: signs, ".AND.", ".OR.", "u-"), not a name's (a letter or `_`
+ * first). */
+static int operator_message(const char *m) {
+  unsigned char first = (unsigned char)m[0];
+  return strcmp(m, XB_OPERATOR_NEG) == 0 || !(isalpha(first) || first == '_' || first >= 0x80);
+}
+
 static void build_tables(cls *c) {
   c->area = malloc(c->nline * sizeof *c->area);
   if (!c->area) xb_gc_fatal("out of memory");
@@ -205,6 +214,8 @@ static void build_tables(cls *c) {
     for (uint32_t i = 0; i < x->nvars; ++i) c->slots[c->area[k] + i] = (xb_class_var){x->vars[i].name, XB_VAR_ANY};
   }
   xb_line_members((const xb_class_def *const *)c->line, c->nline, table_member, c);
+  for (uint32_t i = 0; i < c->nmembers && !c->operators; ++i) c->operators = c->members[i].kind == XB_MK_METHOD &&
+                                                                              operator_message(c->messageOf[i]);
   c->classArea = malloc(c->nline * sizeof *c->classArea);
   if (!c->classArea) xb_gc_fatal("out of memory");
   uint32_t nclass = 0;
@@ -881,6 +892,7 @@ static int has_operator(const xb_item *a, const char *op) {
   cls *k = o->cls->compiled;
   if (!k) return xb_class_method_of(o->cls, op) != NULL;
   if (a->width && a->width < k->nline) k = runtime_of(k->line[a->width]);
+  if (!k->operators) return 0; /* most classes answer none: no lookup (o1 == o2, an object's +) */
   const member *m = lookup(k, op);
   return m && m->kind == XB_MK_METHOD;
 }
