@@ -414,11 +414,14 @@ OwnResult ownResult(const Instruction &i, const TypeInfo &t) {
       return {types, i.callee.library.empty() && !totalCall(i, t)};
     }
     return {i.callee.function ? i.callee.function->returnTypes & kAnyType : kAnyType, false};
-  case Op::Load: { // a parameter of a typed copy, which no store changes: the types its calls pass
+  case Op::Load: { // a parameter of a typed copy, which no store changes: the types its calls pass; a STATIC's types
+                   // (outside the initialization, which may read one before it stores it)
     const Function *f = i.parent->parent;
     const Var *v = i.var;
     if (isParameter(v) && v->index < f->paramTypes.size() && !v->shared && i.access == Access::Direct)
       return {f->paramTypes[v->index] & kAnyType, false};
+    if (v && v->kind == Var::Kind::Static && i.access == Access::Direct && f->kind != Function::Kind::ModuleInit)
+      return {v->types & kAnyType, false};
     return {kAnyType, false};
   }
   case Op::SubstValue: // a checked value of other types: in a copy that joins the original again (`imm`), an
@@ -455,6 +458,45 @@ TypeSet returnTypes(const Function &f) {
       if (i->op == Op::Ret) r |= i->operands().empty() ? typeBit(XB_T_NIL) : types.of(i->operand(0));
     }
   return r;
+}
+
+void inferStaticTypes(Module &m) {
+  std::unordered_set<const Var *> any, initialized;
+  for (auto &v : m.statics)
+    if (v->shared) any.insert(v.get());
+  bool initFirst = m.init != nullptr; // its stores come before any code reads them: it runs none itself
+  if (m.init)
+    for (auto &b : m.init->blocks)
+      for (auto &i : b->insts) {
+        if (i->effects() & RunsCode) initFirst = false;
+        if (i->op == Op::Store && i->var && i->var->kind == Var::Kind::Static) initialized.insert(i->var);
+      }
+  for (auto &f : m.functions)
+    for (auto &b : f->blocks)
+      for (auto &i : b->insts)
+        if (i->var && i->var->kind == Var::Kind::Static && (i->effects() & WritesVar) &&
+            (i->op != Op::Store || i->access != Access::Direct))
+          any.insert(i->var);
+  for (auto &v : m.statics)
+    v->types = any.count(v.get()) ? kAnyType : initFirst && initialized.count(v.get()) ? 0 : typeBit(XB_T_NIL);
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (auto &f : m.functions) {
+      bool stores = false;
+      for (auto &b : f->blocks)
+        for (auto &i : b->insts) stores |= i->op == Op::Store && i->var && i->var->kind == Var::Kind::Static;
+      if (!stores) continue;
+      CFG cfg(*f);
+      TypeInfo types(cfg);
+      for (BasicBlock *b : cfg.order())
+        for (auto &i : b->insts) {
+          if (i->op != Op::Store || !i->var || i->var->kind != Var::Kind::Static || any.count(i->var)) continue;
+          uint32_t grown = i->var->types | (types.of(i->operand(0)) & kAnyType);
+          changed |= grown != i->var->types;
+          i->var->types = grown;
+        }
+    }
+  }
 }
 
 bool TypeInfo::maySubstitute(const Instruction &i) const { return ownResult(i, *this).substitutable; }

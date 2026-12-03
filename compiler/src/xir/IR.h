@@ -139,6 +139,8 @@ struct Var {
   // Frame or Static: the types its AS declares (a TypeSet; 0: none), a hint the guards choose their masks from: a
   // value of another type takes the generic copy (the language stays untyped).
   uint32_t declared = 0;
+  // Static: the types it may hold (a TypeSet; all bits: any), as inferStaticTypes finds them in its module.
+  uint32_t types = ~0u;
 };
 
 // How a load or store reaches a variable's item.

@@ -1,0 +1,12 @@
+
+late: U         42
+mixed:          4 text text2
+block:          6.5         13.0
+byref: C by reference
+each: C
+each: N
+each: L
+after each:          0
+append: abbb          4
+failed: C substituted
+quarter:          2.50          5.00

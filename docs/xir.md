@@ -120,26 +120,35 @@ their own.
 `xir/Types.*` infers, for each item value of a function, the set of types it may hold (`TypeSet`, one bit per type tag):
 an optimistic fixpoint over the SSA form in reverse postorder, where block parameters start empty and grow with the
 values their branches pass, `binary` follows its operands with the runtime operators' rules (a table, `binaryResult`:
-two integers give an integer or, on overflow, a double; a double with a number gives a double; an unsigned integer
-with an unsigned one or an integer an unsigned one (`kUInt`, apart from `kNumberTypes`, whose fast paths take integers
-and doubles alone: the runtime's operators compute it; a literal `42U` is a `uint` constant, never folded); two strings
-a string; dates and numbers a date; the bit operators on numbers an integer (an unsigned one with an unsigned
-operand); ...; `=`, `==` and `!=` with an object on the
-left, any type: its class may define the operator, whose method gives the result even where the operands make no
-error, as in `o == NIL`; other operators on an object fail without one, which counts),
-`unary` (`~` gives an integer, or an unsigned one of an unsigned one), `from_bool`,
-literals and the constructors give their type, `table.index` its table's elements' unless the table is broken (any type,
-as a substitution; fold-constant-statics below; a frame table's, the same while its call has no array of its own),
+two integers give an integer or, on overflow, a double; a double with a number gives a double; an unsigned integer with
+an unsigned one or an integer an unsigned one (`kUInt`, apart from `kNumberTypes`, whose fast paths take integers and
+doubles alone: the runtime's operators compute it; a literal `42U` is a `uint` constant, never folded); two strings a
+string; dates and numbers a date; the bit operators on numbers an integer (an unsigned one with an unsigned operand);
+...; `=`, `==` and `!=` with an object on the left, any type: its class may define the operator, whose method gives the
+result even where the operands make no error, as in `o == NIL`; other operators on an object fail without one, which
+counts), `unary` (`~` gives an integer, or an unsigned one of an unsigned one), `from_bool`, literals and the
+constructors give their type, `table.index` its table's elements' unless the table is broken (any type, as a
+substitution; fold-constant-statics below; a frame table's, the same while its call has no array of its own),
 `table.len` an integer (in `Len()`'s range: it carries its callee), a parameter of a typed copy the types its calls pass
 (`Function::paramTypes`, `specialize-calls` below), a call of a runtime function declared with `RESULT` the types it
 returns (those of its arguments for a `CHOOSES` one, which returns one of them; its `INTEGER RANGE` the range of its
 integers where no error substitutes the value: a `TOTAL` call of arguments of its types; a value a check lets through
 may be any integer) or, when it fails, the value an error block substitutes (any type, unless `subst.check` follows;
 none for a `TOTAL` one whose arguments are of its parameters' types), a call of a function of the module (or
-`call.forward`) gives the types its `RETURN`s give (`Function::returnTypes`, below), and anything else read from memory
-(a variable, an element, another call's result) may hold any type. The lowering uses it to keep values that never refer
-to a heap object out of the frame ([compiler.md](compiler.md#xir-to-llvm)), where a value has a single possible type,
-uses it as a constant instead of reading it, and emits only the fast paths the operands' types allow.
+`call.forward`) gives the types its `RETURN`s give (`Function::returnTypes`, below), a `load` of a `STATIC` outside the
+module's initialization the types the module's stores give it (`Var::types`, below), and anything else read from memory
+(another variable, an element, another call's result) may hold any type. The lowering uses it to keep values that never
+refer to a heap object out of the frame ([compiler.md](compiler.md#xir-to-llvm)), where a value has a single possible
+type, uses it as a constant instead of reading it, and emits only the fast paths the operands' types allow.
+
+The types of a `STATIC` (`inferStaticTypes`, `Var::types`): `NIL` unless the module's initialization stores it and runs
+no code (it runs before any other code of the program), then the types of every value a `store` of the module gives
+it, an optimistic fixpoint over the module's functions, each with its loads of `STATIC`s holding the types found so
+far. A `STATIC` passed by reference or a `FOR EACH` variable (`Var::shared`: its item may hold a cell or a
+reference), or one an instruction other than a direct `store` writes (an `append`), may hold any type; so may every
+`STATIC` of a module that another module's body brings in (its types are not written to module files). The pass
+manager finds them before the per-function passes and again after the final ones, on the code the lowering takes.
+Loads in the initialization keep any type: it may read a `STATIC` before it stores it.
 
 The return types of a function (`returnTypes`): the union of the types of the values its `ret`s give (`NIL` for a
 `ret` without one), with the function's own type inference; every type for a generator's resume function. The pass

@@ -117,6 +117,7 @@ std::string optimize(Module &m, bool final) {
     for (auto &f : m.functions)
       if (std::string report = verify(m, *f); !report.empty() && bad.empty())
         bad = "after fold-constant-statics: " + report;
+  inferStaticTypes(m);
   auto rounds = [&](Function &f) {
     for (unsigned round = 0; round < kMaxRounds && bad.empty(); ++round) {
       bool changed = false;
@@ -164,6 +165,7 @@ std::string finishOptimizing(Module &m) {
     for (const Pass &p : kFinal)
       if (bad.empty() && p.run(m, *f))
         if (std::string report = verify(m, *f); !report.empty()) bad = std::string("after ") + p.name + ": " + report;
+  inferStaticTypes(m); // again on the code the lowering takes, whose stores may give fewer types
   return bad;
 }
 

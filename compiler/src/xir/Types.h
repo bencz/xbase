@@ -54,6 +54,12 @@ enum class Substitution : uint8_t {
 // generator's resume function, which returns between steps.
 TypeSet returnTypes(const Function &f);
 
+// The types each STATIC of the module may hold (Var::types), an optimistic fixpoint over the module: NIL unless the
+// module's initialization stores it before any code runs, then the types of every value a store gives it, with the
+// loads of STATICs in the functions holding the types found so far. Any type for a STATIC passed by reference or a FOR
+// EACH variable (its item may hold a cell or a reference) and for one an instruction other than a store writes.
+void inferStaticTypes(Module &m);
+
 // Int( x / k ) of the runtime's Int(), k an integer constant other than -1, 0 and 1: x (else null). Of an integer x,
 // the quotient is within 2^62 even as a double rounds it, so Int() gives an integer.
 const Value *intQuotientDividend(const Instruction &call);
