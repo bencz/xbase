@@ -889,8 +889,7 @@ sources references all of theirs from a table the linker must resolve (`keepRefe
   the messages it requires, with no function) and registers them (`xb_classes_register`) with the module, with the class
   variables, the friends' names and the destructor; the driver checks each class whose line the module holds whole
   against the rules of `ABSTRACT`, `FINAL` and interfaces (`ClassModel::check`, [runtime.md](runtime.md#classes)), and
-  `speculate-sends` speculates on the classes that make objects of their own only (not `ABSTRACT` ones nor
-  interfaces).
+  `speculate-sends` speculates on the classes that make objects of their own only (not `ABSTRACT` ones nor interfaces).
   Every `send` calls `xb_op_send_from` with its own inline cache (`xb.send.cache`, a private zeroed `xb_send_cache`:
   `XB_SEND_CACHE_WORDS` pointer-sized words) and, from a method or one of its codeblocks (`classIndex`, `superSend`),
   its class's descriptor (else a null one). Before that call, a send without `...` performs in place the way of the
@@ -931,8 +930,10 @@ sources references all of theirs from a table the linker must resolve (`keepRefe
   values to copy, a new hole). An array literal whose form its elements' types tell (`emitArrayLiteral`: an empty one
   holds `NIL`s, one of elements all surely `NIL` holds items, `NIL` ones, and so does one with an element that is surely
   no `NIL`, logical or integer; `xb_array_new`'s rule) is made in the hole too, its elements copied from their group,
-  when it fits; else `xb_array_new` makes it. Nothing collects between the allocation and the store of the object into
-  its home (`short_lived_objects`: 0.71 of the time).
+  when it fits; so is one with elements that may be of such a type, when a test of their types at run time finds one
+  that is (linked_list's `{ i, head }`, `head` NIL or an array: 18% fewer instructions,
+  `tests/run/array_literal_forms.prg`); else `xb_array_new` makes it. Nothing collects between the allocation and the
+  store of the object into its home (`short_lived_objects`: 0.71 of the time).
 - Memory variables ([runtime.md](runtime.md#memory-variables)): a module emits one `xb_memvar` per name its
   functions use (`xb.module.memvars`, numbered by the runtime when the module registers), and the `mv.*` operations
   call the runtime with it. A function (or codeblock) whose xIR may create a PRIVATE (`mv.set`, `mv.private`,

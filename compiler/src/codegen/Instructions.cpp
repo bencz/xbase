@@ -1090,12 +1090,32 @@ bool CodeGen::emitArrayLiteral(const xir::Instruction &i) {
   });
   bool nils = std::all_of(ops.begin(), ops.end(),
                           [&](const xir::Value *v) { return plan_->types().of(v) == xir::typeBit(XB_T_NIL); });
-  if (!items && !nils) return false;
+  // The elements that may be of a type the compact forms do not hold: when one is, the runtime would make an array of
+  // items too (xb_array_new), so the test of their types at run time decides (linked_list's { i, head }, `head` NIL
+  // or an array).
+  std::vector<const xir::Value *> deciding;
+  if (!items && !nils)
+    for (const xir::Value *v : ops)
+      if (xir::TypeSet t = plan_->types().of(v); t != 0 && (t & ~compact) != 0) deciding.push_back(v);
+  if (!items && !nils && deciding.empty()) return false;
   uint64_t itemsAt = arrayItemsOffset();
   uint64_t bytes = ops.size() * itemSize_;
   if (dl_.getTypeAllocSize(gcHdrTy_) + alignTo(itemsAt + bytes, XB_GC_ALIGN) > XB_GC_SMALL_MAX) return false;
   Value *elems = operandGroup(i);
   BasicBlock *slow = newBlock("array.call"), *done = newBlock("array.done");
+  if (!deciding.empty()) {
+    Value *any = nullptr;
+    for (const xir::Value *v : deciding) {
+      Value *t = typeOf(v, addr(v));
+      Value *other = b_.CreateAnd(b_.CreateICmpNE(t, ConstantInt::get(i32_, XB_T_NIL)),
+                                  b_.CreateAnd(b_.CreateICmpNE(t, ConstantInt::get(i32_, XB_T_LOGICAL)),
+                                               b_.CreateICmpNE(t, ConstantInt::get(i32_, XB_T_INT))));
+      any = any ? b_.CreateOr(any, other) : other;
+    }
+    BasicBlock *ofItems = newBlock("array.items");
+    branchLikely(any, ofItems, slow);
+    b_.SetInsertPoint(ofItems);
+  }
   uint32_t form = ops.empty() ? XB_ELEMS_NIL : XB_ELEMS_ITEMS;
   Value *a = allocateInHole(ConstantInt::get(intPtrTy_, itemsAt + bytes), XB_GC_ARRAY,
                             uint8_t(form << XB_GC_STATE_ELEMS_SHIFT), slow);
