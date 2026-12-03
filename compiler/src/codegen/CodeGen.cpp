@@ -3,6 +3,7 @@
 #include "codegen/LoopSplit.h"
 #include "codegen/LoopPolls.h"
 #include "codegen/MemoryTags.h"
+#include "codegen/SpeculatedDoubles.h"
 
 #include "xbrt.h" // constants only (type tags, ABI version) - never layouts
 
@@ -152,6 +153,7 @@ void CodeGen::initTypes() {
   rtStrLeft_ = rt("xb_str_left", ptrTy_, {ptrTy_, i64_});
   rtStrRight_ = rt("xb_str_right", ptrTy_, {ptrTy_, i64_});
   rtStrSub_ = rt("xb_str_sub", ptrTy_, {ptrTy_, i64_, i32_, i64_});
+  doubleMarker_ = doubleMarker(mod_);
   rtNumDefaultDec_ = rt("xb_num_default_dec", voidTy, {ptrTy_, ptrTy_, Type::getDoubleTy(ctx_)});
   rtPending_ = rt("xb_pending", i32_, {ptrTy_});
   rtPendingGc_ = rt("xb_pending_gc", i32_, {ptrTy_});

@@ -89,6 +89,7 @@ add_executable(xbc
   src/codegen/Literals.cpp
   src/codegen/LoopGuards.cpp
   src/codegen/LoopPolls.cpp
+  src/codegen/SpeculatedDoubles.cpp
   src/codegen/LoopSplit.cpp
   src/codegen/MemoryTags.cpp
   src/codegen/Variables.cpp

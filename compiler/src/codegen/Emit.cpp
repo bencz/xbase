@@ -9,6 +9,7 @@
 #include "codegen/LoopPolls.h"
 #include "codegen/LoopSplit.h"
 #include "codegen/MemoryTags.h"
+#include "codegen/SpeculatedDoubles.h"
 
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Verifier.h>
@@ -143,7 +144,10 @@ std::vector<std::pair<const Function *, unsigned>> optimizeModule(Module &m, Tar
   optNone.registerCallbacks(pic);
   PassBuilder pb(&tm, PipelineTuningOptions(), std::nullopt, &pic);
   // After the passes that make memsets (MemCpyOpt, InstCombine): the next loop passes see their alias class.
-  pb.registerPeepholeEPCallback([](FunctionPassManager &f, OptimizationLevel) { f.addPass(TagItemMemsets()); });
+  pb.registerPeepholeEPCallback([](FunctionPassManager &f, OptimizationLevel) {
+    f.addPass(TagItemMemsets());
+    f.addPass(FoldDoubleMarks());
+  });
   pb.registerScalarOptimizerLateEPCallback([](FunctionPassManager &f, OptimizationLevel) {
     f.addPass(TagItemMemsets());
   });
@@ -163,7 +167,10 @@ std::vector<std::pair<const Function *, unsigned>> optimizeModule(Module &m, Tar
   if (optLevel == 0) cleanUpFunctions(m, fam);
   ModulePassManager mpm = optLevel == 0 ? pb.buildO0DefaultPipeline(lvl) : pb.buildPerModuleDefaultPipeline(lvl);
   mpm.run(m, mam);
-  if (optLevel == 0) return {};
+  if (optLevel == 0) {
+    lowerDoubleMarks(m);
+    return {};
+  }
   std::unordered_map<const Function *, unsigned> size; // as the default pipeline left them
   for (Function &f : m) size[&f] = f.getInstructionCount();
   // Loops whose slow paths leave for a generic copy (LoopSplit.h), then fewer polls on the back edges of the fast
@@ -235,6 +242,7 @@ std::vector<std::pair<const Function *, unsigned>> optimizeModule(Module &m, Tar
     fam.invalidate(*f, PreservedAnalyses::none());
     fpm.run(*f, fam);
   }
+  lowerDoubleMarks(m); // last: no pass may move an operation on a double above its type test any more
   return large;
 }
 

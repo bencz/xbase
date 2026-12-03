@@ -1138,14 +1138,15 @@ left it, `kOneRound`, which each round simplifies whole again), versions the fas
 (`versionInvariantColdExits`, `LoopSplit.*`, below; then the forms and the guards once more), sets frames up where they
 are needed (`FrameSetup.*`, below, whose small entries are then inlined: `AlwaysInlinerPass`), drops the tests of
 pending requests that repeat one made with no call since (`skipRepeatedTests`, below), each followed by the function
-simplification pipeline on the functions it changed, and writes the object with the target's object writer (code
-generation runs on the legacy pass manager: in LLVM 22 and 23 it is the one every target implements). At `-O0` (no xIR
-passes, LLVM's `-O0` pipeline) every function first gets the passes whose time follows its size (`cleanUpFunctions`,
-below: SROA, early CSE, instruction combining, CFG simplification), and code generation allocates registers
-(`CodeGenOptLevel::Less`, as at `-O1`): the fast allocator of `None` gives every value a stack slot of its own, so that
-a function of inline fast paths took kilobytes of stack per call (the `recursion_deep` test's function 3.8 KB on 32-bit
-x86 and 2.4 KB on x86-64; 0.7 KB and 0.2 KB so), and `xbc` emits no debugging information that such code would serve. It
-costs compile time (the `large_function` test's `Main`, below: 15 s at `-O0`, 39 s at `-O2`).
+simplification pipeline on the functions it changed, makes the markers of numbers read as doubles tests of their types
+(`lowerDoubleMarks`, below; at `-O0` too), and writes the object with the target's object writer (code generation runs
+on the legacy pass manager: in LLVM 22 and 23 it is the one every target implements). At `-O0` (no xIR passes, LLVM's
+`-O0` pipeline) every function first gets the passes whose time follows its size (`cleanUpFunctions`, below: SROA, early
+CSE, instruction combining, CFG simplification), and code generation allocates registers (`CodeGenOptLevel::Less`, as at
+`-O1`): the fast allocator of `None` gives every value a stack slot of its own, so that a function of inline fast paths
+took kilobytes of stack per call (the `recursion_deep` test's function 3.8 KB on 32-bit x86 and 2.4 KB on x86-64; 0.7 KB
+and 0.2 KB so), and `xbc` emits no debugging information that such code would serve. It costs compile time (the
+`large_function` test's `Main`, below: 15 s at `-O0`, 39 s at `-O2`).
 
 The level is `-O0` to `-O3` (`-O2` by default, `TargetConfig::optLevel`). From `-O1` to `-O3` the AST and xIR passes
 and the loop changes above are the same; the level chooses LLVM's pipeline (`OptimizationLevel`) and code generation's
@@ -1274,6 +1275,28 @@ it; but MemCpyOpt merges the two stores of a constant item (a `NIL`) into a `mem
 anything, and the loads stay. `TagItemMemsets`, run where the pipeline's peephole and late scalar extension points
 are, gives a `memset` within the items of an alloca (a frame's slots, a local item, an array of items) the class of
 items again; the lowering names the class in the module (`xb.item.tbaa`).
+
+Numbers read as doubles (`codegen/SpeculatedDoubles.*`): where a number's type (an integer or a double) is known only at
+run time, the lowering reads it as a double (`numberAsDouble`: the double paths of the operators, of the `FOR` limit
+and the index, `Int()`, `Abs()`, the math functions) through a call of a marker, `xb.double.of( bits, header )`, with
+no memory and speculatable, so LLVM moves and merges it as the bitcast it stands for. LLVM computes a value's double and
+integer forms before the type test that chooses between them where it can: loop-invariant code motion takes the double
+path's product into the preheader of a loop copy (`LoopSplit.*`) that an integer then leaves at once, speculation
+computes both paths' results and selects. An integer's bits taken as a double are a subnormal, which x86 computes with
+microcode assists of about 160 cycles each (`sudoku_solver` spent 44% of its cycles in three such `mulsd`, before the
+loop on every call: 4.8 million assists). The marker carries the item's header word shifted to its type, not the type:
+under the branch that tests it, LLVM replaces the type with the constant it was tested equal to (GVN), which the marker
+would then carry wherever it moved; it cannot replace the header. During the pipeline (`FoldDoubleMarks`, at the
+peephole extension point) a marker of a double's bits (a double the code computed, stored in an item and read back) is
+that double, and one whose header is known a double's (`computeKnownBits`: a header the code built) is its bits as a
+double, so forwarding and folding see through them. After the last pass (`lowerDoubleMarks`) each marker becomes its
+bits as a double where its item is surely one: the header known a double's, or a branch (or a `switch` on the type,
+SimplifyCFG's form of a chain of tests) that dominates it proves the type a double (it was not moved); elsewhere
+`type == XB_T_DOUBLE ? bits as a double : bits converted from an integer`, its other value a conversion and no constant
+(an operation on a select of a constant becomes, in instruction selection, a select of the operation's results: the
+operation on the raw bits again). The passes that look for calls (`LoopSplit.*`, `LoopPolls.*`, `FrameSetup.*`) pass
+over the marker (`isDoubleMarker`). `sudoku_solver` 53% fewer cycles (no assist left), `gaussian_elimination` 16% fewer;
+`n_body` and `spectral_norm` 3% more, where a select stays in a loop (perf stat, x86-64).
 
 Frames set up where they are needed (`sinkFrameSetup` in `codegen/FrameSetup.*`), last: the entry of a direct entry
 writes its frame's slots (the parameters, `NIL` in the others) and header, links it into the context's chain and tests

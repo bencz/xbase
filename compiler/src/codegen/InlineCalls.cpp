@@ -544,7 +544,7 @@ bool CodeGen::emitInlineCall(const xir::Instruction &i) {
     branchLikely(isType(t, XB_T_DOUBLE), dbl, slow);
     b_.SetInsertPoint(dbl);
     Type *f64 = b_.getDoubleTy();
-    Value *v = b_.CreateBitCast(intValue(arg(0)), f64);
+    Value *v = numberAsDouble(arg(0), t);
     Value *wide = b_.CreateOr(b_.CreateFCmpOGT(v, ConstantFP::get(f64, (double)XB_NUM_FITS_MAX)),
                               b_.CreateFCmpOLT(v, ConstantFP::get(f64, (double)XB_NUM_FITS_MIN)));
     Value *width = b_.CreateSelect(b_.CreateICmpNE(own, ConstantInt::get(i64_, 0)), own, defaultWidth(wide));
@@ -578,7 +578,7 @@ bool CodeGen::emitInlineCall(const xir::Instruction &i) {
     b_.SetInsertPoint(other);
     branchLikely(isType(t, XB_T_DOUBLE), dbl, slow);
     b_.SetInsertPoint(dbl);
-    Value *x = b_.CreateBitCast(intValue(arg(0)), b_.getDoubleTy());
+    Value *x = numberAsDouble(arg(0), t);
     storeDouble(d, b_.CreateUnaryIntrinsic(Intrinsic::fabs, x), numberDec(arg(0), ConstantInt::get(i32_, XB_T_DOUBLE)));
     break;
   }

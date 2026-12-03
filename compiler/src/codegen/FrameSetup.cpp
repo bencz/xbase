@@ -1,6 +1,7 @@
 // A function's frame set up where it is needed, not on entry (see FrameSetup.h).
 #include "codegen/FrameSetup.h"
 #include "codegen/Branches.h"
+#include "codegen/SpeculatedDoubles.h"
 
 #include <llvm/Analysis/ValueTracking.h>
 #include <llvm/IR/Function.h>
@@ -64,6 +65,7 @@ bool needsFrame(const Instruction &i, const std::unordered_set<const Value *> &f
                 const DataLayout &dl) {
   if (touchesChain(i, chain, dl)) return true;
   if (auto *call = dyn_cast<CallBase>(&i)) {
+    if (isDoubleMarker(i)) return false;
     if (!isa<IntrinsicInst>(call)) return true;
     for (const Value *a : call->args()) // an intrinsic that reaches the frame (a memset, a masked access, ...)
       if (frame.count(a)) return true;
@@ -127,7 +129,7 @@ void splitLeafEntry(Function &f, const std::vector<BasicBlock *> &sets,
     for (Instruction &i : *b) {
       if (++size > kMaxLeafEntry) return;
       if (isa<ReturnInst>(i)) returns = true;
-      if (isa<CallBase>(i) && !isa<IntrinsicInst>(i)) return;
+      if (isa<CallBase>(i) && !isa<IntrinsicInst>(i) && !isDoubleMarker(i)) return;
       // What the part may write: the result, the function's own locals (the copy has its own).
       auto writable = [&](const Value *p) {
         const Value *o = getUnderlyingObject(p);
@@ -224,7 +226,7 @@ bool sinkFrameSetup(Function &f, FunctionAnalysisManager &) {
   // The side of the test that calls the runtime (the simplification may have turned the condition around).
   auto callsRuntime = [](const BasicBlock *b) {
     return std::any_of(b->begin(), b->end(), [](const Instruction &i) {
-      return isa<CallBase>(i) && !isa<IntrinsicInst>(i);
+      return isa<CallBase>(i) && !isa<IntrinsicInst>(i) && !isDoubleMarker(i);
     });
   };
   unsigned belowSide = callsRuntime(test->getSuccessor(0)) ? 0 : 1;

@@ -1,6 +1,7 @@
 // Fewer polls on loops' back edges (see LoopPolls.h).
 #include "codegen/LoopPolls.h"
 #include "codegen/Branches.h"
+#include "codegen/SpeculatedDoubles.h"
 
 #include <llvm/ADT/PostOrderIterator.h>
 #include <llvm/Analysis/LoopInfo.h>
@@ -158,7 +159,7 @@ bool rerunnable(const BasicBlock &test) {
     } else if (auto *st = dyn_cast<StoreInst>(&i)) {
       if (!st->isSimple()) return false;
       stores = true;
-    } else if (i.mayHaveSideEffects() || isa<CallBase>(i)) {
+    } else if (i.mayHaveSideEffects() || (isa<CallBase>(i) && !isDoubleMarker(i))) {
       return false;
     }
   }
@@ -300,7 +301,7 @@ void countDown(Function &f, Loop &loop, const PendingTest &poll) {
 } // namespace
 
 bool skipRepeatedTests(Function &f) {
-  auto calls = [](const Instruction &i) { return isa<CallBase>(i) && !isa<IntrinsicInst>(i); };
+  auto calls = [](const Instruction &i) { return isa<CallBase>(i) && !isa<IntrinsicInst>(i) && !isDoubleMarker(i); };
   // The slow path of each test, which serves the requests (one call) and goes on to the test's way on only when the
   // call found none to unwind for (its result 0; else it goes elsewhere): the test passed then too.
   std::unordered_map<const BasicBlock *, const BasicBlock *> served;

@@ -1,6 +1,7 @@
 // Loops whose cold paths leave for a generic copy (see LoopSplit.h).
 #include "codegen/LoopSplit.h"
 #include "codegen/Branches.h"
+#include "codegen/SpeculatedDoubles.h"
 
 #include <llvm/Analysis/BlockFrequencyInfo.h>
 #include <llvm/Analysis/BranchProbabilityInfo.h>
@@ -66,10 +67,10 @@ std::vector<ColdEdge> coldEdges(const Loop &loop) {
   return out;
 }
 
-// A call that counts: not to an intrinsic or a write barrier (kBarrierAttr).
+// A call that counts: not to an intrinsic, a write barrier (kBarrierAttr) or the double marker (SpeculatedDoubles.h).
 bool realCall(const Instruction &i) {
   auto *c = dyn_cast<CallBase>(&i);
-  if (!c || isa<IntrinsicInst>(c)) return false;
+  if (!c || isa<IntrinsicInst>(c) || isDoubleMarker(i)) return false;
   const Function *callee = c->getCalledFunction();
   return !callee || !callee->hasFnAttribute(kBarrierAttr);
 }

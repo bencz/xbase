@@ -477,6 +477,7 @@ private:
   llvm::FunctionCallee rtInc_, rtDec_, rtNeg_, rtNot_, rtBitNot_, rtAppend_, rtNumDefaultDec_, rtPending_,
       rtPendingGc_;
   llvm::FunctionCallee rtHasOperator_; // xb_class_has_operator
+  llvm::FunctionCallee doubleMarker_;  // SpeculatedDoubles.h
   llvm::FunctionCallee rtSeqCatch_, rtSeqValue_, rtSeqWith_, rtSeqRestore_, rtSeqSuspend_, rtSeqResume_;
   llvm::FunctionCallee rtHashNew_, rtEachKey_;
   llvm::FunctionCallee rtArgsRest_;

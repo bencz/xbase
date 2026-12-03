@@ -148,11 +148,17 @@ Value *CodeGen::numberDec(Value *item, Value *type) {
   return b_.CreateSelect(b_.CreateICmpEQ(type, ConstantInt::get(i32_, XB_T_DOUBLE)), dec, b_.getInt16(0));
 }
 
-// The value of a number item of type `type` as a double.
+// A number item of type `type` (an integer or a double) as a double: an integer's value converted, a double's bits as
+// they are. Where `type` is known only at run time, through the marker that keeps an integer's bits from being
+// computed on as a double where LLVM moves the operation (SpeculatedDoubles.h); it takes the header word shifted to its
+// type, not the type: under the branch that tests the type LLVM replaces the type by the constant it was tested equal
+// to, which the marker would then carry wherever it moves.
 Value *CodeGen::numberAsDouble(Value *item, Value *type) {
   Value *bits = intValue(item);
-  return b_.CreateSelect(b_.CreateICmpEQ(type, ConstantInt::get(i32_, XB_T_INT)),
-                         b_.CreateSIToFP(bits, b_.getDoubleTy()), b_.CreateBitCast(bits, b_.getDoubleTy()));
+  if (auto *known = dyn_cast<ConstantInt>(type))
+    return known->getZExtValue() == XB_T_INT ? b_.CreateSIToFP(bits, b_.getDoubleTy())
+                                             : b_.CreateBitCast(bits, b_.getDoubleTy());
+  return b_.CreateCall(doubleMarker_, {bits, b_.CreateLShr(loadHeader(item), headerShift(FType))});
 }
 
 // A comparison of two numbers that are not both integers, as xb_compare and
@@ -353,8 +359,7 @@ void CodeGen::emitBinary(const xir::Instruction &i) {
   };
   if (mayDouble) { // two doubles, the usual case of the double paths: their bits and decimals as they are
     b_.SetInsertPoint(dblBB);
-    doubles(b_.CreateBitCast(intValue(a), b_.getDoubleTy()), b_.CreateBitCast(intValue(bv), b_.getDoubleTy()),
-            numberDec(a, isDouble), numberDec(bv, isDouble));
+    doubles(numberAsDouble(a, ta), numberAsDouble(bv, tb), numberDec(a, isDouble), numberDec(bv, isDouble));
   }
   if (mayMixed) {
     b_.SetInsertPoint(numBB);
@@ -446,8 +451,7 @@ void CodeGen::emitNeg(const xir::Instruction &i) {
 // (xb_dbl_to_i64): llvm.fptosi.sat truncates, saturates and gives 0 for NaN.
 Value *CodeGen::numberAsInteger(Value *item, Value *type) {
   Value *bits = intValue(item);
-  Value *fromDouble =
-      b_.CreateIntrinsic(Intrinsic::fptosi_sat, {i64_, b_.getDoubleTy()}, {b_.CreateBitCast(bits, b_.getDoubleTy())});
+  Value *fromDouble = b_.CreateIntrinsic(Intrinsic::fptosi_sat, {i64_, b_.getDoubleTy()}, {numberAsDouble(item, type)});
   return b_.CreateSelect(b_.CreateICmpEQ(type, ConstantInt::get(i32_, XB_T_INT)), bits, fromDouble);
 }
 
@@ -889,7 +893,7 @@ void CodeGen::emitDivMod(const xir::Instruction &i, Value *a, Value *bv, Value *
     b_.CreateBr(join);
   };
   b_.SetInsertPoint(dblBB); // two doubles: their bits as they are
-  Value *gx = b_.CreateBitCast(intValue(a), b_.getDoubleTy()), *gy = b_.CreateBitCast(intValue(bv), b_.getDoubleTy());
+  Value *gx = numberAsDouble(a, ta), *gy = numberAsDouble(bv, tb);
   finish(i.binop == BinOp::Div ? b_.CreateFDiv(gx, gy) : doubleRemainder(gx, gy), gy);
   b_.SetInsertPoint(numBB);
   Value *fx = numberAsDouble(a, ta), *fy = numberAsDouble(bv, tb);
@@ -946,7 +950,7 @@ void CodeGen::emitForTest(const xir::Instruction &i) {
   b_.CreateCondBr(b_.CreateAnd(ints, b_.CreateICmpEQ(limitType, ConstantInt::get(i32_, XB_T_DOUBLE))), dbl, slow);
   b_.SetInsertPoint(dbl);
   Value *cd = b_.CreateSIToFP(intValue(counter), b_.getDoubleTy());
-  Value *ld = b_.CreateBitCast(intValue(limit), b_.getDoubleTy());
+  Value *ld = numberAsDouble(limit, limitType);
   Value *dblBack = b_.CreateICmpSLT(intValue(step), ConstantInt::get(i64_, 0));
   Value *dblGo = b_.CreateSelect(dblBack, doubleCompare(b_, xir::IntPred::Ge, cd, ld),
                                  doubleCompare(b_, xir::IntPred::Le, cd, ld));
@@ -985,7 +989,7 @@ Value *CodeGen::indexPosition(Value *idx, Value *idxType, Value *ok, BasicBlock 
 
   b_.SetInsertPoint(dblIdx);
   Type *f64 = b_.getDoubleTy();
-  Value *d = b_.CreateBitCast(intValue(idx), f64);
+  Value *d = numberAsDouble(idx, idxType);
   Value *fits = b_.CreateAnd(b_.CreateFCmpOGE(d, ConstantFP::get(f64, 1.0)),
                              b_.CreateFCmpOLT(d, ConstantFP::get(f64, 0x1p63)));
   Value *dblPos = b_.CreateSub(b_.CreateFPToSI(b_.CreateSelect(fits, d, ConstantFP::get(f64, 1.0)), i64_), one);

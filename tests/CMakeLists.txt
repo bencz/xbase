@@ -368,6 +368,13 @@ xb_add_codegen_test(loop_reenter x86_64-linux-gnu "\n[A-Za-z0-9._]*\\.reenter:" 
 # The generic copy's back edge enters the loop again: through a preheader of its own, or an edge block LLVM made of it.
 xb_add_codegen_test(loop_nest_split x86_64-linux-gnu
   "\n(for\\.test(\\.i)?\\.reenter|[A-Za-z0-9._]*\\.generic\\.for\\.test(\\.i)?\\.again[A-Za-z0-9._]*):" loop_nest_split)
+# A number whose type is known only at run time is read as a double through a marker that the last step makes a test
+# of its type (SpeculatedDoubles.h): no marker is left, and a product LLVM computed before the loop for both types
+# takes the double's bits only when the item is a double (an integer's bits would be a subnormal).
+xb_add_codegen_absence_test(double_marker_lowered x86_64-linux-gnu "xb\\.double\\.of" numbers_mixed_invariant)
+xb_add_codegen_test(double_marker_select x86_64-linux-gnu
+  "select i1 %[A-Za-z0-9._]+, double %[A-Za-z0-9._]+, double %[A-Za-z0-9._]+\n *%[A-Za-z0-9._]+ = fmul double"
+  numbers_mixed_invariant)
 # A loop that makes no call reads on entry the sharing state of a matrix it indexes by its counter.
 xb_add_codegen_test(loop_entry_state x86_64-linux-gnu "\n[A-Za-z0-9._]*\\.states[0-9]*:" loop_nests)
 
