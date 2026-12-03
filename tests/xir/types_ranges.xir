@@ -274,36 +274,28 @@ for.test(%1: item {int}, %2: item {int}):
 for.body:
   %5 = binary div %1, 16:w10 {double}
   %6 = call INT native %5 {int}
-  %7 = subst.check %6
-  cond_br %7, for.body.subst, for.body.2
+  %7 = binary mul %6, 7:w10 {int}
+  %8 = binary add.grow %2, %7 {int}
+  %9 = subst.check guard 4 %8
+  cond_br %9, for.body.subst, for.body.2
 seq.exit:
   ret %2
 for.body.2:
-  %10 = binary mul %6, 7:w10 {int}
-  %11 = binary add.grow %2, %10 {int}
-  %12 = subst.check guard 4 %11
-  cond_br %12, for.body.2.subst, for.body.2
-for.body.2:
-  %14 = binary add.one %1, 1:w0 {int}
-  br for.test(%14, %11)
+  %12 = binary add.one %1, 1:w0 {int}
+  br for.test(%12, %8)
 for.body.any:
-  %16 = binary div %28, 16:w10 {double}
-  %17 = call INT native %16 {int}
-  br for.body.2.any(%28, %27, %17)
+  %14 = binary div %22, 16:w10 {double}
+  %15 = call INT native %14 {int}
+  %16 = binary mul %15, 7:w10 {int}
+  %17 = binary add.grow %21, %16 {any}
+  br for.body.2.any(%22, %17)
 seq.exit.any:
-  ret %27
-for.body.2.any(%20: item {int}, %21: item {any}, %22: item {any}):
-  %23 = binary mul %22, 7:w10 {any}
-  %24 = binary add.grow %21, %23 {any}
-  br for.body.2.any.2(%20, %24)
-for.body.2.any.2(%26: item {int}, %27: item {any}):
-  %28 = binary add.one %26, 1:w0 {int}
-  %29 = for.test %28, 1000:w10, 1:w0
-  cond_br %29, for.body.any, seq.exit.any
+  ret %21
+for.body.2.any(%20: item {int}, %21: item {any}):
+  %22 = binary add.one %20, 1:w0 {int}
+  %23 = for.test %22, 1000:w10, 1:w0
+  cond_br %23, for.body.any, seq.exit.any
 for.body.subst:
-  %31 = subst.value %6 {any}
-  br for.body.2.any(%1, %2, %31)
-for.body.2.subst:
-  %33 = subst.value %11 {any}
-  br for.body.2.any.2(%1, %33)
+  %25 = subst.value %8 {any}
+  br for.body.2.any(%1, %25)
 }
