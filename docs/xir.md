@@ -261,7 +261,9 @@ function. The final passes, in order (`kFinal`): `join-strings`, `typed-continua
   function versioned for references runs, for arguments without a reference, the body after its `params.ref` test (which
   they pass), entered as that test's way on enters it: with its arguments when the simplification merged the block after
   the test into it (a loop's header, given the loop's first values), copied as the body's constants are (any other value
-  of the entry leaves the call to be made); otherwise its other body (`NAME.byref`).
+  of the entry leaves the call to be made); otherwise its other body (`NAME.byref`). In the body, only a parameter whose
+  own argument is a reference (`@x`) reads and writes through what it holds (`bodyVars`); the others are plain variables
+  of the function, read and written directly and promoted (`whetstone`'s `P3( x, y, @z )`: 5% fewer cycles).
   - `fuse-generators`, after it (which shows the enumerator a generator's function makes: `gen.new`): a `FOR EACH` over
     an enumerator made in the function by `gen.new` of a generator of the module, used only by that loop's `each.source`
     (and held by the `inline.enter` of a body it was passed to that does not read its arguments as received: given `NIL`

@@ -199,8 +199,8 @@ void copyVarFacts(Function &f, const Var &from, Var &to) {
   for (const Constant *c : from.items) to.items.push_back(copyConstant(f, *c));
 }
 
-VarMap bodyVars(Function &f, const Function &callee, bool refArgs, const std::vector<Var *> &captures,
-                uint32_t firstVar) {
+VarMap bodyVars(Function &f, const Function &callee, const std::vector<Value *> &args,
+                const std::vector<Var *> &captures, uint32_t firstVar) {
   VarMap vars;
   for (auto &v : callee.vars) {
     if (v->kind == Var::Kind::Capture) {
@@ -209,7 +209,8 @@ VarMap bodyVars(Function &f, const Function &callee, bool refArgs, const std::ve
     }
     if (v->index < firstVar) continue;
     Var *nv = f.addFrameVar(v->name);
-    nv->param = v->param && (refArgs || v->index >= callee.numParams);
+    size_t k = v->index - firstVar; // its argument, for a parameter
+    nv->param = v->param && (v->index >= callee.numParams || (k < args.size() && isReference(args[k])));
     nv->shared = v->shared;
     copyVarFacts(f, *v, *nv);
     vars[v.get()] = nv;

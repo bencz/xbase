@@ -97,12 +97,13 @@ void copyVarFacts(Function &f, const Var &from, Var &to);
 
 // A function's body run in another one (an inlined call, a fused generator): the callee's variables, those of the
 // function its copied blocks use instead. Its captures are the variables `captures` gives; its frame variables (but
-// those below `firstVar`: a resume function's enumerator) new ones of `f`. A parameter, when an argument is a
-// reference (`refArgs`: @x), keeps reading and writing through what it holds, as do the callee's other variables
-// marked so (the parameters of a body inlined in it before).
+// those below `firstVar`: a resume function's enumerator) new ones of `f`. A parameter whose argument (of `args`,
+// from frame slot `firstVar`) is a reference (@x) keeps reading and writing through what it holds, as do the callee's
+// other variables marked so (the parameters of a body inlined in it before); another parameter is a plain variable:
+// it is given a value, and comes to hold a reference only through `@` of itself, which marks it shared.
 using VarMap = std::unordered_map<const Var *, Var *>;
-VarMap bodyVars(Function &f, const Function &callee, bool refArgs, const std::vector<Var *> &captures,
-                uint32_t firstVar = 0);
+VarMap bodyVars(Function &f, const Function &callee, const std::vector<Value *> &args,
+                const std::vector<Var *> &captures, uint32_t firstVar = 0);
 // The copied instructions use the function's variables (and captures); a plain one is read and written directly.
 void useBodyVars(const BlockCopy &copy, const VarMap &vars);
 // At the body's entry: the parameters (frame slots `firstVar` on) given the arguments, NIL past the last, and the

@@ -130,7 +130,7 @@ void inlineCall(Function &f, Instruction *call, const Inlined &in) {
     captures[c.first] = f.addFrameVar("");
     captures[c.first]->shared = capturedByBlock(in.body, (uint32_t)c.first); // a block within takes its cell
   }
-  VarMap vars = bodyVars(f, callee, anyReference(args), captures);
+  VarMap vars = bodyVars(f, callee, args, captures);
   BlockCopy body = copyBlocks(f, in.body, ".inline", [&](Value *v) -> Value * {
     const Constant *c = asConstant(v);
     return c ? copyConstant(f, *c) : v;

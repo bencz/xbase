@@ -192,7 +192,7 @@ void fuse(const Module &m, Function &f, const EachLoop &l, Function &r, const Bo
   std::vector<Value *> args(l.make->operands().begin(), l.make->operands().end());
 
   // The generator's variables (but its enumerator, slot 0): new ones of the function (bodyVars).
-  VarMap vars = bodyVars(f, r, std::any_of(args.begin(), args.end(), isReference), {}, 1);
+  VarMap vars = bodyVars(f, r, args, {}, 1);
   Var *state = body.yields.size() > 1 ? f.addFrameVar("") : nullptr;
 
   // The values the loop's header carries, as each edge into it gives them.
