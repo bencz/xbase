@@ -126,50 +126,62 @@ static int double_less(const xb_item *items, size_t i, size_t j) {
 XB_DEFINE_MERGE_SORT(sort_ints, const xb_item *, int_less)
 XB_DEFINE_MERGE_SORT(sort_doubles, const xb_item *, double_less)
 
-/* The positions items[pos[k]] of one type (integers or doubles) in the order xb_value_less gives them, stable: an LSD
+/* The positions pos[0 .. n-1] of items of one number type (XB_T_INT or XB_T_DOUBLE) put in the values' order: a stable
  * radix sort of the values as unsigned keys (the sign flipped; a negative double's bits all flipped; -0.0 as 0.0, which
- * compares equal), 16 bits a pass, a pass skipped when every key has the same digit there. False (nothing done) for a
- * double NaN, which orders before nothing: the merge sort keeps its rule. */
-#define RADIX_BITS 16
+ * compares equal), RADIX_BITS a pass (digits whose counts fit the cache), the counts of every pass taken in one read of
+ * the keys, a pass skipped when every key has the same digit there, the keys and positions going back and forth
+ * between two buffers. False (nothing done) for a double NaN, which orders before nothing: the merge sort keeps its
+ * rule. */
+#define RADIX_BITS 11
 #define RADIX_SIZE ((size_t)1 << RADIX_BITS)
+#define RADIX_PASSES ((64 + RADIX_BITS - 1) / RADIX_BITS)
 #define RADIX_MIN 256 /* fewer elements: the merge sort, without the counts' cost */
 static int radix_sort(size_t *pos, size_t n, const xb_item *items, uint32_t type) {
   uint64_t *key = malloc(2 * n * sizeof *key);
-  size_t *tmp = malloc(n * sizeof *tmp), *count = malloc(RADIX_SIZE * sizeof *count);
+  size_t *tmp = malloc(n * sizeof *tmp), *count = calloc(RADIX_PASSES * RADIX_SIZE, sizeof *count);
   if (!key || !tmp || !count) xb_gc_fatal("out of memory");
   int ok = 1;
   for (size_t k = 0; k < n && ok; ++k) {
     const xb_item *it = &items[pos[k]];
+    uint64_t v;
     if (type == XB_T_INT) {
-      key[k] = (uint64_t)it->v.i ^ ((uint64_t)1 << 63);
-      continue;
+      v = (uint64_t)it->v.i ^ ((uint64_t)1 << 63);
+    } else {
+      double d = it->v.d;
+      if (d != d) ok = 0;
+      if (d == 0.0) d = 0.0;
+      uint64_t bits;
+      memcpy(&bits, &d, sizeof bits);
+      v = bits >> 63 ? ~bits : bits | ((uint64_t)1 << 63);
     }
-    double d = it->v.d;
-    if (d != d) ok = 0;
-    if (d == 0.0) d = 0.0;
-    uint64_t bits;
-    memcpy(&bits, &d, sizeof bits);
-    key[k] = bits >> 63 ? ~bits : bits | ((uint64_t)1 << 63);
+    key[k] = v;
+    for (unsigned p = 0; p < RADIX_PASSES; ++p) ++count[p * RADIX_SIZE + ((v >> (p * RADIX_BITS)) & (RADIX_SIZE - 1))];
   }
-  uint64_t *other = key + n;
-  for (unsigned shift = 0; ok && shift < 64; shift += RADIX_BITS) {
-    memset(count, 0, RADIX_SIZE * sizeof *count);
-    for (size_t k = 0; k < n; ++k) ++count[(key[k] >> shift) & (RADIX_SIZE - 1)];
-    if (count[(key[0] >> shift) & (RADIX_SIZE - 1)] == n) continue; /* one digit: the order stays */
+  uint64_t *keys = key, *otherKeys = key + n;
+  size_t *at = pos, *otherAt = tmp;
+  for (unsigned p = 0; ok && p < RADIX_PASSES; ++p) {
+    unsigned shift = p * RADIX_BITS;
+    size_t *c = &count[p * RADIX_SIZE];
+    if (c[(keys[0] >> shift) & (RADIX_SIZE - 1)] == n) continue; /* one digit: the order stays */
     size_t sum = 0;
     for (size_t d = 0; d < RADIX_SIZE; ++d) {
-      size_t c = count[d];
-      count[d] = sum;
-      sum += c;
+      size_t here = c[d];
+      c[d] = sum;
+      sum += here;
     }
     for (size_t k = 0; k < n; ++k) {
-      size_t at = count[(key[k] >> shift) & (RADIX_SIZE - 1)]++;
-      other[at] = key[k];
-      tmp[at] = pos[k];
+      size_t to = c[(keys[k] >> shift) & (RADIX_SIZE - 1)]++;
+      otherKeys[to] = keys[k];
+      otherAt[to] = at[k];
     }
-    memcpy(key, other, n * sizeof *key);
-    memcpy(pos, tmp, n * sizeof *pos);
+    uint64_t *swapKeys = keys;
+    keys = otherKeys;
+    otherKeys = swapKeys;
+    size_t *swapAt = at;
+    at = otherAt;
+    otherAt = swapAt;
   }
+  if (ok && at != pos) memcpy(pos, at, n * sizeof *pos);
   free(key);
   free(tmp);
   free(count);
