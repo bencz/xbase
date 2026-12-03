@@ -12,9 +12,9 @@ RETURN
 // A division by zero gives 0; in a task, any other error fails the task (its waiter gets the error, which keeps the
 // lines of the calls where it was raised; no BEGIN SEQUENCE of the task takes it); elsewhere it is reported to the
 // standard error with the call stack (its innermost XB_CALLS_SHOWN calls), after the calls of the tasks it failed when
-// it comes from one (then the first call is where it was waited for), and ends the program with exit code 1. (The
-// choice between quitting, retrying and the default comes with the terminal layer's Alert().) This function and the
-// block are hidden from the call stack: level 0 is where the error happened.
+// it comes from one (then the first call is where it was waited for), and ends the program with exit code 1 (planned:
+// Clipper's choice between quitting, retrying and the default, asked with Alert()). This function and the block are
+// hidden from the call stack: level 0 is where the error happened.
 STATIC FUNCTION DefError( oError )
    LOCAL cBefore, cCalls
    IF oError:genCode == EG_ZERODIV .AND. oError:canSubstitute

@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 290 of 557 done. Commands (`std.ch` families): 118 of 157 done.
+Functions: 291 of 557 done. Commands (`std.ch` families): 119 of 157 done.
 
 ## Statements (grammar)
 
@@ -31,22 +31,23 @@ ALL**, **CLEAR GETS**, **CLEAR MEMORY**, **CLEAR SCREEN**, **CLEAR TYPEAHEAD**, 
 ALTERNATE**, **CLOSE DATABASES**, **CLOSE FORMAT**, **CLOSE INDEXES**, *CLOSE PROCEDURE*, **CLS**, **COMMIT**,
 **CONTINUE**, **COPY**, *COPY FILE*, **COUNT**, **CREATE**, **DELETE**, *DELETE FILE*, **DELETE TAG**, *DIR*,
 **DISPLAY**, *DO*, **EJECT**, **END**, **ENDCASE**, **ENDDO**, **ENDFOR**, **ENDIF**, **ENDSEQUENCE**, *ERASE*,
-**FIND**, **GO**, **GOTO**, **INDEX ON**, **INPUT**, **JOIN**, **KEYBOARD**, *LABEL FORM*, **LIST**, **LOCATE**, *MENU*,
-**NEXT**, **PACK**, **QUIT**, **READ**, **READ SAVE**, **RECALL**, **REINDEX**, **RELEASE**, **RELEASE ALL**, *RENAME*,
-**REPLACE**, *REPORT FORM*, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**, **SAVE
-SCREEN**, **SAVE TO**, **SEEK**, **SELECT**, **SET ALTERNATE**, *SET AUTOPEN*, *SET AUTORDER*, *SET AUTOSHARE*, **SET
-BELL**, **SET CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET CONFIRM**, **SET
-CONSOLE**, **SET CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME*, **SET DECIMALS**, *SET DEFAULT*, **SET DELETED**, **SET
-DELIMITERS**, *SET DESCENDING*, **SET DEVICE**, *SET DIRCASE*, *SET DIRSEPARATOR*, *SET ECHO*, *SET EOL*, **SET EPOCH**,
-**SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, *SET FILECASE*, **SET FILTER**, **SET FIXED**,
-**SET FORMAT**, **SET FUNCTION**, *SET HARDCOMMIT*, *SET HEADING*, **SET INDEX**, **SET INTENSITY**, **SET KEY**, **SET
-LANGUAGE** (an xbase command), **SET MARGIN**, *SET MBLOCKSIZE*, *SET MEMOBLOCK*, *SET MENU*, **SET MESSAGE**, *SET
-MFILEEXT*, *SET OPTIMIZE*, **SET ORDER**, *SET PATH*, **SET PRINTER**, *SET PROCEDURE*, **SET RELATION**, *SET SAFETY*,
-**SET SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**, *SET STATUS*, *SET STEP*,
-*SET STRICTREAD*, **SET TALK**, *SET TIME*, **SET TYPEAHEAD**, **SET UNIQUE**, *SET VIDEOMODE*, **SET WRAP**, **SKIP**,
-**SORT**, **STORE**, **SUM**, **TEXT**, *TEXTBLOCK*, **TOTAL**, **TYPE**, **UNLOCK**, **UPDATE**, **USE**, **WAIT**,
-**ZAP**; xbase's own: **SET WINDOW** ([terminal.md](terminal.md#settings-without-a-clipper-form)), **SYNCHRONIZED**,
-**AWAIT SYNCHRONIZED** ([concurrency.md](concurrency.md#threads))
+**FIND**, **GO**, **GOTO**, **INDEX ON**, **INPUT**, **JOIN**, **KEYBOARD**, *LABEL FORM*, **LIST**, **LOCATE**,
+**MENU**, **NEXT**, **PACK**, **QUIT**, **READ**, **READ SAVE**, **RECALL**, **REINDEX**, **RELEASE**, **RELEASE ALL**,
+*RENAME*, **REPLACE**, *REPORT FORM*, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**,
+**SAVE SCREEN**, **SAVE TO**, **SEEK**, **SELECT**, **SET ALTERNATE**, *SET AUTOPEN*, *SET AUTORDER*, *SET AUTOSHARE*,
+**SET BELL**, **SET CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET CONFIRM**,
+**SET CONSOLE**, **SET CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME*, **SET DECIMALS**, *SET DEFAULT*, **SET DELETED**,
+**SET DELIMITERS**, *SET DESCENDING*, **SET DEVICE**, *SET DIRCASE*, *SET DIRSEPARATOR*, *SET ECHO*, *SET EOL*, **SET
+EPOCH**, **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, *SET FILECASE*, **SET FILTER**, **SET
+FIXED**, **SET FORMAT**, **SET FUNCTION**, *SET HARDCOMMIT*, *SET HEADING*, **SET INDEX**, **SET INTENSITY**, **SET
+KEY**, **SET LANGUAGE** (an xbase command), **SET MARGIN**, *SET MBLOCKSIZE*, *SET MEMOBLOCK*, *SET MENU*, **SET
+MESSAGE**, *SET MFILEEXT*, *SET OPTIMIZE*, **SET ORDER**, *SET PATH*, **SET PRINTER**, *SET PROCEDURE*, **SET
+RELATION**, *SET SAFETY*, **SET SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**,
+*SET STATUS*, *SET STEP*, *SET STRICTREAD*, **SET TALK**, *SET TIME*, **SET TYPEAHEAD**, **SET UNIQUE**, *SET
+VIDEOMODE*, **SET WRAP**, **SKIP**, **SORT**, **STORE**, **SUM**, **TEXT**, *TEXTBLOCK*, **TOTAL**, **TYPE**,
+**UNLOCK**, **UPDATE**, **USE**, **WAIT**, **ZAP**; xbase's own: **SET WINDOW**
+([terminal.md](terminal.md#settings-without-a-clipper-form)), **SYNCHRONIZED**, **AWAIT SYNCHRONIZED**
+([concurrency.md](concurrency.md#threads))
 
 Other standard headers, each to be provided with the matching runtime support: `common.ch` (provided: the logical
 constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDATE ... IF ... TO`), `inkey.ch`
@@ -112,14 +113,14 @@ documents), **dbCloseAll**, **dbCloseArea**, **dbCommit**, **dbCommitAll**, **db
 **FErase**, **FError**, **File**, **FOpen**, **FRead**, **FReadStr**, **FRename**, **FSeek**, *FSetDevMod*, **FWrite**,
 **GetEnv**, *IsDisk*, **MemoRead**, **MemoWrit** ([runtime.md](runtime.md#files))
 
-### Screen, keyboard, mouse and UI (59 of 124 done)
+### Screen, keyboard, mouse and UI (60 of 124 done)
 
 Built on one terminal interface (screen model of character and color cells, cursor; the keyboard's queue) with drivers
 ([terminal.md](terminal.md)): plain standard output (pipes, tests, servers), a dump of the screen for tests and xbase's
 own terminal driver (Linux, macOS, BSD), done; the Windows console, planned. The driver is chosen when the program
 starts or by a runtime switch on the command line, never by an environment variable.
 
-*Accelerator*, *AChoice*, *Alert*, *ApplyDefau*, *Browse*, *ButtnDefCo*, *CheckBox*, *CheckDefCo*, **Col**,
+*Accelerator*, *AChoice*, **Alert**, *ApplyDefau*, *Browse*, *ButtnDefCo*, *CheckBox*, *CheckDefCo*, **Col**,
 **ColorSelect**, *ComboDefCo*, *dbEdit*, **DevOut**, **DevOutPict**, **DevPos**, **DispBegin**, **DispBox**,
 **DispCount**, **DispEnd**, **DispOut**, **DispOutAt**, *EraseGetMsg*, **GetActive**, **GetApplyKey**, *GetClrBack*,
 *GetClrFore*, *GetClrPair*, **GetDoSetKey**, **GetNew**, *GetPairLen*, *GetPairPos*, **GetPostValidate**,

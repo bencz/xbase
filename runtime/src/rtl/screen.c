@@ -150,6 +150,25 @@ void xbf_COLORSELECT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_screen_select_color(xb_num_arg(argc, argv, 0, -1));
 }
 
+/* __ColorInverse( cColor ): the first pair of cColor turned over, as Clipper's Alert() shows its selected option in a
+ * color it is given: the background's color as the foreground, the foreground's (not bright) as the background; "" when
+ * cColor holds no pair. */
+void xbf___COLORINVERSE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_color pair = {0, 0};
+  char text[XB_COLOR_TEXT] = {0};
+  size_t n = 0;
+  if (argc && argv[0].type == XB_T_STRING) {
+    const char *spec = xb_str_data(argv[0].v.s);
+    const char *comma = memchr(spec, ',', argv[0].v.s->len);
+    if (xb_color_read(spec, comma ? (size_t)(comma - spec) : argv[0].v.s->len, &pair)) {
+      xb_color inverse = {(uint8_t)(((pair.attr & 0x0Fu) << 4 | pair.attr >> 4) & 0x7Fu), 0};
+      n = xb_color_write(&inverse, text);
+    }
+  }
+  xb_set_str(ret, xb_str_new(text, n));
+}
+
 /* SetBlink( [lBlink] ): whether * blinks (else it is a bright background), before lBlink sets it. */
 void xbf_SETBLINK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   int on = argc && argv[0].type == XB_T_LOGICAL ? (argv[0].v.l ? 1 : 0) : -1;

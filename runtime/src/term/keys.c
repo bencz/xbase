@@ -66,8 +66,10 @@ static void *grown(void *p, size_t bytes) {
 static uint32_t ring_size(void) { return keys.typeahead > 0 ? (uint32_t)keys.typeahead : XB_DECODE_MOST_EVENTS; }
 
 /* The keys waiting dropped, and the bytes of a sequence or a character not yet whole. */
+static void drop_text_locked(void) { keys.textLen = keys.textAt = 0; }
+
 static void drop_locked(void) {
-  keys.textLen = keys.textAt = 0;
+  drop_text_locked();
   keys.ringHead = keys.ringLen = 0;
   xb_decode_drop(&keys.decoder);
 }
@@ -314,7 +316,25 @@ int32_t xb_keys_last(void) {
   return last;
 }
 
-void xb_keys_stuff(const int32_t *codes, size_t n) {
+/* The reads of a terminal's keys typed ahead before they are dropped: keys that keep coming (one held down) cannot hold
+ * the program longer. */
+#define TYPED_READS 16
+
+/* A terminal's keys typed ahead and not read yet, read without waiting, to be dropped with those read; nothing while
+ * another thread reads the device. */
+static void read_typed(xb_ctx *ctx) {
+  if (!xb_term_keyboard()) return;
+  for (int k = 0; k < TYPED_READS; ++k) {
+    lock();
+    int read = !keys.reading && !keys.ended;
+    if (read) keys.reading = 1;
+    unlock();
+    if (!read || !read_device(ctx, 0, 1)) return;
+  }
+}
+
+void xb_keys_stuff(xb_ctx *ctx, const int32_t *codes, size_t n) {
+  read_typed(ctx);
   lock();
   drop_locked();
   if (n > keys.textCap) {
@@ -326,6 +346,19 @@ void xb_keys_stuff(const int32_t *codes, size_t n) {
   stamp_locked();
   unlock();
   wake();
+}
+
+void xb_keys_drop_typed(xb_ctx *ctx) {
+  int keyboard = xb_term_keyboard();
+  read_typed(ctx);
+  lock();
+  if (keyboard) {
+    drop_locked();
+  } else {
+    drop_text_locked();
+  }
+  stamp_locked();
+  unlock();
 }
 
 int32_t xb_keys_typeahead(int32_t size) {

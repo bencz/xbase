@@ -9,9 +9,13 @@
 
 struct xb_ctx;
 
-/* KEYBOARD: the keys waiting (the KEYBOARD's and the device's) dropped, then `codes` put first in line, before what the
- * device gives; another thread's wait sees them. With n 0: CLEAR TYPEAHEAD. */
-void xb_keys_stuff(const int32_t *codes, size_t n);
+/* KEYBOARD: the keys waiting (the KEYBOARD's and the device's, a terminal's typed ahead and not read yet too) dropped,
+ * then `codes` put first in line, before what the device gives; another thread's wait sees them. With n 0: CLEAR
+ * TYPEAHEAD. */
+void xb_keys_stuff(struct xb_ctx *ctx, const int32_t *codes, size_t n);
+/* The keys typed ahead dropped (Alert()): the KEYBOARD's, and the device's when it is a terminal's keyboard, those it
+ * has not read yet too (a stream's input, a pipe's or a file's, holds answers given ahead, which stay). */
+void xb_keys_drop_typed(struct xb_ctx *ctx);
 
 /* Inkey(): the next event of the kinds in `mask` (inkey.ch's INKEY_*; the KEYBOARD's keys come whatever it is), taken
  * from the queue and kept as the last one, those of other kinds before it dropped; the device's input is read while

@@ -499,6 +499,12 @@ EXTERN FUNCTION ReadUpdated( [lUpdated] ) NATIVE
 EXTERN FUNCTION ReadVar() NATIVE
 EXTERN FUNCTION Updated() NATIVE
 
+// Dialogs and menus (docs/terminal.md#alert, docs/terminal.md#prompt-and-menu-to)
+EXTERN FUNCTION Alert( xMessage, [aOptions], [cColor] ) NATIVE
+EXTERN FUNCTION __AtPrompt( nRow, nCol, xPrompt, [xMessage] ) NATIVE
+EXTERN FUNCTION __MenuTo( bVar, cName ) NATIVE
+EXTERN FUNCTION __MenuVar( [cName] ) NATIVE
+
 // The keyboard (docs/terminal.md#keys-and-events)
 EXTERN FUNCTION Inkey( [nSeconds], [nMask] ) NATIVE RESERVED CHECKED
 EXTERN FUNCTION LastKey() NATIVE RESULT INTEGER TOTAL
@@ -542,6 +548,7 @@ EXTERN FUNCTION __AwaitEach( xSource ) NATIVE
 EXTERN FUNCTION __AwaitEachAwaits( oEnumerator ) NATIVE
 EXTERN FUNCTION __AwaitEachKey( oEnumerator, nPosition ) NATIVE
 EXTERN FUNCTION __Break( [xValue] ) NATIVE
+EXTERN FUNCTION __ColorInverse( cColor ) NATIVE RESULT STRING TOTAL
 EXTERN FUNCTION __ColorPair( nPair ) NATIVE
 EXTERN FUNCTION __CallLines( [oError] ) NATIVE
 EXTERN FUNCTION __CancelKey( lHeld ) NATIVE
@@ -556,6 +563,7 @@ EXTERN FUNCTION __GetVar( bBlock, cName, [cPicture], [bValid], [bWhen] ) NATIVE
 EXTERN FUNCTION __IsCollection( xValue ) NATIVE
 EXTERN FUNCTION __KeyText( nKey ) NATIVE
 EXTERN FUNCTION __Keyboard( [xKeys] ) NATIVE
+EXTERN FUNCTION __KeyboardTyped() NATIVE
 EXTERN FUNCTION __LanguageCurrent() NATIVE
 EXTERN FUNCTION __LanguageTexts( cId ) NATIVE
 EXTERN FUNCTION __MemClear() NATIVE
@@ -621,7 +629,7 @@ EXTERN FUNCTION __TypeFile( cFile, [lPrint], [cToFile] ) NATIVE
 EXTERN FUNCTION __ValueLess( x, y ) NATIVE
 EXTERN FUNCTION __ValueMatches( xValue, xSearch ) NATIVE
 EXTERN FUNCTION __Wait( [xPrompt] ) NATIVE
-EXTERN FUNCTION __WaitStateKey( nLevel ) NATIVE
+EXTERN FUNCTION __WaitStateKey( nLevel, [bAfter] ) NATIVE
 EXTERN FUNCTION __SetCentury( [lOn] ) NATIVE
 EXTERN FUNCTION __StdWrite( nHandle, ... ) NATIVE
 EXTERN FUNCTION __TaskFail( [xValue], [cCalls] ) NATIVE

@@ -20,6 +20,8 @@ STATIC s_oActive, s_lKill := .F., s_lUpdated := .F., s_cProc := "", s_nLine := 0
 STATIC s_nLast := 1, s_lPastTop := .F., s_lPastBottom := .F.
 // SET FORMAT's block, which READ runs first; the length of the scoreboard's message shown (0: none).
 STATIC s_bFormat, s_nMessage := 0
+// The name of the variable of the MENU TO that runs (NIL: none, or a READ runs inside it), ReadVar()'s then.
+STATIC s_cMenuVar
 
 // GetList: the list @ ... GET adds to and READ reads, the program's PUBLIC one where no variable of that name is
 // declared or created, as Clipper predefines it.
@@ -39,7 +41,9 @@ FUNCTION ReadModal( aGetList, nPos )
       SetPos( MaxRow() - 1, 0 )
       RETURN .F.
    ENDIF
-   aOuter := { s_oActive, s_lKill, s_lUpdated, s_cProc, s_nLine, s_nDirection, s_nLast, s_lPastTop, s_lPastBottom }
+   aOuter := { s_oActive, s_lKill, s_lUpdated, s_cProc, s_nLine, s_nDirection, s_nLast, s_lPastTop, s_lPastBottom, ;
+               s_cMenuVar }
+   s_cMenuVar := NIL
    s_lKill := .F.
    s_lUpdated := .F.
    s_cProc := ProcName( 1 )
@@ -69,6 +73,7 @@ FUNCTION ReadModal( aGetList, nPos )
    s_nLast := aOuter[ 7 ]
    s_lPastTop := aOuter[ 8 ]
    s_lPastBottom := aOuter[ 9 ]
+   s_cMenuVar := aOuter[ 10 ]
    SetPos( MaxRow() - 1, 0 )
 RETURN lUpdated
 
@@ -303,6 +308,9 @@ RETURN s_oActive
 FUNCTION ReadVar()
    LOCAL cName
 
+   IF s_cMenuVar != NIL
+      RETURN s_cMenuVar
+   ENDIF
    IF s_oActive == NIL .OR. ValType( s_oActive:name ) != "C"
       RETURN ""
    ENDIF
@@ -311,6 +319,13 @@ FUNCTION ReadVar()
       AEval( s_oActive:subscript, {| n | cName += "[" + LTrim( Str( n ) ) + "]" } )
    ENDIF
 RETURN cName
+
+// __MenuVar( [cName] ) (MENU TO): the name of the variable of the MENU TO that runs, before the call; then cName (NIL:
+// none).
+FUNCTION __MenuVar( cName )
+   LOCAL cWas := s_cMenuVar
+   s_cMenuVar := cName
+RETURN cWas
 
 // Updated(): whether the last READ changed a GET (assigned from what was typed).
 FUNCTION Updated()

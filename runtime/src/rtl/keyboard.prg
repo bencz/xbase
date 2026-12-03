@@ -41,10 +41,10 @@ STATIC FUNCTION KeyBlock( nKey )
    ENDIF
 RETURN NIL
 
-// __WaitStateKey( nLevel ): the next key of a wait state, Inkey( 0 )'s; a key that has a block (SetKey()) runs it with
-// the name and the line of the wait state's caller (nLevel levels above this function's caller) and ReadVar() (the
-// active GET's variable, "" outside a READ), and the wait goes on. LastKey() is the key either way.
-FUNCTION __WaitStateKey( nLevel )
+// __WaitStateKey( nLevel, [bAfter] ): the next key of a wait state, Inkey( 0 )'s; a key that has a block (SetKey()) runs
+// it with the name and the line of the wait state's caller (nLevel levels above this function's caller) and ReadVar(),
+// then bAfter (the wait state takes what the block changed), and the wait goes on. LastKey() is the key either way.
+FUNCTION __WaitStateKey( nLevel, bAfter )
    LOCAL nKey, bAction
 
    DO WHILE .T.
@@ -54,6 +54,9 @@ FUNCTION __WaitStateKey( nLevel )
          RETURN nKey
       ENDIF
       Eval( bAction, ProcName( nLevel + 1 ), ProcLine( nLevel + 1 ), ReadVar() )
+      IF bAfter != NIL
+         Eval( bAfter )
+      ENDIF
    ENDDO
 RETURN 0
 

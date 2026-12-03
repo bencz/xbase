@@ -55,7 +55,7 @@ Done: objects of runtime classes, messages (`o:x`, `o:x := v`, `o:m( args )`), r
 `RECOVER [USING x]` on xIR unwind edges ([runtime.md](runtime.md#errors-and-pending-requests),
 [xir.md](xir.md#control-flow-for-errors-and-exceptions)), retrying (`canRetry`, `tries`) and defaults
 (`canDefault`) for file and database errors. Missing: the default handler's choice between quitting, retrying and the
-default (`Alert()`, the terminal layer).
+default that Clipper's handler asks with `Alert()` (planned).
 
 ### Procedures, parameters and the call stack
 
@@ -80,8 +80,8 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
    `IsDisk`) and `FSetDevMod`.
 2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors, keyboard, mouse, the console's
    destinations, `@ ... GET` and `READ` done, with drivers for plain standard output, tests and terminals (xbase's own,
-   not ncurses); planned: the Windows console's driver, `Alert`, `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`, menus, the
-   printer.
+   not ncurses, and the Windows console's), `Alert`, `@ PROMPT` and `MENU TO`, the printer; planned: `AChoice`,
+   `MemoEdit`, `TBrowse`, `dbEdit`.
 3. The RDD layer and the database functions and commands ([rdd.md](rdd.md)): done but the SQL engines.
 
 The SIx Driver and HiPer-SEEK functions (`sx_*`, `hs_*`, `cfts*`) belong to add-on database drivers; whether xbase

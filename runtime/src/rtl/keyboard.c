@@ -76,10 +76,17 @@ static void put_keys(const xb_item *v, int32_t **codes, size_t *n, size_t *cap) 
   }
 }
 
+/* __KeyboardTyped() (Alert()): the keys typed ahead dropped (xb_keys_drop_typed). */
+void xbf___KEYBOARDTYPED(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ret);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_keys_drop_typed(ctx);
+}
+
 /* __Keyboard( [xKeys] ) (KEYBOARD, CLEAR TYPEAHEAD): the keys waiting dropped, then xKeys's put first in line: a
  * string's bytes, a number's code, an array's strings and numbers in order. */
 void xbf___KEYBOARD(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   XB_UNUSED(ret);
   int32_t *codes = NULL;
   size_t n = 0, cap = 0;
@@ -92,6 +99,6 @@ void xbf___KEYBOARD(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   } else if (argc > 0) {
     put_keys(&argv[0], &codes, &n, &cap);
   }
-  xb_keys_stuff(codes, n);
+  xb_keys_stuff(ctx, codes, n);
   free(codes);
 }

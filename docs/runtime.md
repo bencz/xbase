@@ -1233,7 +1233,7 @@ so level 0 is where the error happened), to standard error (`OutErr()`), and end
 `QUIT`. In a task it fails the task instead (`__TaskFail`), the error keeping those lines; an error that comes from a
 task (its lines kept) is reported with them first, then the handler's own calls, the first as
 `Waited for in NAME(line)  ` (where it was awaited, or its `Result` taken). The choice between quitting, retrying and
-the default (Clipper's `Alert()`) waits for the terminal layer. An unrecoverable error lists the levels as
+the default that Clipper's handler asks with `Alert()` is planned. An unrecoverable error lists the levels as
 `Called from NAME(line) in FILE` (without ` in FILE` for a runtime function). Both list the innermost `XB_CALLS_SHOWN`
 (100) levels and then, when there are more, the line `(further calls not shown)` (`include/error.ch`): the reference
 lists every level, which after a runaway recursion means millions of lines. The handler's lines come from

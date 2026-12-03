@@ -42,9 +42,9 @@ terminal in use today; output that tests can check; no library a program must ca
    function may be absent. A device's new size comes through `xb_term_resized`. Drivers are found by name in a registry
    a library adds to, in C or in xBase ([Drivers written in C](#drivers-written-in-c), [Drivers written in
    xBase](#drivers-written-in-xbase)).
-4. **The library in xBase** (`runtime/src/rtl/*.prg`): the `GET` class and `READ` (done:
-   [GET and READ](#get-and-read)); planned: `Alert`, `AChoice`, `MemoEdit`, `TBrowse` and `TBColumn`, `dbEdit`, menus:
-   written over layers 1 and 2.
+4. **The library in xBase** (`runtime/src/rtl/*.prg`): the `GET` class and `READ`, `Alert`, `@ PROMPT` and `MENU TO`
+   (done: [GET and READ](#get-and-read), [Alert](#alert), [PROMPT and MENU TO](#prompt-and-menu-to)); planned:
+   `AChoice`, `MemoEdit`, `TBrowse` and `TBColumn`, `dbEdit`: written over layers 1 and 2.
 
 ## Drivers
 
@@ -434,6 +434,7 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
 - `KEYBOARD <c>` (`__Keyboard( [xKeys] )`) drops the keys waiting and puts the string's bytes first in line, as many as
   it has (`SET TYPEAHEAD` does not limit them); xbase's own, where Clipper takes strings only: a number puts that code
   (so a program can put `K_F2`), an array its strings and numbers in order. `CLEAR TYPEAHEAD` drops the keys waiting.
+  Both drop a terminal's keys typed ahead that the program has not read yet too (read without waiting, then dropped).
   A 0 is no key: a look that does not wait (`NextKey()`, `Inkey()`) drops it and sees 0, a wait passes over it.
 - The device's input is read while the program asks for a key (nothing reads it in between; `MLeftDown()` and
   `MRightDown()` read a terminal's too). In UTF-8 each byte of a character is a key, one after the other (`Chr()` of
@@ -483,13 +484,14 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
   device, for 50 ms at most, while the others wait on the queue: a `KEYBOARD` wakes those at once, and the reader sees
   it when its read ends. A `QUIT` ends every wait, the reader's at the end of its read.
 - The wait states (`WAIT`, `ACCEPT`, `INPUT`, and `READ` through `GetApplyKey()`; planned: `MemoEdit`, `AChoice`,
-  `dbEdit`, `MENU TO`) run the block of a key that has one: `WAIT`, `ACCEPT` and `INPUT` through `__WaitStateKey()`,
+  `dbEdit`) run the block of a key that has one: `WAIT`, `ACCEPT`, `INPUT` and `MENU TO` through `__WaitStateKey()`,
   with the name and the line of the wait state's caller (`ProcName()`, `ProcLine()`) and `ReadVar()` (the active `GET`'s
-  variable, `""` outside a `READ`), and the wait goes on; `Inkey()` runs none. `SetKey( nKey, [bAction] )` returns the
-  key's block before the call and sets the block or `NIL` given (another value changes nothing); `SET KEY <n> TO <proc>`
-  sets a block that calls the procedure, `SET KEY <n> TO` takes it away. While the program never set F1's, F1 runs a
-  function `Help()` the program has, as in Clipper. `SET FUNCTION <n> TO <c>` (1 to 10 the keys F1 to F10, 11 to 20 with
-  Shift, 21 to 30 with Ctrl, 31 to 40 with Alt) sets a block that puts `<c>` in the queue as `KEYBOARD` does.
+  variable in a `READ`, the menu's in a `MENU TO`), and the wait goes on; `Inkey()` runs none. `SetKey( nKey, [bAction]
+  )` returns the key's block before the call and sets the block or `NIL` given (another value changes nothing); `SET KEY
+  <n> TO <proc>` sets a block that calls the procedure, `SET KEY <n> TO` takes it away. While the program never set
+  F1's, F1 runs a function `Help()` the program has, as in Clipper. `SET FUNCTION <n> TO <c>` (1 to 10 the keys F1 to
+  F10, 11 to 20 with Shift, 21 to 30 with Ctrl, 31 to 40 with Alt) sets a block that puts `<c>` in the queue as
+  `KEYBOARD` does.
 - `SetCancel( [lCancel] )` (`Set( _SET_CANCEL )`, the program's): while it is `.T.` (at the start) the device's Alt+C
   ends the program when the program comes to it in the queue (`Inkey()`, `NextKey()`, a wait state, a mask that passes
   over it), unless `SetKey()` gave Alt+C a block: the line `Cancelled at: NAME (line)` after a blank one on the
@@ -659,10 +661,69 @@ checked against CA-Clipper 5.3, key by key (`tests/run/get_*.prg`).
   at a time in a program (an inner one, in a `SET KEY` block, a `WHEN` or a `VALID`, keeps the outer one's aside), and
   the `PUBLIC GetList` is the program's too; threads that edit at once each declare a `LOCAL GetList` and take turns.
 - After `READ` the cursor stands at the start of the screen's last row but one, as Clipper leaves it. `ReadVar()` is the
-  active Get's name in upper case with its subscripts (`AARR[2][1]`), `GetActive()` the active Get; `ReadKill()`,
-  `ReadUpdated()`, `ReadExit()` (`Set( _SET_EXIT )`) and `ReadInsert()` (`Set( _SET_INSERT )`) as Clipper's.
+  active Get's name in upper case with its subscripts (`AARR[2][1]`) (after the `READ`, what it was before it),
+  `GetActive()` the active Get; `ReadKill()`, `ReadUpdated()`, `ReadExit()` (`Set( _SET_EXIT )`) and `ReadInsert()`
+  (`Set( _SET_INSERT )`) as Clipper's.
 - Planned: the GUI GETs (`CHECKBOX`, `LISTBOX`, `PUSHBUTTON`, `RADIOGROUP`, `TBROWSE`) and `CAPTION`, `READ`'s `MENU`
   and `MSG` clauses and the messages they show, the quick Home and End (pressed twice in a row).
+
+## Alert
+
+`Alert( cMessage, [aOptions], [cColor] )` (`rtl/alert.prg`, in xBase) shows a message in a box in the middle of the
+screen and options to choose from, as Clipper's does; each rule below was checked against CA-Clipper 5.3, screen by
+screen (`tests/run/alert.prg`).
+
+- The message's lines are the parts between its `;`s. A line longer than 57 characters is cut at its last blank
+  within them, the blank kept at the end of the first part. The box's inside is as wide as the longest line and 6
+  more for a one-line message, 2 more for one of several lines, at most 58 columns, and at least as wide as the
+  options' row: two blanks, then each option with a blank on either side and two blanks after it. The lines are
+  centered with the odd blank on the left, the options' row with it on the right, one row under a blank row after the
+  lines; the box is centered on the screen, with the odd row below and the odd column on the right. On a screen
+  narrower than 60 columns the inside is at most `MaxCol() - 1` columns, and the lines are cut at one less.
+- The options are `aOptions`'s strings (other elements are left out), by default `Ok`. The first one is selected.
+  Enter or Space chooses the selected one; Left and Shift+Tab, Right and Tab select the one before or after (round); a
+  key that types an option's first character, in any case, chooses the first such option; Esc gives 0. The result is
+  the option's position in `aOptions`. A message that is no string, or is empty, shows nothing and gives NIL.
+- The box shows in `W+/R`, the selected option in `W+/B`; with `cColor`, the box in its first pair and the selected
+  option in that pair turned over (`__ColorInverse()`: the background's color as the foreground, the foreground's,
+  not bright, as the background), as Clipper does (its second pair is not used).
+- The cursor is hidden while the box shows; the screen under the box, the cursor's place and its shape come back
+  after it. The keys typed before `Alert` are dropped (`__KeyboardTyped()`: the `KEYBOARD`'s, and a terminal's, read
+  or not), as Clipper drops them; a stream's input (a pipe, a file) is not, as it holds the answers given ahead.
+  `SET KEY` blocks do not run.
+- Where Clipper fails, xbase shows the box whole: every option (Clipper's four at most, and none when they are
+  wider than its box), on as many rows as they take (an option wider than the screen cut); the message's lines that fit
+  the screen with a row left for the options, and the options that fit the rows left (the others left out); a word
+  wider than the box cut at 57 characters; the box as high as its lines (Clipper's
+  is a row higher for a line of exactly 57 characters, and loses the blank row above the options when a line of a
+  message of several lines is cut).
+
+## PROMPT and MENU TO
+
+`@ <row>, <col> PROMPT <prompt> [MESSAGE <msg>]` and `MENU TO <var>` (`rtl/menu.prg`, in xBase: `__AtPrompt()` and
+`__MenuTo()`) make a menu as Clipper's do; each rule below was checked against CA-Clipper 5.3, screen by screen
+(`tests/run/menu_to.prg`).
+
+- `@ PROMPT` shows the prompt in the standard color, the cursor after it, and keeps it with its message for the next
+  `MENU TO`, which takes the prompts kept (the program's, as Clipper's are) and starts a new list.
+- `MENU TO` selects first the prompt the variable's value names: the first when it is no number, is below 1 or the
+  variable does not exist (the assignment then makes it a `PRIVATE`), the last when it is past the last. It shows the
+  selected prompt in the enhanced color (the standard one with `SET INTENSITY OFF`, the cursor then at its start and
+  left as it is; hidden otherwise) and its message on `SET MESSAGE`'s row (none with `SET MESSAGE TO` or row 0),
+  centered with `CENTER` (column `Int( ( MaxCol() - CharLen( cMessage ) ) / 2 )`), else at column 0, cut at the screen's
+  edge; the menu's message before is blanked.
+- Up and Left, Down and Right select the prompt before or after (round with `SET WRAP ON`, else they stop at the ends),
+  Home and End the first and the last. Enter, PgUp and PgDn choose the selected prompt; a key that types the first
+  character of a prompt past its leading blanks, in any case, chooses the first such prompt; Esc gives 0. With no
+  prompt kept, `MENU TO` gives 0 at once.
+- It is a wait state: the variable holds the selected prompt's number while it waits, and a `SET KEY` block runs
+  with the caller's name and line and the variable's name in upper case, which `ReadVar()` gives too (`__MenuVar()`).
+  After the block the prompt the variable names is selected: Clipper's way, but a number out of range is brought
+  within the prompts (Clipper takes 0, and Enter then gives 0) and another value keeps the selected one (Clipper's
+  fails). A block may make a menu of its own (its prompts are apart from the outer menu's, which goes on after it).
+- After it, the prompt chosen stays in the enhanced color and its message stays; the cursor stands at the start of the
+  screen's last row but one, as after `READ`. `ReadVar()` gives back the name it gave before the menu, or keeps the
+  menu's when it gave none, as Clipper's does.
 
 ## Restoring the terminal
 
@@ -709,8 +770,8 @@ with SIGTTOU held off, so no change of them ever stops the program.
    resizes, `SetCancel()`; the drivers' registry, their interface in C and in xBase (with what a window's needs), and
    the VT and Dump drivers in xBase in the `gt` library every program links.
 4. Done: the Console driver, in `gt`.
-5. Done: `GET`/`READ` ([GET and READ](#get-and-read)). Planned: `Alert`, `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`,
-   menus, in xBase.
+5. Done: `GET`/`READ` ([GET and READ](#get-and-read)), `Alert` ([Alert](#alert)), `@ PROMPT` and `MENU TO`
+   ([PROMPT and MENU TO](#prompt-and-menu-to)). Planned: `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`, in xBase.
 6. The Window driver and the native GUI as libraries (the libraries' mechanism is done: [projects.md](projects.md)).
 
 ## Settings without a Clipper form
