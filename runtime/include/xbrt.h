@@ -1797,8 +1797,11 @@ static inline size_t xb_find_last_place(uint64_t m) {
  * byte (far fastest where that byte is rare), each place it gives tested in place; where it comes back within
  * XB_FIND_SPARSE bytes (a common first byte, as in text) the next XB_FIND_STRETCH places go eight at a time
  * (xb_find_places8: its first and last bytes together, which in text rarely meet where the needle is not), then memchr
- * again. Backward, eight places at a time throughout. A longer needle is looked for with the two-way search. */
+ * again. A haystack of at most XB_FIND_TINY bytes is looked through byte by byte (a call of memchr, which reads it in
+ * vectors, costs more there). Backward, eight places at a time throughout. A longer needle is looked for with the
+ * two-way search. */
 #define XB_FIND_SHORT 16u
+#define XB_FIND_TINY 16u
 #define XB_FIND_SPARSE 64
 #define XB_FIND_STRETCH 512
 static inline size_t xb_bytes_find(const char *x, size_t lx, const char *y, size_t ly, int last) {
@@ -1822,6 +1825,11 @@ static inline size_t xb_bytes_find(const char *x, size_t lx, const char *y, size
     }
     while (p-- > y)
       if (xb_find_here(p, x, lx)) return (size_t)(p - y) + 1;
+    return 0;
+  }
+  if (ly <= XB_FIND_TINY) {
+    for (const char *p = y; p < end; ++p)
+      if (*p == *x && xb_find_here(p, x, lx)) return (size_t)(p - y) + 1;
     return 0;
   }
   for (const char *p = y; p < end;) {

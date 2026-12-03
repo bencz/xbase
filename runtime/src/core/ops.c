@@ -277,6 +277,8 @@ void xb_op_bitnot(xb_ctx *ctx, xb_item *r, const xb_item *a) { bit_op(ctx, r, XB
  * operand is shorter, only its length is compared ("abc" = "ab" is .T.). */
 static int str_cmp(const xb_str *a, const xb_str *b, int exact) {
   size_t la = a->len, lb = b->len;
+  if (la && lb && xb_str_data(a)[0] != xb_str_data(b)[0]) /* the first bytes differ: the order is theirs (no call) */
+    return (unsigned char)xb_str_data(a)[0] < (unsigned char)xb_str_data(b)[0] ? -1 : 1;
   if (!exact && lb <= la) {
     int c = memcmp(xb_str_data(a), xb_str_data(b), lb);
     return c < 0 ? -1 : c > 0;
