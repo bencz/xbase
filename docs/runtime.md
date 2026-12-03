@@ -280,7 +280,9 @@ The compiler's mirror of the layouts, a buffer's among them, is checked as the p
   live data (at least 8 MB) was allocated since, when 30 seconds passed with a young budget allocated, or when 1024
   objects with destructors became old (or half as many as were old already, when more): old objects that died, and the
   resources their destructors free (files, connections), are never kept long by a program whose old generation stopped
-  growing.
+  growing. Those are tested after each young collection (what it promoted counts) and before it: a young collection
+  when a full one is due already is that full one alone (`full_due`), not a young one and then a full one that marks
+  and sweeps all of it again (`gc` 3% fewer cycles).
 - Aging: a young object reached by a young collection ages, and is promoted by the next one that reaches it, so
   objects that die soon after a collection (a table whose entries are replaced) die young. An object that is old
   after a young collection and still refers to a young one stays in the remembered set (an array keeps the card

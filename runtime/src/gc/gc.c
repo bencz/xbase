@@ -727,6 +727,10 @@ static int add_chunk(void) {
 /* The chunk an address lies in, or NULL. */
 static xb_chunk *chunk_of(uintptr_t w) {
   size_t lo = 0, hi = heap.chunkCount;
+  /* Below the first chunk or past the last (most words a stack scan reads): no search (the chunks are in address
+   * order). */
+  if (!hi || w < (uintptr_t)heap.chunks[0].start || w >= (uintptr_t)heap.chunks[hi - 1].start + XB_GC_CHUNK_BYTES)
+    return NULL;
   while (lo < hi) { /* the last chunk starting at or before the address */
     size_t mid = (lo + hi) / 2;
     if ((uintptr_t)heap.chunks[mid].start <= w) lo = mid + 1;
@@ -2294,6 +2298,18 @@ static size_t refs_estimate(const xb_gc_hdr *h) {
 
 /* A collection, full or young, with every other thread stopped. `due`: one an allocation asks for, which a
  * collection another thread made meanwhile may have made needless. */
+/* Whether a full collection is due, `sinceFull` bytes allocated since the last one, at `now`: the old generation grew
+ * past its threshold, the allocation since the last full collection past its limit, enough finalizable objects were
+ * promoted, or the full collection's period passed with a young budget's allocation. Under the lock. */
+static int full_due(size_t sinceFull, int64_t now) {
+  size_t allocLimit = heap.liveBytes > XB_GC_MIN_FULL ? heap.liveBytes : XB_GC_MIN_FULL;
+  size_t finalizable =
+      heap.finalizableOldLen / 2 > XB_GC_FULL_FINALIZABLE ? heap.finalizableOldLen / 2 : XB_GC_FULL_FINALIZABLE;
+  return heap.oldBytes >= heap.fullThreshold || sinceFull / XB_GC_FULL_ALLOC >= allocLimit ||
+         heap.finalizablePromoted >= finalizable ||
+         (now - heap.lastFullNs >= XB_GC_FULL_EVERY_NS && sinceFull >= heap.youngBudget);
+}
+
 static void collect(int full, int due) {
   xb_tlh *self = tlh;
   /* Another thread's collection, waited for, may have made this one needless. */
@@ -2301,6 +2317,9 @@ static void collect(int full, int due) {
     xb_mutex_unlock(&heap.lock);
     return;
   }
+  /* A young collection when a full one is due already: the full one alone (it marks all the young one would, and the
+   * young one's marking and sweeping would be done again right after it). */
+  if (!full && full_due(heap.allocatedSinceFull + heap.allocated, xb_platform_monotonic_ns())) full = 1;
   stop_world(self);
   for (xb_tlh *t = heap.threads; t; t = t->next) { /* the threads' holes end: blocks are swept anew */
     report_allocation(t);
@@ -2380,12 +2399,7 @@ static void collect(int full, int due) {
   give_back_large();
   shrink_vectors();
   arm_trimmer(now);
-  size_t allocLimit = heap.liveBytes > XB_GC_MIN_FULL ? heap.liveBytes : XB_GC_MIN_FULL;
-  int fullNext = heap.oldBytes >= heap.fullThreshold || heap.allocatedSinceFull / XB_GC_FULL_ALLOC >= allocLimit ||
-                 heap.finalizablePromoted >= (heap.finalizableOldLen / 2 > XB_GC_FULL_FINALIZABLE
-                                                  ? heap.finalizableOldLen / 2
-                                                  : XB_GC_FULL_FINALIZABLE) ||
-                 (now - heap.lastFullNs >= XB_GC_FULL_EVERY_NS && heap.allocatedSinceFull >= heap.youngBudget);
+  int fullNext = !full && full_due(heap.allocatedSinceFull, now); /* what this young collection promoted */
   request_finalize(self);
   start_world();
   xb_mutex_unlock(&heap.lock);
