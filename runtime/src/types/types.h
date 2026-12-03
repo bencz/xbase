@@ -441,7 +441,8 @@ const char *xb_message_text(char buf[XB_MESSAGE_TEXT_SIZE], const char *cls, con
 /* Hashes: keys (strings, numbers, dates) to values, in insertion order. The
  * entries sit in one array, in the order they came, with a hash of each key;
  * a store of more than XB_HASH_SMALL entries has an index of open addressing
- * (linear probing, at most half full; each slot an entry + 1, 0 when free)
+ * (linear probing, at most half full; each slot an entry + 1 in the index
+ * mask's bits, 0 when free, and the key hash's other bits, a tag, above them)
  * that finds them, a smaller one is searched in order. A
  * deleted entry leaves a hole (its key NIL) until the array is compacted,
  * when it fills up with enough holes. Positions count live entries: without

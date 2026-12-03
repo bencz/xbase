@@ -488,10 +488,11 @@ letter case matters in its string keys (keys that become equal merge). Those tha
   when the hash ignores case. A date never equals a number.
 - Layout: one store (`XB_GC_HSTORE`) holds the entries (key and value items) in insertion order, then their 32-bit key
   hashes, then a Fenwick tree with a counter per entry, then, for a store of more than `XB_HASH_SMALL` (8) entries, an
-  index of twice as many slots holding entry numbers plus one (0 is free); the hash finds those tables from `entries`
-  and `cap` (`imask`, the index's slots less one, is 0 without one). Lookups probe the index linearly from the key
-  hash, comparing the dense array of hashes (an eighth of the entries' size, which caches keep when they cannot keep
-  the entries) before an entry's key; the index is at most half full. A store without an index is searched in order:
+  index of twice as many slots (`cap` is a power of two); the hash finds those tables from `entries` and `cap`
+  (`imask`, the index's slots less one, is 0 without one). A slot holds its entry's number plus one in the bits of
+  `imask` (0 is free) and the key hash's other bits above them, a tag. Lookups probe the index linearly from the key
+  hash and compare an entry's key only in a slot whose tag is the key's, without reading the entries' hashes; the
+  index is at most half full. A shared hash's lockless reader compares the entry's hash in the dense array too. A store without an index is searched in order:
   first for the same key item (the same string, as a literal key is, or an equal number of the same type), then by
   hash. A local hash keeps the entry a lookup found last (`hint`, plus one), and its lookups and assignments try it
   first, so `k $ h` followed by `h[k] += 1` finds the key once; a deletion clears it, and it is compared by key, so a

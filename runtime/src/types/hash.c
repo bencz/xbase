@@ -222,14 +222,19 @@ static inline int key_equal_fast(uint32_t flags, const xb_item *a, const xb_item
   return key_equal(flags, a, b);
 }
 
-/* The index slot of `key` (an indexed store): its entry's, or the free slot where it would go. A slot holds an entry
- * number; the entry's hash, in the dense array of hashes (an eighth of the entries' size, which caches keep when they
- * cannot keep the entries), tells which entries' keys to compare. */
+/* An index slot of an indexed store: its entry's number plus one in the index mask's bits (0: a free slot; the index
+ * has twice as many slots as the store has entries, a power of two: an entry's number always fits), the hash's other
+ * bits above them (a tag: a probe compares it before it reads the entry's key, not the dense array of hashes). */
+static inline uint32_t slot_word(uint32_t imask, uint32_t e, uint32_t hv) { return (hv & ~imask) | (e + 1); }
+
+/* The index slot of `key` (an indexed store): its entry's, or the free slot where it would go. A slot whose tag is the
+ * key's hash's has its entry's key compared. */
 static inline uint32_t slot_of(const xb_hash *h, const xb_item *key, uint32_t hv) {
-  const uint32_t *index = index_of(h), *hashes = hashes_of(h);
-  for (uint32_t i = hv & h->imask;; i = (i + 1) & h->imask) {
-    uint32_t e = index[i];
-    if (!e || (hashes[e - 1] == hv && key_equal_fast(h->flags, &h->entries[e - 1].key, key))) return i;
+  const uint32_t *index = index_of(h);
+  uint32_t m = h->imask;
+  for (uint32_t i = hv & m;; i = (i + 1) & m) {
+    uint32_t w = index[i];
+    if (!w || (((w ^ hv) & ~m) == 0 && key_equal_fast(h->flags, &h->entries[(w & m) - 1].key, key))) return i;
   }
 }
 
@@ -252,7 +257,7 @@ static inline int64_t probe(const xb_hash *h, const xb_item *key, uint32_t hv, u
     return small_find(h, key, hv);
   }
   *slot = slot_of(h, key, hv);
-  return (int64_t)index_of(h)[*slot] - 1;
+  return (int64_t)(index_of(h)[*slot] & h->imask) - 1;
 }
 
 static inline int64_t find_hashed(const xb_hash *h, const xb_item *key, uint32_t hv) {
@@ -287,7 +292,7 @@ static void index_entries(xb_hash *h) {
     if (h->entries[e].key.type == XB_T_NIL) continue;
     uint32_t i = hashes[e] & h->imask;
     while (index[i]) i = (i + 1) & h->imask;
-    index[i] = e + 1;
+    index[i] = slot_word(h->imask, e, hashes[e]);
   }
 }
 
@@ -444,7 +449,7 @@ static void add_entry(xb_hash *h, const xb_item *key, const xb_item *value, uint
   xb_gc_write_value(h, value);
   if (!h->imask) return;
   if (i == NO_SLOT) i = slot_of(h, key, hv);
-  index_of(h)[i] = e + 1;
+  index_of(h)[i] = slot_word(h->imask, e, hv);
   if (((i - hv) & h->imask) > FLOOD_PROBE && !(h->flags & XB_HASH_KEYED)) {
     h->flags |= XB_HASH_KEYED;
     xb_hash_reindex(h);
@@ -491,8 +496,9 @@ void xb_hash_set(xb_hash *h, const xb_item *key, const xb_item *value) {
 static void free_slot(xb_hash *h, uint32_t i) {
   uint32_t *index = index_of(h);
   const uint32_t *hashes = hashes_of(h);
-  for (uint32_t j = (i + 1) & h->imask; index[j]; j = (j + 1) & h->imask) {
-    uint32_t home = hashes[index[j] - 1] & h->imask;
+  uint32_t m = h->imask;
+  for (uint32_t j = (i + 1) & m; index[j]; j = (j + 1) & m) {
+    uint32_t home = hashes[(index[j] & m) - 1] & m;
     int reachable = i <= j ? (home > i && home <= j) : (home > i || home <= j);
     if (reachable) continue;
     index[i] = index[j];
@@ -521,7 +527,7 @@ int xb_hash_del(xb_hash *h, const xb_item *key) {
     return e >= 0;
   }
   uint32_t i = slot_of(h, key, hv);
-  uint32_t e = index_of(h)[i];
+  uint32_t e = index_of(h)[i] & h->imask;
   if (e) remove_entry(h, e - 1, i);
   return e != 0;
 }
@@ -597,7 +603,7 @@ void xb_hash_set_flags(xb_hash *h, uint32_t flags) {
     int64_t same = probe(h, &entry->key, hv, &slot);
     hashes[e] = hv;
     if (same < 0) {
-      if (slot != NO_SLOT) index_of(h)[slot] = e + 1;
+      if (slot != NO_SLOT) index_of(h)[slot] = slot_word(h->imask, e, hv);
       continue;
     }
     h->entries[same].value = entry->value; /* keys that became one: the last value wins */
@@ -674,13 +680,14 @@ static XB_NOINLINE int lookup_shared(xb_hash *h, const xb_item *key, xb_item *st
       uint32_t e; /* the next entry + 1 whose hash is the key's: the index's, or a small store's in order */
       if (imask) {
         if (n > imask) break;
-        e = xb_atomic_load32(&index[i], XB_ACQUIRE);
-        if (!e) break;
-        if (e > cap) { /* an index a writer is changing */
+        uint32_t w = xb_atomic_load32(&index[i], XB_ACQUIRE);
+        if (!w) break;
+        e = w & imask;
+        if (!e || e > cap) { /* an index a writer is changing */
           torn = 1;
           break;
         }
-        if (xb_atomic_load32(&hashes[e - 1], XB_ACQUIRE) != hv) continue;
+        if (((w ^ hv) & ~imask) != 0 || xb_atomic_load32(&hashes[e - 1], XB_ACQUIRE) != hv) continue;
       } else {
         if (n >= used || n >= cap) break;
         e = n + 1;
