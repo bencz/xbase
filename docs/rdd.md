@@ -458,9 +458,12 @@ the records of the current area's scope.
 file is created and written in record order, or read: it is read once to find where its lines start (8 bytes a line
 kept), then a line is read, through a window of 64 KB, when its record is used.
 
-- Lines end at the system's newline when written (`xb_platform_eol`: LF, CR LF on Windows; the reference's default),
+- Lines end at `SET EOL`'s line end when written (`Set( _SET_EOL )`, taken when the file is made; by default the
+  system's, `xb_platform_eol`: LF, CR LF on Windows, as the reference's; Clipper's is always CR LF: `//EOL:CRLF`),
   and a Ctrl-Z (`0x1A`) ends the file. Read, a line ends at CR or LF, the other one right after it belonging to the
-  same end; a Ctrl-Z is dropped wherever it is; an empty line is a blank record, the end of the file after a line's
+  same end, and at `SET EOL`'s line end when it is another (taken when the file is opened; found byte by byte, a CR or
+  LF that continues a line end begun before it not ending a line; the reference reads such a file's CR and LF lines as
+  one); a Ctrl-Z is dropped wherever it is; an empty line is a blank record, the end of the file after a line's
   end none.
 - `SDF`: the fields' bytes side by side as a table stores them (a memo has none); a line shorter than the record is
   blank to the end, a longer one cut.

@@ -30,6 +30,10 @@ typedef struct text {
   unsigned char *win;       /* reading: the file's bytes from winPos (winLen of them) */
   uint64_t winPos;
   size_t winLen;
+  char eol[XB_EOL_MOST + 1]; /* SET EOL's line end when the file was opened: written, and read when it is `own` */
+  size_t eolLen;
+  int own;                  /* the line end is not CR LF, LF CR, CR or LF: reading finds it byte by byte */
+  size_t eolBack[XB_EOL_MOST]; /* own: for its first k + 1 bytes, the longest shorter start that also ends them */
   char *buf;                /* writing: lines not written yet; reading: a line */
   size_t used, cap;
 } text;
@@ -128,8 +132,7 @@ static int write_pending(text *t, const xb_area *a, int32_t *err) {
   t->pending = 0;
   if (t->delimited) put_delimited(t, a);
   else put_bytes(t, t->record + 1, t->width);
-  const char *eol = xb_platform_eol();
-  put_bytes(t, eol, strlen(eol));
+  put_bytes(t, t->eol, strlen(t->eol));
   return t->used < TEXT_CHUNK || drain(t, err);
 }
 
@@ -153,10 +156,91 @@ static int add_start(text *t, size_t *cap, uint64_t start) {
   return 1;
 }
 
-/* Finds where the lines start: a line ends at CR or LF (the other one right after it is the same end); a line with
- * nothing but the end is a record, the end of the file without a byte since the last end is none; Ctrl-Z counts as no
- * byte. */
+/* The table that lets the search for an own line end go on after a byte that breaks a partial match (the
+ * Knuth-Morris-Pratt failure function). */
+static void own_eol(text *t) {
+  t->eolLen = strlen(t->eol);
+  t->own = strcmp(t->eol, "\r\n") && strcmp(t->eol, "\n\r") && strcmp(t->eol, "\r") && strcmp(t->eol, "\n");
+  if (!t->own) return;
+  t->eolBack[0] = 0;
+  for (size_t k = 1, m = 0; k < t->eolLen; ++k) {
+    while (m && t->eol[k] != t->eol[m]) m = t->eolBack[m - 1];
+    if (t->eol[k] == t->eol[m]) ++m;
+    t->eolBack[k] = m;
+  }
+}
+
+/* An own line end's search, `*matched` of its bytes found: whether byte `b` ends the line, LINE_GOES_ON, at a CR or LF
+ * that continues no partial match of the line end (LINE_CR_LF), or completing the line end (LINE_OWN_END). */
+enum { LINE_GOES_ON, LINE_CR_LF, LINE_OWN_END };
+
+static int own_step(const text *t, size_t *matched, unsigned char b) {
+  size_t m = *matched;
+  while (m && (unsigned char)t->eol[m] != b) m = t->eolBack[m - 1];
+  if ((unsigned char)t->eol[m] == b) ++m;
+  if (m == t->eolLen) {
+    *matched = 0;
+    return LINE_OWN_END;
+  }
+  *matched = m;
+  return m == 0 && (b == '\r' || b == '\n') ? LINE_CR_LF : LINE_GOES_ON;
+}
+
+/* index_lines() for an own line end: a line also ends where the line end is complete; a CR or LF ends a line when it
+ * continues no partial match of it. */
+static int index_own_lines(text *t, int32_t *err) {
+  unsigned char *chunk = malloc(TEXT_CHUNK);
+  if (!chunk) xb_gc_fatal("out of memory");
+  size_t cap = 0, matched = 0;
+  uint64_t base = 0, start = 0;
+  int content = 0, ended = 0;
+  unsigned char endByte = 0;
+  for (;;) {
+    int64_t got = xb_file_read_up_to(t->f, chunk, TEXT_CHUNK, err);
+    if (got < 0) {
+      free(chunk);
+      return 0;
+    }
+    for (int64_t k = 0; k < got; ++k) {
+      unsigned char b = chunk[k];
+      uint64_t next = base + (uint64_t)k + 1;
+      if (ended && (b == '\r' || b == '\n') && b != endByte) { /* CR LF or LF CR: one end */
+        ended = 0;
+        start = next;
+        continue;
+      }
+      ended = 0;
+      int how = own_step(t, &matched, b);
+      if (how == LINE_GOES_ON) {
+        content |= b != XB_TEXT_EOF;
+        continue;
+      }
+      if (!add_start(t, &cap, start)) {
+        free(chunk);
+        *err = XB_FERR_FAILURE;
+        return 0;
+      }
+      ended = how == LINE_CR_LF;
+      endByte = b;
+      content = 0;
+      start = next;
+    }
+    base += (uint64_t)got;
+    if (got < TEXT_CHUNK) break;
+  }
+  free(chunk);
+  if (content && !add_start(t, &cap, start)) {
+    *err = XB_FERR_FAILURE;
+    return 0;
+  }
+  return 1;
+}
+
+/* Finds where the lines start: a line ends at CR or LF (the other one right after it is the same end), or at SET EOL's
+ * line end when it is another (index_own_lines); a line with nothing but the end is a record, the end of the file
+ * without a byte since the last end is none; Ctrl-Z counts as no byte. */
 static int index_lines(text *t, int32_t *err) {
+  if (t->own) return index_own_lines(t, err);
   unsigned char *chunk = malloc(TEXT_CHUNK);
   if (!chunk) xb_gc_fatal("out of memory");
   size_t cap = 0;
@@ -208,6 +292,7 @@ static int index_lines(text *t, int32_t *err) {
  * chunk at a time, records being read in order mostly. */
 static int read_line(text *t, uint64_t pos, int32_t *err) {
   t->used = 0;
+  size_t matched = 0;
   for (;;) {
     if (pos < t->winPos || pos >= t->winPos + t->winLen) {
       int64_t got = xb_platform_file_read_at(t->f, (int64_t)pos, t->win, TEXT_CHUNK, err);
@@ -217,6 +302,20 @@ static int read_line(text *t, uint64_t pos, int32_t *err) {
       if (got == 0) return 1;
     }
     const unsigned char *p = t->win + (pos - t->winPos), *end = t->win + t->winLen;
+    if (t->own) {
+      for (; p < end; ++p) {
+        int how = own_step(t, &matched, *p);
+        if (how == LINE_CR_LF) return 1;
+        if (how == LINE_OWN_END) { /* its bytes before this one are in the line: dropped */
+          for (size_t k = 0; k + 1 < t->eolLen; ++k) t->used -= t->eol[k] != XB_TEXT_EOF;
+          return 1;
+        }
+        grow(t, t->used + 1);
+        if (*p != XB_TEXT_EOF) t->buf[t->used++] = (char)*p;
+      }
+      pos = t->winPos + t->winLen;
+      continue;
+    }
     const unsigned char *lf = memchr(p, '\n', (size_t)(end - p));
     const unsigned char *cr = memchr(p, '\r', (size_t)((lf ? lf : end) - p));
     const unsigned char *q = cr ? cr : lf ? lf : end;
@@ -344,7 +443,6 @@ static void delimiters(text *t, const xb_item *v) {
 
 static int text_open_with(xb_ctx *ctx, xb_area *a, const char *path, const xb_field_info *fields, uint32_t count,
                           int create, const xb_item *delimiter, xb_open_failure *why) {
-  XB_UNUSED(ctx);
   text *t = calloc(1, sizeof *t);
   xb_field_info *own = malloc(count * sizeof *own);
   if (!t || !own) xb_gc_fatal("out of memory");
@@ -356,6 +454,9 @@ static int text_open_with(xb_ctx *ctx, xb_area *a, const char *path, const xb_fi
   t->record = malloc(t->width + 1);
   if (!t->record) xb_gc_fatal("out of memory");
   t->writing = create;
+  const char *eol = xb_settings_eol(ctx->env->settings);
+  xb_settings_eol_copy(t->eol, eol, strlen(eol));
+  own_eol(t);
   t->delimited = a->rdd->delimited;
   delimiters(t, delimiter);
   int ok = create ? xb_shared_plain_create(path, 0, &t->f, &why->oscode)

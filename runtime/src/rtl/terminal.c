@@ -6,6 +6,7 @@
 #include "core/codepage.h"
 #include "core/sync.h"
 #include "core/text.h"
+#include "term/keys.h"
 #include "term/objdriver.h"
 #include "term/screen.h"
 
@@ -136,6 +137,47 @@ static int int32_arg(uint32_t argc, const xb_item *argv, uint32_t k, int32_t *n)
   if (v < INT32_MIN || v > INT32_MAX) return 0;
   *n = (int32_t)v;
   return 1;
+}
+
+/* __TermCanAsk(): whether a question on the screen can have an answer (xb_keys_user_answers: the VT and Console
+ * drivers' keyboard, its input not ended, not inside the driver's Input(); not a stream's input, a pipe's or a file's). */
+void xbf___TERMCANASK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_set_logical(ret, xb_keys_user_answers());
+}
+
+/* The lock of the default error handler's question: one flow asks at a time. */
+static struct {
+  _Alignas(8) uint64_t owner;
+  uint32_t state, depth;
+} question;
+
+/* __TermQuestion( lTake ): with lTake, takes the question's lock, waiting while another flow asks: .T.; .F. when this
+ * flow (or one it runs inside) asks already, or a QUIT came while waiting. Without it, releases the lock. */
+void xbf___TERMQUESTION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_rwords w = {&question.state, &question.owner, &question.depth};
+  uint64_t self = xb_flow_self();
+  if (!(argc > 0 && argv[0].type == XB_T_LOGICAL && argv[0].v.l)) {
+    xb_rwords_release(w, self);
+    return;
+  }
+  uint64_t owner = xb_atomic_load64(&question.owner, XB_RELAXED);
+  if (owner == self || xb_flow_outer(owner)) {
+    xb_set_logical(ret, 0);
+    return;
+  }
+  if (!xb_rwords_try(w, self)) {
+    while (!xb_rwords_claim(w, self)) {
+      if (xb_pending_get(ctx) & XB_PENDING_QUIT) {
+        xb_set_logical(ret, 0);
+        return;
+      }
+      xb_park_wait_blocking_stop(&question.state, 2, &ctx->pending, XB_PENDING_QUIT, -1);
+    }
+  }
+  xb_set_logical(ret, 1);
 }
 
 /* __TermPostKey( oDriver, nKey, [nKind] ): a key or another event's code posted to the queue by the driver in use, from

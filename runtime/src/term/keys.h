@@ -45,6 +45,9 @@ void xb_keys_close_key(int held);
 int32_t xb_keys_last(void);
 /* Where the last key taken came from (terminal.ch's TERM_KEY_*). */
 int xb_keys_kind(void);
+/* Whether a wait for a key may end with one the user types: the driver reads a terminal's keyboard, its input has not
+ * ended, and the driver's own code reading it (its Input()) is not what runs. */
+int xb_keys_user_answers(void);
 
 /* SET TYPEAHEAD: the size of the device's buffer before the call; then, unless `size` is negative, the size given (0,
  * or from 50 to 4096: a number below brought up to 50, one above down to 4096), the keys waiting dropped. */

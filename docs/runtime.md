@@ -1225,20 +1225,27 @@ initializations and before the `INIT` procedures ([Program startup](#program-sta
 (`rtl/errorsys.prg`), unless the program defines its own. It installs `{| oError | DefError( oError ) }`: a division by
 zero gives 0 (as Clipper's default handler does); an opening refused for the file's sharing (`EG_OPEN` with system code
 32) and an append that cannot lock its record (`EG_APPENDLOCK`), when they allow the default, set `NetErr()` and do
-nothing, as in Clipper ([rdd.md](rdd.md#sharing-locks-and-concurrency)); any other error prints
-`Error <subsystem>/<subcode>  <description>: <operation>` (the file name instead of the operation when there is one,
-then ` (DOS Error <osCode>)` when there is a system error code; `Warning` for a severity below `ES_ERROR`), then a line
-`Called from NAME(line)  ` for each level of the call stack (see [Frames](#frames); the handler's own frames are hidden,
-so level 0 is where the error happened), to standard error (`OutErr()`), and ends the program with `ErrorLevel( 1 )` and
-`QUIT`. In a task it fails the task instead (`__TaskFail`), the error keeping those lines; an error that comes from a
-task (its lines kept) is reported with them first, then the handler's own calls, the first as
-`Waited for in NAME(line)  ` (where it was awaited, or its `Result` taken). The choice between quitting, retrying and
-the default that Clipper's handler asks with `Alert()` is planned. An unrecoverable error lists the levels as
-`Called from NAME(line) in FILE` (without ` in FILE` for a runtime function). Both list the innermost `XB_CALLS_SHOWN`
-(100) levels and then, when there are more, the line `(further calls not shown)` (`include/error.ch`): the reference
-lists every level, which after a runaway recursion means millions of lines. The handler's lines come from
-`__CallLines( oError )` (`xb_error_call_lines`, `core/error.c`, which a task failed by an unrecoverable error uses too),
-one walk of the frames (asking `ProcName( n )` level by level would walk them again for each).
+nothing, as in Clipper ([rdd.md](rdd.md#sharing-locks-and-concurrency)). When a user can answer (`__TermCanAsk()`: the
+driver reads a terminal's keyboard, the VT and Console drivers, its input has not ended, and the driver's own `Input()`
+is not what raised the error) any other error first asks as Clipper's handler and the reference's do, with `Alert()`:
+the message (the system error code on a line of its own) and the options Quit, then Retry and Default when the error
+allows them (`canRetry`, `canDefault`; the language's words), Esc asking again; Retry gives `.T.` (the operation is
+tried again), Default `.F.` (it goes on with its default). Before asking, the updates `DispBegin()` held are shown (the
+question would not show otherwise), and held again, as deep, when the program goes on. One flow asks at a time
+(`__TermQuestion()`: an error in another thread waits for the answer); an error while a flow asks is not asked about.
+Quit, and any such error when nobody can answer (a pipe, a file, the tests), prints `Error <subsystem>/<subcode>
+<description>: <operation>` (the file name instead of the operation when there is one, then ` (DOS Error <osCode>)` when
+there is a system error code; `Warning` for a severity below `ES_ERROR`), then a line `Called from NAME(line)  ` for
+each level of the call stack (see [Frames](#frames); the handler's own frames are hidden, so level 0 is where the error
+happened), to standard error (`OutErr()`), and ends the program with `ErrorLevel( 1 )` and `QUIT`. In a task it fails
+the task instead (`__TaskFail`), the error keeping those lines; an error that comes from a task (its lines kept) is
+reported with them first, then the handler's own calls, the first as `Waited for in NAME(line)  ` (where it was awaited,
+or its `Result` taken). An unrecoverable error lists the levels as `Called from NAME(line) in FILE` (without ` in FILE`
+for a runtime function). Both list the innermost `XB_CALLS_SHOWN` (100) levels and then, when there are more, the line
+`(further calls not shown)` (`include/error.ch`): the reference lists every level, which after a runaway recursion means
+millions of lines. The handler's lines come from `__CallLines( oError )` (`xb_error_call_lines`, `core/error.c`, which a
+task failed by an unrecoverable error uses too), one walk of the frames (asking `ProcName( n )` level by level would
+walk them again for each).
 
 `Break( [xValue] )` (and the `BREAK [value]` command, `__Break`, and `Throw( [xValue] )`) stores the value in the
 context and raises `XB_PENDING_BREAK`. In a `BEGIN SEQUENCE` handler, `xb_seq_catch` takes a `BREAK` that is the only
@@ -1507,15 +1514,18 @@ Conventions:
   ([rdd.md](rdd.md#orders)); `_SET_DATEFORMAT` takes a string (kept whole) and sets `SET CENTURY` on when its first run
   of `Y`s has 4 or more, off otherwise; `__SetCentury( [lOn] )` rewrites that run of `Y`s as `YYYY` or `YY` (or puts it
   in front when the picture has no `Y`) and the picture in upper case. `_SET_LANGUAGE` takes a language's name
-  ([Languages](#languages)), `_SET_CODEPAGE` a codepage's ([Codepages](#codepages)). `_SET_TYPEAHEAD`,
+  ([Languages](#languages)), `_SET_CODEPAGE` a codepage's ([Codepages](#codepages)), `_SET_EOL` (202, `SET EOL [TO]
+  <c>`) a string, the line end the text drivers write and read (`COPY TO` and `APPEND FROM ... SDF` or `DELIMITED`,
+  [rdd.md](rdd.md#text-files); its first 15 bytes), another value leaving it; it starts as `//EOL:`'s or the system's,
+  and `""` sets the system's (an empty line end, which the reference keeps, would join the records). `_SET_TYPEAHEAD`,
   `_SET_EVENTMASK`, `_SET_CONSOLE`, `_SET_ALTERNATE` and `_SET_ALTFILE` are the program's, not an environment's
   ([terminal.md](terminal.md#keys-and-events), [terminal.md](terminal.md#the-consoles-destinations)). The settings
-  `GET`, `READ` and the menus read (`xb_get_settings`) are Clipper's: `_SET_BELL`, `_SET_CONFIRM`, `_SET_ESCAPE`
-  (`.T.` at the start), `_SET_INSERT`, `_SET_EXIT`, `_SET_INTENSITY` (`.T.`), `_SET_SCOREBOARD` (`.T.`),
-  `_SET_DELIMITERS`, `_SET_WRAP` and `_SET_MCENTER` take a logical or `ON`/`OFF`; `_SET_DELIMCHARS` (`"::"`) the
-  first two characters of a string (in the codepage; one character twice; an empty string changes nothing; the
-  reference returns the new value, xbase the one before as every setting does); `_SET_MESSAGE` (0) a number from 0,
-  cut to an integer. Other values change nothing.
+  `GET`, `READ` and the menus read (`xb_get_settings`) are Clipper's: `_SET_BELL`, `_SET_CONFIRM`, `_SET_ESCAPE` (`.T.`
+  at the start), `_SET_INSERT`, `_SET_EXIT`, `_SET_INTENSITY` (`.T.`), `_SET_SCOREBOARD` (`.T.`), `_SET_DELIMITERS`,
+  `_SET_WRAP` and `_SET_MCENTER` take a logical or `ON`/`OFF`; `_SET_DELIMCHARS` (`"::"`) the first two characters of a
+  string (in the codepage; one character twice; an empty string changes nothing; the reference returns the new value,
+  xbase the one before as every setting does); `_SET_MESSAGE` (0) a number from 0, cut to an integer. Other values
+  change nothing.
 - `__GcCollect( [lYoung] )`, `__GcMemory()`: see [Garbage collector](#garbage-collector). `__MemNamesInUse( [lLetGo] )`:
   see [Memory variables](#memory-variables). `__dbPageCache( [nBudget] )`: see [rdd.md](rdd.md#performance).
 - `AScan( a, xSearch, [nStart], [nCount] )` returns the position of the first element of the range equal to `xSearch`
@@ -1658,18 +1668,18 @@ go further.
 `SET LANGUAGE TO <id>` (`Set( _SET_LANGUAGE, cId )`; `_SET_LANGUAGE` is xbase's own setting, numbered from 200 as
 `set.ch` says) selects the language of the runtime's texts: the names of the days and months, the descriptions of the
 errors it raises, `WAIT`'s prompt, `READ`'s scoreboard and `MemoEdit()`'s (its insert mode's mark, the question before
-Esc drops what was edited, and the key that answers yes). The languages are written in xBase (`rtl/languages.prg`):
-`__LanguageTexts( cId )` makes the texts of `EN` (English, the default), `PT` (Portuguese) or `ES` (Spanish) in the
-parts `rtl/language.ch` numbers (the same file for xBase and C), NIL for any other name. The context keeps the current
-language's texts (`xb_env.language`, a root of the collector; English, made when first needed), `__LanguageCurrent()`
-gives them to xBase code, and `core/language.c` gives an error's description to `core/error.c`: the subcode's own text
-(the part of subcodes: by generic code, a hash of subcodes), else the generic code's. `Set( _SET_LANGUAGE )` returns the
-current language's name; a name in any letter case selects, and one the runtime has no language for leaves it as it is.
-A description an error carries itself (a class error's, ...) stays English. `__LanguageCurrent()` hands out the very
-texts the runtime reads, which are never to be changed. The English texts, which every environment that starts without
-texts takes (a thread's, an asynchronous function's), are made once for the process and shared (`core/language.c`, a
-root of the collector): an error raised in a new environment does not make them again. The texts are UTF-8 bytes (`Len(
-"Terça-feira" )` is 12), as the source is.
+Esc drops what was edited, and the key that answers yes), and the default error handler's options. The languages are
+written in xBase (`rtl/languages.prg`): `__LanguageTexts( cId )` makes the texts of `EN` (English, the default), `PT`
+(Portuguese) or `ES` (Spanish) in the parts `rtl/language.ch` numbers (the same file for xBase and C), NIL for any other
+name. The context keeps the current language's texts (`xb_env.language`, a root of the collector; English, made when
+first needed), `__LanguageCurrent()` gives them to xBase code, and `core/language.c` gives an error's description to
+`core/error.c`: the subcode's own text (the part of subcodes: by generic code, a hash of subcodes), else the generic
+code's. `Set( _SET_LANGUAGE )` returns the current language's name; a name in any letter case selects, and one the
+runtime has no language for leaves it as it is. A description an error carries itself (a class error's, ...) stays
+English. `__LanguageCurrent()` hands out the very texts the runtime reads, which are never to be changed. The English
+texts, which every environment that starts without texts takes (a thread's, an asynchronous function's), are made once
+for the process and shared (`core/language.c`, a root of the collector): an error raised in a new environment does not
+make them again. The texts are UTF-8 bytes (`Len( "Terça-feira" )` is 12), as the source is.
 
 ## Codepages
 
@@ -1819,26 +1829,26 @@ services below, which tasks will be built on too ([concurrency.md](concurrency.m
   the structure copied, the PRIVATE bindings shared until either changes them, no work area), and between steps
   `xb_env_park` sets it aside (`SET DECIMALS` kept) until `xb_env_unpark` puts it back in front of the thread's. The SET
   values that only `SET` changes (`EXACT`, `FIXED`, the date format, `EPOCH`, `CENTURY`, the codepage, `DELETED`,
-  `EXCLUSIVE`, `SOFTSEEK`, `UNIQUE`, the default driver) are an `xb_settings` the environments share, counted (atomic):
-  an environment that changes one takes a copy of its own first (`xb_settings_own`), so its caller and the functions it
-  started keep theirs, and a suspended function costs its environment (152 bytes) but no settings; `ErrorBlock()` and
-  the language's texts, which `BEGIN SEQUENCE WITH` and a first use change, are each environment's own. An environment
-  joins a list when its function first suspends and leaves it when the function ends (64 shards by its address, each
-  with a word lock, `xb_word_lock`: one compare-and-swap and one exchange), so a suspension and a resumption take no
-  lock: a suspension adds the environment to its thread's list of recent ones (`xb_ctx.recent`, once, no lock; a thread
-  that ends gives its list to the orphans), which the next two young collections scan (a parked environment does not
-  change, and all it reaches is old by then), and a full collection scans every listed one: a young collection costs
-  what was parked lately, however many functions wait. An environment that ends while a recent list holds it is freed by
-  the collector (`ended`). An asynchronous generator's pipeline of three takes 10% fewer instructions and 14% fewer
-  cycles than with a lock at every suspension and resumption. `xb_env_parked_settle`, after each collection's marking,
-  moves the environments whose tasks it found unreachable to a list that `xb_env_reap` closes (their work areas, then
-  the rest): the collection raises `XB_PENDING_FINALIZE` on the context that runs destructors, whose next pending test
-  closes them (and so does the next step any thread runs), and `xb_env_reap_all` closes every one left suspended at the
-  program's end. Each thread context keeps the last environment that ended for the next one (`spareEnv`): an
-  asynchronous call that does not suspend allocates no environment, nor one that ends on the thread whose recent list
-  has it last (it leaves the list then); one that ends while another place lists it is freed by the next collection. One
-  that creates PRIVATEs copies the bindings it shares (once) and grows its own stack of PRIVATEs. The program's exit
-  code is the process's.
+  `EXCLUSIVE`, `SOFTSEEK`, `UNIQUE`, `EOL`, the default driver, the settings of `GET`) are an `xb_settings` the
+  environments share, counted (atomic): an environment that changes one takes a copy of its own first
+  (`xb_settings_own`), so its caller and the functions it started keep theirs, and a suspended function costs its
+  environment (152 bytes) but no settings; `ErrorBlock()` and the language's texts, which `BEGIN SEQUENCE WITH` and a
+  first use change, are each environment's own. An environment joins a list when its function first suspends and leaves
+  it when the function ends (64 shards by its address, each with a word lock, `xb_word_lock`: one compare-and-swap and
+  one exchange), so a suspension and a resumption take no lock: a suspension adds the environment to its thread's list
+  of recent ones (`xb_ctx.recent`, once, no lock; a thread that ends gives its list to the orphans), which the next two
+  young collections scan (a parked environment does not change, and all it reaches is old by then), and a full
+  collection scans every listed one: a young collection costs what was parked lately, however many functions wait. An
+  environment that ends while a recent list holds it is freed by the collector (`ended`). An asynchronous generator's
+  pipeline of three takes 10% fewer instructions and 14% fewer cycles than with a lock at every suspension and
+  resumption. `xb_env_parked_settle`, after each collection's marking, moves the environments whose tasks it found
+  unreachable to a list that `xb_env_reap` closes (their work areas, then the rest): the collection raises
+  `XB_PENDING_FINALIZE` on the context that runs destructors, whose next pending test closes them (and so does the next
+  step any thread runs), and `xb_env_reap_all` closes every one left suspended at the program's end. Each thread context
+  keeps the last environment that ended for the next one (`spareEnv`): an asynchronous call that does not suspend
+  allocates no environment, nor one that ends on the thread whose recent list has it last (it leaves the list then); one
+  that ends while another place lists it is freed by the next collection. One that creates PRIVATEs copies the bindings
+  it shares (once) and grows its own stack of PRIVATEs. The program's exit code is the process's.
 - Program threads (`rtl/threads.c`): `xb_program_thread_start` starts a thread with the stack it is given (reserved,
   committed as used): 16 MB for `ThreadStart`'s (`XB_PROGRAM_THREAD_STACK`), 4 MB for the scheduler's workers and its
   timers' thread (`XB_WORKER_STACK`: most of it for the program's calls, above the stack error's reserve,
@@ -2136,12 +2146,13 @@ first thread when it cannot be started), attached to the collector, it creates t
 `ElapsedMs` clock), makes the arguments after the program's name strings in a frame of its own linked into the context's
 chain (so the collector sees them; an argument that starts with `//` is a runtime option, which the program does not
 receive: `//WORKERS:n` sets the workers that run tasks at once, `//TERM:name` the terminal driver
-([terminal.md](terminal.md#drivers)), letters in any case, and any other is ignored, as in the reference), calls
-`xb_app_main( ctx, argc, argv )` (emitted by the compiler) with them, ends the terminal driver (the Dump driver writes
-the screen), flushes output, detaches and returns the exit code. Meanwhile the process's first thread waits for the
-program's (`core/firstthread.c`), or first runs the main loop of a terminal driver that asks for that thread (a window
-system's, [terminal.md](terminal.md#drivers-written-in-c)) until the driver's end makes it return. `xb_app_main` checks
-the ABI and calls `xb_program_run`, which runs, in this order:
+([terminal.md](terminal.md#drivers)), `//EOL:CRLF`, `LF` or `CR` the line end `SET EOL` starts with (a program written
+for Clipper's CR LF runs unchanged on any system), letters in any case, and any other is ignored, as in the reference),
+calls `xb_app_main( ctx, argc, argv )` (emitted by the compiler) with them, ends the terminal driver (the Dump driver
+writes the screen), flushes output, detaches and returns the exit code. Meanwhile the process's first thread waits for
+the program's (`core/firstthread.c`), or first runs the main loop of a terminal driver that asks for that thread (a
+window system's, [terminal.md](terminal.md#drivers-written-in-c)) until the driver's end makes it return. `xb_app_main`
+checks the ABI and calls `xb_program_run`, which runs, in this order:
 
 1. the modules' `STATIC` initializations, from the lowest level up (a library before the ones that use it, the
    program's modules last), in registration order within a level;

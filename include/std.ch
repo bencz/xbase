@@ -333,6 +333,8 @@
 #command SET WRAP (<x>)                => Set( _SET_WRAP, <x> )
 #command SET MESSAGE TO <n> [<cent: CENTER, CENTRE>] => Set( _SET_MESSAGE, <n> ) ; Set( _SET_MCENTER, <.cent.> )
 #command SET MESSAGE TO                => Set( _SET_MESSAGE, 0 ) ; Set( _SET_MCENTER, .F. )
+#command SET EOL <x>                   => Set( _SET_EOL, <x> )
+#command SET EOL TO <x>                => Set( _SET_EOL, <x> )
 #command @ <row>, <col> PROMPT <prompt> [MESSAGE <msg>] => __AtPrompt( <row>, <col>, <prompt>, <msg> )
 #command MENU TO <v>                   => <v> := __MenuTo( {| _1 | IIf( PCount() == 0, <v>, <v> := _1 ) }, <"v"> )
 #command SET TALK <*x*>                =>

@@ -1,0 +1,3 @@
+# A CA-Clipper 5.3 test battery, built as Clipper builds it (CLIPTEST.LNK): DBF/NTX tables, indexes, relations,
+# GET/READ, TBrowse, MEMOEDIT, the printer (to files); run with /AUTO for the battery alone.
+sources = CLIPTEST.PRG FUNCS.PRG

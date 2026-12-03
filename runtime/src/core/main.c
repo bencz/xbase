@@ -28,11 +28,19 @@ static const char *option_value(const char *arg, const char *name) {
 }
 
 /* A runtime option, an argument that starts with //, which the program does not receive: //WORKERS:n sets the
- * workers that run tasks at once (core/sched.c), //TERM:name the terminal driver (term/drivers.c); any other is
- * ignored. Letters in any case. */
+ * workers that run tasks at once (core/sched.c), //TERM:name the terminal driver (term/drivers.c), //EOL:CRLF, LF or
+ * CR the line end SET EOL starts with (core/ctx.c); any other is ignored. Letters in any case. */
 static void runtime_option(const char *arg) {
+  static const struct {
+    const char *name, *eol;
+  } kEols[] = {{"CRLF", "\r\n"}, {"LF", "\n"}, {"CR", "\r"}};
   const char *value;
-  if ((value = option_value(arg, "WORKERS:")) != NULL) {
+  if ((value = option_value(arg, "EOL:")) != NULL) {
+    for (size_t k = 0; k < sizeof kEols / sizeof kEols[0]; ++k) {
+      const char *rest = option_value(value, kEols[k].name);
+      if (rest && !*rest) xb_settings_initial_eol(kEols[k].eol);
+    }
+  } else if ((value = option_value(arg, "WORKERS:")) != NULL) {
     unsigned long n = strtoul(value, NULL, 10);
     if (n) xb_sched_set_workers(n > UINT32_MAX ? UINT32_MAX : (unsigned)n);
   } else if ((value = option_value(arg, "TERM:")) != NULL) {

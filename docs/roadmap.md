@@ -53,9 +53,8 @@ design of the larger parts.
 Done: objects of runtime classes, messages (`o:x`, `o:x := v`, `o:m( args )`), runtime errors as `Error` objects,
 `ErrorBlock()`, substitution, `ErrorSys()` and the default handler in xBase, `BREAK`/`Break()`, `BEGIN SEQUENCE` /
 `RECOVER [USING x]` on xIR unwind edges ([runtime.md](runtime.md#errors-and-pending-requests),
-[xir.md](xir.md#control-flow-for-errors-and-exceptions)), retrying (`canRetry`, `tries`) and defaults
-(`canDefault`) for file and database errors. Missing: the default handler's choice between quitting, retrying and the
-default that Clipper's handler asks with `Alert()` (planned).
+[xir.md](xir.md#control-flow-for-errors-and-exceptions)), retrying (`canRetry`, `tries`) and defaults (`canDefault`) for
+file and database errors, asked with `Alert()` by the default handler in a terminal.
 
 ### Procedures, parameters and the call stack
 

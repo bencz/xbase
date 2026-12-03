@@ -642,7 +642,7 @@ foreach(out ${XB_SAMPLE_CASES})
     COMMAND ${CMAKE_COMMAND} "-DEXE=${CMAKE_CURRENT_BINARY_DIR}/samples/${sample}${CMAKE_EXECUTABLE_SUFFIX};${args}"
             -DEXPECTED=${out} -DEXPECTED_RC=${rc} -DEXPECTED_ERR=${CMAKE_CURRENT_SOURCE_DIR}/samples/${case}.err
             -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/samples/${case}.in -DCOPY_FROM=${PROJECT_SOURCE_DIR}/samples/${sample}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
+            -DVARY=${CMAKE_CURRENT_SOURCE_DIR}/samples/${case}.vary -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
     WORKING_DIRECTORY ${workdir})
 endforeach()
 

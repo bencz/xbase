@@ -1,0 +1,18 @@
+system .T. 
+crlf x  <CR><LF>y  <CR><LF> 
+was <CR><LF> 
+bar "x"|"y"| 
+bar sdf x  |y  | 
+thread | 
+task | 
+alternate keeps .T. 
+own file, own end          2 [x  ][y  ] 
+cr/lf file, own end          3 [x  ][y  ][z  ] 
+no end after the last          2 [x  ][y  ] 
+two bytes          3 [x  ][z  ][#w ] 
+with cr lf          3 [x  ][y  ][z|<CR>] 
+cr cr          2 [x  ][y  ] 
+number <CR><CR> 
+long         15 
+back .T. 
+system's end          1 [x  ] 

@@ -2,6 +2,9 @@ size 8 40
 expect err
 screen
 keys k
+expect Quit
+settle
+keys \r
 end
 screen
 modes

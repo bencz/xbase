@@ -45,5 +45,6 @@
 #define _SET_LANGUAGE   200 /* the language of the runtime's texts: "EN" (the default), "PT", "ES" */
 #define _SET_CODEPAGE   201 /* how the text functions read strings: "UTF8" (the default), "CP437", "CP850", "CP1252",
                                "ISO8859-1" */
+#define _SET_EOL        202 /* the line end COPY TO ... SDF and DELIMITED write: the system's by default */
 
 #endif /* XB_SET_CH */

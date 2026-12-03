@@ -605,6 +605,8 @@ EXTERN FUNCTION __ScanValue( xTarget, xSearch, nStart, nCount ) NATIVE
 EXTERN FUNCTION __Synchronize( oMutex ) NATIVE
 EXTERN FUNCTION __TermRegister( oDriver, cName, [lDefault], [lKeep] ) NATIVE
 EXTERN FUNCTION __TermFrame() NATIVE
+EXTERN FUNCTION __TermCanAsk() NATIVE RESULT LOGICAL TOTAL
+EXTERN FUNCTION __TermQuestion( lTake ) NATIVE
 EXTERN FUNCTION __TermWholeScreen( oDriver ) NATIVE
 EXTERN FUNCTION __TermPostKey( oDriver, nKey, [nKind] ) NATIVE
 EXTERN FUNCTION __TermPostMouse( oDriver, nAction, nButton, nRow, nCol ) NATIVE

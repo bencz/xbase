@@ -218,6 +218,14 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
       if (value && value->type == XB_T_STRING) xb_language_select(ctx, xb_str_data(value->v.s), value->v.s->len);
       break;
     }
+    case _SET_EOL: { /* a string (its first XB_EOL_MOST bytes; "" the system's line end); another value leaves it */
+      const char *eol = xb_settings_eol(ctx->env->settings);
+      xb_set_str(ret, xb_str_new(eol, strlen(eol)));
+      if (value && value->type == XB_T_STRING) {
+        xb_settings_eol_copy(xb_settings_own(ctx)->eol, xb_str_data(value->v.s), value->v.s->len);
+      }
+      break;
+    }
     case _SET_CODEPAGE: { /* a name the runtime has no codepage for leaves it as it is */
       const xb_codepage *cp = xb_codepage_of(ctx);
       xb_set_str(ret, xb_str_new(cp->name, strlen(cp->name)));

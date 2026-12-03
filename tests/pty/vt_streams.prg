@@ -1,7 +1,8 @@
 // The standard output's and error's text while the VT driver has the whole terminal (vt_streams.script): OutStd() and
 // OutErr() write on the screen at the cursor, as the console does (the screen scrolls at the bottom), so the terminal
-// and the model stay one and an @ SAY after them lands where it should; an error that ends the program shows its
-// report on the screen, which the terminal keeps, the shell's prompt after it.
+// and the model stay one and an @ SAY after them lands where it should; an error the default handler asks about
+// (Alert(): Quit) and that ends the program shows its report on the screen, which the terminal keeps, the shell's
+// prompt after it.
 PROCEDURE Main()
    LOCAL n, x := "a"
 

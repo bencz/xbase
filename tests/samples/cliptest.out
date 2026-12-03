@@ -1,0 +1,432 @@
+**************************************************************************
+* CA-CLIPPER 5.3b TEST BATTERY - DBF/NTX/RELATIONS  v1.0
+* Compiler......: xbase 0.1.0
+* System........: Linux 7.3.6-300.fc45.x86_64
+* Date/time.....: 03/12/2026 02:21:25
+* Memory (KB)...: 10943604
+**************************************************************************
+
+=== 01 Building the tables (DBCREATE, CREATE FROM, INDEX ON) ==============
+  [ OK  ] Old files removed
+  [ OK  ] DBCREATE created CLIENTS.DBF
+  [ OK  ] Memo field created CLIENTS.DBT
+  [ OK  ] DBCREATE created ORDERS and ITEMS
+  [ OK  ] CREATE made a structure file with 3 rows
+  [ OK  ] CREATE ... FROM created SELLERS with 3 fields
+  [ OK  ] GROUPS filled
+  [ OK  ] ORDCREATE() created SELID.NTX
+  [ OK  ] SELLERS filled
+  [ OK  ] PRODUCTS filled
+  [ OK  ] CLIENTS filled
+  [ OK  ] INDEX ON ... EVAL/EVERY ran the block
+  [ OK  ] Indexes created on empty files
+  [ OK  ] Every drawn product was found with DBSEEK
+  [ OK  ] ORDERS filled
+  [ OK  ] ITEMS filled
+     582 items generated
+  [ OK  ] UNIQUE and DESCENDING indexes created
+
+=== 02 Structure (DBSTRUCT, COPY STRU EXTENDED) ===========================
+  [ OK  ] DBSTRUCT(): CLIENTS has 8 fields
+  [ OK  ] Field NAME C(40)
+  [ OK  ] Field CREDIT N(12,2)
+  [ OK  ] Field NOTES is a memo
+  [ OK  ] FIELDPOS()
+  [ OK  ] FIELDNAME()
+  [ OK  ] FCOUNT()
+  [ OK  ] RECSIZE() = 1 + sum of the widths
+     HEADER() = 290 bytes
+  [ OK  ] FIELDGET()
+  [ OK  ] 1st record of CLISTRU
+  [ OK  ] SELECT 0 chose a free area
+  [ OK  ] COPY STRUCTURE EXTENDED: 1 record per field
+  [ OK  ] Memo type kept in the extended structure
+  [ OK  ] SELLERS created via CREATE FROM is correct
+  [ OK  ] COMMISSION N(5,2)
+
+=== 03 NTX indexes (order, FOR, UNIQUE, DESCEND, ORD*) ====================
+  [ OK  ] Initial order = 1st index of the list
+  [ OK  ] INDEXKEY(0)
+  [ OK  ] ORDKEY()
+  [ OK  ] CLINAME walked in alphabetical order
+  [ OK  ] CLINAME holds every record
+  [ OK  ] Index with FOR ACTIVE holds only active ones
+  [ OK  ] There are inactive clients
+  [ OK  ] ORDFOR() returns the condition
+  [ OK  ] ORDNO kept up during the load (index open during APPEND)
+  [ OK  ] UNIQUE index = distinct clients
+     Distinct clients with orders: 40
+  [ OK  ] Index with DESCEND() in descending order
+  [ OK  ] DESCEND() and the DESCENDING clause agree (latest date)
+  [ OK  ] ORDLISTCLEAR() closes the indexes
+  [ OK  ] ORDNAME(1)
+  [ OK  ] ORDSETFOCUS() by name
+  [ OK  ] ORDBAGEXT() = .NTX
+  [ OK  ] Top of the PROID order
+  [ OK  ] End of the PROGRP order
+  [ OK  ] DBSETINDEX()
+  [ OK  ] INDEX ON creates and activates the new index
+
+=== 04 SEEK / SOFTSEEK / navigation =======================================
+  [ OK  ] SEEK of an existing key
+  [ OK  ] SEEK of a missing key -> EOF()
+  [ OK  ] SOFTSEEK stops at the next greater key
+  [ OK  ] DBSEEK( key, .T. ) = one-off softseek
+  [ OK  ] DBSEEK() function
+  [ OK  ] Partial SEEK on a composite key + scope DO WHILE
+  [ OK  ] Partial SEEK on UPPER(NAME)
+  [ OK  ] SKIP -1 at the top -> BOF()
+  [ OK  ] EOF() -> RECNO() = LASTREC()+1
+  [ OK  ] DBGOTO()
+  [ OK  ] GOTO
+  [ OK  ] RECCOUNT() = LASTREC()
+
+=== 05 SET RELATION N:1 (ORDERS -> CLIENTS, SELLERS) ======================
+  [ OK  ] DBRELATION(1)
+  [ OK  ] DBRSELECT(1)
+  [ OK  ] DBRSELECT(2)
+  [ OK  ] Each order positions the right client and seller
+  [ OK  ] Relation with no match -> child at EOF()
+  [ OK  ] SET RELATION TO RECNO() does a GOTO in the child
+  [ OK  ] RECNO() past the end of the child -> EOF()
+
+=== 06 Master-detail 1:N (ORDERS -> ITEMS) ================================
+  [ OK  ] Every order has at least 1 item
+  [ OK  ] AMOUNT of each order = sum of its items
+  [ OK  ] Every item visited
+  [ OK  ] SUM over the items = sum of the orders
+  [ OK  ] No orphan item
+     Total value sold:     765.951,80
+
+=== 07 Chained relation (ITEMS -> PRODUCTS -> GROUPS) =====================
+  [ OK  ] ITEMS -> PRODUCTS -> GROUPS in sync
+  [ OK  ] Group totals equal on both paths
+     ELECTRONICS            130.721,83
+     COMPUTERS              218.266,47
+     STATIONERY              97.826,14
+     CLEANING               135.429,49
+     FOOD                    78.835,74
+     TOOLS                  104.872,13
+
+=== 08 JOIN WITH ... TO (inner join) vs nested loop =======================
+  [ OK  ] JOIN produced exactly 1 row per order
+  [ OK  ] JOIN: structure with fields of both tables
+  [ OK  ] JOIN keeps the total
+  [ OK  ] Nested loop = SET RELATION (by state)
+  [ OK  ] Nested loop = JOIN (by state)
+     SP     166.530,71
+     MG     147.541,13
+     PR     136.091,73
+     RJ     124.368,39
+     PE      85.851,09
+     RS      57.695,20
+     CE      33.241,62
+     BA      14.631,93
+  [ OK  ] State ranking shown
+
+=== 09 LEFT JOIN / ANTI JOIN via relation =================================
+  [ OK  ] LEFT JOIN covers every client
+  [ OK  ] Clients with orders = keys of the UNIQUE index
+  [ OK  ] Clients outside the drawn range have no orders
+  [ OK  ] ANTI JOIN confirmed by a scan
+     With orders: 40  Without orders: 10
+
+=== 10 TOTAL ON (GROUP BY) ================================================
+  [ OK  ] TOTAL ON: 1 record per client
+  [ OK  ] TOTAL ON: sum kept
+  [ OK  ] TOTAL ON: unique ascending keys
+  [ OK  ] TOTAL ON ... FOR STATUS == I
+  [ OK  ] GROUP BY STATE over the result of the JOIN
+
+=== 11 UPDATE FROM ... RANDOM =============================================
+  [ OK  ] UPDATE RANDOM: total sold = sum of QTY
+  [ OK  ] UPDATE checked product by product
+  [ OK  ] REPLACE ALL ... FOR executed
+
+=== 12 Filters, LOCATE, COUNT/SUM/AVERAGE, DBEVAL =========================
+  [ OK  ] DBFILTER() returns the expression
+  [ OK  ] SET FILTER + COUNT
+  [ OK  ] Navigation honours the filter
+  [ OK  ] SET FILTER TO clears the filter
+  [ OK  ] DBSETFILTER() / DBCLEARFILTER()
+  [ OK  ] LOCATE / CONTINUE
+  [ OK  ] SET FILTER TO with a macro
+  [ OK  ] AVERAGE = SUM / LASTREC
+  [ OK  ] SUM with 2 fields / DBEVAL with MAX
+  [ OK  ] DBEVAL with a WHILE block
+  [ OK  ] DBEVAL with NEXT 7
+  [ OK  ] DBEVAL with REST
+  [ OK  ] COUNT NEXT 5
+  [ OK  ] COUNT REST
+  [ OK  ] COUNT RECORD 4
+  [ OK  ] COUNT WHILE
+
+=== 13 COPY TO / APPEND FROM (DBF, SDF, DELIMITED) / SORT =================
+  [ OK  ] COPY TO ... FOR
+  [ OK  ] COPY TO carries the memo field
+  [ OK  ] COPY TO ... SDF created CLISDF.TXT
+  [ OK  ] SDF with 1 line per record
+  [ OK  ] COPY STRUCTURE makes an empty file
+  [ OK  ] APPEND FROM ... SDF
+  [ OK  ] Last code via SDF
+  [ OK  ] SDF keeps date, logical and numeric
+  [ OK  ] ZAP
+  [ OK  ] APPEND FROM ... DELIMITED
+  [ OK  ] DELIMITED keeps the text
+  [ OK  ] APPEND FROM ... FOR
+  [ OK  ] SORT /D: first = highest price
+  [ OK  ] SORT /D: descending order
+  [ OK  ] COPY TO ... FIELDS
+
+=== 14 DELETE / RECALL / PACK / ZAP / REINDEX =============================
+  [ OK  ] DELETE FOR marked the inactive ones
+  [ OK  ] SET DELETED ON hides the marked ones
+  [ OK  ] RECALL unmarks 1 record
+  [ OK  ] PACK removes them physically
+  [ OK  ] Index consistent after PACK + REINDEX
+  [ OK  ] ZAP with an open index
+  [ OK  ] DBREINDEX() rebuilt the indexes
+
+=== 15 Shared mode and locking ============================================
+  [ OK  ] USE ... SHARED without NETERR()
+  [ OK  ] RLOCK()
+  [ OK  ] REPLACE with a locked record
+  [ OK  ] FLOCK()
+  [ OK  ] Write without a lock in SHARED mode -> EG_UNLOCKED
+  [ OK  ] Same DBF opened 2 times (alias CLI2)
+  [ OK  ] SEEK in alias CLI2
+  [ OK  ] Different areas
+
+=== 16 Memo fields (DBT) ==================================================
+  [ OK  ] MLCOUNT() = 3 lines
+  [ OK  ] MEMOLINE()
+  [ OK  ] Memo rewritten with the right length
+  [ OK  ] MLCOUNT() wraps a long line (word wrap)
+  [ OK  ] MEMOWRIT()
+  [ OK  ] MEMOREAD() = content written
+  [ OK  ] Memo of 20000 bytes
+  [ OK  ] Memo restored
+  [ OK  ] MEMOTRAN()
+  [ OK  ] HARDCR() converts a soft CR
+
+=== 17 Low-level I/O (FOPEN/FREAD/FWRITE/FSEEK) ===========================
+  [ OK  ] FCREATE()
+  [ OK  ] FWRITE() of all 256 characters (CHR(0) included)
+  [ OK  ] FSEEK( FS_END ) returns the size
+  [ OK  ] FREAD() binary identical
+  [ OK  ] L2BIN / BIN2L
+  [ OK  ] I2BIN / BIN2I
+  [ OK  ] FREAD() at the end returns 0
+  [ OK  ] FSEEK + FREADSTR()
+  [ OK  ] FERASE()
+  [ OK  ] ReadLines(): 1000 lines
+  [ OK  ] Last line intact
+  [ OK  ] Middle line intact
+  [ OK  ] FRENAME()
+  [ OK  ] DIRECTORY() lists the .NTX files
+  [ OK  ] DIRECTORY(): size of the file
+
+=== 18 String functions and PICTURE =======================================
+  [ OK  ] UPPER/LOWER
+  [ OK  ] PADL()
+  [ OK  ] PADR()
+  [ OK  ] PADC()
+  [ OK  ] ALLTRIM()
+  [ OK  ] LTRIM/RTRIM
+  [ OK  ] TRIM()
+  [ OK  ] STRTRAN()
+  [ OK  ] STRTRAN() with start/count
+  [ OK  ] STUFF()
+  [ OK  ] AT/RAT
+  [ OK  ] SUBSTR()
+  [ OK  ] LEFT/RIGHT
+  [ OK  ] REPLICATE()
+  [ OK  ] SPACE()
+  [ OK  ] ASC/CHR
+  [ OK  ] STR()
+  [ OK  ] STRZERO()
+  [ OK  ] VAL()
+  [ OK  ] Operator $
+  [ OK  ] ISDIGIT/ISALPHA
+  [ OK  ] ISUPPER/ISLOWER
+  [ OK  ] DESCEND() is reversible
+  [ OK  ] PICTURE @E
+  [ OK  ] American PICTURE
+  [ OK  ] PICTURE @!
+  [ OK  ] PICTURE @Z
+  [ OK  ] PICTURE @R (CPF mask)
+  [ OK  ] Operator - on strings
+  [ OK  ] EXACT OFF: = compares up to the length of the right side
+  [ OK  ] EXACT OFF: any string = an empty one
+  [ OK  ] == is always exact
+  [ OK  ] EXACT ON: = is exact
+  [ OK  ] EXACT ON ignores trailing spaces
+  [ OK  ] Comparison < >
+  [ OK  ] String of 60000 bytes
+
+=== 19 Dates, SET DATE, SET EPOCH =========================================
+  [ OK  ] DTOC() BRITISH + CENTURY
+  [ OK  ] DTOS()
+  [ OK  ] DAY/MONTH/YEAR
+  [ OK  ] DOW(): Friday = 6
+  [ OK  ] CDOW/CMONTH (English, the Clipper default)
+  [ OK  ] February of a leap year
+  [ OK  ] February of a common year
+  [ OK  ] Date + number
+  [ OK  ] Empty date and invalid date
+  [ OK  ] DATE()
+  [ OK  ] Last day of the month
+  [ OK  ] Age (day before)
+  [ OK  ] Age (birthday)
+  [ OK  ] Working days in Dec/2026
+  [ OK  ] EPOCH 1950: 49 -> 2049
+  [ OK  ] EPOCH 1950: 50 -> 1950
+  [ OK  ] CENTURY OFF
+  [ OK  ] SET DATE AMERICAN
+  [ OK  ] SET DATE ANSI
+  [ OK  ] TIME()
+  [ OK  ] SECONDS()
+
+=== 20 Arrays =============================================================
+  [ OK  ] ASORT() ascending
+  [ OK  ] ASORT() with a block
+  [ OK  ] ASCAN() by value
+  [ OK  ] ASCAN() with a block
+  [ OK  ] AADD/ATAIL
+  [ OK  ] ADEL() keeps the length
+  [ OK  ] ASIZE/AINS
+  [ OK  ] AEVAL() summing
+  [ OK  ] AFILL() partial
+  [ OK  ] ACOPY()
+  [ OK  ] Array assignment copies the reference
+  [ OK  ] ACLONE() deep copy
+  [ OK  ] == on arrays compares references
+  [ OK  ] Array passed to a function is changed in the caller
+  [ OK  ] ARRAY(3,4)
+  [ OK  ] Matrix multiplication
+  [ OK  ] ASORT() with a composite key
+  [ OK  ] VALTYPE() of every type
+  [ OK  ] Empty array
+  [ OK  ] Array of 4096 elements
+
+=== 21 Code blocks ========================================================
+  [ OK  ] EVAL() with 1 parameter
+  [ OK  ] EVAL() with 3 parameters
+  [ OK  ] An omitted parameter arrives as NIL
+  [ OK  ] Expression list: the last one counts
+  [ OK  ] 'Detached' LOCAL variable kept
+  [ OK  ] Each block has its own copy
+  [ OK  ] Block changes a LOCAL of its creator
+  [ OK  ] Block compiled at run time (macro)
+  [ OK  ] FIELDBLOCK()
+  [ OK  ] FIELDWBLOCK() reads another area
+  [ OK  ] FIELDWBLOCK() writes
+  [ OK  ] FIELDWBLOCK() does not change the current area
+  [ OK  ] MEMVARBLOCK() read
+  [ OK  ] MEMVARBLOCK() write
+  [ OK  ] MapArr() (map)
+  [ OK  ] FilterArr() (filter)
+  [ OK  ] ReduceArr() (reduce)
+  [ OK  ] Composition of blocks
+  [ OK  ] Dispatch table of blocks
+
+=== 22 Macros and TYPE() ==================================================
+  [ OK  ] Simple macro with a field name
+  [ OK  ] alias->(field macro)
+  [ OK  ] (expression)->field
+  [ OK  ] (expression)->( function )
+  [ OK  ] Macro with an expression in parentheses
+  [ OK  ] Macro evaluates an arithmetic expression
+  [ OK  ] Macro calls a user function
+  [ OK  ] Macro text substitution in a string
+  [ OK  ] Assignment by macro
+  [ OK  ] TYPE() of a PRIVATE
+  [ OK  ] TYPE() of a character field
+  [ OK  ] TYPE() of a date field
+  [ OK  ] TYPE() of a memo field
+  [ OK  ] TYPE() of a missing variable
+  [ OK  ] TYPE() of an expression with a syntax error
+  [ OK  ] TYPE() does not run a user function
+  [ OK  ] SET ORDER TO with a macro
+  [ OK  ] INDEX ON with a macro key
+
+=== 23 Scope: LOCAL, STATIC, PRIVATE, PUBLIC ==============================
+  [ OK  ] PUBLIC visible and changeable in another function
+  [ OK  ] PRIVATE visible in the called functions
+  [ OK  ] A PRIVATE of the same name hides the PUBLIC
+  [ OK  ] PUBLIC restored after the function
+  [ OK  ] A LOCAL is not visible in another function
+  [ OK  ] LOCAL kept
+
+=== 24 Recursion ==========================================================
+  [ OK  ] Factorial(10)
+  [ OK  ] Factorial(0)
+  [ OK  ] Fibonacci(20), recursive
+  [ OK  ] Hanoi(10) = 1023 moves (by reference)
+  [ OK  ] Recursive GCD (Euclid)
+  [ OK  ] Recursion 200 levels deep
+  [ OK  ] Mutual recursion
+  [ OK  ] Tree of arrays: 121 nodes
+  [ OK  ] Recursive QSort() = ASORT() (500 numbers)
+  [ OK  ] QSort() descending with a block
+
+=== 25 Error handling =====================================================
+  [ OK  ] Type mismatch -> EG_ARG
+  [ OK  ] BASE subsystem
+  [ OK  ] Division by zero -> EG_ZERODIV
+  [ OK  ] Array out of bounds -> EG_BOUND
+  [ OK  ] Missing function -> EG_NOFUNC
+  [ OK  ] USE of a missing file -> EG_OPEN
+  [ OK  ] A missing alias raises an error
+  [ OK  ] BREAK with a character value
+  [ OK  ] Nested BEGIN SEQUENCE: order of execution
+  [ OK  ] BREAK passed on to the outer level
+  [ OK  ] Error propagated from 3 levels down
+  [ OK  ] Error block returns a substitute value
+  [ OK  ] ErrorNew() + EVAL(ERRORBLOCK())
+  [ OK  ] RECOVER without USING
+
+=== 26 Utility functions (CPF, CNPJ, Roman...) ============================
+  [ OK  ] Valid CPF
+  [ OK  ] CPF with a wrong check digit
+  [ OK  ] CPF with repeated digits
+  [ OK  ] Valid CNPJ
+  [ OK  ] CNPJ with a wrong check digit
+  [ OK  ] Roman numerals
+  [ OK  ] Variable parameters
+  [ OK  ] Middle parameter omitted
+  [ OK  ] No parameters
+  [ OK  ] PCOUNT()
+  [ OK  ] PARAMETERS (old style)
+  [ OK  ] Passing by reference (@)
+
+=== 27 Preprocessor =======================================================
+  [ OK  ] #define of a constant (CLIPTEST.CH)
+  [ OK  ] #xtranslate pseudo-function
+  [ OK  ] #xtranslate keeps the precedence
+  [ OK  ] #define with parameters
+  [ OK  ] #ifdef / #else / #endif
+  [ OK  ] #ifndef
+  [ OK  ] #undef and redefinition
+  [ OK  ] #xcommand with an optional clause
+  [ OK  ] #xcommand with a list marker
+  [ OK  ] #xcommand with a repeating clause
+  [ OK  ] Blockify marker <{x}>
+  [ OK  ] Restricted marker + stringify
+  [ OK  ] Logify marker <.x.>
+  [ OK  ] Wild marker <*x*> + dumb stringify
+
+=== 28 Report with breaks (SET DEVICE/PRINTER) and CSV ====================
+  [ OK  ] SET PRINTER TO created REPORT.TXT
+  [ OK  ] Report holds the grand total
+  [ OK  ] Report total = sum of the orders
+  [ OK  ] Report with a page break
+     REPORT.TXT: 6 page(s), 20712 bytes
+  [ OK  ] CSV: header + 1 line per order
+  [ OK  ] CSV: 7 columns per line
+  [ OK  ] SET ALTERNATE TO / ON
+
+==========================================================================
+RESULT: 344 OK, 0 FAILURE(S)
+Time.....: 0.01 s
+==========================================================================

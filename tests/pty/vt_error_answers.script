@@ -1,0 +1,14 @@
+size 25 80
+expect Padrão
+settle
+screen
+keys \e
+settle
+screen
+keys \e[C\r
+settle
+screen
+keys \e[C\e[C\r
+expect calls
+end
+screen

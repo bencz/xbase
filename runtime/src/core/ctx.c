@@ -9,8 +9,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Settings of `from`'s values (NULL: Clipper's: SET EPOCH 1900, the rest off, no codepage or driver chosen) with the
- * date format `fmt` (`len` bytes), used by one environment. */
+/* The line end the program's first settings take (//EOL:; "": the system's). */
+static char initialEol[XB_EOL_MOST + 1];
+
+void xb_settings_eol_copy(char *to, const char *from, size_t len) {
+  if (len > XB_EOL_MOST) len = XB_EOL_MOST;
+  memcpy(to, from, len);
+  to[len] = '\0';
+}
+
+void xb_settings_initial_eol(const char *eol) { xb_settings_eol_copy(initialEol, eol, strlen(eol)); }
+
+const char *xb_settings_eol(const xb_settings *s) { return s->eol[0] ? s->eol : xb_platform_eol(); }
+
+/* Settings of `from`'s values (NULL: Clipper's: SET EPOCH 1900, the rest off, no codepage or driver chosen, the line
+ * end //EOL: gave) with the date format `fmt` (`len` bytes), used by one environment. */
 static xb_settings *settings_new(const xb_settings *from, const char *fmt, size_t len) {
   xb_settings *s = malloc(sizeof *s + len + 1);
   if (!s) xb_gc_fatal("out of memory");
@@ -21,6 +34,7 @@ static xb_settings *settings_new(const xb_settings *from, const char *fmt, size_
     s->epoch = 1900;
     s->get.escape = s->get.intensity = s->get.scoreboard = 1; /* Clipper's: the others off, no message row */
     memcpy(s->get.delimchars, "::", 3);
+    memcpy(s->eol, initialEol, sizeof initialEol);
   }
   s->refs = 1;
   memcpy(s->date_format, fmt, len); /* `fmt` may be `from`'s own: copied before `from` may go */
@@ -108,6 +122,7 @@ typedef struct env_sets {
   const struct xb_codepage *codepage;
   const struct xb_rdd *rddDefault;
   xb_get_settings get;
+  char eol[XB_EOL_MOST + 1];
 } env_sets;
 
 enum { SNAP_SETS, SNAP_DATE_FORMAT, SNAP_ERROR_BLOCK, SNAP_LANGUAGE, SNAP_MEMVARS, SNAP_COUNT_ };
@@ -119,7 +134,8 @@ void xb_env_capture(xb_ctx *ctx, xb_item *r) {
   xb_set_array(r, a);
   env_sets sets = {ctx->set_decimals, st->epoch,       st->set_exact,    st->set_fixed, st->century,
                    st->set_deleted,  st->set_shared,  st->set_softseek, st->set_unique, st->codepage,
-                   st->rddDefault, st->get};
+                   st->rddDefault, st->get, {0}};
+  memcpy(sets.eol, st->eol, sizeof sets.eol);
   xb_set_str(&xb_array_items(a)[SNAP_SETS], xb_str_new((const char *)&sets, sizeof sets));
   xb_gc_write(a);
   st = ctx->env->settings; /* an allocation may have collected: the settings stay (no collection frees them) */
@@ -161,6 +177,7 @@ static void restore_settings(xb_ctx *ctx, xb_env *env, const xb_item *snapshot) 
   st->codepage = sets.codepage;
   st->rddDefault = sets.rddDefault;
   st->get = sets.get;
+  memcpy(st->eol, sets.eol, sizeof st->eol);
 }
 
 void xb_env_restore(xb_ctx *ctx, const xb_item *snapshot) {

@@ -21,5 +21,6 @@
 #define LANG_MEMO_INSERT 10 /* MemoEdit()'s scoreboard: the insert mode */
 #define LANG_MEMO_ABORT  11 /* MemoEdit()'s scoreboard: the question before Esc drops what was edited */
 #define LANG_YES     12 /* the key that answers yes to such a question (either case) */
+#define LANG_ERROR_CHOICES 13 /* the default error handler's options: quit, retry, default (Alert()'s) */
 
 #endif

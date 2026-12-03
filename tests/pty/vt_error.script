@@ -1,0 +1,14 @@
+size 25 80
+expect Default
+settle
+screen
+keys \e[C\e[C
+settle
+screen
+keys \r
+expect Variable
+settle
+screen
+keys \r
+end
+screen

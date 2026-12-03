@@ -312,6 +312,14 @@ void xb_keys_cancel_key(int held) {
   unlock();
 }
 
+int xb_keys_user_answers(void) {
+  if (!xb_term_keyboard() || xb_term_nested()) return 0;
+  lock();
+  int ended = keys.ended;
+  unlock();
+  return !ended;
+}
+
 int xb_keys_kind(void) {
   lock();
   int kind = keys.lastKind;

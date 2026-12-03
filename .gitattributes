@@ -12,3 +12,4 @@ tests/run/memoedit.in binary
 tests/run/memoedit_udf.in binary
 tests/run/memoedit_keys.in binary
 tests/run/memoedit_utf8.in binary
+tests/samples/cliptest.out binary

@@ -25,6 +25,9 @@ typedef struct xb_get_settings {
   char delimchars[9];
 } xb_get_settings;
 
+/* The bytes of the longest line end SET EOL takes (a longer one is cut). */
+#define XB_EOL_MOST 15
+
 typedef struct xb_settings {
   uint32_t refs;            /* the environments using it (atomic: they may end on other threads) */
   int      set_exact;
@@ -38,6 +41,7 @@ typedef struct xb_settings {
   int      set_unique;     /* SET UNIQUE: orders made keep one entry per key */
   const struct xb_rdd *rddDefault; /* the default driver (NULL: DBFNTX) */
   xb_get_settings get;
+  char     eol[XB_EOL_MOST + 1]; /* SET EOL: the line end the text drivers write, NUL-terminated ("": the system's) */
   char     date_format[];   /* SET DATE FORMAT picture, NUL-terminated */
 } xb_settings;
 
@@ -183,6 +187,12 @@ static inline void xb_root_pop(xb_ctx *ctx, unsigned n) { ctx->rootLen -= n; }
 void xb_ctx_set_date_format(xb_ctx *ctx, const char *s, size_t len);
 /* The environment's settings, its own to change: a copy taken first when other environments share them. */
 xb_settings *xb_settings_own(xb_ctx *ctx);
+/* SET EOL's line end of the settings: theirs, else the system's (xb_platform_eol). */
+const char *xb_settings_eol(const xb_settings *s);
+/* SET EOL's bytes `from` (`len` of them, at most XB_EOL_MOST kept) into `to`, NUL-terminated. */
+void xb_settings_eol_copy(char *to, const char *from, size_t len);
+/* The line end the program's first settings take (the //EOL: runtime option), before the program runs. */
+void xb_settings_initial_eol(const char *eol);
 
 /* The stack of the context's thread, from the lowest address the program may use to its end (it grows down from
  * there): compiled code raises the stack error a reserve above `low` (core/ctx.c); NULL: unknown, no limit. The

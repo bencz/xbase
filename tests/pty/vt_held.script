@@ -2,5 +2,9 @@ size 6 40
 expect message
 screen
 keys x
+expect Quit
+settle
+screen
+keys \r
 end
 screen

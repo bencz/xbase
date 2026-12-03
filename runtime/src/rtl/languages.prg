@@ -1,6 +1,6 @@
 // The languages of the runtime's texts, which SET LANGUAGE TO selects (English until then): the names of the days and
 // of the months (CDoW(), CMonth()), the descriptions of the errors the runtime raises, WAIT's prompt, READ's and
-// MemoEdit()'s scoreboard.
+// MemoEdit()'s scoreboard, the default error handler's options.
 #include "error.ch"
 #include "language.ch"
 
@@ -29,7 +29,7 @@ FUNCTION __LanguageTexts( cId )
            EG_READONLY => "Write not allowed", EG_APPENDLOCK => "Append lock failed", EG_LOCK => "Lock Failure" }, ;
          { EG_NOMETHOD => { 41 => "Scope violation (hidden)", 42 => "Scope violation (protected)" } }, ;
          "Press any key to continue...", "Ins", "Invalid date", "Range: ", "<insert>", ;
-         "Abort Edit? (Y/N)", "Y" }
+         "Abort Edit? (Y/N)", "Y", { "Quit", "Retry", "Default" } }
    CASE "PT"
       RETURN { "PT", ;
          { "Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado" }, ;
@@ -51,7 +51,7 @@ FUNCTION __LanguageTexts( cId )
            EG_APPENDLOCK => "Falha no bloqueio para inclusão", EG_LOCK => "Falha de bloqueio" }, ;
          { EG_NOMETHOD => { 41 => "Violação de escopo (oculto)", 42 => "Violação de escopo (protegido)" } }, ;
          "Pressione uma tecla para continuar...", "Ins", "Data inválida", "Faixa: ", "<insere>", ;
-         "Abandona? (S/N)", "S" }
+         "Abandona? (S/N)", "S", { "Sair", "Repetir", "Padrão" } }
    CASE "ES"
       RETURN { "ES", ;
          { "Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado" }, ;
@@ -75,6 +75,6 @@ FUNCTION __LanguageTexts( cId )
            EG_LOCK => "Falló el bloqueo" }, ;
          { EG_NOMETHOD => { 41 => "Violación de ámbito (oculto)", 42 => "Violación de ámbito (protegido)" } }, ;
          "Pulse una tecla para continuar...", "Ins", "Fecha no válida", "Rango: ", "<inserta>", ;
-         "¿Abandona? (S/N)", "S" }
+         "¿Abandona? (S/N)", "S", { "Salir", "Reintentar", "Omitir" } }
    ENDSWITCH
 RETURN NIL
