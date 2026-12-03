@@ -995,13 +995,17 @@ are in.
   area's field of that name first. The table of names is the process's: a name is found under a reader-writer lock,
   numbered or freed under its write lock; a held number's spelling is read without a lock, from chunks of entries that
   never move.
-- Bindings. Each environment keeps, by number, the PRIVATE bindings visible now (`xb_env.bindings`): a small hash of
-  the numbers bound (open addressing, linear probing, at most half full, backward-shift deletion), which an
-  environment that inherits it shares until one of them changes it (copy on write), so an asynchronous call copies
-  nothing, and what an environment costs follows what it binds, never how many names the program has. The PRIVATEs
-  alive, in creation order, each with the frame of the activation that created it and the binding it hid, are a stack
-  of the environment (`xb_env.privates`), which halves as they end while it is past 1024 entries and three quarters
-  empty (`tests/platform/shrink`).
+- Bindings. Each environment keeps, by number, the PRIVATE bindings visible now (`xb_env.bindings`): a small hash of the
+  numbers bound (open addressing, linear probing, at most half full, backward-shift deletion), which an environment that
+  inherits it shares until one of them changes it (copy on write), so an asynchronous call copies nothing, and what an
+  environment costs follows what it binds, never how many names the program has. The PRIVATEs alive, in creation order,
+  each with the frame of the activation that created it and the binding it hid, are a stack of the environment
+  (`xb_env.privates`), which halves as they end while it is past 1024 entries and three quarters empty
+  (`tests/platform/shrink`). An environment remembers, for each variable number modulo `XB_BIND_HINTS` (8), the entry it
+  found last (`xb_env.bindHint`, checked against the entry's number before it is used), so a loop over a few PRIVATEs
+  finds them at once; a read of a binding whose cell is the flow's own and holds a value takes it at once
+  (`xb_mv_get_visible`), not through the reference's general read (a loop of PRIVATE arithmetic: 23% fewer instructions,
+  `tests/run/memvar_hints.prg`).
 - PUBLICs. They are the program's, in one table every thread reads by number without a lock: chunks of items that
   never move, made when a PUBLIC first needs one, an item NIL or the variable's cell, set under the names' write lock
   (the cell made, and shared once the program's storage is, before the lock is taken; the cell stored before the

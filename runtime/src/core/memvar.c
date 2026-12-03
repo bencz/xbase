@@ -316,9 +316,10 @@ static void bindings_release(xb_bindings *b) {
 static bslot *bindings_at(xb_env *e, uint32_t id) {
   xb_bindings *b = e->bindings;
   if (!b) return NULL;
-  if (e->bindHint <= b->mask && b->slots[e->bindHint].id == id) return &b->slots[e->bindHint];
+  uint32_t *hint = &e->bindHint[id % XB_BIND_HINTS];
+  if (*hint <= b->mask && b->slots[*hint].id == id) return &b->slots[*hint];
   bslot *s = bindings_find(b, id);
-  if (s) e->bindHint = (uint32_t)(s - b->slots);
+  if (s) *hint = (uint32_t)(s - b->slots);
   return s;
 }
 
@@ -493,6 +494,11 @@ void xb_mv_get(xb_ctx *ctx, xb_item *r, const xb_memvar *m) {
 int xb_mv_get_visible(xb_ctx *ctx, xb_item *r, const xb_memvar *m) {
   xb_item binding;
   if (!visible_binding(ctx, m->id, &binding)) return 0;
+  const xb_cell *c = binding.v.p;
+  if (!xb_is_shared(c) && c->value.type != XB_T_REF) { /* the flow's own cell holding a value: read at once */
+    *r = c->value;
+    return 1;
+  }
   xb_gc_root_push(ctx, &binding);
   xb_ref_get(ctx, &binding, r);
   xb_gc_root_pop(ctx, 1);

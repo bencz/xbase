@@ -25,6 +25,10 @@ typedef struct xb_get_settings {
   char delimchars[9];
 } xb_get_settings;
 
+/* The entries of the bindings an environment remembers, one per variable number modulo this: a loop's few PRIVATEs
+ * are found at once, not one evicting the other. */
+#define XB_BIND_HINTS 8
+
 /* The bytes of the longest line end SET EOL takes (a longer one is cut). */
 #define XB_EOL_MOST 15
 
@@ -52,7 +56,7 @@ typedef struct xb_env {
    * environments that inherit them until one changes them; the PRIVATEs alive, each with the binding it hid, in
    * creation order. Roots of the collector. */
   xb_bindings *bindings;
-  uint32_t  bindHint;       /* the entry of the bindings found last: tried first */
+  uint32_t  bindHint[XB_BIND_HINTS]; /* per variable number (id % XB_BIND_HINTS), the entry found last: tried first */
   struct xb_private *privates;
   uint32_t  privateLen, privateCap;
   xb_settings *settings;    /* the SET values (shared: read them, change them through xb_settings_own) */
