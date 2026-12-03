@@ -105,11 +105,13 @@ Strings, numbers and dates are found through a hash, the other values through th
 
 Rows:
 
-- A query's rows are `Row` objects (`rtl/rows.c`): a runtime class per list of column names, made at its first row
-  and kept, whose variables are the columns, so that a column is a message (`r:NOME`, `r:NOME := x`) as fast as any
-  object's variable; `r[ "NOME" ]` (any letter case) and `r[ 1 ]` read one (another name or position is `BASE/1132`),
+- A query's rows are `Row` objects (`rtl/rows.c`): a runtime class per list of column names, made at its first row and
+  kept, whose variables are the columns, so that a column is a message (`r:NOME`, `r:NOME := x`) as fast as any object's
+  variable; `r[ "NOME" ]` (any letter case) and `r[ 1 ]` read one (another name or position is `BASE/1132`),
   `r:Fields()` gives the names, `r:Values()` the values, `r:ToHash()` both. A column named `FIELDS`, `VALUES` or
-  `TOHASH` hides that method.
+  `TOHASH` hides that method. The runtime's xBase code makes them with `__RowTemplate( aNames )` (a row of those
+  columns, strings, not empty, each named once in any letter case, `NIL` in each: its class) and `__RowNew( oTemplate,
+  aValues )` (a row of the template's columns holding the values, `NIL` past them).
 - A `Select` whose block's tree is a hash literal whose keys are strings that differ in more than letter case names the
   columns of its rows: the rows are `Row`s with those names (`{ "NOME" => c:NOME, "TOTAL" => p:TOTAL }`, read as
   `r:NOME`, `r:TOTAL`); any other `Select` yields the values its block gives.

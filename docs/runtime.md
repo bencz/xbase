@@ -468,6 +468,17 @@ from C, the order of values, the stable merge sort and deep copies. A hash other
 the functions that take its lock when it is shared, but for a lookup by key and its length, read under its sequence
 counter ([Threads and synchronization](#threads-and-synchronization)).
 
+The `H*` functions: `Hash( [xKey, xValue, ...] )` makes one of the pairs (a key without a value is `BASE/1131`); `HGet(
+h, xKey )` reads a value as `h[ xKey ]` (a missing key is a bound error), `HGetDef( h, xKey, [xDefault] )` gives
+`xDefault` instead, `HSet( h, xKey, xValue )` sets it (a new key last), `HHasKey( h, xKey )` and `HPos( h, xKey )` (0
+when missing) find it, `HDel( h, xKey )` and `HDelAt( h, nPos )` remove an entry; `HKeyAt( h, nPos )`, `HValueAt( h,
+nPos, [xNew] )` (which `xNew` replaces) and `HPairAt( h, nPos )` (`{ key, value }`) read by position; `HKeys( h )` and
+`HValues( h )` list them in order; `HClone( h )` copies it deeply (`xb_clone_deep`) with its letter case rule, `HCopy(
+hSource, hDest, [nStart], [nCount] )` adds a range of entries to another; `HSort( h, [bOrder] )` orders the entries by
+key, stably (by the block, or the hash's key order: `xb_hash_key_order`); `HClear( h )` empties it, `HFill( h, xValue )`
+gives every key the value, `HAllocate( h, nCount )` makes room, `HCaseMatch( h, [lMatch] )` tells or changes whether
+letter case matters in its string keys (keys that become equal merge). Those that return the hash return `h` itself.
+
 - Keys are strings, numbers and dates; values are anything. A number that equals an integer is that integer as a key,
   so `1`, `1.0` and `-0.0` against `0` are each one key, also in a literal (`{ 1 => "a", 1.0 => "b" }` has one entry,
   `"b"`); other doubles are equal when their bits are. Strings compare byte for byte, or with ASCII letter case aside

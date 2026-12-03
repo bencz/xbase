@@ -189,6 +189,26 @@ console write, not after each part of it. A full redraw of a 24 x 80 screen whos
 about 0.1 ms (4000 of them in 0.39 s, through the pty harness; a VT driver written in C, measured so, took 0.036 ms);
 `gt` adds about 0.87 MB to every program (its code at `-O2`; 0.61 MB at `-O0`, 8% slower).
 
+The runtime's primitives that the drivers written in xBase use (`rtl/terminal.c`; declared in `include/rtl.ch`, for
+the runtime's and the libraries' xBase code, not for programs):
+
+| Primitive | What it does |
+|---|---|
+| `__TermRegister( oDriver, cName, lDefault, lKeep )` | registers a driver written in xBase (`term/objdriver.h`; `lKeep` unless another driver has the name): whether it was |
+| `__TermFrame()` | the screen's frame (`TerminalDriver:Frame()`) |
+| `__TermWholeScreen( oDriver )` | the driver in use took the whole screen (`xb_term_whole_screen`): whether it is the one in use |
+| `__TermPostKey( oDriver, nKey, [nKind] )`, `__TermPostMouse( oDriver, nAction, nButton, nRow, nCol )`, `__TermResized( oDriver, nRows, nCols )` | a key (where it came from: `TERM_KEY_*`, a named key by default), a mouse's report (`TERM_MOUSE_*`) or the device's new size, posted by the driver in use (`xb_term_post_key`, `xb_term_post_mouse`, `xb_term_resized`) |
+| `__TermCanAsk()`, `__TermQuestion( lTake )` | whether a question on the screen can have an answer, and the lock of the default error handler's question ([runtime.md](runtime.md#errors-and-pending-requests)) |
+| `__TtyOpen()`, `__TtyClose()` | the terminal taken (the standard input and output a terminal, the program in its foreground: whether it could be) and given back as it was found |
+| `__TtyMode( nMode, cEnter, cStop, cEnd )` | the input's mode (`TERM_TTY_*`) and what is written when the program continues after a stop, when it stops and when a signal ends it (`NIL`: nothing); a blocking operation (the output drains first) |
+| `__TtySize()`, `__TtyErase()`, `__TtyErrorIsTerminal()`, `__TtyEvents()` | the terminal's size `{ nRows, nCols }` (`NIL` when it tells none), the byte its Backspace sends, whether the standard error is the terminal too, and what happened since the last call (`TERM_TTY_RESIZED`, `TERM_TTY_CONTINUED`) |
+| `__TtyRead( nMilliseconds )`, `__TtyWrite( cBytes )` | the standard input's bytes once some are there, waiting up to the time (`""`: none came; `NIL`: the input ended); bytes written to the terminal at once, whole, under the output lock |
+| `__ConsoleOpen()`, `__ConsoleClose()`, `__ConsoleRaw()` | the Windows console taken (the standard input and output both the console), given back as it was found, and its Ctrl+C a key from then on |
+| `__ConsoleSuspend()`, `__ConsoleResume()`, `__ConsoleHome()` | the console given back while `RUN`'s command runs and taken again; the screen's cells counted from the window's top left as it is now |
+| `__ConsoleSize()`, `__ConsoleResize( nRows, nCols )` | the window's size (`NIL` without a console); the window made that size, whether it is now |
+| `__ConsoleRead( nMilliseconds )` | the console's input events, each an array of `TERM_EVENT_*` elements, waiting up to the time (`{ }`: none; `NIL`: the console failed) |
+| `__ConsoleCells( nRow, nCol, aCells, cAttrs )`, `__ConsoleCursor( nRow, nCol, nSize )`, `__ConsoleTitle( cTitle )`, `__ConsoleText( cText )` | a row's cells written from a column (each element a cell's text, `""` the second half of a wide character; each byte of `cAttrs` its color), the cursor (its size a percent of the cell, 0 hidden), the window's title, UTF-8 text written as a stream's; under the output lock |
+
 ### Drivers with a window (planned)
 
 A driver that draws the cells in a window of its own (Win32, GTK, Cocoa) uses what the interface has for it: its
