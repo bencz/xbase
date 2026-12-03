@@ -1166,6 +1166,7 @@ void CodeGen::genModuleRegistration(const xir::Module &m) {
                                    "xb.module.register", mod_);
   reg->addFnAttr(Attribute::NoUnwind);
   b_.SetInsertPoint(BasicBlock::Create(ctx_, "entry", reg));
+  emitAbiCheck();
   std::vector<Constant *> procs;
   for (const auto *list : {&m.initProcs, &m.exitProcs})
     for (const xir::Function *f : *list) procs.push_back(functions_.at(f));
@@ -1232,14 +1233,9 @@ void CodeGen::genModuleRegistration(const xir::Module &m) {
   appendToGlobalCtors(mod_, reg, 65535);
 }
 
-// void xb_app_main(xb_ctx *ctx, uint32_t argc, xb_item *argv) - called by the
-// runtime's main() with the command-line arguments, the start function's.
-void CodeGen::genEntry(const xir::Function &start) {
-  auto *ty = FunctionType::get(Type::getVoidTy(ctx_), {ptrTy_, i32_, ptrTy_}, false);
-  auto *fn = Function::Create(ty, GlobalValue::ExternalLinkage, "xb_app_main", mod_);
-  addAbiAttributes(fn);
-  b_.SetInsertPoint(BasicBlock::Create(ctx_, "entry", fn));
-  Value *ctx = fn->getArg(0);
+// The check that the runtime the program links has the layouts this module was compiled with (xb_abi_check): the
+// first call of every module's registration, so a module another xbc compiled (a library's, an object) is checked too.
+void CodeGen::emitAbiCheck() {
   uint64_t strHdr = dl_.getStructLayout(strType(ArrayType::get(i8_, 0)))->getElementOffset(StrBytes);
   uint64_t blockParams = dl_.getStructLayout(blockTy_)->getElementOffset(BlockParams);
   uint64_t blockCells = dl_.getStructLayout(blockTy_)->getElementOffset(BlockCells);
@@ -1265,6 +1261,16 @@ void CodeGen::genEntry(const xir::Function &start) {
                               ConstantInt::get(i32_, refValue), ConstantInt::get(i32_, hashEntries),
                               ConstantInt::get(i32_, objectVars), ConstantInt::get(i32_, strBufBytes),
                               ConstantInt::get(i32_, methodDirect)});
+}
+
+// void xb_app_main(xb_ctx *ctx, uint32_t argc, xb_item *argv) - called by the
+// runtime's main() with the command-line arguments, the start function's.
+void CodeGen::genEntry(const xir::Function &start) {
+  auto *ty = FunctionType::get(Type::getVoidTy(ctx_), {ptrTy_, i32_, ptrTy_}, false);
+  auto *fn = Function::Create(ty, GlobalValue::ExternalLinkage, "xb_app_main", mod_);
+  addAbiAttributes(fn);
+  b_.SetInsertPoint(BasicBlock::Create(ctx_, "entry", fn));
+  Value *ctx = fn->getArg(0);
   b_.CreateCall(rtProgramRun_, {ctx, functions_.at(&start), fn->getArg(1), fn->getArg(2)});
   b_.CreateRetVoid();
 }

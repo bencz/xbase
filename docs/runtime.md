@@ -214,7 +214,8 @@ string views and their buffers, arrays, array item storage, hashes, hash entry s
 targets and objects (instances of classes) are its objects (a view refers to its buffer, which refers to nothing; a
 buffer's bytes past its tip change as views of it are appended to, never while a collection runs); an 8-byte header
 (size, kind, state, flags) precedes each one, so object pointers are what the rest of the runtime and compiled code use.
-The compiler's mirror of the layouts, a buffer's among them, is checked as the program starts (`xb_abi_check`).
+The compiler's mirror of the layouts, a buffer's among them, is checked as each module registers, before the program
+runs (`xb_abi_check`, its registration's first call: a library's module or an object another `xbc` compiled too).
 
 - Heap: objects up to 256 bytes (header included) live in blocks of 32 KB, aligned to their size and divided into lines
   of 128 bytes. A block's first lines hold its metadata: per line, the epoch of the last collection that reached an

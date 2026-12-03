@@ -368,6 +368,9 @@ xb_add_codegen_test(loop_reenter x86_64-linux-gnu "\n[A-Za-z0-9._]*\\.reenter:" 
 # The generic copy's back edge enters the loop again: through a preheader of its own, or an edge block LLVM made of it.
 xb_add_codegen_test(loop_nest_split x86_64-linux-gnu
   "\n(for\\.test(\\.i)?\\.reenter|[A-Za-z0-9._]*\\.generic\\.for\\.test(\\.i)?\\.again[A-Za-z0-9._]*):" loop_nest_split)
+# Every module's registration checks the runtime's layouts first (xb_abi_check), not only the program's entry.
+xb_add_codegen_test(abi_check_module x86_64-linux-gnu
+  "define internal void @xb\\.module\\.register\\(\\)[^\n]*\nentry:\n *(tail )?call void @xb_abi_check\\(" static_reads_merge)
 # A number whose type is known only at run time is read as a double through a marker that the last step makes a test
 # of its type (SpeculatedDoubles.h): no marker is left, and a product LLVM computed before the loop for both types
 # takes the double's bits only when the item is a double (an integer's bits would be a subnormal).

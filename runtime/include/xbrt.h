@@ -4,9 +4,10 @@
  * Everything in this header that the compiler mirrors is marked [ABI].
  * The compiler never hard-codes sizes or offsets: it describes these
  * structures as LLVM types and lets the target DataLayout lay them out,
- * exactly as the C compiler does for the runtime. At startup the program's
- * entry (xb_app_main) calls xb_abi_check() so a mismatch is caught instead of
- * corrupting memory.
+ * exactly as the C compiler does for the runtime. Every module's registration
+ * (its constructor, before the program runs) calls xb_abi_check() first, so a
+ * mismatch of any module (a library's, an object another xbc compiled) is
+ * caught instead of corrupting memory.
  *
  * [ABI] Every 32-bit parameter of an entry point used by compiled code is
  * uint32_t and every 32-bit result is int32_t: the compiler relies on this to

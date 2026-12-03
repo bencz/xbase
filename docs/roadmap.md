@@ -324,7 +324,6 @@ one design, in this order, each step measured over every benchmark before it is 
 
 ### Runtime
 
-- The ABI check for every module, not only the start module.
 - One table of type properties (heap object, `ValType` letter, sort order, `Empty`, display), with an abort on an
   unknown tag while marking.
 - Number display: integer products beyond 2^53 are exact in xbase, where the reference rounds them through a double

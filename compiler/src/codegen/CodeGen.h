@@ -217,6 +217,7 @@ private:
   void genRequests(const xir::Module &m);
   void collectMemvars(const xir::Module &m);
   void genEntry(const xir::Function &start);
+  void emitAbiCheck();
   llvm::BasicBlock *newBlock(const char *name);
   unsigned headerShift(ItemField f);
   unsigned valueShift(unsigned bits);
