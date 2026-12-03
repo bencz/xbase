@@ -1,13 +1,13 @@
 # Optimizing across libraries (docs/projects.md#bodies): the library report, which uses shapes, runs shapes' Area() in
-# place; the program uses_two_libraries, with both, runs their functions in place at -O2: none is called, Total()'s
-# loop and the Area() in it stay as bodies, so does the ASYNC function Later()'s entry (its task made in the program
-# with the library's resume function), the generator Evens()'s steps are fused into the FOR EACH over it, the others
-# fold to constants (Label()'s, "<x>", from the library's own Bracket(), not the program's), Bump() with a reference
-# runs its body for references, shapes' class Rect is made in place and its messages resolved (where the object's
-# class is known; versioned on it where it is not), also in report's Framed(), and Measure() calls the C function
-# strlen() with the library's declaration beside the program's own of another type; at -O0 it calls them. Both programs
-# print EXPECTED. Then module files whose bodies another xbc wrote, or damaged, are errors; a library whose bodies
-# call one without bodies has none to run.
+# place; the program uses_two_libraries, with both, runs their functions in place at -O2: none is called, Total()'s loop
+# and the Area() in it stay as bodies, so does the ASYNC function Later()'s entry (its task made in the program with the
+# library's resume function), the generator Evens()'s steps are fused into the FOR EACH over it, the others fold to
+# constants (Label()'s, "<x>", from the library's own Bracket(), not the program's; Bump()'s too, its body for
+# references run on the LOCAL passed by reference itself), shapes' class Rect is made in place and its messages resolved
+# (where the object's class is known; versioned on it where it is not), also in report's Framed(), and Measure() calls
+# the C function strlen() with the library's declaration beside the program's own of another type; at -O0 it calls them.
+# Both programs print EXPECTED. Then module files whose bodies another xbc wrote, or damaged, are errors; a library
+# whose bodies call one without bodies has none to run.
 # XBC, TARGET (xbc's target or empty), PROJECTS (the test projects' sources), LIBDIR (where the build put the test
 # libraries), EXPECTED, WORKDIR.
 set(dir ${WORKDIR}/cross_library)
@@ -50,7 +50,7 @@ foreach(name AREA SQUARES LABEL TOTAL TITLE LATER EVENS BUMP WHERE HOOKED VIASHA
   expect(${dir}/program2.xir lacks "call ${name} library")
   expect(${dir}/program0.xir has "call ${name} library")
 endforeach()
-foreach(name TOTAL AREA LATER BUMP.byref BUMP WHERE HOOKED VIASHAPES)
+foreach(name TOTAL AREA LATER WHERE HOOKED VIASHAPES)
   expect(${dir}/program2.xir has "inline.enter ${name}")
 endforeach()
 expect(${dir}/program2.xir has "async.new LATER.resume")
