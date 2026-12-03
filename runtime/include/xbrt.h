@@ -571,13 +571,14 @@ void     xb_hash_new(xb_ctx *ctx, xb_item *r, uint32_t n, const xb_item *kv);
  * with the arguments argv[1 .. argc-1]; argc is at least 1. */
 void     xb_op_send(xb_ctx *ctx, xb_item *r, const char *message, uint32_t argc, xb_item *argv);
 
-/* Write barrier after storing into element `index` of an array: for a heap
- * value in an old array, a large array records the element's card, another
- * the whole array. Compiled code that stores an element in place calls it for
- * heap values only. xb_gc_write_items is the barrier after storing items
- * `from` .. `to` - 1: each card they cover recorded when one of its items among
- * them refers to an object; compiled code calls it when the array's state byte
- * is old and not recorded (xb_gc_needs_record). */
+/* Write barrier after storing into element `index` of an array: for a value
+ * that refers to a young object (to any object in a shared array) in an old
+ * array, a large array records the element's card, another the whole array.
+ * Compiled code that stores an element in place calls it for heap values only.
+ * xb_gc_write_items is the barrier after storing items `from` .. `to` - 1: each
+ * card they cover recorded when one of its items among them refers to a young
+ * object (any object, shared); compiled code calls it when the array's state
+ * byte is old and not recorded (xb_gc_needs_record). */
 void     xb_gc_write_item(xb_array *a, size_t index);
 void     xb_gc_write_items(xb_array *a, size_t from, size_t to);
 /* [ABI] Temporary roots of a context, as many as nested calls need (a vector that grows; growing it is the only

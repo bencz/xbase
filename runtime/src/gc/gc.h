@@ -38,6 +38,10 @@ static inline xb_gc_hdr *xb_gc_header(const void *obj) { return (xb_gc_hdr *)obj
 void  xb_gc_add_root(xb_item *items, size_t count); /* may run before the first context */
 
 /* xb_gc_write_item and xb_gc_write_items, the barriers for array elements, are in xbrt.h. */
+/* The barrier after storing item `*v` into heap object `obj` (xb_gc_write's), which needs nothing when `*v` refers to
+ * no young object (no heap object, a literal string, an old one) and `obj` is not shared (a shared object's flows may
+ * store into it at once: it is recorded for any heap value). */
+void xb_gc_write_value(void *obj, const xb_item *v);
 
 void  xb_gc_init(void);                    /* by every context made: the heap is made once */
 /* Threads. A thread that runs xBase code attaches first and detaches before it ends; the end of its stack is the one

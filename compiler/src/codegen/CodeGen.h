@@ -288,7 +288,7 @@ private:
   llvm::Value *isLocalItems(llvm::Value *state);
   llvm::Value *elemsOf(llvm::Value *state);
   llvm::LoadInst *objectState(llvm::Value *obj, bool fromItem = true);
-  void recordIfOld(llvm::Value *obj, llvm::Value *state);
+  void recordIfOld(llvm::Value *obj, llvm::Value *state, const Words *value = nullptr);
   void elementBarrier(const xir::Value *value, llvm::Value *v, llvm::Value *array, llvm::Value *pos0);
   uint8_t compactFormFor(const xir::Value *value);
   void branchOnForm(llvm::Value *state, uint8_t form, llvm::BasicBlock *items, llvm::BasicBlock *compact,

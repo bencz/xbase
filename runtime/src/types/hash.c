@@ -2,6 +2,7 @@
 #include "xbrt_int.h"
 
 #include "core/shared.h"
+#include "gc/gc.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -443,7 +444,8 @@ static void add_entry(xb_hash *h, const xb_item *key, const xb_item *value, uint
   hashes_of(h)[e] = hv;
   ++h->len;
   if (h->flags & XB_HASH_TREE) tree_update(h, e, 1);
-  xb_gc_write(h);
+  xb_gc_write_value(h, key);
+  xb_gc_write_value(h, value);
   if (!h->imask) return;
   if (i == NO_SLOT) i = slot_of(h, key, hv);
   index_of(h)[i] = e + 1;
@@ -466,7 +468,7 @@ void xb_hash_set(xb_hash *h, const xb_item *key, const xb_item *value) {
     int64_t e = find_same(h, key);
     if (e >= 0) {
       h->entries[e].value = *value;
-      xb_gc_write(h);
+      xb_gc_write_value(h, value);
       return;
     }
   }
@@ -477,7 +479,7 @@ void xb_hash_set(xb_hash *h, const xb_item *key, const xb_item *value) {
     if (e >= 0) {
       h->hint = (uint32_t)e + 1;
       h->entries[e].value = *value;
-      xb_gc_write(h);
+      xb_gc_write_value(h, value);
       return;
     }
   }
@@ -736,7 +738,7 @@ int xb_hash_value_at(xb_hash *h, int64_t pos, const xb_item *v, xb_item *now) {
   xb_hentry *e = xb_hash_at(h, pos);
   if (e && v) {
     e->value = *v;
-    xb_gc_write(h);
+    xb_gc_write_value(h, v);
   }
   if (e && now) *now = e->value;
   unlock_if(h, shared);
@@ -749,7 +751,7 @@ int xb_hash_replace(xb_hash *h, const xb_item *key, const xb_item *v) {
   int64_t e = xb_hash_find(h, key);
   if (e >= 0) {
     h->entries[e].value = *v;
-    xb_gc_write(h);
+    xb_gc_write_value(h, v);
   }
   unlock_if(h, shared);
   return e >= 0;
@@ -795,7 +797,7 @@ void xb_hash_fill(xb_hash *h, const xb_item *v) {
   int shared = lock_if_shared(h);
   xb_hash_compact(h);
   for (uint32_t k = 0; k < h->len; ++k) h->entries[k].value = *v;
-  xb_gc_write(h);
+  xb_gc_write_value(h, v);
   unlock_if(h, shared);
 }
 
@@ -843,7 +845,7 @@ void xb_hash_put(xb_ctx *ctx, xb_hash *h, const xb_item *key, const xb_item *val
     int64_t e = h->len ? find_hashed(h, key, hv) : -1;
     if (e >= 0) {
       h->entries[e].value = *value;
-      xb_gc_write(h);
+      xb_gc_write_value(h, value);
     } else {
       if (h->used == h->cap && !(h->cap && h->used - h->len >= h->cap / 4)) { /* holes enough to compact: no store */
         uint32_t want = grown(h->cap, h->cap * 2);

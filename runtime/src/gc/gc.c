@@ -1533,7 +1533,12 @@ static xb_gc_hdr *reach(xb_gc_hdr *h, int *young) {
 static void record(xb_gc_hdr *h, uint8_t how) {
   uint8_t state = xb_atomic_load8(&h->state, XB_RELAXED);
   if (!(state & XB_GC_MARKED) || (state & how)) return;
-  if (xb_atomic_or8(&h->state, how, XB_RELAXED) & (XB_GC_REMEMBERED | XB_GC_CARDED)) return; /* listed already */
+  if (!xb_storage_is_shared()) { /* one thread: nobody else sets bits of the byte, a plain store does (no lock) */
+    xb_atomic_store8(&h->state, (uint8_t)(state | how), XB_RELAXED);
+    if (state & (XB_GC_REMEMBERED | XB_GC_CARDED)) return; /* listed already */
+  } else if (xb_atomic_or8(&h->state, how, XB_RELAXED) & (XB_GC_REMEMBERED | XB_GC_CARDED)) {
+    return; /* listed already */
+  }
   xb_tlh *t = tlh;
   if (t)
     stack_push(&t->remembered, &t->rememberedLen, &t->rememberedCap, h);
@@ -1552,12 +1557,31 @@ static void merge_remembered(xb_tlh *t) {
 
 void xb_gc_remember(void *obj) { record(xb_gc_header(obj), XB_GC_REMEMBERED); }
 
+/* Whether item `it` refers to no young object: no heap object, a literal string (no header), or an old one (an aged
+ * object is still young). */
+static int refers_to_old(const xb_item *it) {
+  if (!xb_type_is_heap(it->type)) return 1;
+  if (it->type == XB_T_STRING && (it->v.s->flags & XB_STR_STATIC)) return 1;
+  return (xb_atomic_load8(&xb_gc_header(it->v.p)->state, XB_RELAXED) & XB_GC_MARKED) != 0;
+}
+
+void xb_gc_write_value(void *obj, const xb_item *v) {
+  xb_gc_hdr *h = xb_gc_header(obj);
+  uint8_t state = xb_atomic_load8(&h->state, XB_RELAXED);
+  if (!xb_gc_needs_record(state)) return;
+  if (state & XB_GC_STATE_SHARED ? !xb_type_is_heap(v->type) : refers_to_old(v)) return;
+  record(h, XB_GC_REMEMBERED);
+}
+
 void xb_gc_write_item(xb_array *a, size_t index) {
   xb_gc_hdr *h = xb_gc_header(a);
   uint8_t state = xb_atomic_load8(&h->state, XB_RELAXED);
   if ((state & (XB_GC_MARKED | XB_GC_REMEMBERED)) != XB_GC_MARKED) return; /* young, or traced whole anyway */
   if (xb_elems_of_state(state) != XB_ELEMS_ITEMS) return;                  /* a compact form holds no object */
-  if (index < a->len && !xb_type_is_heap(((const xb_item *)a->data)[index].type)) return; /* refers to no object */
+  if (index < a->len) { /* an element that refers to no young object: none to remember (any heap value when shared) */
+    const xb_item *it = &((const xb_item *)a->data)[index];
+    if (state & XB_GC_STATE_SHARED ? !xb_type_is_heap(it->type) : refers_to_old(it)) return;
+  }
   uint8_t *cards = xb_array_cards(a);
   if (!cards || index >= a->cap) {
     record(h, XB_GC_REMEMBERED);
@@ -1573,10 +1597,12 @@ void xb_gc_write_items(xb_array *a, size_t from, size_t to) {
       xb_array_elems(a) != XB_ELEMS_ITEMS)
     return; /* young, or traced whole anyway; or a compact form, which holds no object */
   const xb_item *items = a->data;
-  for (size_t k = from; k < to;) { /* each card once, by an item of it that refers to an object (any past the length) */
+  int shared = (xb_atomic_load8(&h->state, XB_RELAXED) & XB_GC_STATE_SHARED) != 0;
+  for (size_t k = from; k < to;) { /* each card once, by an item of it that refers to a young object (shared: to any
+                                      object; any past the length) */
     size_t end = (k | (((size_t)1 << XB_ARRAY_CARD_SHIFT) - 1)) + 1;
     if (end > to) end = to;
-    while (k < end && k < a->len && !xb_type_is_heap(items[k].type)) ++k;
+    while (k < end && k < a->len && (shared ? !xb_type_is_heap(items[k].type) : refers_to_old(&items[k]))) ++k;
     if (k < end) xb_gc_write_item(a, k);
     if (xb_atomic_load8(&h->state, XB_RELAXED) & XB_GC_REMEMBERED) return; /* recorded whole: no card counts */
     k = end;

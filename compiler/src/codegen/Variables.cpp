@@ -102,8 +102,29 @@ Value *CodeGen::isLocalState(Value *state) {
 
 // The barrier's test (xb_gc_write in xbrt.h) on the state byte `state` of `obj`, read before its store: an old object
 // not yet recorded is recorded.
-void CodeGen::recordIfOld(Value *obj, Value *state) {
+void CodeGen::recordIfOld(Value *obj, Value *state, const Words *value) {
   BasicBlock *join = beginUnlikely(needsRecord(state), "gc.old");
+  if (value) { // the value stored, into an object only this flow reaches: nothing to record when it is not young
+    BasicBlock *heap = newBlock("gc.heap"), *str = newBlock("gc.str"), *check = newBlock("gc.check");
+    BasicBlock *remember = newBlock("gc.young");
+    Value *type = b_.CreateTrunc(b_.CreateLShr(value->header, headerShift(FType)), i32_);
+    Value *isHeap = b_.CreateICmpULE(b_.CreateSub(type, ConstantInt::get(i32_, XB_T_HEAP_FIRST)),
+                                     ConstantInt::get(i32_, XB_T_HEAP_LAST - XB_T_HEAP_FIRST)); // xb_type_is_heap
+    b_.CreateCondBr(isHeap, heap, join);
+    b_.SetInsertPoint(heap);
+    Value *target = b_.CreateIntToPtr(b_.CreateZExtOrTrunc(value->payload, intPtrTy_), ptrTy_);
+    b_.CreateCondBr(b_.CreateICmpEQ(type, ConstantInt::get(i32_, XB_T_STRING)), str, check);
+    b_.SetInsertPoint(str); // a literal string has no header
+    Value *flags = loadFrom(i32_, b_.CreateStructGEP(strType(ArrayType::get(i8_, 0)), target, StrFlags), Mem::String,
+                            "flags");
+    b_.CreateCondBr(b_.CreateICmpNE(b_.CreateAnd(flags, ConstantInt::get(i32_, XB_STR_STATIC)),
+                                    ConstantInt::get(i32_, 0)),
+                    join, check);
+    b_.SetInsertPoint(check); // an old target (an aged one is still young)
+    Value *old = b_.CreateAnd(stateByte(target, AtomicOrdering::Monotonic), ConstantInt::get(i8_, XB_GC_STATE_OLD));
+    b_.CreateCondBr(b_.CreateICmpNE(old, ConstantInt::get(i8_, 0)), join, remember);
+    b_.SetInsertPoint(remember);
+  }
   b_.CreateCall(rtGcRemember_, {obj});
   endUnlikely(join);
 }

@@ -776,10 +776,10 @@ Value *CodeGen::objectVariable(Value *obj, Value *slot, BasicBlock *shared, Valu
 }
 
 // Stores the words of `v` (`value`) into a local object's variable, then the write barrier on its state byte when `v`
-// may refer to a heap object.
+// may refer to a young heap object.
 void CodeGen::storeObjectVariable(Value *obj, Value *var, Value *state, const xir::Value *v, const Words &value) {
   storeWords(var, value.header, value.payload);
-  if (mayReferToHeap(v)) recordIfOld(obj, state);
+  if (mayReferToHeap(v)) recordIfOld(obj, state, &value);
 }
 
 // Copies a local object's variable into `d` as copyItem copies an item, word by word: an assignment's two 8-byte
