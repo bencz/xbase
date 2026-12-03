@@ -6,6 +6,8 @@
  * lets an operator produce a new type must change it too. */
 #include "xbrt_int.h"
 
+#include "core/shared.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -419,7 +421,8 @@ static int same_value(const xb_ctx *ctx, const xb_item *x, const xb_item *y) {
 void xb_op_in(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b) {
   if (a->type == XB_T_OBJECT && xb_class_operator(ctx, r, XB_OPERATOR_IN, a, b, NULL)) return;
   if (b->type == XB_T_HASH && xb_hash_key_ok(a)) {
-    xb_set_logical(r, xb_hash_get(b->v.p, a, NULL));
+    xb_hash *h = b->v.p; /* a local one searched at once; a shared one under its sequence counter */
+    xb_set_logical(r, xb_is_shared(h) ? xb_hash_get(h, a, NULL) : xb_hash_find(h, a) >= 0);
     return;
   }
   if (b->type == XB_T_HASH && a->type == XB_T_HASH && xb_hash_length(a->v.p) == 1) {

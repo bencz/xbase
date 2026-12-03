@@ -85,10 +85,6 @@ xb_hash *xb_hash_alloc(void) {
   return h;
 }
 
-int xb_hash_key_ok(const xb_item *key) {
-  return key->type == XB_T_STRING || xb_is_number(key) || key->type == XB_T_DATE;
-}
-
 int xb_number_key(const xb_item *n, uint64_t *bits) {
   if (n->type == XB_T_INT) {
     *bits = (uint64_t)n->v.i;

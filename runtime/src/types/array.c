@@ -562,7 +562,16 @@ static int hash_value(xb_ctx *ctx, xb_item *r, const xb_item *base, const xb_ite
     xb_error(ctx, r, EG_ARG, 1068, "array access", r ? XB_ERR_SUBSTITUTE : 0, 2, args);
     return 0;
   }
-  if (xb_hash_get(base->v.p, idx, out)) return 1;
+  xb_hash *h = base->v.p; /* a local one searched at once; a shared one under its sequence counter */
+  if (!xb_is_shared(h)) {
+    int64_t e = xb_hash_find(h, idx);
+    if (e >= 0) {
+      *out = h->entries[e].value;
+      return 1;
+    }
+  } else if (xb_hash_get(h, idx, out)) {
+    return 1;
+  }
   xb_array_bound_error(ctx, base, idx);
   return 0;
 }

@@ -462,8 +462,12 @@ const char *xb_message_text(char buf[XB_MESSAGE_TEXT_SIZE], const char *cls, con
 
 xb_hash *xb_hash_alloc(void); /* empty, without a store */
 void     xb_set_hash(xb_item *it, xb_hash *h);
-/* Whether `key` can be a key (a string, a number or a date). */
-int      xb_hash_key_ok(const xb_item *key);
+/* Whether `key` can be a key (a string, a number or a date): inline, as `$`, `[]` and the H* functions test it on
+ * every lookup. */
+static inline int xb_hash_key_ok(const xb_item *key) {
+  return key->type == XB_T_STRING || key->type == XB_T_INT || key->type == XB_T_DOUBLE || key->type == XB_T_UINT ||
+         key->type == XB_T_DATE;
+}
 /* The order of two keys of `h` (-1, 0, 1), as HSort() sorts them: numbers by value, then dates, then strings byte by
  * byte (a prefix first), ASCII letter case aside when `h` ignores it; 0 only for keys that are one key. */
 int      xb_hash_key_order(const xb_hash *h, const xb_item *a, const xb_item *b);

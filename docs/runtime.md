@@ -464,10 +464,12 @@ at the young ones only.
 ## Hashes
 
 `types/hash.c` holds the hash itself, `rtl/hashes.c` the `H*` functions (`HEval`, `HScan` and `HMerge` are in
-`rtl/arrays.prg`), and `rtl/collections.c` what they share with the array functions: argument ranges, block calls
-from C, the order of values, the stable merge sort and deep copies. A hash other threads may reach is used through
-the functions that take its lock when it is shared, but for a lookup by key and its length, read under its sequence
-counter ([Threads and synchronization](#threads-and-synchronization)).
+`rtl/arrays.prg`), and `rtl/collections.c` what they share with the array functions: argument ranges, block calls from
+C, the order of values, the stable merge sort and deep copies. A hash other threads may reach is used through the
+functions that take its lock when it is shared, but for a lookup by key and its length, read under its sequence counter
+([Threads and synchronization](#threads-and-synchronization)). `$` and `[]` search a local hash at once (`xb_hash_find`,
+the key's test `xb_hash_key_ok` inline in `types/types.h`), not through the functions that test its sharing again
+(`k_nucleotide` 6% fewer instructions, `hash_massivo` 6%).
 
 The `H*` functions: `Hash( [xKey, xValue, ...] )` makes one of the pairs (a key without a value is `BASE/1131`); `HGet(
 h, xKey )` reads a value as `h[ xKey ]` (a missing key is a bound error), `HGetDef( h, xKey, [xDefault] )` gives
