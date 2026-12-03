@@ -356,8 +356,10 @@ void xb_hash_compact(xb_hash *h) {
   index_entries(h);
 }
 
-/* A store for `cap` entries: NIL items, free slots; `fallible`: NULL when it is past the largest hash or no memory
- * holds it (a size the program chose). */
+/* A store for `cap` entries, not cleared: nothing reads it before move_into fills it (the entries it moves, their
+ * hashes, the index it clears and builds), and then only its first `used` entries (the collector included), the tree
+ * only once built whole; `fallible`: NULL when it is past the largest hash or no memory holds it (a size the program
+ * chose). */
 static xb_hentry *new_store_of(uint64_t cap, int fallible) {
   uint64_t slots = cap > XB_HASH_SMALL ? 2 * cap : 0;
   /* computed in 64 bits and checked before it is narrowed to size_t (32-bit hosts) */
@@ -367,9 +369,7 @@ static xb_hentry *new_store_of(uint64_t cap, int fallible) {
     xb_gc_fatal("out of memory");
   }
   size_t bytes = (size_t)size;
-  xb_hentry *entries = fallible ? xb_gc_try_alloc(XB_GC_HSTORE, bytes) : xb_gc_alloc(XB_GC_HSTORE, bytes);
-  if (entries) memset(entries, 0, bytes);
-  return entries;
+  return fallible ? xb_gc_try_alloc(XB_GC_HSTORE, bytes) : xb_gc_alloc(XB_GC_HSTORE, bytes);
 }
 
 static xb_hentry *new_store(uint32_t cap) { return new_store_of(cap, 0); }
