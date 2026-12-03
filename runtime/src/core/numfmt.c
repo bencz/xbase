@@ -346,6 +346,12 @@ void xb_num_to_field_buf(const xb_item *it, int width, int dec, char *out) {
   format(out, it, dec > 0 ? width - dec - 1 : width, dec < 0 ? 0 : dec);
 }
 
+/* The digits a number's text holds at most for exactPart: below 10^15 < 2^53, a double holds them exactly. */
+#define EXACT_DIGITS 15
+/* The powers of ten a double holds exactly: 10^0 .. 10^22. */
+static const double kExactTens[] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
+                                    1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+
 void xb_num_parse(const char *s, size_t len, xb_item *r) {
   size_t pos = 0;
   while (pos < len && xb_is_blank(s[pos])) ++pos;
@@ -358,12 +364,14 @@ void xb_num_parse(const char *s, size_t len, xb_item *r) {
   char small[64];
   char *text = len + 2 <= sizeof small ? small : malloc(len + 2);
   if (!text) xb_gc_fatal("out of memory");
-  size_t n = 0;
+  size_t n = 0, digits = 0;
+  uint64_t mantissa = 0; /* the digits, while there are at most EXACT_DIGITS of them */
   int isDouble = 0, inDec = 0;
   for (; pos < len; ++pos) {
     char c = s[pos];
     if (c >= '0' && c <= '9') {
       if (!isDouble && (xb_mul_overflow(iv, 10, &iv) || xb_add_overflow(iv, c - '0', &iv))) isDouble = 1;
+      if (++digits <= EXACT_DIGITS) mantissa = mantissa * 10 + (uint64_t)(c - '0');
       text[n++] = c;
       if (inDec) ++dec;
       else ++width;
@@ -384,7 +392,11 @@ void xb_num_parse(const char *s, size_t len, xb_item *r) {
     }
   }
   text[n] = '\0';
-  double dv = isDouble ? strtod(text, NULL) : (double)iv;
+  /* At most EXACT_DIGITS digits and 22 decimals: the digits and the power of ten are exact doubles, so their quotient,
+   * one correctly rounded division, is the text's correctly rounded value, strtod's, without the call. */
+  double dv = !isDouble                                          ? (double)iv
+              : digits <= EXACT_DIGITS && dec < XB_TABLE_SIZE(kExactTens) ? (double)mantissa / kExactTens[dec]
+                                                                  : strtod(text, NULL);
   if (text != small) free(text);
   dec += decRest;
   double d = neg ? -dv : dv;
