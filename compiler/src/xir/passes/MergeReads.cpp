@@ -10,7 +10,10 @@
 //   slow path of an element read that succeeds). A truth test is no barrier: its error unwinds, past what follows it
 //   here (a handler is never part of the way, below), and its way on tests nothing (CodeGen::testTruth).
 // An instance variable read after an assignment of it (object.set: the item itself, no method), with nothing between
-// as above, gives the value assigned.
+// as above, gives the value assigned. A module STATIC read directly (not one a reference reaches: no cell) is a read
+// too, and one after its store gives the value stored; its store (and the collector's barrier after it) changes no
+// other read: what another thread stores between two reads with no code run between them is a store it could have
+// made after both.
 // An operator that cannot fail (TypeInfo::cannotFail) repeated on the same operands gives its first value too, up to a
 // call (or other code run: a value kept across it costs more than the operator; levenshtein's j + 1, 2% more
 // instructions): so do the positions of two reads (a[i % 3 + 1] twice). The reads and operators before a block are
@@ -77,9 +80,19 @@ private:
   std::unordered_map<size_t, std::vector<const Constant *>> seen_;
 };
 
+// A module STATIC read and written directly, in its own item (no cell a reference reaches).
+bool plainStatic(const Instruction &i) {
+  return i.var && i.var->kind == Var::Kind::Static && !i.var->shared && i.access == Access::Direct;
+}
+
+Key staticKey(const Var *v) { return Key{Op::Load, nullptr, nullptr, v, 0}; }
+
 // The read `i` is one that merges (see the top): its key, or none.
 std::optional<Key> readKey(const Instruction &i, const TypeInfo &types, Constants &k) {
   switch (i.op) {
+  case Op::Load:
+    if (!plainStatic(i)) return std::nullopt;
+    return staticKey(i.var);
   case Op::ObjectGet: return Key{i.op, i.operand(0), nullptr, nullptr, i.index};
   case Op::TableLen: return Key{i.op, nullptr, nullptr, i.var, 0};
   case Op::TableIndex:
@@ -147,10 +160,12 @@ private:
         table = &known.operators;
       }
       if (!key) {
-        if (isBarrier(i, types_)) known.reads.clear();
+        bool ofStatic = (i.op == Op::Store || i.op == Op::Barrier) && plainStatic(i);
+        if (isBarrier(i, types_) && !ofStatic) known.reads.clear();
         if (i.effects() & RunsCode) known.operators.clear();
         if (i.op == Op::ObjectSet) // what a read of it gives now
           known.reads[Key{Op::ObjectGet, i.operand(0), nullptr, nullptr, i.index}] = i.operand(1);
+        if (i.op == Op::Store && ofStatic) known.reads[staticKey(i.var)] = i.operand(0);
         continue;
       }
       auto [it, added] = table->try_emplace(*key, &i);
