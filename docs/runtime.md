@@ -303,20 +303,27 @@ The compiler's mirror of the layouts, a buffer's among them, is checked as the p
   `XB_GC_STATE_OLD` and `XB_GC_STATE_RECORDED` tell whether a store must record it (`xb_gc_write` in `xbrt.h`). C code
   calls `xb_gc_write(obj)` after storing into a heap object (a grown array's item storage, a reference's character) and
   `xb_gc_write_item(array, index)` after storing an array element (it returns at once for a young array, an array of a
-  compact form and a value of a type that refers to no object, `xb_type_is_heap`; compiled code that stores an element
-  in place calls it only for such values);
-  compiled code tests the byte inline after storing into a local cell and calls `xb_gc_remember`; a store through
-  anything else goes through the runtime (`xb_ref_store`). The
-  barrier comes after the store, with no allocation in between, and an item a call produces never goes straight into a
-  heap object: it goes through a frame slot first (a root). A recorded object is traced by the next young collection and
+  compact form and a value that refers to no young object: of a type that refers to no object, `xb_type_is_heap`, a
+  literal string, or an old object; an aged object is still young; compiled code that stores an element in place calls
+  it only for values of heap types). A hash's stores of keys and values use `xb_gc_write_value(hash, value)`
+  (`gc/gc.h`), the same test for one item. A shared object (`XB_GC_STATE_SHARED`) is recorded for any heap value: its
+  flows may store into it at once, and a value read from it could be torn between its type and its pointer. Compiled
+  code tests the byte inline after storing into a local cell and calls `xb_gc_remember`; after storing into a local
+  object's variable it also tests the value's type and its target's state byte (and a string's literal flag) inline, in
+  the barrier's unlikely path; a store through anything else goes through the runtime (`xb_ref_store`). The barrier
+  comes after the store, with no allocation in between, and an item a call produces never goes straight into a heap
+  object: it goes through a frame slot first (a root). A recorded object is traced by the next young collection and
   leaves the set. Threads record without a lock: the thread that sets an object's bit first (atomically) lists it in a
-  list of its own, which a collection merges into the remembered set.
+  list of its own, which a collection merges into the remembered set; while no other thread was ever attached
+  (`xb_storage_shared` clear) the bit is set by a plain store, no atomic instruction. Recording only for young values
+  costs `linked_list` (reversing a list of old nodes: `node[ 2 ] := prev`) 7% fewer cycles, `set_operations` 3% fewer
+  (`tests/run/gc_old_stores.prg`: stores of old and young values into old arrays, hashes and objects).
 - Card marking: array storage for 1024 items or more carries one card byte per 64 items after its last item. A store
   into such an old array marks the element's card and records the array for its cards only; the young collection
   scans the marked cards (eight card bytes per step) instead of the whole array. Storage that is replaced (the array
   grew) records the whole array. The barrier after a run of stores (`xb_gc_write_items`: a frame saved between steps,
-  copied elements) records each card the run covers by an item of the run that refers to an object, whichever of
-  them does.
+  copied elements) records each card the run covers by an item of the run that refers to a young object (to any object
+  in a shared array), whichever of them does.
 - Collection: marking uses an explicit stack; an array of more than 4096 items is traced a slice of 4096 at a time
   (`xb_slice`), so the stack holds a slice's children, not a long array's all. An array of a compact form refers to no
   object: its storage is marked, its elements are not read. A collection keeps an object's form bits, as it keeps its
@@ -1544,8 +1551,12 @@ Conventions:
   `ADel( a, nPos )` moves those after `nPos` one place down and stores `NIL` in the last. Both keep the length, take
   0 as 1, do nothing outside the array and return it (`NIL` for anything else).
 - `ACopy( aSource, aTarget, [nStart], [nCount], [nTargetPos] )` copies the range into `aTarget` from `nTargetPos`
-  (missing or 0: 1; past the end or negative: the last position), as many elements as fit, and returns `aTarget`
-  (`NIL` unless both are arrays). Every store into an array goes through the write barrier.
+  (missing or 0: 1; past the end or negative: the last position), as many elements as fit, and returns `aTarget` (`NIL`
+  unless both are arrays). Every store into an array goes through the write barrier. It is C (`xbf_ACOPY`,
+  `xb_array_copy`): two local arrays of items copy item by item in order, one barrier for the range, any other pair
+  element by element as assignments do; in one array a later element is read after an earlier one was written, as a loop
+  of assignments reads it. Written in xBase, its range rules cost more than a short copy: `dhrystone` (a five-element
+  record copied every round) takes 37% fewer cycles with it in C.
 - `AFill( a, xValue, [nStart], [nCount] )` stores `xValue` in `nCount` elements from `nStart` and returns the array;
   `nStart` follows `ASort`'s rule, `nCount` missing or reaching past the end means the rest, 0 fills nothing, a
   negative one the rest from the first element and nothing from another (Clipper's rule), and a missing `xValue`
@@ -1627,26 +1638,26 @@ Each one moved from C is measured against its C version (callgrind).
   substitutable, the handler's value its result.
   `__RangeStart( nLen, [nStart] )` and `__RangeCount( nRest, [nCount] )` (`rtl/arrays.c`) give the collection
   functions' range rule (`xb_range_start`, `xb_range_count`) to the functions of `rtl/arrays.prg`.
-- Written in xBase: `QOut`, `QQOut`, `OutStd` and `OutErr` (`rtl/console.prg`), `DevOutPict` and what `SAVE SCREEN`
-  and `RESTORE SCREEN` call (`rtl/screen.prg`, [terminal.md](terminal.md#frames-and-saved-screens)), `AEval` and `AScan`
-  (`rtl/arrays.prg`; they also go through collection objects, those `__IsCollection( xValue )` (`core/control.c`)
-  finds `FOR EACH` goes through: an `Enumerable`, a generator's enumerator, from position `nStart`, `nCount` elements;
-  another object is `AEval`'s argument error and `AScan`'s 0; `AScan` finds a value in an array with the primitive
-  `__ScanValue`, and in a collection with `__ValueMatches`, both `xb_value_matches`), `AFill`, `ACopy`, `HEval`, `HScan`
-  (a value through `__ScanValue` too) and `HMerge` (without a filter, `HCopy`) (`rtl/arrays.prg`), the `Enumerable`
-  class and the classes of the built-in types (`rtl/collections.prg`, see [Classes](#classes)), `ErrorSys` and the
-  default error handler (`rtl/errorsys.prg`), Clipper's time sample functions `Secs`, `TString`, `Days`, `ElapTime`,
-  `AMPM`, and `LenNum` (`rtl/time.prg`), `Directory`, `ADir`, `File`, `MemoRead`, `MemoWrit` and `FReadStr`
-  (`rtl/files.prg`, see [Files](#files)), `CDoW` and `CMonth` (`rtl/dates.prg`), the languages (`rtl/languages.prg`,
-  see [Languages](#languages)), the terminal's dialogs, input and driver classes (`Alert`, `GET` and `READ`, `@ PROMPT`
-  and `MENU TO`, `TBrowse`, `MemoEdit`, `SetKey`, `WAIT` and `ACCEPT`: `rtl/alert.prg`, `rtl/get.prg`,
-  `rtl/getsys.prg`, `rtl/menu.prg`, `rtl/tbrowse.prg`, `rtl/memoedit.prg`, `rtl/keyboard.prg`, `rtl/terminal.prg`;
+- Written in xBase: `QOut`, `QQOut`, `OutStd` and `OutErr` (`rtl/console.prg`), `DevOutPict` and what `SAVE SCREEN` and
+  `RESTORE SCREEN` call (`rtl/screen.prg`, [terminal.md](terminal.md#frames-and-saved-screens)), `AEval` and `AScan`
+  (`rtl/arrays.prg`; they also go through collection objects, those `__IsCollection( xValue )` (`core/control.c`) finds
+  `FOR EACH` goes through: an `Enumerable`, a generator's enumerator, from position `nStart`, `nCount` elements; another
+  object is `AEval`'s argument error and `AScan`'s 0; `AScan` finds a value in an array with the primitive
+  `__ScanValue`, and in a collection with `__ValueMatches`, both `xb_value_matches`), `AFill`, `HEval`, `HScan` (a value
+  through `__ScanValue` too) and `HMerge` (without a filter, `HCopy`) (`rtl/arrays.prg`), the `Enumerable` class and the
+  classes of the built-in types (`rtl/collections.prg`, see [Classes](#classes)), `ErrorSys` and the default error
+  handler (`rtl/errorsys.prg`), Clipper's time sample functions `Secs`, `TString`, `Days`, `ElapTime`, `AMPM`, and
+  `LenNum` (`rtl/time.prg`), `Directory`, `ADir`, `File`, `MemoRead`, `MemoWrit` and `FReadStr` (`rtl/files.prg`, see
+  [Files](#files)), `CDoW` and `CMonth` (`rtl/dates.prg`), the languages (`rtl/languages.prg`, see
+  [Languages](#languages)), the terminal's dialogs, input and driver classes (`Alert`, `GET` and `READ`, `@ PROMPT` and
+  `MENU TO`, `TBrowse`, `MemoEdit`, `SetKey`, `WAIT` and `ACCEPT`: `rtl/alert.prg`, `rtl/get.prg`, `rtl/getsys.prg`,
+  `rtl/menu.prg`, `rtl/tbrowse.prg`, `rtl/memoedit.prg`, `rtl/keyboard.prg`, `rtl/terminal.prg`;
   [terminal.md](terminal.md)), the classes of expression trees and queries (`rtl/expressions.prg`, `rtl/queries.prg`,
   `rtl/database.prg`: [data.md](data.md)) and the work areas' drivers, copies and listings (`rdd/*.prg`:
-  [rdd.md](rdd.md)). Measured against their C versions (callgrind, x86-64): 200 000 `? i, "abc", .T.` take
-  267M instructions (220M in C; about 6% more time to `/dev/null`); `AEval` over a million elements with
-  `{| x | n += x }`, 121M (116M). Timed against the C versions they replaced (100,000 elements, 300 rounds): `AScan` of
-  a value and with a block 225 ms (170 ms in C), `AFill` with `ACopy` 108 ms (76 ms), `HEval` with `{| k, v | n += v }`
+  [rdd.md](rdd.md)). Measured against their C versions (callgrind, x86-64): 200 000 `? i, "abc", .T.` take 267M
+  instructions (220M in C; about 6% more time to `/dev/null`); `AEval` over a million elements with `{| x | n += x }`,
+  121M (116M). Timed against the C versions they replaced (100,000 elements, 300 rounds): `AScan` of a value and with a
+  block 225 ms (170 ms in C), `AFill` with `ACopy` 108 ms (76 ms; `ACopy` is C again), `HEval` with `{| k, v | n += v }`
   362 ms (290 ms); `HScan` of a value and with a block 347 ms (300 ms), `HMerge` with a filter 807 ms (927 ms); `CDoW`
   with `CMonth`, a million pairs, 103 ms (57 ms). `QQOut` keeps its own loop instead of sharing `OutStd`'s: passing the
   values on through one more call costs `QOut` 13% more cycles.

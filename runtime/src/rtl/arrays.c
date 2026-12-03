@@ -294,6 +294,28 @@ void xbf___ARRAYFILL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_array_fill(argv[0].v.p, (size_t)(first - 1), (size_t)last, &argv[1]);
 }
 
+/* ACopy( aSource, aTarget, [nStart], [nCount], [nTargetPos] ): copies the range of aSource (xb_range_start,
+ * xb_range_count) into aTarget from nTargetPos (missing or 0: 1; past the end or negative: the last position), as many
+ * elements as fit, in order. Returns aTarget (NIL unless both are arrays). */
+void xbf_ACOPY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  if (argc < 2 || argv[0].type != XB_T_ARRAY || argv[1].type != XB_T_ARRAY) return;
+  *ret = argv[1];
+  xb_array *src = argv[0].v.p, *dst = argv[1].v.p;
+  size_t srcLen = xb_array_length(src), dstLen = xb_array_length(dst);
+  uint64_t start = xb_range_start(argc, argv, 2, srcLen);
+  if (!start || !dstLen) return;
+  uint64_t count = xb_range_count(argc, argv, 3, srcLen - start + 1);
+  size_t target = 1;
+  if (argc > 4 && xb_is_number(&argv[4])) {
+    double pos = trunc(xb_num_value(&argv[4])); /* Int( nTargetPos ) */
+    if (pos < 0 || pos > (double)dstLen) target = dstLen;
+    else if (pos > 0) target = (size_t)pos;
+  }
+  if (count > dstLen - target + 1) count = dstLen - target + 1;
+  xb_array_copy(dst, target - 1, src, (size_t)(start - 1), (size_t)count);
+}
+
 /* __RangeStart( nLen, [nStart] ): where the range of a collection of nLen
  * items starts, as the collection functions take nStart (xb_range_start): 1
  * by default, 0 when the range is empty. For the runtime's xBase code. */

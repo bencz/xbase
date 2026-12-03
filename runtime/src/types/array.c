@@ -274,6 +274,23 @@ void xb_array_fill(xb_array *a, size_t from, size_t to, const xb_item *v) {
   if (xb_type_is_heap(v->type)) xb_gc_write_items(a, from, to);
 }
 
+/* Two local arrays of items: the items one after the other, one barrier for the range; any other: element by
+ * element, as assignments are made (forms, shared arrays). */
+void xb_array_copy(xb_array *dst, size_t at, const xb_array *src, size_t from, size_t n) {
+  if (!xb_is_shared(dst) && !xb_is_shared(src) && xb_array_elems(dst) == XB_ELEMS_ITEMS &&
+      xb_array_elems(src) == XB_ELEMS_ITEMS) {
+    xb_item *d = dst->data;
+    const xb_item *s = src->data;
+    for (size_t i = 0; i < n; ++i) d[at + i] = s[from + i];
+    xb_gc_write_items(dst, at, at + n);
+    return;
+  }
+  for (size_t i = 0; i < n; ++i) {
+    xb_item v;
+    if (xb_array_get(src, from + i, &v)) xb_array_put(dst, at + i, &v);
+  }
+}
+
 /* Storage for `cap` items, its cards clean; `fallible`: NULL when there is no memory for it (xb_gc_try_alloc). */
 static xb_item *storage_of(size_t cap, int fallible) {
   size_t bytes = cap * sizeof(xb_item) + xb_array_card_count(cap);

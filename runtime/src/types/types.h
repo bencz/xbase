@@ -130,6 +130,10 @@ int       xb_array_get(const xb_array *a, size_t i, xb_item *dst);
 int       xb_array_put(xb_array *a, size_t i, const xb_item *v);
 /* `v` into elements `from` .. `to` - 1 of `a` (those past its length left out): AFill. */
 void      xb_array_fill(xb_array *a, size_t from, size_t to, const xb_item *v);
+/* Elements `from` .. `from + n - 1` of `src` into `dst` from `at`, one after the other in order (in one array, a
+ * later element read after an earlier one was written, as a loop of assignments does); both ranges are within the
+ * arrays. */
+void      xb_array_copy(xb_array *dst, size_t at, const xb_array *src, size_t from, size_t n);
 /* The last element into *dst, 0 when there is none, in one read (ATail). */
 int       xb_array_last(const xb_array *a, xb_item *dst);
 /* A new local array of the elements, all of them as one read saw them (an array other threads change is copied again

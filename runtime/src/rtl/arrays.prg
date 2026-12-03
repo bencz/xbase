@@ -113,33 +113,6 @@ FUNCTION AFill( aTarget, xValue, nStart, nCount )
    __ArrayFill( aTarget, xValue, nStart, nLast )
 RETURN aTarget
 
-// ACopy( aSource, aTarget, [nStart], [nCount], [nTargetPos] ): copies the range of aSource into aTarget from
-// nTargetPos (missing or 0: 1; past the end or negative: the last position), as many elements as fit, in order.
-// Returns aTarget (NIL unless both are arrays).
-FUNCTION ACopy( aSource, aTarget, nStart, nCount, nTargetPos )
-   LOCAL nTarget := 1, i
-   IF ValType( aSource ) != "A" .OR. ValType( aTarget ) != "A"
-      RETURN NIL
-   ENDIF
-   nStart := __RangeStart( Len( aSource ), nStart )
-   IF nStart == 0 .OR. Len( aTarget ) == 0
-      RETURN aTarget
-   ENDIF
-   nCount := __RangeCount( Len( aSource ) - nStart + 1, nCount )
-   IF ValType( nTargetPos ) == "N"
-      nTargetPos := Int( nTargetPos )
-      IF nTargetPos < 0 .OR. nTargetPos > Len( aTarget )
-         nTarget := Len( aTarget )
-      ELSEIF nTargetPos > 0
-         nTarget := nTargetPos
-      ENDIF
-   ENDIF
-   nCount := Min( nCount, Len( aTarget ) - nTarget + 1 )
-   FOR i := 0 TO nCount - 1
-      aTarget[ nTarget + i ] := aSource[ nStart + i ]
-   NEXT
-RETURN aTarget
-
 // HEval( hHash, bBlock, [nStart], [nCount] ): calls bBlock( key, value, position ) for each entry of the range still
 // there when its turn comes; returns hHash. A hash and a block are required (BASE/1123).
 FUNCTION HEval( hHash, bBlock, nStart, nCount )
