@@ -25,9 +25,9 @@ xb_file xb_shared_handle(const xb_shared *s);
 int xb_shared_exclusive(const xb_shared *s);
 
 /* Locks `len` bytes at `pos` for the user, XB_LOCK_READ or XB_LOCK_WRITE: 1, or 0 with 33 when another user (in the
- * process or not) holds a conflicting lock. `wait` waits for another process's lock (tried again after growing
- * pauses); one held inside the process is never waited for (with one thread it can only be the caller's own). Taking
- * again a range the user holds is 1. */
+ * process or not) holds a conflicting lock. `wait` waits for a lock another process or another flow of this one
+ * holds (tried again after growing pauses), not for one held through a user this flow (or one it runs inside) uses,
+ * which it would never see released. Taking again a range the user holds is 1. */
 int xb_shared_lock(xb_shared *s, uint64_t pos, uint64_t len, int kind, int wait, int32_t *err);
 /* Releases the user's lock of exactly that range (none: nothing). 1 when nothing failed. */
 int xb_shared_unlock(xb_shared *s, uint64_t pos, uint64_t len, int32_t *err);

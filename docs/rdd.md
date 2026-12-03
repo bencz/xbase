@@ -764,13 +764,14 @@ what a program with several areas, tasks or threads needs, so the runtime arbitr
   (the registry's guards only the files, their users and kept handles: opening and closing), so threads that lock
   records of different files never wait for each other (`tests/platform/shared_locks.c`).
 - **Waiting**: record and file locks never wait (Clipper's `RLock()` and `FLock()` answer at once). The transient locks
-  (append, memo, index) wait for another process: the OS lock is tried again after pauses growing to 63 ms, the
-  file's mutex released in between and the thread parked for the collector (`xb_sleeping_run`: a collection never
-  waits for it), so a wait never blocks the process's other users. A transient lock held inside the process (by an
-  area of another thread, or the caller's own, which the rule below rules out) is not waited for: the operation fails
-  at once (an `APPEND BLANK` sets `NetErr()`, an index or memo operation fails with its error). *(Planned)*: a holder
-  inside the process waited for on a condition of the shared file, and an `async` task that waits giving its thread
-  back ([Tasks, threads and async/await](#tasks-threads-and-asyncawait)).
+  (append, memo, index) wait for another process and for another flow of this one (an area of another thread or task):
+  the lock is tried again after pauses growing to 63 ms, the file's mutex released in between and the thread parked for
+  the collector (`xb_sleeping_run`: a collection never waits for it), so a wait never blocks the process's other users
+  (`tests/run/rdd_threads_shared.prg`: threads appending to one shared table with an index and a memo). A lock held
+  through an area the waiting flow itself uses (or a flow it runs inside: each lock keeps the flow that took it) is not
+  waited for, since it would never be released: the operation fails at once (an `APPEND BLANK` sets `NetErr()`, an
+  index or memo operation fails with its error). *(Planned)*: an `async` task that waits giving its thread back
+  ([Tasks, threads and async/await](#tasks-threads-and-asyncawait)).
 - **No xBase code under a transient lock**: keys, conditions, filters and other blocks are evaluated before or after
   an index or memo lock, never while it is held, so a block can never wait for a lock its own thread holds. Record and
   file locks are the program's, held across its code as in Clipper; a task asking for a record another task of the
@@ -846,8 +847,8 @@ Queries (LINQ) over tables and work areas, an alias as an object (`cli:Where( ..
 3. Done: `NTX` indexes: `INDEX ON` with its clauses, `SET INDEX`, `SET ORDER`, `SEEK`, `REINDEX`, `SET SOFTSEEK`,
    `SET UNIQUE`, conditions, scopes, key positions, `ordSkipUnique()`.
 4. Done: sharing and locks: the shared-file registry, the lock manager, the file protocol (tables, memos, NTX), `SET
-   EXCLUSIVE`, `RLock()`, `FLock()`, `dbRLock()`, `dbRUnlock()`, `dbRLockList()`, `UNLOCK`, `NetErr()`. *(Planned,
-   with tasks and threads)*: waiting inside the process, shared page caches, handing areas between flows.
+   EXCLUSIVE`, `RLock()`, `FLock()`, `dbRLock()`, `dbRUnlock()`, `dbRLockList()`, `UNLOCK`, `NetErr()`. Transient
+   locks waited for between the flows of the process. *(Planned)*: shared page caches, handing areas between flows.
 5. `DBFCDX`: done: the driver, `FPT` memos, FoxPro's lock scheme, the order operations as an interface of the driver
    (`index.h`, NTX behind it), `CDX` indexes (tags, the production file, `ordDestroy()`, sharing).
 6. Done: relations (`SET RELATION`), `AVERAGE`, `COPY`, `APPEND FROM`, `SDF`, `DELIM`, `CREATE`, `SORT`, `TOTAL`,

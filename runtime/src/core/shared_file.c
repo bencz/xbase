@@ -29,6 +29,7 @@ typedef struct lock_rec {
   uint64_t pos, end; /* the bytes pos .. end - 1 */
   int kind;
   const xb_shared *owner;
+  uint64_t flow;  /* the flow that took it (xb_flow_self) */
   uint32_t chain; /* a point lock: the next of its bucket (index + 1, 0 for none) */
 } lock_rec;
 
@@ -384,8 +385,9 @@ static void os_give_back(entry *e, xb_file f, const lock_rec *gone) {
   }
 }
 
-/* One try: 1 had, 0 held by another user of the process, -1 refused by the OS (33) or failed. */
-static int try_lock(xb_shared *s, uint64_t pos, uint64_t end, int kind, int32_t *err) {
+/* One try: 1 had, 0 held by another user of the process, -1 refused by the OS (33) or failed. `*mine`: the user that
+ * holds it is used by this flow or one it runs inside, which a wait would never see release it. */
+static int try_lock(xb_shared *s, uint64_t pos, uint64_t end, int kind, int *mine, int32_t *err) {
   entry *e = s->e;
   int point;
   uint32_t i;
@@ -395,13 +397,14 @@ static int try_lock(xb_shared *s, uint64_t pos, uint64_t end, int kind, int32_t 
     if (r->owner == s && r->pos == pos && r->end == end && r->kind >= kind) return 1; /* held already */
     if (r->owner != s && (r->kind == XB_LOCK_WRITE || kind == XB_LOCK_WRITE)) {
       *err = XB_FERR_LOCKED;
+      *mine = r->flow == xb_flow_self() || xb_flow_outer(r->flow);
       return 0;
     }
   }
   int ok = xb_platform_locks_per_handle() ? xb_platform_file_lock(s->f, pos, end - pos, kind, err)
                                           : os_take(e, s->f, pos, end, kind, err);
   if (!ok) return -1;
-  add_lock(e, (lock_rec){pos, end, kind, s, 0});
+  add_lock(e, (lock_rec){pos, end, kind, s, xb_flow_self(), 0});
   return 1;
 }
 
@@ -409,10 +412,11 @@ int xb_shared_lock(xb_shared *s, uint64_t pos, uint64_t len, int kind, int wait,
   if (s->exclusive) return 1;
   for (uint32_t pause = 0;; pause = pause < 32 ? pause * 2 + 1 : 63) {
     entry_lock(s->e);
-    int r = try_lock(s, pos, pos + len, kind, err);
+    int mine = 0;
+    int r = try_lock(s, pos, pos + len, kind, &mine, err);
     xb_mutex_unlock(&s->e->lock);
-    if (r >= 0 || !wait || *err != XB_FERR_LOCKED) return r > 0;
-    xb_sleeping_run(pause_ms, &pause); /* another program holds it: again, after a pause of up to 63 ms */
+    if (r > 0 || !wait || *err != XB_FERR_LOCKED || mine) return r > 0;
+    xb_sleeping_run(pause_ms, &pause); /* another program or flow holds it: again, after a pause of up to 63 ms */
   }
 }
 
