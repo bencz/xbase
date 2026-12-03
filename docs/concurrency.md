@@ -1,8 +1,11 @@
 # Concurrency: tasks, async/await and threads
 
 *Planned*, except phase 1 (the platform's threads and synchronization,
-[runtime.md](runtime.md#threads-and-synchronization)), phase 2 ([Threads](#threads)) and what phase 3 marks done
-([Scheduler](#scheduler), [Tasks](#tasks)): the design the work follows, in the order of [Phases](#phases). The goal is
+[runtime.md](runtime.md#threads-and-synchronization)), phase 2 ([Contexts and flows](#contexts-and-flows),
+[Threads](#threads), [Shared objects](#shared-objects), the first three steps of the
+[Garbage collector](#garbage-collector)) and what phases 3 and 4 mark done ([Scheduler](#scheduler), [Tasks](#tasks),
+[Channels](#channels), [Asynchronous functions](#asynchronous-functions), `AWAIT FOR EACH` and asynchronous
+generators): the design the work follows, in the order of [Phases](#phases). The goal is
 a runtime where one process serves hundreds of thousands of concurrent requests (a web server with as many connections,
 each awaiting the network and the database), on every core, without a data race ever corrupting memory, and where
 Clipper code that knows nothing of tasks keeps working inside them.
@@ -90,8 +93,9 @@ NEXT
   `LOOP`, an error, `BREAK`, `QUIT`), as `ALWAYS` would. Without `AWAIT` it is done
   ([compiler.md](compiler.md#grammar)): the value is kept in a variable of the statement's own, so the one disposed is
   the one evaluated, a NIL value is not disposed, and `v`, when written, is an ordinary variable that the value is
-  assigned to (an assignment that fails disposes the value too). Classes of the runtime that hold resources (files,
-  sockets, connections, locks) answer both.
+  assigned to (an assignment that fails disposes the value too); with `AWAIT` it is planned. Classes of the runtime
+  that hold resources answer `Dispose()` (a `Mutex`'s holder, `CancellationTokenSource`, `Database`); *(planned)*:
+  `DisposeAsync()`, and the files, sockets and connections of phases 5 to 7 answering both.
 - Errors: an error in a task goes to the task's error block, as in any code (it may substitute a value, retry, or
   `BREAK`). One that leaves the task's body (a `BREAK`, or the default handler that would end the program) completes the
   task as failed with the error object; `AWAIT` of a failed task raises it in the awaiter as `Result` does
@@ -112,8 +116,8 @@ NEXT
   waits for it as any other flow (done; C# forbids `await` inside `lock`). A wait for a held lock with `Lock()` blocks
   its worker (another takes its place); `AWAIT oMutex:LockAsync()`, `AWAIT SYNCHRONIZED oMutex` and `AWAIT
   oSemaphore:WaitAsync()` suspend the function instead (done, [Threads](#threads)).
-- Commands: awaitable forms are `#command` rules in `std.ch` (`AWAIT SEEK x`, `AWAIT SKIP n`, `AWAIT COMMIT`), never
-  special cases in the compiler.
+- Commands: awaitable forms are `#command` rules in `std.ch` (`AWAIT SYNCHRONIZED`, [Threads](#threads); planned:
+  `AWAIT SEEK x`, `AWAIT SKIP n`, `AWAIT COMMIT`), never special cases in the compiler.
 
 ## Runtime library
 
@@ -124,16 +128,17 @@ Classes and functions, listed in [coverage.md](coverage.md) as each one comes:
   `TaskDelay( nMs, [oToken] )`, `TaskTimeout( oTask, nMs )`, `TaskYield()`: done ([Tasks](#tasks)).
 - `TaskCompletionSource`: a task completed by code (callbacks, other threads): done ([Tasks](#tasks)).
 - `CancellationTokenSource` / `CancellationToken`: cooperative cancellation, timeouts, linked tokens (done:
-  [Tasks](#tasks)); the awaitable operations of the runtime take one (`TaskDelay`, a channel's; planned: the
-  asynchronous waits of phase 4 and the I/O of phase 5).
+  [Tasks](#tasks)); the awaitable operations of the runtime take one (`TaskDelay`, a channel's, `LockAsync`,
+  `HoldAsync`, `WaitAsync`, an asynchronous enumerator's `MoveNextAsync`; planned: the I/O of phase 5).
 - `Channel( [nCapacity] )`: `SendAsync`, `ReceiveAsync`, `TrySend`, `TryReceive`, `Close`, `Count`, `IsClosed`;
-  enumerable with `FOR EACH` (done: [Channels](#channels)), and with `AWAIT FOR EACH` (phase 4). The way to hand
-  data between tasks.
+  enumerable with `FOR EACH` and with `AWAIT FOR EACH` (done: [Channels](#channels)). The way to hand data between
+  tasks.
 - Threads: `ThreadStart( bWork, ... )` (a flow on a thread of its own, for work that blocks or computes for long),
   `Join()`, `IsAlive()`; `Mutex()` (`Lock`, `Unlock`, `TryLock`, `Hold`); `Condition()` (`Wait`, `Notify`,
   `NotifyAll`); `Semaphore()` (`Wait`, `Release`, `Count`); `AtomicInt()` (`Add`, `CompareExchange`, `Value`); the
   asynchronous waits `Mutex`'s `LockAsync` and `HoldAsync` (held across `AWAIT`) and `Semaphore`'s `WaitAsync`: done,
-  see [Threads](#threads). Planned: `Lazy( bInit )`; a thread becomes a task once tasks exist.
+  see [Threads](#threads). Planned: `Lazy( bInit )`; a `Thread` that is a task too (`AWAIT` of one gives the object
+  itself, as of any value that is no task).
 - Statements of xbase's own over them, rules in `std.ch`: `SYNCHRONIZED oMutex ... END` (held for the body, released
   in any way it ends; done).
 
@@ -188,9 +193,11 @@ Done (`rtl/threads.c`, [runtime.md](runtime.md#threads-and-synchronization)); th
   then is the same variable in both (assigned in one, seen by the other); no work area is open. What the thread
   changes in its own environment (a `SET`, a `PRIVATE` it creates) stays there.
 - An error goes to the thread's error block, the creator's: a block that `BREAK`s ends the thread with `NIL`; the
-  default handler reports the error and quits. `QUIT` in any thread (an error nobody handles too) ends the program:
-  every other thread is asked to `QUIT` (a thread waiting in `Join()`, `Lock()` or any other wait is woken by the
-  request itself), the program waits for them, then runs its `EXIT` procedures, with the exit code `ErrorLevel()` set.
+  default handler reports the error and quits (after asking with `Alert()` when a user can answer, one flow at a time:
+  [runtime.md](runtime.md#errors-and-pending-requests)). `QUIT` in any thread (an error nobody handles too) ends the
+  program: every other thread is asked to `QUIT` (a thread waiting in `Join()`, `Lock()` or any other wait is woken by
+  the request itself), the program waits for them, then runs its `EXIT` procedures, with the exit code `ErrorLevel()`
+  set.
   The program also ends when its start procedure returns: the threads still running are asked to `QUIT` the same way and
   waited for. A thread started meanwhile quits at once; the `EXIT` procedures may start threads, which end the same way
   when they return. A thread inside a system call that does not return (a read of the standard input, a file lock
@@ -438,7 +445,7 @@ sent and not received yet (without it, or 0: any number; a capacity below 0, pas
   `Current`).
 - Cost (measured): a `TrySend` and `TryReceive` pair about 40 ns, a `SendAsync` and `ReceiveAsync` pair that waits for
   nothing about 90 ns; a value handed between tasks that block waiting for each other costs a thread's wake (about a
-  microsecond), which `AWAIT` (phase 4) removes: a waiting task suspends instead of blocking its thread.
+  microsecond), which `AWAIT` removes: a waiting task suspends instead of blocking its thread.
 - A receiver or a sender that a token canceled gives its place up: the channel drops such waiters when its ring of
   them is full, and grows the ring all the same when that freed less than half of it, so waits canceled again and
   again cost what they are (however many waiters stay) and keep nothing on a quiet channel. A ring shrinks to half
@@ -596,7 +603,8 @@ on POSIX, Schannel on Windows, the system's on macOS), JSON, and clients for Pos
 ## Testing and measurement
 
 - Regression tests in `tests/run` for every construct and function; results that do not depend on scheduling order.
-  A runtime option runs the pool with one worker and a fixed order, so that a test may also check the interleaving.
+  A runtime option runs the pool with one worker (`//WORKERS:1`); *(planned)*: one that also fixes the order, so that
+  a test may check the interleaving.
 - Stress tests (bounded in time and memory, [testing.md](testing.md)): a million short tasks, a hundred thousand
   suspended ones, channels in rings, `TaskWhenAll` fan-outs, collections during all of it, shared arrays and hashes
   written and read by every worker (the [shared objects](#shared-objects) guarantee).
@@ -622,11 +630,12 @@ Each phase ends with its tests, its benchmarks measured before and after, the do
 3. **Scheduler and tasks**: workers, run queues, stealing, parking, blocking handoff, `//WORKERS:n`, `Task`,
    `TaskRun`, `TaskWhenAll`/`Any`, `TaskFromResult`, `TaskCompletionSource`, a start procedure's task waited for
    (done, step 3a); the handoff's monitor, timers, `TaskDelay`, `TaskTimeout`, cancellation (done, step 3b); `Channel`
-   (done, step 3c); usable from synchronous code (`Wait()`, `Result`, `ContinueWith`). The blocking pool comes with the
-   asynchronous I/O that needs it (phase 5).
+   (done, step 3c); usable from synchronous code (`Wait()`, `Result`, `ContinueWith`: done). Planned: the blocking
+   pool, which comes with the asynchronous I/O that needs it (phase 5).
 4. **The compiler**: `ASYNC` functions, procedures and methods, `AWAIT` everywhere in them, the start procedure
    awaiting, errors and cancellation across `AWAIT`, the completed fast path and fused calls (done, step 4a);
-   `AWAIT FOR EACH` and asynchronous generators (done); asynchronous codeblocks; `AWAIT USING` (`USING` is done).
+   `AWAIT FOR EACH` and asynchronous generators (done); planned: asynchronous codeblocks, `AWAIT USING` (`USING` is
+   done).
 5. **Asynchronous I/O**: the reactors (io_uring and epoll, kqueue, IOCP), sockets, asynchronous files, name resolution
    on the blocking pool; the echo server benchmark.
 6. **The database**: awaitable operations on the blocking pool for every driver, lock waits with timeouts and tokens,

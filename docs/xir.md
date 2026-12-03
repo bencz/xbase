@@ -2,9 +2,10 @@
 
 **Status:** implemented (`compiler/src/xir/`, lowered to LLVM by `compiler/src/codegen/`, see
 [compiler.md](compiler.md#code-generation)): the core (phase 1), native frames (phase 2), the pass manager with the
-passes [Passes](#passes) lists (phase 3, in progress), unwind edges, `BEGIN SEQUENCE` and resumable functions (phase
-5). Planned: the passes [Passes](#passes) lists as planned, and statepoints (phase 4). [Phases](#phases) tells each
-one's state. This is the design the implementation follows.
+passes [Passes](#passes) lists (phase 3, in progress), unwind edges, `BEGIN SEQUENCE`, resumable functions and classes
+(phase 5). Planned: the passes [Passes](#passes) lists as planned, unboxed value types, `alloc` and `safepoint`
+instructions, and statepoints (phase 4). [Phases](#phases) tells each one's state. This is the design the
+implementation follows; what is not built yet is marked *Planned*.
 
 xIR is xbase's mid-level intermediate representation, between the syntax tree and LLVM. It exists so that the
 optimizations that need xBase semantics (types of dynamic values, Clipper's operator rules, the GC, exceptions,
@@ -16,13 +17,18 @@ coroutines, classes) run before lowering, where LLVM can no longer see them.
   equivalent of PHI nodes, easier to transform: splitting blocks, inlining, building state machines). Lowering turns
   machine-typed block parameters into LLVM PHIs; while items live in frame slots (until phase 4), an `item` parameter
   is a slot that each branch writes its argument into.
-- Values are typed. `item` is a dynamic value of unknown type; type inference narrows values to `int` (64-bit),
-  `double`, `logical`, `date`, `nil`, `string`, `array`, `block`, `object<Class>` and `ref`. A narrowed value is
-  unboxed (an `int` lives in a register, not in an item).
+- Values are typed: `item` (an xBase value of any type), `bool`, `i64`, `args` and `void` ([Phase 1 in
+  detail](#phase-1-in-detail)). Type inference finds the set of types each `item` value may hold ([Types](#types)), and
+  `ClassInfo` the class of the objects it holds ([Classes](#classes)); the lowering keeps an item that never refers to
+  a heap object out of the frame, in registers, and emits only the fast paths its types allow. *Planned:* unboxed value
+  types (`double`, `object<Class>`, ...), so that a narrowed value is a machine value instead of an item.
 - Two levels in the same IR, lowered progressively:
-  - high-level operations with xBase semantics: `add`, `concat`, `compare`, `index`, `call`, `send`, `await`,
-    `yield`, `seq_enter`, ...;
-  - low-level operations: type tests, unboxed arithmetic, `alloc`, field access, `write_barrier`, `safepoint`.
+  - high-level operations with xBase semantics: `binary` (the arithmetic, string and comparison operators), `unary`,
+    `index`, `call`, `send`, `await.*`, `gen.yield`, `seq.*`, ...;
+  - low-level operations: `i.add`, `i.sub`, `i.cmp`, `and` and `not` on machine values, `box.*` and `unbox.*`, an
+    instance variable's slot (`object.get`, `object.set`), a type test (`subst.check`, `object.is`, `scalar.plain`),
+    `barrier`. *Planned:* `alloc` and `safepoint` as instructions (allocation is an effect of operations, and the
+    lowering emits the collector's safepoints, the tests of pending requests).
 - Where a type is not proven, lowering emits a type test with a specialized fast path and the general path (a
   runtime call). Compilation is ahead of time, so there is no deoptimization.
 - A verifier checks every function after it is generated and after each pass that changed it: block shape, operand
@@ -31,11 +37,14 @@ coroutines, classes) run before lowering, where LLVM can no longer see them.
 
 ## Memory and the GC
 
-- `alloc`, `write_barrier` and `safepoint` are instructions, so the optimizer reasons about them: a barrier is
-  removed when the stored-into object was allocated with no safepoint since; allocations that do not escape are
-  replaced by their fields or placed in a region freed as a whole.
-- Variables become SSA values; only captured variables and variables passed by reference live in cells, and frames
-  keep only values that must stay in memory.
+- `barrier` follows a store into a variable that may live in the heap; an operation that may allocate has the effect
+  `Allocates` (`Ops.*`), and the lowering emits the collector's safepoints, the tests of pending requests
+  ([compiler.md](compiler.md#xir-to-llvm)). *Planned:* `alloc`, `write_barrier` and `safepoint` as instructions, so
+  that the optimizer reasons about them: a barrier removed when the stored-into object was allocated with no safepoint
+  since; allocations that do not escape replaced by their fields or placed in a region freed as a whole.
+- Variables become SSA values (`promote-variables`); only captured variables and variables passed by reference live in
+  cells. Frames keep the variables that stay in memory and every live item value that may refer to a heap object (a
+  root of the collector: `FramePlan`).
 - The collector moves objects (evacuation in the Immix heap) and keeps in place the blocks that the machine stack and
   registers point into, so compiled code keeps object pointers in registers across safepoints without telling it where
   ([runtime.md](runtime.md#garbage-collector)). *Planned:* LLVM statepoints (`gc.statepoint`, `gc.relocate`) for
@@ -78,11 +87,12 @@ per call (see [compiler.md](compiler.md#syntax-tree-to-xir)): its frame is saved
 registers would lose across a `YIELD` move into frame variables (`makeResumable`). xIR does this itself instead of
 using LLVM's coroutine intrinsics, so that suspended frames stay visible to the collector and compatible with
 statepoints. `ASYNC` functions use the same machinery: their frame goes into their task at `async.suspend` and comes
-back at `async.restore` (`isSuspension` names both terminators for the passes).
+back at `async.restore`; an asynchronous generator's `YIELD` is `async.yield` (`isSuspension` names the three
+terminators for the passes).
 
 ## Classes
 
-Now: a `send` from a method (or a codeblock it makes) names the method's class (`classIndex`, printed `from n`; `super
+A `send` from a method (or a codeblock it makes) names the method's class (`classIndex`, printed `from n`; `super
 n` for `Super:message`), which decides what the message reaches at run time; `class.new` makes an object of a class the
 module names. A module names classes by number (`classAt` in `IR.*`): its own (`Module::classes`), then those of the
 modules of xbase libraries it was given (`Module::library`, each module's in order), so that a library's body run in
@@ -177,7 +187,11 @@ something changes (at most eight rounds: a chain of `Enumerable`'s methods takes
 it calls, makes or forwards to (post-order of the call graph: a body is inlined optimized, its own calls inlined
 already), then the final passes on every function (so that a body inlined elsewhere is copied before them), and verifies
 the function after every pass that changed it; invalid xIR is an internal error naming the pass. `--dump-xir` writes the
-result. Implemented (`xir/passes/`):
+result. A round runs, in order (`kPipeline`): `inline-functions`, `fuse-generators`, `inline-blocks`,
+`append-in-place`, `promote-variables`, `fold-constants`, `resolve-sends`, `resolve-scalar-sends`, `speculate-sends`,
+`merge-reads`, `simplify-cfg`, `remove-dead-code`, `unshare-variables`; `specialize-calls` follows the rounds of each
+function. The final passes, in order (`kFinal`): `join-strings`, `typed-continuations`, `merge-reads`,
+`split-appends`, `peel-for-types`, `version-each`, `simplify-cfg`, `remove-dead-code`. Implemented (`xir/passes/`):
 
 - `drop-reference-bodies` (`Versioning.cpp`), once on the module before the others: a `STATIC FUNCTION` (not a method,
   not `INIT` or `EXIT`) is reached only from the module (no macro, no other module, no message reaches it); when it
@@ -241,34 +255,35 @@ result. Implemented (`xir/passes/`):
   the body unwinds there too and the one that leaves it to the handler, so that each unwind block starts with the bodies
   the end of every block reaching it has open.
 - `inline-functions`: a call of a function of the module, or of a public function of a module compiled elsewhere
-  (`Module::library`, below: a carried runtime source's, or an xbase library's from its module file; a method too,
-  which `resolve-sends` made a call of), not an `INIT` or `EXIT` procedure, a
-  generator, nor one that calls itself, of at most 30 instructions, or 200 when the call passes a codeblock literal
-  (which the body may then run in place too). A function versioned for references runs, for arguments without a
-  reference, the body after its `params.ref` test (which they pass), entered as that test's way on enters it: with its
-  arguments when the simplification merged the block after the test into it (a loop's header, given the loop's first
-  values), copied as the body's constants are (any other value of the entry leaves the call to be made); otherwise its
-  other body (`NAME.byref`). - `fuse-generators`, after it (which shows the enumerator a generator's function makes:
-  `gen.new`): a `FOR EACH` over an enumerator made in the function by `gen.new` of a generator of the module, used only
-  by that loop's `each.source` (and held by the `inline.enter` of a body it was passed to that does not read its
-  arguments as received: given `NIL` once fused) (ascending, one collection, no key), whose source goes only to its
-  `each.enter`, `enum.len` and `each.move`, entered as often as its enumerator is made (every loop around its
-  `each.enter` goes round its `gen.new` too: an enumerator made once and gone through again goes on where it was), whose
-  variable is the frame's alone (not shared, not a parameter) with no loop on it inside this one, and whose generator's
-  body (the resume function's blocks a step runs, of at most 300 instructions) has no unwind block, keeps no handler
-  across `YIELD`, reads no parameter in its frame and creates no `PRIVATE`, runs the generator in place
-  (`FuseGenerators.cpp`). The body is copied between `inline.enter` and `inline.leave` of the resume function (the call
-  stack shows it as its steps would), its variables new ones of the function (its parameters given the arguments, the
-  rest NIL: `bodyVars`, `enterBody` in `Transform`, which inlining uses too), started where a first step would, the
-  caller's line shown the loop's; each `gen.yield` assigns the loop variable and enters the loop's body, the body's way
-  back goes on after that `YIELD` (the state, when there are several, in a variable of its own), and `gen.done` leaves
-  the loop, its variables set to NIL as the end drops its frame (`leaveBody`). In a sequence, the body unwinds through a
-  block that leaves its frame (`unwindBody`), and each way out to the loop is a block that unwinds where the loop does.
-  The variable is then an ordinary one in the loop (over an enumerator, assigning it changes nothing else: its reads and
-  writes become direct), saved before and restored after it. The values the loop's header carried are joined again
-  through the generator's blocks (`SSAUpdater`; an edge that passes a parameter back to itself defines nothing new). A
-  generator fed by another (`FOR EACH x IN Evens( Range( 1, n ) )`) fuses in turn once `promote-variables` shows the
-  inner enumerator's `gen.new` to the copied loop. The `generator` benchmark runs in 2 ms (59 through the enumerators).
+  (`Module::library`, below: a carried runtime source's, or an xbase library's from its module file; a method too, which
+  `resolve-sends` made a call of), not an `INIT` or `EXIT` procedure, a generator, nor one that calls itself, of at most
+  30 instructions, or 200 when the call passes a codeblock literal (which the body may then run in place too). A
+  function versioned for references runs, for arguments without a reference, the body after its `params.ref` test (which
+  they pass), entered as that test's way on enters it: with its arguments when the simplification merged the block after
+  the test into it (a loop's header, given the loop's first values), copied as the body's constants are (any other value
+  of the entry leaves the call to be made); otherwise its other body (`NAME.byref`).
+  - `fuse-generators`, after it (which shows the enumerator a generator's function makes: `gen.new`): a `FOR EACH` over
+    an enumerator made in the function by `gen.new` of a generator of the module, used only by that loop's `each.source`
+    (and held by the `inline.enter` of a body it was passed to that does not read its arguments as received: given `NIL`
+    once fused) (ascending, one collection, no key), whose source goes only to its `each.enter`, `enum.len` and
+    `each.move`, entered as often as its enumerator is made (every loop around its `each.enter` goes round its `gen.new`
+    too: an enumerator made once and gone through again goes on where it was), whose variable is the frame's alone (not
+    shared, not a parameter) with no loop on it inside this one, and whose generator's body (the resume function's
+    blocks a step runs, of at most 300 instructions) has no unwind block, keeps no handler across `YIELD`, reads no
+    parameter in its frame and creates no `PRIVATE`, runs the generator in place (`FuseGenerators.cpp`; nothing is fused
+    into a function that has grown past 3000 instructions). The body is copied between `inline.enter` and `inline.leave`
+    of the resume function (the call stack shows it as its steps would), its variables new ones of the function (its
+    parameters given the arguments, the rest NIL: `bodyVars`, `enterBody` in `Transform`, which inlining uses too),
+    started where a first step would, the caller's line shown the loop's; each `gen.yield` assigns the loop variable and
+    enters the loop's body, the body's way back goes on after that `YIELD` (the state, when there are several, in a
+    variable of its own), and `gen.done` leaves the loop, its variables set to NIL as the end drops its frame
+    (`leaveBody`). In a sequence, the body unwinds through a block that leaves its frame (`unwindBody`), and each way
+    out to the loop is a block that unwinds where the loop does. The variable is then an ordinary one in the loop (over
+    an enumerator, assigning it changes nothing else: its reads and writes become direct), saved before and restored
+    after it. The values the loop's header carried are joined again through the generator's blocks (`SSAUpdater`; an
+    edge that passes a parameter back to itself defines nothing new). A generator fed by another (`FOR EACH x IN Evens(
+    Range( 1, n ) )`) fuses in turn once `promote-variables` shows the inner enumerator's `gen.new` to the copied loop.
+    The `generator` benchmark runs in 2 ms (59 through the enumerators).
   - `inline-blocks`, after it (which may pass a block literal to an `Eval`): `Eval( {| p | body }, args )` of a
   codeblock literal of the function (`Eval` of the native runtime function), of at most 200 instructions, not the
   function itself (a block a call inlined in it runs), none of whose captured variables is bound anew by an inlined body
@@ -458,9 +473,10 @@ result. Implemented (`xir/passes/`):
   place.
 - `speculate-sends`, after `resolve-scalar-sends` (`ResolveSends.cpp`): a `send` (without `...`, not `Super`, not one an
   AWAIT fuses, not kept by a version already: `dispatched`) to a value that may be an object whose class `ClassInfo`
-  does not know (made by a macro, read from an element or a parameter), when the classes the module names (its own and
-  its libraries', not `SCALAR` ones) that answer it all reach one method by `ClassModel`'s rules from the send's class,
-  at most `kMaxSpeculated` of them (or one class reaches an instance variable, read or assigned with one value that is
+  does not know (made by a macro, read from an element or a parameter), when the classes the module names that answer
+  it (its own, or its libraries' when none of its own does; not `SCALAR` or `ABSTRACT` ones nor interfaces, which make
+  no objects of their own) all reach one method by `ClassModel`'s rules from the send's class, at most
+  `kMaxSpeculated` (8) of them (or one class reaches an instance variable, read or assigned with one value that is
   no reference), is versioned on the object's class: `object.is` of those classes (their "or": `not( and( not a, not b )
   )`) right before it, and the copy that runs then holds what `resolve-sends` makes of it (a call, inlined in later
   rounds; an `object.get` or `object.set`), the other the send (`dispatched`), its value joined after
@@ -550,43 +566,52 @@ result. Implemented (`xir/passes/`):
   done in place without testing the loop reference's collection at every pass ([compiler.md](compiler.md)). A loop over
   a string runs in about 1 ns an element, over a hash in about 3 (`bench/primitives/iteration.prg`).
 
-Shared changes of shape are in `Transform.*`: `splitAfter` (the rest of a block into a new one it jumps to),
-`copyBlocks` (blocks copied into their function or another, with the map from each original block and value to its
-copy; a value from outside the copied blocks stays, or is what a given function makes of it), `SSAUpdater` (SSA form
-rebuilt for a value that gets more definitions, given at the end of blocks: the value reaching a block, through block
-parameters made on demand where definitions meet, as in Braun et al.) and `removeTrivialParams` (a parameter made so
-whose arguments are one value is that value), and `joinDefinitions` (the uses after copied blocks of each value they
-define, given its definitions, take the one that reaches them). `typed-continuations`, `peel-for-types`,
-`version-each` and the inlining passes use them.
+Shared changes of shape are in `Transform.*`: `splitAfter` and `splitBefore` (the rest of a block, after or from a
+position, into a new one it jumps to), `copyBlocks` (blocks copied into their function or another, with the map from
+each original block and value to its copy; a value from outside the copied blocks stays, or is what a given function
+makes of it), `SSAUpdater` (SSA form rebuilt for a value that gets more definitions, given at the end of blocks: the
+value reaching a block, through block parameters made on demand where definitions meet, as in Braun et al.) and
+`removeTrivialParams` (a parameter made so whose arguments are one value is that value), and `joinDefinitions` (the uses
+after copied blocks of each value they define, given its definitions, take the one that reaches them).
+`typed-continuations`, `peel-for-types`, `version-each` and the inlining passes use them.
 
 They use the mutation API of `IR.h` (replacing all uses of a value, redirecting a branch, removing a block parameter
 with its arguments, taking a terminator; `Builder::jump` replaces a terminator with a jump) and the predecessor
-terminators of every block (`Analysis.h`), computed once per round. Constants compare by value (`sameValue`):
-each use of a literal may be its own constant. The lowering then elides copies (`FramePlan`).
+terminators of every block (`Analysis.h`), which a pass computes when it needs them. Constants compare by value
+(`sameValue`): each use of a literal may be its own constant. The lowering then elides copies (`FramePlan`).
 
 Still to build for the passes that follow:
 
-- Mutation: moving instructions, cloning whole functions (inlining, specialization), on top of `Transform.*`.
+- Mutation: moving instructions from block to block (copying blocks, into their function or another, and whole
+  functions is `copyBlocks`, which inlining and the typed copies use).
 - Attributes of external functions in their declarations (pure, no allocation, reads its arguments only), next to
-  `FOLD`, so calls such as `Len` can be moved, merged and removed.
+  `FOLD`, `RESULT`, `TOTAL` and `CHOOSES`, so calls such as `Len` can be moved, merged and removed.
 - Cached analyses with invalidation (the CFG, loops, dominance frontiers, types: each pass computes its own now);
-  post-dominators, liveness.
-- Types on operations: the type sets ([Types](#types)) are computed for the lowering only; passes need them on the
-  values, refined by the operations that test them, and branch weights (error paths are cold before LLVM sees them).
+  post-dominators; liveness as a shared analysis (`promote-variables` and `FramePlan` compute their own).
+- Types kept on the values: the type sets ([Types](#types)) are computed again by each pass that needs them
+  (`TypeInfo`) and by the lowering; and branch weights in xIR (the lowering alone weights error paths cold).
 
 Planned, in layers, each pass with its own tests:
 
-- Cleanup: copy propagation, sparse conditional constant propagation, value numbering (CSE/GVN).
+- Cleanup: copy propagation, sparse conditional constant propagation, value numbering (CSE/GVN); `merge-reads` merges
+  only repeated reads and operators that cannot fail.
 - Memory: load elimination and store-to-load forwarding for the variables that stay in memory, dead store
-  elimination, write barrier elision (a store into an object allocated with no safepoint since).
-- Types: type inference over SSA (the xBase counterpart of known bits: integer, double, string, array, logical,
-  date, `NIL`), inline fast paths where a type is proven or likely, unboxed numbers.
-- Loops: loop-invariant code motion, unswitching of type tests, strength reduction, bounds-check elimination for
-  loops over arrays (1-based), unrolling and runtime unrolling when trip counts are known.
-- Calls: inlining of xBase functions and of more runtime intrinsics (`AScan`, `At`, ...; `Len`, `Asc`, `Chr`,
-  one-byte `SubStr`, `Int`, `Abs`, `Max`, `Min`, `Round`, `Sqrt`, `Exp`, `Log`, `Mod` and `AAdd` are done), tail
-  recursion elimination, call ordering for argument evaluation.
-- Objects: escape analysis with scalar replacement of arrays and codeblocks that do not escape, regions.
+  elimination, write barrier elision (a store into an object allocated with no safepoint since); `merge-reads` merges
+  repeated reads of elements, tables and instance variables, and gives a read the value an `object.set` assigned.
+- Types: unboxed numbers as value types. Done: type inference over SSA ([Types](#types)), the fast paths it chooses,
+  and the speculations of `typed-continuations`, `peel-for-types`, `version-each` and `specialize-calls`.
+- Loops: loop-invariant code motion, strength reduction, bounds-check elimination for loops over arrays (1-based),
+  unrolling and runtime unrolling when trip counts are known. Unswitching of type tests is done: `version-each` and
+  `typed-continuations` in xIR, and the loop splitting, guards and versioning of the lowered code
+  ([compiler.md](compiler.md#object-emission)).
+- Calls: in-place code for more runtime functions (`At`, ...; the lowering does `Len`, `Asc`, `Chr`, `SubStr`, `Left`,
+  `Right`, `Int`, `Abs`, `Max`, `Min`, `Round`, `Sqrt`, `Exp`, `Log`, `Mod`, `AAdd`, `PCount`, `PValue`, `ValType`,
+  `Eval` and the bit functions, and the functions of the carried sources, such as `AEval` and `AScan`, are inlined as
+  xBase bodies), tail recursion elimination, call ordering for argument evaluation. Inlining of xBase functions is
+  done (`inline-functions`).
+- Objects: escape analysis with scalar replacement of arrays and codeblocks that do not escape, regions; done:
+  `fold-constants` reads the elements of an array literal that nothing changes or lets out, and a codeblock that
+  `inline-blocks` ran in place is no longer made.
 
 LLVM then does instruction selection, register allocation and its own vectorization.
 
@@ -600,16 +625,20 @@ with `...`, which may fail and run the error block; `mayFail`, the passes and th
 `Verifier`, `Printer`, control flow analyses (`Analysis`: reverse postorder, dominators and the dominator tree,
 dominance frontiers, natural loops (`Loops`: each loop's header, blocks, parent and depth, outermost first, and the
 innermost loop of each block), the predecessor terminators of every block, removal of unreachable blocks), shared
-changes of shape (`Transform`), and the lowering from the syntax tree (`Gen*.cpp`). Block names are unique in a function
-(`while.body.2`). `PassManager.*` and `passes/` optimize it (see [Passes](#passes)). `compiler/src/codegen/` lowers xIR
-to LLVM (`FramePlan` assigns the frame).
+changes of shape (`Transform`), the type inference (`Types`, [Types](#types)), the classes as the runtime sees them
+(`ClassModel`, [Classes](#classes)), the lowering from the syntax tree (`Gen*.cpp`; a codeblock's expression tree,
+`BlockTree.cpp`), and the xIR of a library's modules in its module file (`Serialize`,
+[projects.md](projects.md#bodies)). Block names are unique in a function (`while.body.2`). `PassManager.*` and
+`passes/` optimize it (see [Passes](#passes)). `compiler/src/codegen/` lowers xIR to LLVM (`FramePlan` assigns the
+frame).
 
 ## Phase 1 in detail
 
 Phase 1 replaced the code generator without changing behavior or speed; the later phases optimize on top of it.
 
 - Types: `item` (an xBase value), `bool`, `i64` (counters), `args` (a list of items whose length is known at run
-  time: `...`), `void`. Phase 3 adds the unboxed numeric types.
+  time: `...`), `void`. *Planned:* unboxed numeric types (the type inference keeps values without heap references in
+  registers meanwhile, [Types](#types)).
 - Values: instruction results, block parameters, and constants (`nil`, logicals, numbers with their display width and
   decimals, strings), which lower to static items. A number whose decimals are SET DECIMALS at run time is an
   instruction, since it needs the context.
@@ -630,46 +659,50 @@ Phase 1 replaced the code generator without changing behavior or speed; the late
   `xb_op_inc`/`xb_op_dec`; the adds of `x += y`, and of `x := x + y + ...` written out on the same variable, element or
   instance variable, are marked `grows`, printed `add.grow`: the same fast paths, and `xb_op_add_grow`, whose long
   string results are views that later appends grow in place, see [runtime.md](runtime.md#values); `join.step` and
-  `join.end` are the `+`s of a chain that `join-strings` joins), memory variables by
-  name (`mv.get`, `mv.set`, `mv.ref`, `mv.private`, `mv.public`, `mv.param`; read and written as the heap is, since any
-  call may create, change or end one; `mv.field` reads an undeclared name, a field of the current work area first),
-  fields of work areas (`field.get` and `field.set`, by name, with the alias's name in the instruction or its item as
-  the first operand; they read the context's state and may run code: an error block), the macro operator (`macro.get`,
-  `macro.set`, `macro.call`, `macro.ref`, `macro.private`, `macro.public`, the text an item operand, and `macro.text`,
-  the substitution in a string literal; a macro may do anything a call does, and create a PRIVATE of the function, which
-  `createsPrivates` tells codegen), the truth test, calls (to the module's functions or to declared externals), `send`
-  (a message to the first operand, with the others as arguments), `send.macro` (a text, then the object and the
-  arguments: the message the text names when it runs; `index` 1 to assign), array literals (`...` in a call, a send or
-  an array literal is its last operand, of type `args`, `args.rest`: the function's arguments past its parameters, made
-  right before its list, which is its one use in the block; the callee's `byref` the positions of a call that receive
-  references), `func.ref` (a function reference, `@name()`: the `xb_funcref` of its callee as an item), hash literals
-  (`hash`, keys and values alternating), element read and write (`index`, `index.set`; `table.index`, an element of a
-  table `STATIC` or frame variable, and `table.len`, the length of a frame table, fold-constant-statics in
-  [Passes](#passes)), codeblock creation with the cells of its captured
-  variables (`block`; with value cells, `cells vc...` in order, a cell of its own for each operand, a value captured,
-  `v`, and a variable's, `c`), the `FOR` test, the `FOR EACH` operations (`each.source`, `each.in_cell`, `each.enter`,
-  `each.move`, which takes the loop's collection too, `each.leave`, and `each.key`, the key at a position), the `SWITCH`
-  check (whose result is the value the `CASE`s match: a substituted one after an error) and match, `seq.catch` and
-  `seq.value` for `BEGIN SEQUENCE`, the generator operations (`gen.new`, `gen.restore`, `gen.done`, the terminator
-  `gen.yield`, and `box.i64`, `box.bool`, `unbox.i64`, `unbox.bool` for the values kept in the frame), the asynchronous
-  operations (`async.new`, `async.restore`, `await.ready`, `await.value`, `await.wait`, `await.fuse`, `await.fused`, the
-  terminator `async.suspend`), `append` (`var := var + value`, `xb_op_append`), `scalar.plain` (a value of one of the
-  types of a mask whose classes of the runtime answer its messages: `resolve-scalar-sends`), `object.is` (an object of a
-  class the module names, exactly: `speculate-sends`), `has.operator` (an object whose class overloads an operator: the
-  left side of `.AND.` and `.OR.`, `Generator::genLogic`, which gives the operator the right side's value, evaluated
-  in a block both ways share; `fold-constants` makes it false where the value cannot be an object, and the plain logic
-  is then all that is left), `subst.check` and `subst.value` for typed continuations (the verifier keeps the check right
-  after its operation, or first in the block whose parameter a guard tests, and the value first in the block only the
-  check leads to), and for parameter versioning `params.ref` (whether parameters hold references their caller passed)
-  and `call.forward` (a call with the function's own arguments, as received), `inline.enter` (naming a function or block
-  function) and `inline.leave`, around an inlined body: the call stack shows that function in between, and
-  `frame.release`, right after `x := NIL` to a local or a parameter: the frame slots of the values dead there are set to
-  `NIL` (the store itself may go as a dead store, but the program let go of what x held); after the `LOCAL` standing for
-  a parameter (`frame.release param k of NAME`), also the parameter's own slot, or in the body of NAME inlined, the
-  argument its `inline.enter` holds, which nothing else lets go of before the function returns.
+  `join.end` are the `+`s of a chain that `join-strings` joins), memory variables by name (`mv.get`, `mv.set`, `mv.ref`,
+  `mv.private`, `mv.public`, `mv.param`; read and written as the heap is, since any call may create, change or end one;
+  `mv.field` reads an undeclared name, a field of the current work area first), fields of work areas (`field.get` and
+  `field.set`, by name, with the alias's name in the instruction or its item as the first operand; they read the
+  context's state and may run code: an error block), the macro operator (`macro.get`, `macro.set`, `macro.call`,
+  `macro.ref`, `macro.private`, `macro.public`, the text an item operand, and `macro.text`, the substitution in a string
+  literal; a macro may do anything a call does, and create a PRIVATE of the function, which `createsPrivates` tells
+  codegen), the truth test, calls (to the module's functions or to declared externals), `send` (a message to the first
+  operand, with the others as arguments), `send.macro` (a text, then the object and the arguments: the message the text
+  names when it runs; `index` 1 to assign), array literals (`...` in a call, a send or an array literal is its last
+  operand, of type `args`, `args.rest`: the function's arguments past its parameters, made right before its list, which
+  is its one use in the block; the callee's `byref` the positions of a call that receive references), `func.ref` (a
+  function reference, `@name()`: the `xb_funcref` of its callee as an item), hash literals (`hash`, keys and values
+  alternating), element read and write (`index`, `index.set`; `table.index`, an element of a table `STATIC` or frame
+  variable, and `table.len`, the length of a frame table, fold-constant-statics in [Passes](#passes)), codeblock
+  creation with the cells of its captured variables (`block`; with value cells, `cells vc...` in order, a cell of its
+  own for each operand, a value captured, `v`, and a variable's, `c`), the `FOR` test, the `FOR EACH` operations
+  (`each.source`, `each.in_cell`, `each.enter`, `each.move`, which takes the loop's collection too, `each.leave`,
+  `each.key`, the key at a position, and `enum.len`, the collection's length, which the loop tests), the machine
+  operations on the `i64` step counters and booleans (`i.add`, `i.sub`, `i.cmp`, `and`, `not`), the `SWITCH` check
+  (whose result is the value the `CASE`s match: a substituted one after an error) and match, `seq.catch`, `seq.value`,
+  `seq.with`, `seq.restore`, `seq.suspend` and `seq.resume` for `BEGIN SEQUENCE` ([Control flow for errors and
+  exceptions](#control-flow-for-errors-and-exceptions)), the generator operations (`gen.new`, `gen.restore`, `gen.done`,
+  the terminator `gen.yield`, and `box.i64`, `box.bool`, `unbox.i64`, `unbox.bool` for the values kept in the frame),
+  the asynchronous operations (`async.new`, `agen.new`, `async.restore`, `await.ready`, `await.value`, `await.wait`,
+  `await.fuse`, `await.fused`, the terminators `async.suspend` and `async.yield`), the objects of classes (`class.new`,
+  `object.get`, `object.set`: [Classes](#classes)), `append` (`var := var + value`, `xb_op_append`), `scalar.plain` (a
+  value of one of the types of a mask whose classes of the runtime answer its messages: `resolve-scalar-sends`),
+  `object.is` (an object of a class the module names, exactly: `speculate-sends`), `has.operator` (an object whose class
+  overloads an operator: the left side of `.AND.` and `.OR.`, `Generator::genLogic`, which gives the operator the right
+  side's value, evaluated in a block both ways share; `fold-constants` makes it false where the value cannot be an
+  object, and the plain logic is then all that is left), `subst.check` and `subst.value` for typed continuations (the
+  verifier keeps the check right after its operation, or first in the block whose parameter a guard tests, and the value
+  first in the block only the check leads to), and for parameter versioning `params.ref` (whether parameters hold
+  references their caller passed) and `call.forward` (a call with the function's own arguments, as received),
+  `inline.enter` (naming a function or block function) and `inline.leave`, around an inlined body: the call stack shows
+  that function in between, and `frame.release`, right after `x := NIL` to a local or a parameter: the frame slots of
+  the values dead there are set to `NIL` (the store itself may go as a dead store, but the program let go of what x
+  held); after the `LOCAL` standing for a parameter (`frame.release param k of NAME`), also the parameter's own slot, or
+  in the body of NAME inlined, the argument its `inline.enter` holds, which nothing else lets go of before the function
+  returns.
 - An operation that fails, or leaves another pending request that asks to unwind, goes to its block's unwind block,
   or makes the function return (see [Control flow for errors and exceptions](#control-flow-for-errors-and-exceptions)).
-- Terminators: `br`, `cond_br` (with block arguments), `gen.yield`, `async.suspend`, `ret`.
+- Terminators: `br`, `cond_br` (with block arguments), `gen.yield`, `async.suspend`, `async.yield`, `ret`.
 - Lowering to LLVM gives every live `item` value that may refer to a heap object a frame slot (a GC root; others are
   `Local`, see [compiler.md](compiler.md#xir-to-llvm)): liveness is computed per value by walking from its uses back to
   its definition, and slots are assigned by linear scan, so slots are reused once their values die. The operands of a
@@ -687,13 +720,16 @@ Phase 1 replaced the code generator without changing behavior or speed; the late
 2. Native frames: item frames on the machine stack, linked per context (done; each frame is the anchor the stack
    maps of phase 4 are relative to). Calls within a module pass the parameters' items in registers to a direct entry
    ([compiler.md](compiler.md#xir-to-llvm)).
-3. The pass manager and the passes (see [Passes](#passes)): the manager, mem2reg and the cleanup passes are done,
-   and type inference ([Types](#types)) keeps values without heap references in registers and removes the type
-   tests of the lowering's fast paths (`codegen/FastPaths.cpp`) for values with a single possible type; next value
-   numbering and typed operations.
-4. Statepoints: once mem2reg makes items SSA values, LLVM keeps them in registers and records where the live
+3. The pass manager and the passes (see [Passes](#passes); in progress): done are the manager, mem2reg, the cleanup
+   passes, inlining (functions, codeblocks, generators fused into their loops), the sends resolved or speculated for
+   known classes, typed copies of functions, typed continuations and the loop versions for types, and type inference
+   ([Types](#types)), which keeps values without heap references in registers and removes the type tests of the
+   lowering's fast paths (`codegen/FastPaths.cpp`) for values with a single possible type; next the layers
+   [Passes](#passes) lists as planned (value numbering first) and unboxed value types.
+4. Statepoints (planned): once mem2reg makes items SSA values, LLVM keeps them in registers and records where the live
    object pointers are at each call (stack maps, relative to the frame's anchor), instead of frame slots holding
    every item; relocation of what registers point to (the collector evacuates already, pinning those objects),
    barrier elision.
 5. Unwind edges and `BEGIN SEQUENCE` (done); resumable functions (async/await, yield; done:
-   [Resumable functions](#resumable-functions)); classes.
+   [Resumable functions](#resumable-functions)); classes (done: sends that name their class, resolved or speculated
+   on the receiver's class, instance variables read and written in place, inline caches: [Classes](#classes)).

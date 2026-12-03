@@ -13,8 +13,8 @@ structure or an entry point used by generated code updates `CodeGen` and bumps `
 ```c
 typedef struct xb_item {
   uint32_t type;        /* xb_type */
-  uint16_t width, dec;  /* numeric display width of the integer part, decimals */
-  union { int32_t l; int64_t i; double d; xb_str *s; void *p; } v;
+  uint16_t width, dec;  /* numeric display width of the integer part (a string's XB_STR_MEMO), decimals */
+  union { int32_t l; int64_t i; uint64_t u; double d; xb_str *s; void *p; } v;
 } xb_item;
 ```
 
@@ -57,21 +57,21 @@ typedef struct xb_item {
   the same variable or literal) or instance variable, which the compiler marks (`grows` in
   [xir.md](xir.md#phase-1-in-detail)) and calls `xb_op_add_grow` for. An append (`xb_str_add` in `types/string.c`) gives
   a plain string when the result is shorter than 512 bytes (`XB_STR_VIEW_MIN`: up to there a copy costs no more time
-  than a view and takes less memory than a view and its buffer's room). From 512 bytes on it gives a view: when the left
-  operand is a view that ends at its buffer's tip (its length is `used`) and the buffer has room for the right operand's
-  bytes and a NUL, they are written there, the tip moves past them and the result is a new view of the same buffer; else
-  both operands' bytes go into a new buffer with room for twice the result (made after the view, which a root holds
-  meanwhile). A view never changes (its length and its buffer are set as it is made) and bytes below a tip never change,
-  so every copy taken before an append keeps its value; an append to a view that is no longer at the tip (another append
-  from it came first) copies. Two threads may append to one shared view at once: each claims the bytes past the tip with
-  an atomic compare-and-swap of `used` from the view's length, and the one that loses copies. So `x := x + y` on an
-  array element, a hash value, an object's variable, a memory variable, a `STATIC` or a `LOCAL` a codeblock sees costs
-  amortized constant time, as it does for a plain `LOCAL` (below): 80,000 one-byte appends to an element take about 1 ms
-  where copying the string at each one took 95, and doubling their number doubles the time instead of quadrupling it. A
-  view is never shorter than 512 bytes (never empty: compiled `Asc()` reads its first byte) and never has
-  `XB_STR_APPEND` or `XB_STR_STATIC`; its `hash` caches its hash as a plain string's does. Its buffer stays alive while
-  any view of it does, with its spare room; a large buffer gives that room back once its tip stops moving ([Garbage
-  collector](#garbage-collector)).
+  than a view and takes less memory than a view and its buffer's room). From 512 bytes on it gives a view (or, when an
+  operand is empty, the other one itself): when the left operand is a view that ends at its buffer's tip (its length is
+  `used`) and the buffer has room for the right operand's bytes and a NUL, they are written there, the tip moves past
+  them and the result is a new view of the same buffer; else both operands' bytes go into a new buffer with room for
+  twice the result (made after the view, which a root holds meanwhile). A view never changes (its length and its buffer
+  are set as it is made) and bytes below a tip never change, so every copy taken before an append keeps its value; an
+  append to a view that is no longer at the tip (another append from it came first) copies. Two threads may append to
+  one shared view at once: each claims the bytes past the tip with an atomic compare-and-swap of `used` from the view's
+  length, and the one that loses copies. So `x := x + y` on an array element, a hash value, an object's variable, a
+  memory variable, a `STATIC` or a `LOCAL` a codeblock sees costs amortized constant time, as it does for a plain
+  `LOCAL` (below): 80,000 one-byte appends to an element take about 1 ms where copying the string at each one took 95,
+  and doubling their number doubles the time instead of quadrupling it. A view is never shorter than 512 bytes (never
+  empty: compiled `Asc()` reads its first byte) and never has `XB_STR_APPEND` or `XB_STR_STATIC`; its `hash` caches its
+  hash as a plain string's does. Its buffer stays alive while any view of it does, with its spare room; a large buffer
+  gives that room back once its tip stops moving ([Garbage collector](#garbage-collector)).
 - One exception to immutability is invisible to programs: `xb_op_append( ctx, var, b
   )`, which compiled code calls for `x := x + y` on a `LOCAL` only its function sees (`append-in-place` in
   [xir.md](xir.md#passes)), makes a string result with room to grow (twice its length, at least 32 bytes;
@@ -119,7 +119,7 @@ typedef struct xb_item {
   array of `NIL`s, go through `xb_op_index_set`, which gives the array the form that holds it. `AAdd()` into a local
   array also reads `cap`: within the room, compiled code writes the element past `len`, then `len`, as
   `xb_array_append` does; past it, or with a value the form does not hold, it calls `AAdd()`.
-- Hashes (`xb_hash` in `types/types.h`) map keys to values in insertion order; see [Hashes](#hashes).
+- Hashes (`xb_hash` in `xbrt.h`) map keys to values in insertion order; see [Hashes](#hashes).
 - Codeblocks (`xb_block`: function, direct entry, captured cells) and cells (`xb_cell`: one item at offset 0) are
   described in [Codeblocks](#codeblocks), objects in [Objects and messages](#objects-and-messages).
 
@@ -171,8 +171,8 @@ statement defining it), which compiled code stores right before each call that c
 [compiler.md](compiler.md#xir-to-llvm)). Frames without `proc` (the command-line arguments, a module initialization, the
 body of a function versioned for references while the other body runs, the arguments of a list with `...`) are not
 shown. A runtime function shows only while what it does can be seen, with a frame without slots on the C stack and line
-0 (`xb_frame_push`, `xb_frame_pop` in `core/context.h`): `AScan` and `ASort` while they call blocks (one written in
-xBase, such as `AEval`, shows its own frame, also with line 0: [Functions written in
+0 (`xb_frame_push`, `xb_frame_pop` in `core/context.h`): `ASort` and `HSort` while they call blocks, `Do` while it
+runs (one written in xBase, such as `AEval` or `AScan`, shows its own frame, also with line 0: [Functions written in
 xBase](#functions-written-in-xbase)), and a function or message whose error raises the error block (`xb_error_in` names
 it: `SUBSTR`, `ERROR:FOO` for a message to an object, `FOO` without an object, `(b)EVAL` for `Eval` of a non-block). The
 body of a function or codeblock compiled code runs in place (inlined, [xir.md](xir.md#passes)) shows as its call would,
@@ -619,7 +619,7 @@ cache's newest way holds for the object's class (an instance variable read or wr
   fields first, before its methods (`xb_cstruct_member`: an `XB_RT_FIELD` member, the field's index times 2, plus 1 to
   assign; [ffi.md](ffi.md#structures)).
 - `ClassName` works on every value: an object's class name, else `NUMERIC`, `CHARACTER`, `ARRAY`, `BLOCK`, `NIL`,
-  `LOGICAL` or `DATE`.
+  `LOGICAL`, `DATE`, `HASH`, `SYMBOL` or `POINTER` (`xb_type_class_name` in `xbrt.h`).
 - Any other message raises `BASE/1004` `No exported method` (`BASE/1005` `No exported variable` for an assignment)
   with the message name (without `_`) as the operation, also when the receiver is not an object.
 
@@ -1225,27 +1225,27 @@ initializations and before the `INIT` procedures ([Program startup](#program-sta
 (`rtl/errorsys.prg`), unless the program defines its own. It installs `{| oError | DefError( oError ) }`: a division by
 zero gives 0 (as Clipper's default handler does); an opening refused for the file's sharing (`EG_OPEN` with system code
 32) and an append that cannot lock its record (`EG_APPENDLOCK`), when they allow the default, set `NetErr()` and do
-nothing, as in Clipper ([rdd.md](rdd.md#sharing-locks-and-concurrency)). When a user can answer (`__TermCanAsk()`: the
-driver reads a terminal's keyboard, the VT and Console drivers, its input has not ended, and the driver's own `Input()`
-is not what raised the error) any other error first asks as Clipper's handler and the reference's do, with `Alert()`:
-the message (the system error code on a line of its own) and the options Quit, then Retry and Default when the error
-allows them (`canRetry`, `canDefault`; the language's words), Esc asking again; Retry gives `.T.` (the operation is
-tried again), Default `.F.` (it goes on with its default). Before asking, the updates `DispBegin()` held are shown (the
-question would not show otherwise), and held again, as deep, when the program goes on. One flow asks at a time
-(`__TermQuestion()`: an error in another thread waits for the answer); an error while a flow asks is not asked about.
-Quit, and any such error when nobody can answer (a pipe, a file, the tests), prints `Error <subsystem>/<subcode>
-<description>: <operation>` (the file name instead of the operation when there is one, then ` (DOS Error <osCode>)` when
-there is a system error code; `Warning` for a severity below `ES_ERROR`), then a line `Called from NAME(line)  ` for
-each level of the call stack (see [Frames](#frames); the handler's own frames are hidden, so level 0 is where the error
-happened), to standard error (`OutErr()`), and ends the program with `ErrorLevel( 1 )` and `QUIT`. In a task it fails
-the task instead (`__TaskFail`), the error keeping those lines; an error that comes from a task (its lines kept) is
-reported with them first, then the handler's own calls, the first as `Waited for in NAME(line)  ` (where it was awaited,
-or its `Result` taken). An unrecoverable error lists the levels as `Called from NAME(line) in FILE` (without ` in FILE`
-for a runtime function). Both list the innermost `XB_CALLS_SHOWN` (100) levels and then, when there are more, the line
-`(further calls not shown)` (`include/error.ch`): the reference lists every level, which after a runaway recursion means
-millions of lines. The handler's lines come from `__CallLines( oError )` (`xb_error_call_lines`, `core/error.c`, which a
-task failed by an unrecoverable error uses too), one walk of the frames (asking `ProcName( n )` level by level would
-walk them again for each).
+nothing, as in Clipper ([rdd.md](rdd.md#sharing-locks-and-concurrency)). In a task, any other error fails the task
+(below). Elsewhere, when a user can answer (`__TermCanAsk()`: the driver reads a terminal's keyboard, the VT and Console
+drivers, its input has not ended, and the driver's own `Input()` is not what raised the error), it first asks as
+Clipper's handler and the reference's do, with `Alert()`: the message (the system error code on a line of its own) and
+the options Quit, then Retry and Default when the error allows them (`canRetry`, `canDefault`; the language's words),
+Esc asking again; Retry gives `.T.` (the operation is tried again), Default `.F.` (it goes on with its default). Before
+asking, the updates `DispBegin()` held are shown (the question would not show otherwise), and held again, as deep, when
+the program goes on. One flow asks at a time (`__TermQuestion()`: an error in another thread waits for the answer); an
+error while a flow asks is not asked about. Quit, and any such error when nobody can answer (a pipe, a file, the tests),
+prints `Error <subsystem>/<subcode>  <description>: <operation>` (the file name instead of the operation when there is
+one, then ` (DOS Error <osCode>)` when there is a system error code; `Warning` for a severity below `ES_ERROR`), then a
+line `Called from NAME(line)  ` for each level of the call stack (see [Frames](#frames); the handler's own frames are
+hidden, so level 0 is where the error happened), to standard error (`OutErr()`), and ends the program with
+`ErrorLevel( 1 )` and `QUIT`. In a task it fails the task instead (`__TaskFail`), the error keeping those lines; an
+error that comes from a task (its lines kept) is reported with them first, then the handler's own calls, the first as
+`Waited for in NAME(line)  ` (where it was awaited, or its `Result` taken). An unrecoverable error lists the levels as
+`Called from NAME(line) in FILE` (without ` in FILE` for a runtime function). Both list the innermost `XB_CALLS_SHOWN`
+(100) levels and then, when there are more, the line `(further calls not shown)` (`include/error.ch`): the reference
+lists every level, which after a runaway recursion means millions of lines. The handler's lines come from
+`__CallLines( oError )` (`xb_error_call_lines`, `core/error.c`, which a task failed by an unrecoverable error uses too),
+one walk of the frames (asking `ProcName( n )` level by level would walk them again for each).
 
 `Break( [xValue] )` (and the `BREAK [value]` command, `__Break`, and `Throw( [xValue] )`) stores the value in the
 context and raises `XB_PENDING_BREAK`. In a `BEGIN SEQUENCE` handler, `xb_seq_catch` takes a `BREAK` that is the only
@@ -1351,8 +1351,9 @@ above 2^53.
 
 ## Display
 
-`xb_item_display` formats values the way `?`/`QOut()` print them: `NIL`, `.T.`/`.F.`, strings as they are, arrays,
-codeblocks, objects and hashes as nothing, function references as `@NAME()`, and
+`xb_item_display` (`core/display.c`) formats values the way `?`/`QOut()` print them: `NIL`, `.T.`/`.F.`, strings as
+they are, dates as SET DATE FORMAT shows them ([Dates](#dates)), arrays, codeblocks, objects and hashes as nothing,
+function references as `@NAME()`, pointers as their address in hexadecimal (`0x...`), and
 numbers through `xb_num_to_str` (`runtime/src/core/numfmt.c`; `xb_num_text` writes the same text into a caller's
 buffer, as `Transform()` builds its result, with nothing allocated):
 
@@ -1510,18 +1511,20 @@ Conventions:
 - `Set( n [, x] )` returns the setting before the call. `_SET_EXACT` takes a logical or a string starting with
   `ON`/`OFF`; `_SET_DECIMALS` and `_SET_EPOCH` take a number of 0 or more (a negative one is error 2020; so is a count
   of decimals past 65535, the most a number keeps, which the reference keeps and formats modulo 65536); `_SET_FIXED`,
-  `_SET_DELETED`, `_SET_SOFTSEEK` and `_SET_UNIQUE` take a logical or `ON`/`OFF` as `_SET_EXACT` does
-  ([rdd.md](rdd.md#orders)); `_SET_DATEFORMAT` takes a string (kept whole) and sets `SET CENTURY` on when its first run
-  of `Y`s has 4 or more, off otherwise; `__SetCentury( [lOn] )` rewrites that run of `Y`s as `YYYY` or `YY` (or puts it
-  in front when the picture has no `Y`) and the picture in upper case. `_SET_LANGUAGE` takes a language's name
-  ([Languages](#languages)), `_SET_CODEPAGE` a codepage's ([Codepages](#codepages)), `_SET_EOL` (202, `SET EOL [TO]
-  <c>`) a string, the line end the text drivers write and read (`COPY TO` and `APPEND FROM ... SDF` or `DELIMITED`,
-  [rdd.md](rdd.md#text-files); its first 15 bytes), another value leaving it; it starts as `//EOL:`'s or the system's,
-  and `""` sets the system's (an empty line end, which the reference keeps, would join the records). `_SET_TYPEAHEAD`,
-  `_SET_EVENTMASK`, `_SET_CONSOLE`, `_SET_ALTERNATE` and `_SET_ALTFILE` are the program's, not an environment's
-  ([terminal.md](terminal.md#keys-and-events), [terminal.md](terminal.md#the-consoles-destinations)). The settings
-  `GET`, `READ` and the menus read (`xb_get_settings`) are Clipper's: `_SET_BELL`, `_SET_CONFIRM`, `_SET_ESCAPE` (`.T.`
-  at the start), `_SET_INSERT`, `_SET_EXIT`, `_SET_INTENSITY` (`.T.`), `_SET_SCOREBOARD` (`.T.`), `_SET_DELIMITERS`,
+  `_SET_DELETED`, `_SET_EXCLUSIVE` (`.T.` at the start), `_SET_SOFTSEEK` and `_SET_UNIQUE` take a logical or `ON`/`OFF`
+  as `_SET_EXACT` does ([rdd.md](rdd.md#orders), [rdd.md](rdd.md#inside-the-process)); `_SET_DATEFORMAT` takes a string
+  (kept whole) and sets `SET CENTURY` on when its first run of `Y`s has 4 or more, off otherwise;
+  `__SetCentury( [lOn] )` rewrites that run of `Y`s as `YYYY` or `YY` (or puts it in front when the picture has no `Y`)
+  and the picture in upper case. `_SET_LANGUAGE` takes a language's name ([Languages](#languages)), `_SET_CODEPAGE` a
+  codepage's ([Codepages](#codepages)), `_SET_EOL` (202, `SET EOL [TO] <c>`) a string, the line end the text drivers
+  write and read (`COPY TO` and `APPEND FROM ... SDF` or `DELIMITED`, [rdd.md](rdd.md#text-files); its first 15 bytes),
+  another value leaving it; it starts as `//EOL:`'s or the system's, and `""` sets the system's (an empty line end,
+  which the reference keeps, would join the records). `_SET_TYPEAHEAD`, `_SET_EVENTMASK`, `_SET_CANCEL`, `_SET_CONSOLE`,
+  `_SET_ALTERNATE`, `_SET_ALTFILE`, `_SET_PRINTER`, `_SET_DEVICE`, `_SET_PRINTFILE` and `_SET_MARGIN` are the program's,
+  not an environment's ([terminal.md](terminal.md#keys-and-events),
+  [terminal.md](terminal.md#the-consoles-destinations), [terminal.md](terminal.md#the-printer)). The settings `GET`,
+  `READ` and the menus read (`xb_get_settings`) are Clipper's: `_SET_BELL`, `_SET_CONFIRM`, `_SET_ESCAPE` (`.T.` at the
+  start), `_SET_INSERT`, `_SET_EXIT`, `_SET_INTENSITY` (`.T.`), `_SET_SCOREBOARD` (`.T.`), `_SET_DELIMITERS`,
   `_SET_WRAP` and `_SET_MCENTER` take a logical or `ON`/`OFF`; `_SET_DELIMCHARS` (`"::"`) the first two characters of a
   string (in the codepage; one character twice; an empty string changes nothing; the reference returns the new value,
   xbase the one before as every setting does); `_SET_MESSAGE` (0) a number from 0, cut to an integer. Other values
@@ -1595,19 +1598,20 @@ built from other functions, and rules such as where output goes, are written in 
 (the compiler roots everything), the same source on every target, and faster with every improvement of the compiler.
 Each one moved from C is measured against its C version (callgrind).
 
-- The `*.prg` files of `runtime/src/rtl/` (listed in `runtime/CMakeLists.txt`) are compiled by the `xbc` of the same
-  build with `--runtime` ([compiler.md](compiler.md#calls)) for `XB_TARGET` (the C compiler's
-  `CMAKE_C_COMPILER_TARGET`, else the host; a build that changes the target by flags, such as `gcc -m32`, names it:
-  `-DXB_TARGET=i686-pc-linux-gnu`), and their objects go into `libxbrt` with the C ones.
+- The `*.prg` files of `runtime/src/rtl/` and `runtime/src/rdd/` (listed in `runtime/CMakeLists.txt`, `XB_RUNTIME_PRG`)
+  are compiled by the `xbc` of the same build with `--runtime` ([compiler.md](compiler.md#calls)) for `XB_TARGET` (the C
+  compiler's `CMAKE_C_COMPILER_TARGET`, else the host; a build that changes the target by flags, such as `gcc -m32`,
+  names it: `-DXB_TARGET=i686-pc-linux-gnu`), and their objects go into `libxbrt` with the C ones.
 - Their public functions are runtime functions: `xbf_NAME`, declared `NATIVE` in `include/rtl.ch` like the C ones
   (they receive values where the declaration has no `@`), in the runtime's symbol table, and checked by the
   `runtime.declarations` test (`FUNCTION`/`PROCEDURE` lines of the `.prg` files).
 - On the call stack they show with line 0, as the C functions do; their `STATIC` functions and codeblocks do not show
   (`XB_PROC_HIDDEN`), though `PCount()` and `PValue()` still read their frames.
-- The compiler carries some of these sources (`XB_INLINE_PRG` in `compiler/CMakeLists.txt`: `rtl/arrays.prg`), so that
-  a program's calls of their functions may run in place ([xir.md](xir.md#passes)), with the same frames on the call
-  stack: line 0, no source file, the hidden ones hidden. Their functions are written so that a call with a codeblock
-  literal, inlined, folds to its array path (`ValType()` of a block or an array literal is known).
+- The compiler carries some of these sources (`XB_INLINE_PRG` in `compiler/CMakeLists.txt`: `rtl/arrays.prg` and
+  `rtl/collections.prg`), so that a program's calls of their functions may run in place ([xir.md](xir.md#passes)), with
+  the same frames on the call stack: line 0, no source file, the hidden ones hidden. Their functions are written so that
+  a call with a codeblock literal, inlined, folds to its array path (`ValType()` of a block or an array literal is
+  known).
 - Primitives for them: `__ConsoleWrite( lNewLine, [xValues...] )` writes a new line when `lNewLine` is `.T.`, then
   the display forms of the values ([Display](#display)) separated by spaces, to the console's destinations
   ([terminal.md](terminal.md#the-consoles-destinations)): while `SET CONSOLE` is on the screen at its cursor and the
@@ -1621,6 +1625,8 @@ Each one moved from C is measured against its C version (callgrind).
   `__ArgError( nSubCode, [lSubstitute] )` raises the calling function's argument error (`EG_ARG`, its name as the
   operation, the arguments it received), as its C counterparts do: not substitutable, or with `lSubstitute`
   substitutable, the handler's value its result.
+  `__RangeStart( nLen, [nStart] )` and `__RangeCount( nRest, [nCount] )` (`rtl/arrays.c`) give the collection
+  functions' range rule (`xb_range_start`, `xb_range_count`) to the functions of `rtl/arrays.prg`.
 - Written in xBase: `QOut`, `QQOut`, `OutStd` and `OutErr` (`rtl/console.prg`), `DevOutPict` and what `SAVE SCREEN`
   and `RESTORE SCREEN` call (`rtl/screen.prg`, [terminal.md](terminal.md#frames-and-saved-screens)), `AEval` and `AScan`
   (`rtl/arrays.prg`; they also go through collection objects, those `__IsCollection( xValue )` (`core/control.c`)
@@ -1631,8 +1637,13 @@ Each one moved from C is measured against its C version (callgrind).
   class and the classes of the built-in types (`rtl/collections.prg`, see [Classes](#classes)), `ErrorSys` and the
   default error handler (`rtl/errorsys.prg`), Clipper's time sample functions `Secs`, `TString`, `Days`, `ElapTime`,
   `AMPM`, and `LenNum` (`rtl/time.prg`), `Directory`, `ADir`, `File`, `MemoRead`, `MemoWrit` and `FReadStr`
-  (`rtl/files.prg`, see [Files](#files)), `CDoW` and `CMonth` (`rtl/dates.prg`) and the languages (`rtl/languages.prg`,
-  see [Languages](#languages)). Measured against their C versions (callgrind, x86-64): 200 000 `? i, "abc", .T.` take
+  (`rtl/files.prg`, see [Files](#files)), `CDoW` and `CMonth` (`rtl/dates.prg`), the languages (`rtl/languages.prg`,
+  see [Languages](#languages)), the terminal's dialogs, input and driver classes (`Alert`, `GET` and `READ`, `@ PROMPT`
+  and `MENU TO`, `TBrowse`, `MemoEdit`, `SetKey`, `WAIT` and `ACCEPT`: `rtl/alert.prg`, `rtl/get.prg`,
+  `rtl/getsys.prg`, `rtl/menu.prg`, `rtl/tbrowse.prg`, `rtl/memoedit.prg`, `rtl/keyboard.prg`, `rtl/terminal.prg`;
+  [terminal.md](terminal.md)), the classes of expression trees and queries (`rtl/expressions.prg`, `rtl/queries.prg`,
+  `rtl/database.prg`: [data.md](data.md)) and the work areas' drivers, copies and listings (`rdd/*.prg`:
+  [rdd.md](rdd.md)). Measured against their C versions (callgrind, x86-64): 200 000 `? i, "abc", .T.` take
   267M instructions (220M in C; about 6% more time to `/dev/null`); `AEval` over a million elements with
   `{| x | n += x }`, 121M (116M). Timed against the C versions they replaced (100,000 elements, 300 rounds): `AScan` of
   a value and with a block 225 ms (170 ms in C), `AFill` with `ACopy` 108 ms (76 ms), `HEval` with `{| k, v | n += v }`
@@ -1791,7 +1802,8 @@ variables](#memory-variables)) use this layer too.
 ## Work areas
 
 The work areas, their tables and the database functions are in `runtime/src/rdd/` ([rdd.md](rdd.md)). Each environment
-has its own (`xb_env.areas`, `areaCurrent`, `set_deleted`, `rddDefault`, `netErr`). Compiled code reaches fields through
+has its own (`xb_env.areas`, `areaCurrent`, `netErr`; `SET DELETED` and the default driver are its settings',
+`xb_settings.set_deleted` and `rddDefault`). Compiled code reaches fields through
 three entry points of `xbrt.h`, each call with a cache of its own (`xb_field_cache`, a zeroed static of the reference:
 the `generation` of the table it found the field in, from a process-wide atomic 64-bit counter, and the field's
 position, in one 64-bit word read and written atomically, so threads find either their table's entry whole or another
@@ -1804,7 +1816,8 @@ lasts):
   NULL); `xb_field_set( ctx, area, alias, name, cache, v )` writes it. A field that is not there is `BASE/1003`, an
   alias that names no area `BASE/1002`, both retried while the error block returns `.T.`.
 - `xb_mv_field( ctx, r, memvar, cache )` reads an undeclared name: the current area's field of the variable's name,
-  else the memory variable (as `xb_mv_get`).
+  else the memory variable, else the `WorkArea` object of the open area of that alias, else the error of `xb_mv_get`
+  ([Memory variables](#memory-variables)).
 
 `__AreaEval( xArea, bBlock )` (`alias->( expr )`) and the macro machine's `MO_AREA` make an area current through
 `xb_area_enter`, which raises the alias error.
@@ -1812,7 +1825,7 @@ lasts):
 ## Threads and synchronization
 
 The program's threads (`ThreadStart`, `Mutex`, `AtomicInt`: [concurrency.md](concurrency.md#threads)) and the
-services below, which tasks will be built on too ([concurrency.md](concurrency.md)).
+services below, which tasks are built on too ([concurrency.md](concurrency.md)).
 
 - Contexts (`core/context.h`): a thread context (`xb_ctx`) holds what the code running on its thread uses (the `[ABI]`
   head compiled code reads: pending requests, `SET DECIMALS`, the chain of frames, the stack limit; the C roots, a
@@ -1832,17 +1845,17 @@ services below, which tasks will be built on too ([concurrency.md](concurrency.m
   `EXCLUSIVE`, `SOFTSEEK`, `UNIQUE`, `EOL`, the default driver, the settings of `GET`) are an `xb_settings` the
   environments share, counted (atomic): an environment that changes one takes a copy of its own first
   (`xb_settings_own`), so its caller and the functions it started keep theirs, and a suspended function costs its
-  environment (152 bytes) but no settings; `ErrorBlock()` and the language's texts, which `BEGIN SEQUENCE WITH` and a
-  first use change, are each environment's own. An environment joins a list when its function first suspends and leaves
-  it when the function ends (64 shards by its address, each with a word lock, `xb_word_lock`: one compare-and-swap and
-  one exchange), so a suspension and a resumption take no lock: a suspension adds the environment to its thread's list
-  of recent ones (`xb_ctx.recent`, once, no lock; a thread that ends gives its list to the orphans), which the next two
-  young collections scan (a parked environment does not change, and all it reaches is old by then), and a full
-  collection scans every listed one: a young collection costs what was parked lately, however many functions wait. An
-  environment that ends while a recent list holds it is freed by the collector (`ended`). An asynchronous generator's
-  pipeline of three takes 10% fewer instructions and 14% fewer cycles than with a lock at every suspension and
-  resumption. `xb_env_parked_settle`, after each collection's marking, moves the environments whose tasks it found
-  unreachable to a list that `xb_env_reap` closes (their work areas, then the rest): the collection raises
+  environment (160 bytes on x86-64) but no settings; `ErrorBlock()` and the language's texts, which `BEGIN SEQUENCE
+  WITH` and a first use change, are each environment's own. An environment joins a list when its function first suspends
+  and leaves it when the function ends (64 shards by its address, each with a word lock, `xb_word_lock`: one
+  compare-and-swap and one exchange), so a suspension and a resumption take no lock: a suspension adds the environment
+  to its thread's list of recent ones (`xb_ctx.recent`, once, no lock; a thread that ends gives its list to the
+  orphans), which the next two young collections scan (a parked environment does not change, and all it reaches is old
+  by then), and a full collection scans every listed one: a young collection costs what was parked lately, however many
+  functions wait. An environment that ends while a recent list holds it is freed by the collector (`ended`). An
+  asynchronous generator's pipeline of three takes 10% fewer instructions and 14% fewer cycles than with a lock at every
+  suspension and resumption. `xb_env_parked_settle`, after each collection's marking, moves the environments whose tasks
+  it found unreachable to a list that `xb_env_reap` closes (their work areas, then the rest): the collection raises
   `XB_PENDING_FINALIZE` on the context that runs destructors, whose next pending test closes them (and so does the next
   step any thread runs), and `xb_env_reap_all` closes every one left suspended at the program's end. Each thread context
   keeps the last environment that ended for the next one (`spareEnv`): an asynchronous call that does not suspend
@@ -2085,7 +2098,7 @@ services below, which tasks will be built on too ([concurrency.md](concurrency.m
   after four reads that writers overtook, so a long copy ends while threads write without a pause);
   `xb_array_append` (`AAdd`) adds an element at once whatever other threads add, `xb_array_insert` and `xb_array_delete`
   (`AIns`, `ADel`) shift under the lock, and `xb_array_resize_any` (`ASize`) changes the length. A shared array's `len`,
-  `cap` and `items` change under its lock with release stores, and storage it grows into is allocated before the lock is
+  `cap` and `data` change under its lock with release stores, and storage it grows into is allocated before the lock is
   taken (rooted meanwhile; a capacity only grows, so it is still enough under the lock); `xb_array_resize` is for arrays
   only the runtime reaches yet. `ASort` of a shared array is one operation among other threads' writes: it sorts a copy
   (a block may run any code) and puts the sorted range back under the lock only when the array still holds what the
@@ -2163,7 +2176,7 @@ checks the ABI and calls `xb_program_run`, which runs, in this order:
    between the libraries' and the program's ([terminal.md](terminal.md#drivers)), so a library's `INIT` procedure
    registers its driver first;
 4. the start function, with the arguments, as Clipper passes them: strings, `NIL` for a parameter without one, and
-   arguments past the parameters passed too; when it returns a `Task` (as an asynchronous start procedure will), the
+   arguments past the parameters passed too; when it returns a `Task` (as an asynchronous start procedure does), the
    program waits for it, and a failure or a cancellation is raised as `Result` raises it (`xb_task_await_start`: the
    default error handler reports an error and ends the program with exit code 1); then the threads and the workers
    that still run are asked to `QUIT` and waited for, and the tasks that never started are canceled

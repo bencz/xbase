@@ -117,9 +117,9 @@ documents), **dbCloseAll**, **dbCloseArea**, **dbCommit**, **dbCommitAll**, **db
 ### Screen, keyboard, mouse and UI (64 of 124 done)
 
 Built on one terminal interface (screen model of character and color cells, cursor; the keyboard's queue) with drivers
-([terminal.md](terminal.md)): plain standard output (pipes, tests, servers), a dump of the screen for tests and xbase's
-own terminal driver (Linux, macOS, BSD), done; the Windows console, planned. The driver is chosen when the program
-starts or by a runtime switch on the command line, never by an environment variable.
+([terminal.md](terminal.md)): plain standard output (pipes, tests, servers), a dump of the screen for tests, xbase's
+own terminal driver (Linux, macOS, BSD) and the Windows console. The driver is chosen when the program starts or by a
+runtime switch on the command line, never by an environment variable.
 
 *Accelerator*, *AChoice*, **Alert**, *ApplyDefau*, *Browse*, *ButtnDefCo*, *CheckBox*, *CheckDefCo*, **Col**,
 **ColorSelect**, *ComboDefCo*, *dbEdit*, **DevOut**, **DevOutPict**, **DevPos**, **DispBegin**, **DispBox**,

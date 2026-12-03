@@ -1,9 +1,8 @@
 # Roadmap
 
 What xbase still lacks to compile Clipper programs, the modern extensions planned beyond Clipper, and the order of the
-work.
-Everything here is planned unless it says otherwise. [coverage.md](coverage.md) lists every command and runtime
-function with its status; [architecture.md](architecture.md#planned-design) and [xir.md](xir.md) hold the planned
+work. Everything here is planned unless it says otherwise. [coverage.md](coverage.md) lists every command and runtime
+function with its status; [architecture.md](architecture.md#design-of-the-larger-parts) and [xir.md](xir.md) hold the
 design of the larger parts.
 
 ## Gaps with Clipper
@@ -13,7 +12,8 @@ design of the larger parts.
 - Done: several sources compile in one run into one object (`xbc *.prg`), a call to a function of another module
   needs no declaration (it is found by name when linking, as in Clipper), and the program starts at a public `MAIN`
   or else at the first function of the first source ([compiler.md](compiler.md#sources-and-modules)). An unknown name
-  is reported by the linker, as in Clipper; reporting it in `xbc` waits for `xbc` to link programs itself.
+  is reported by the linker, as in Clipper (`xbc` shows the linker's messages,
+  [projects.md](projects.md#the-link-step)); planned: `xbc` reporting it in its own words.
 - Already as in Clipper: `STATIC FUNCTION`/`STATIC PROCEDURE` are visible only in their module, and a file-wide
   `STATIC` has one value per module.
 - Done: `INIT PROCEDURE` and `EXIT PROCEDURE`, the symbol table of public and runtime functions by name, `Do()`
@@ -63,24 +63,28 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
 
 ### Commands, statements and headers
 
-- `std.ch` has 114 of 157 command families ([coverage.md](coverage.md#commands-stdch)); most of the rest need the
-  terminal layer below (menus, printing, reports and labels).
-- `TEXT ... ENDTEXT` and `TEXT TO FILE` are done ([preprocessor.md](preprocessor.md#text-blocks),
-  [terminal.md](terminal.md#the-consoles-destinations)); `TEXT TO PRINTER` comes with the printer
-  ([terminal.md](terminal.md#order-of-the-work)).
-- Standard headers still to provide: `color.ch`, `memoedit.ch`, `achoice.ch`, `dbedit.ch`, `ord.ch`,
-  `blob.ch`.
+- `std.ch` has 120 of 157 command families ([coverage.md](coverage.md#commands-stdch)). Missing: the file commands
+  (`COPY FILE`, `DELETE FILE`, `ERASE`, `RENAME`, `DIR`), `LABEL FORM`, `REPORT FORM`, `CALL`, `DO <file>.prg`,
+  `SET PROCEDURE` and `CLOSE PROCEDURE`, `TEXTBLOCK`, the GUI controls of `@ ... GET` (`CHECKBOX`, `LISTBOX`,
+  `PUSHBUTTON`, `RADIOGROUP`, `TBROWSE`), and the `SET` commands coverage.md marks missing (`SET DEFAULT`, `SET PATH`,
+  `SET SAFETY`, `SET DIRCASE`, `SET FILECASE`, `SET MEMOBLOCK`, ...).
+- `TEXT ... ENDTEXT`, `TEXT TO FILE` and `TEXT TO PRINTER` are done ([preprocessor.md](preprocessor.md#text-blocks),
+  [terminal.md](terminal.md#the-consoles-destinations)).
+- Standard headers still to provide: `color.ch`, `achoice.ch`, `dbedit.ch`, `ord.ch`, `blob.ch`, and the rest of
+  `set.ch` and `button.ch`.
 
 ### Runtime library
 
-261 of 551 functions are done ([coverage.md](coverage.md#functions)). By area, in the planned order:
+298 of 557 functions are done ([coverage.md](coverage.md#functions)). By area, in the planned order:
 
 1. Files and directories: done ([runtime.md](runtime.md#files)) but the drive functions (`DiskChange`, `DiskName`,
    `IsDisk`) and `FSetDevMod`.
 2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors, keyboard, mouse, the console's
    destinations, `@ ... GET` and `READ` done, with drivers for plain standard output, tests and terminals (xbase's own,
    not ncurses, and the Windows console's), `Alert`, `@ PROMPT` and `MENU TO`, `TBrowse`, `MemoEdit`, the printer;
-   planned: `AChoice`, `dbEdit`.
+   planned: `AChoice`, `dbEdit`, CA-Clipper 5.3's GUI controls and menus (`CheckBox`, `ListBox`, `PushButton`,
+   `RadioGroup`, `ScrollBar`, `TopBar`, `Popup`, `MenuItem`) and its functions over a browse (`TBCreate`, `TBModal`,
+   ...), the Window driver.
 3. The RDD layer and the database functions and commands ([rdd.md](rdd.md)): done but the SQL engines.
 
 The SIx Driver and HiPer-SEEK functions (`sx_*`, `hs_*`, `cfts*`) belong to add-on database drivers; whether xbase
@@ -136,9 +140,9 @@ every exit (normal end, error, `RETURN`, `EXIT`, `LOOP`). Built on the unwind ed
 
 - Done: `WITH OBJECT o ... END` (`:name` inside means `o:name`) and extended codeblocks (`{| a, b |`, statements,
   `}`), see [compiler.md](compiler.md#grammar).
-- `...` as the indexes of an element (`a[ ... ]`) and in codeblocks (`{| a, ... | ... }`); variadic functions and `...`
-  as the last argument of calls and sends and the last element of array literals are done
-  ([compiler.md](compiler.md#grammar)).
+- Done: variadic functions and `...` as the last argument of calls and sends and the last element of array literals
+  ([compiler.md](compiler.md#grammar)). Planned: `...` as the indexes of an element (`a[ ... ]`) and in codeblocks
+  (`{| a, ... | ... }`).
 - Timestamps (date and time in one value) with their arithmetic and comparisons, date and timestamp literals,
   strings with escapes.
 - Done: function references `@Name()` (symbol values), run by `Eval()`, `Do()` and `:Exec()`
@@ -161,9 +165,9 @@ through collection objects.
 Queries (LINQ), in layers. Done: the interfaces `IEnumerable`, `IEnumerator`, `IOrderedEnumerable`, and ordered
 sequences (`OrderBy` with `ThenBy`), every codeblock's expression tree (`b:Expression()`), `IQueryable` and
 `IQueryProvider` with the memory provider and the awaitable forms (`ToArrayAsync`, `AWAIT FOR EACH`), joins, groups,
-rows, and the query syntax of `std.ch` (`FROM x IN source JOIN ... WHERE ... ORDER BY ... SELECT ...`)
-([data.md](data.md)). *(Planned)*: providers over `DBF` tables and in SQL with bound parameters, and work areas and
-queries used together.
+rows, and the query syntax of `std.ch` (`FROM x IN source JOIN ... WHERE ... ORDER BY ... SELECT ...`), the provider
+over `DBF` tables and work areas, and a work area's alias as an object ([data.md](data.md)). *(Planned)*: providers in
+SQL with bound parameters, and a query opened as a work area (`USE QUERY`).
 
 ### Generators
 
@@ -173,9 +177,9 @@ the machinery `ASYNC` will use.
 
 ### async/await and threads
 
-`ASYNC FUNCTION`, `AWAIT`, asynchronous generators and `AWAIT FOR EACH`, `USING`/`AWAIT USING`, tasks on an M:N
-pool, threads sharing memory safely, channels and synchronization, asynchronous I/O and awaitable database operations,
-in the phases of [concurrency.md](concurrency.md#phases).
+Done: `ASYNC FUNCTION`, `AWAIT`, asynchronous generators and `AWAIT FOR EACH`, `USING`, tasks on an M:N pool, threads
+sharing memory safely, channels and synchronization. Planned: `AWAIT USING`, asynchronous codeblocks, asynchronous I/O
+and awaitable database operations, in the phases of [concurrency.md](concurrency.md#phases).
 
 ### Libraries
 
@@ -189,22 +193,24 @@ in the phases of [concurrency.md](concurrency.md#phases).
 - Preprocessor: macro tokens (`&var.suffix`), `__FILE__` and `__LINE__`, `#pragma` options, precompiled `std.ch`
   rules.
 - Separate compilation: a declaration file generated per module, so modules check each other's calls.
-- Runtime entry points with LLVM attributes (`nounwind`, `willreturn`, memory effects, `nocapture`), so that LLVM's
-  own passes see through them.
+- Runtime entry points with LLVM attributes, so that LLVM's own passes see through them: every one is `nounwind`, and
+  the few that touch only their arguments have their memory effects (`xb_stack_deep`, `xb_exp`, `xb_log`); planned:
+  `willreturn`, memory effects and `nocapture` on the rest.
 - FFI ([ffi.md](ffi.md)): `EXTERN C FUNCTION` with the C scalar types, strings, buffers, pointers, `@` parameters,
   libraries loaded at run time (`LIBRARY`, `NAME`, calling conventions), `BLOCKING` and `OWNED BY`, and the unsigned
   64-bit integer ([runtime.md](runtime.md#unsigned-integers)), structures, unions and opaque structures with pointers
   to a type, C arrays, structures by value ([ffi.md](ffi.md#structures)) and callbacks, C calling xBase code
   ([ffi.md](ffi.md#callbacks)), are done, and so is a platform game on SDL3 through them (`samples/platformer`,
-  [projects.md](projects.md)). Next: the data layer of [data.md](data.md) (queries, then
-  `libs/sqlite` and `libs/pgsql` on it); variadic C functions are planned.
+  [projects.md](projects.md)), and so are the data layer's queries, common layer and drivers' registry
+  ([data.md](data.md#order-of-the-work)). Next: `USE QUERY`, `USE ... DATABASE`, `SET DATABASE`, then `libs/sqlite`
+  and `libs/pgsql` on that layer; variadic C functions are planned.
 - Libraries written in xBase ([architecture.md](architecture.md#libraries-written-in-xbase)): project files, libraries
   with module files, stamps, the link step, builds per target and bodies run in place across libraries (their xIR in
   the module file, its classes known to the program) are done ([projects.md](projects.md)); next, guarded calls into
   replaceable drivers, qualified names, then shared libraries. A library's native code comes
   through the FFI, never from C that `xbc` compiles.
-- GC: free blocks returned to the operating system; statepoints and evacuation in the Immix heap
-  ([xir.md](xir.md#phases)).
+- GC: statepoints ([xir.md](xir.md#phases)); free blocks given back to the system and evacuation in the Immix heap
+  are done ([runtime.md](runtime.md#garbage-collector)).
 
 ### Diagnostics
 
@@ -221,9 +227,10 @@ in the phases of [concurrency.md](concurrency.md#phases).
 
 ### Front end
 
-- A precedence-climbing expression parser driven by a table, in place of one function per level.
-- One child visitor over the syntax tree for the walkers (call resolution, folding, semantic checks, xIR
-  generation), and one table of block constructs (opener, middle keywords, closers) for the parser.
+- Done: the binary operators parsed from one table of precedence levels (`binaryLevels` in
+  `parser/Expressions.cpp`), and one traversal of the syntax tree (`parser/Walk.h`) for the call resolver, the folder,
+  the AST passes, the printer and the verifier. Planned: the semantic checks and the xIR generation on that
+  traversal too, and one table of block constructs (opener, middle keywords, closers) for the parser.
 - Quadratic scans in the preprocessor (`[` strings, translate rescans); a statement-size limit relative to the source
   instead of a fixed token count.
 - Numeric literals: a limit on decimals, and the default-decimals marker as a flag rather than the value 255.
@@ -237,7 +244,6 @@ in the phases of [concurrency.md](concurrency.md#phases).
 - Typed continuations ([xir.md](xir.md#passes)) copy a loop nest of more than 500 instructions, or one with a
   `BEGIN SEQUENCE` or `FOR EACH` cleanup inside, nowhere: its operations that may fail still give any type. A copy
   compiled for size (outlined as a cold function) would lift the limit.
-- `promote-variables` in functions with `BEGIN SEQUENCE`: the variables the handlers do not read.
 - `-Os`: a level for code that runs seldom, which a library chooses in its project (the `gt` library's terminal
   drivers): each operation a call of the runtime instead of its inline fast paths, one body per function (the one for
   references, which every call can run) instead of two, no typed copies. A program's code at `-O2` stays as it is.
@@ -261,10 +267,10 @@ in the phases of [concurrency.md](concurrency.md#phases).
      see the fast cases too.
   2. Value numbering, loop-invariant code motion, range analysis and bounds-check elimination on the typed
      operations.
-  3. Runtime functions as xIR operations, inlining of xBase functions, string appends in place, direct calls with
-     fixed arity.
+  3. Runtime functions as xIR operations. Inlining of xBase functions (`inline-functions`), string appends in place
+     (`append-in-place`) and direct calls with fixed arity are done ([xir.md](xir.md#passes)).
 
-### Typed values, calls, frames and allocation (planned, next)
+### Typed values, calls, frames and allocation (partly done)
 
 The open items of the measured plan cross: a value's home (an item in a frame slot, or a machine word in a register),
 the calling convention, when a frame exists, what the collector sees and how objects are allocated. They are done as
@@ -323,8 +329,7 @@ one design, in this order, each step measured over every benchmark before it is 
   unknown tag while marking.
 - Number display: integer products beyond 2^53 are exact in xbase, where the reference rounds them through a double
   (to decide).
-- `Array()` with more than 64 dimensions; one substring search and one byte comparison helper; shared one-byte and
-  empty strings instead of allocating them.
+- One substring search and one byte comparison helper.
 - GC pauses: a stack watermark for young collections (full collections clear no marks any more: their polarity
   turns around, [runtime.md](runtime.md#garbage-collector)).
 
@@ -333,30 +338,38 @@ one design, in this order, each step measured over every benchmark before it is 
 Each stream below is done whole before the next starts: its design, the compiler and the runtime parts, its tests and
 the benchmarks it moves, so that each one is of use on its own and no step waits for a later one.
 
-1. Strings and the runtime's primitives (planned, next). A review of every string function and operator measured
+1. Strings and the runtime's primitives (partly done). A review of every string function and operator measured
    against C, then the representation, the compiler and the runtime together: the operations the compiler knows
    (length, a byte, a prefix, a character set, appends and concatenations, iteration over a string's bytes)
    recognized on the syntax tree and lowered inline, with no call and no allocation where the value is not kept;
-   shared one-byte and empty strings; allocations bumped inline in compiled code; the runtime's string functions
-   written word at a time, without the C library where it costs (copies, searches, case); the codepage's paths only
-   where the codepage needs them. Then the same for arrays, hashes, numbers and dates. A benchmark per primitive
-   keeps each one measured.
+   allocations bumped inline in compiled code; the runtime's string functions written word at a time, without the C
+   library where it costs (copies, searches, case); the codepage's paths only where the codepage needs them. Then the
+   same for arrays, hashes, numbers and dates. A benchmark per primitive keeps each one measured. Done: the suite of
+   primitives against C (`bench/primitives`, [testing.md](testing.md#benchmarks)); the empty and one-byte strings
+   shared, not allocated; `Len()`, `Asc()`, `Chr()` and a one-byte `SubStr()` in place, `Left()`, `Right()` and
+   `SubStr()` through typed entries compiled code calls directly; appends that grow a string in place, chains of `+`
+   joined in one allocation; small copies without the C library; iteration over a string's bytes in place; short
+   needles searched eight places at a time.
 2. Calls and objects: the cost of a call and of a send (frames, arguments, the send cache), `FINAL` classes and
    methods that the compiler calls directly, interfaces checked when the class is compiled, `ABSTRACT` methods and
    classes, and `USING` over an interface of disposal, as in .NET. Done: `ABSTRACT`, `FINAL`, `INTERFACE` and
    `IMPLEMENTS` with their checks (compiled and at run time), `IDisposable`, direct calls of a method's sends to its
    own `Self` in a `FINAL` class or of `FINAL` methods.
 3. Machine types, shared by FFI and the optimizer: signed and unsigned integers of 8 to 64 bits, pointer-sized
-   integers, `FLOAT`, `DOUBLE`, `BOOL` (as the FFI's parameter and result types, done: [ffi.md](ffi.md); the unsigned
-   64-bit integer value too: [runtime.md](runtime.md#unsigned-integers)), pointers to a type, structures and unions
-   with nested structures, arrays inside them, pointer fields, arrays of structures and function pointers, laid out by
-   the target's data layout; memory owned by C or by the program; typed locals, parameters and runtime entry points
-   that the compiler keeps in registers without checks.
+   integers, `FLOAT`, `DOUBLE`, `BOOL`, pointers to a type, structures and unions with nested structures, arrays inside
+   them, pointer fields, arrays of structures and function pointers, laid out by the target's data layout; memory
+   owned by C or by the program; typed locals, parameters and runtime entry points that the compiler keeps in
+   registers without checks. Done for the FFI: the integer, floating-point and pointer types, structures, unions, C
+   arrays and pointers to a type as its parameters, results and fields ([ffi.md](ffi.md),
+   [ffi.md](ffi.md#structures)), callbacks ([ffi.md](ffi.md#callbacks)), `OWNED BY`, and the
+   unsigned 64-bit integer value ([runtime.md](runtime.md#unsigned-integers)). Planned: the optimizer's side, typed
+   locals, parameters and runtime entry points kept in registers without checks.
 4. JSON in the runtime, written in C, and the serialization of objects to JSON and back through their classes'
    reflection.
 5. Asynchronous I/O and sockets, then the libraries, each a library of classes outside the runtime (`libs/`):
-   `libs/xbws` (the web server), `libs/regex`, `libs/rdd/sqlite`, `libs/rdd/pgsql`; `libs/gt` (the terminal's VT and
-   Dump drivers, which every program links) is done, `libs/gtwindow` comes after the FFI.
+   `libs/xbws` (the web server), `libs/regex`, `libs/sqlite`, `libs/pgsql`, `libs/gtwindow` (the Window
+   driver, through the FFI); `libs/gt` (the terminal's VT, Dump and Console drivers, which every program links) is
+   done.
 
 Alongside, the benchmarks in every language follow the same code ([testing.md](testing.md#benchmarks)): a function
 the runtime gains that other languages have natively is used in each port alike.

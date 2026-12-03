@@ -71,8 +71,8 @@ Include files nest up to 64 levels.
 ### Predefined names
 
 Every source starts with these names defined from the target (`--target`, or the host), before `-D` options; a `-D`
-option replaces one, and `#undef` removes it (`compiler/src/driver/main.cpp`, `targetDefines`). Tests:
-`tests/pp/target`.
+option replaces one, and `#undef` removes it (`compiler/src/driver/main.cpp`, `targetDefines`; the platform families
+are `platformFamilies` in `compiler/src/driver/Project.cpp`, which project files share). Tests: `tests/pp/target`.
 
 | Name | Value |
 |---|---|
@@ -96,6 +96,7 @@ A rule is `#command <pattern> => <result>`; the pattern must start with a litera
   literals, restricted-marker words and stop tokens.
 - `!=` and `<>` are the same token; `#` is a different one.
 - The latest defined rule is tried first.
+- Optional clauses nest at most 64 levels deep in a rule (`kMaxOptionalNesting`); deeper is an error.
 
 ### Match markers
 
@@ -181,8 +182,13 @@ circular, as in Clipper.
 ## std.ch
 
 `include/std.ch` is processed before every source file. `-u` compiles without it, `-u<file>` uses another file (a
-path relative to the current directory, or a name found in the include directories). It
-lists only commands whose runtime support exists and grows with the runtime:
+path relative to the current directory, or a name found in the include directories). It lists only commands whose
+runtime support exists and grows with the runtime; [coverage.md](coverage.md) gives each command's status. Its rules,
+by topic: the block endings and loops, `STORE`, `REQUEST`, `SYNCHRONIZED`, the query syntax, memory variables
+(`RELEASE`, `SAVE`, `RESTORE`, `CLEAR MEMORY`), `ASSOCIATE CLASS`, work areas, tables, copies between files and orders
+([rdd.md](rdd.md)), commands over a scope of records, `LIST` and `DISPLAY`, the screen, `GET` and `READ`, the menus and
+the keyboard ([terminal.md](terminal.md)), `TEXT`, the console's destinations and the printer, the `SET` commands of the
+settings, `QUIT`, `RUN` and `BREAK`. Some of them:
 
 | Command | Becomes |
 |---|---|
@@ -193,7 +199,7 @@ lists only commands whose runtime support exists and grows with the runtime:
 | `REQUEST <vars,...>` | `EXTERNAL <vars>` |
 | `? [<list,...>]`, `?? [<list,...>]` | `QOut( <list> )`, `QQOut( <list> )` |
 | `TEXT` ... `ENDTEXT` | `QOut( "line" )` for each line as written, then `QQOut()` ([TEXT blocks](#text-blocks)) |
-| `TEXT TO FILE <f>` ... `ENDTEXT` | `__TextSave( <f> )`, then the lines through `QOut()`, then `__TextRestore()` |
+| `TEXT TO FILE <f>` ... `ENDTEXT`, `TEXT TO PRINTER` ... `ENDTEXT` | `__TextSave( <f> )` (`__TextSave( , .T. )`), then the lines through `QOut()`, then `__TextRestore()` |
 | `SET DECIMALS TO [<x>]` | `Set( _SET_DECIMALS, <x> )` (0 without a value) |
 | `SET EXACT ON \| OFF \| &var`, `SET EXACT (<x>)` | `Set( _SET_EXACT, ... )` |
 | `SET DATE [TO] AMERICAN \| ANSI \| BRITISH \| FRENCH \| GERMAN \| ITALIAN \| JAPANESE \| USA` | `Set( _SET_DATEFORMAT, ... )`, the picture with `yyyy` or `yy` as `SET CENTURY` says (`_DFSET`) |
@@ -201,6 +207,7 @@ lists only commands whose runtime support exists and grows with the runtime:
 | `SET CENTURY ON \| OFF \| &var`, `SET CENTURY (<x>)` | `__SetCentury( ... )` |
 | `SET EPOCH TO <y>` | `Set( _SET_EPOCH, <y> )` |
 | `QUIT`, `CANCEL` | `__Quit()` |
+| `BREAK [<x>]` | `__Break( <x> )` |
 | `FROM <x> IN <s> [JOIN ...] [WHERE ...] [GROUP BY ...] [ORDER BY ...] SELECT <e>` (anywhere in an expression) | the chain of `Queryable`'s methods, clause by clause ([data.md](data.md#query-syntax)) |
 
 `std.ch` includes `include/set.ch`, which defines the `_SET_*` numbers for `Set()`. It contains only `#define` lines

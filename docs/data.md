@@ -1,8 +1,8 @@
 # Data access
 
 *(Done: [expression trees](#expression-trees), [queries](#queries) and their [syntax](#query-syntax), [the common
-layer](#the-common-layer) with the `DBF` engine, an alias as an object and `AREA`. The rest is planned: the design the
-work follows.)*
+layer](#the-common-layer) with the `DBF` engine, an alias as an object and `AREA`, [the drivers'
+registry](#drivers) with drivers written in C or in xBase. The rest is planned: the design the work follows.)*
 
 One layer of classes over every database engine, `DBF` included, on which queries (LINQ) run, with the commands of the
 language (`USE`, `SKIP`, `SEEK`, `REPLACE`, `INDEX ON` and the rest, [rdd.md](rdd.md)) unchanged and working beside
@@ -19,10 +19,10 @@ libraries on the same layer, and run a query in the database when it can be tran
 3. **The common layer** (done with `DBF`): `Database`, `Table` and `Row`, in xBase classes in the runtime, with the
    `DBF` engine over the existing drivers ([The common layer](#the-common-layer)).
 4. **Work areas and queries together**: an alias as an object (`cli:Where( ... )`) and `AREA` (done); `USE QUERY`,
-   `USE ... DATABASE`, `SET DATABASE` ([Work areas and queries](#work-areas-and-queries)).
-5. **Drivers by name**: a registry of the work areas' drivers and an interface for drivers written in xBase, so that a
-   library's engine serves the commands ([Drivers](#drivers)).
-6. **SQL engines** as libraries: `libs/sqlite`, then `libs/pgsql` ([SQL engines](#sql-engines)).
+   `USE ... DATABASE`, `SET DATABASE` (planned) ([Work areas and queries](#work-areas-and-queries)).
+5. **Drivers by name** (done): a registry of the work areas' drivers and an interface for drivers written in xBase, so
+   that a library's engine serves the commands ([Drivers](#drivers)).
+6. **SQL engines** as libraries (planned): `libs/sqlite`, then `libs/pgsql` ([SQL engines](#sql-engines)).
 
 ## Expression trees
 
@@ -192,14 +192,14 @@ that every program has them; libraries add engines by name.
   `"SQL"` (SQL engines).
 
 The `DBF` engine: `DbfDatabase` is a directory (`cWhere`, `""` or `"."` the current one; `hOptions`: `"DRIVER"`, the
-driver of its tables, the default one without it; `"SHARED"`, .T. without it; `"READONLY"`, .F.). `Tables()` gives the
-names of its tables (upper case, sorted; `dbTableExt( cDriver )`), `Drop()` erases a table with its memo file and
-production order file (`__dbDrop()`). A `DbfTable` opens its table for each query and each change in an area of its
-own, without an alias, never the current area's number (`__dbOpenOwn()`: read-only to read, shared as the database
-says to write, the file locked first while `Update` and `Delete` change it), closed when it ends however it ends; a
-table that cannot be opened, its open error handled (`NetErr()`), is `DATA/1002` `Table not open`. `Insert` and
-`Update` check every value against its field first (`__dbFieldsFit()`: the errors of a field's read and write, nothing
-written).
+driver of its tables, without it the default one when that is a driver of `.dbf` tables, else `DBFNTX`; `"SHARED"`, .T.
+without it; `"READONLY"`, .F.). `Tables()` gives the names of its tables (upper case, sorted; `dbTableExt( cDriver )`),
+`Drop()` erases a table with its memo file and production order file (`__dbDrop()`). A `DbfTable` opens its table for
+each query and each change in an area of its own, without an alias, never the current area's number (`__dbOpenOwn()`:
+read-only to read, shared as the database says to write, the file locked first while `Update` and `Delete` change it),
+closed when it ends however it ends; a table that cannot be opened, its open error handled (`NetErr()`), is `DATA/1002`
+`Table not open`. `Insert` and `Update` check every value against its field first (`__dbFieldsFit()`: the errors of a
+field's read and write, nothing written).
 
 `AreaQueryProvider`, the provider of a `DbfTable` and of a `WorkArea`, runs a query's leading `Where`s (each of one
 parameter) on the table's rows and the operators after them in memory on the rows kept: each record the table's
@@ -232,42 +232,43 @@ aSP := cli:Where( {| c | c:CIDADE == "SP" } ):Select( {| c | c:NOME } ):ToArray(
 ```
 
 - **An alias as an object.** A name nothing declares is read as a field of the current work area, else as a memory
-  variable (Clipper's rule, [rdd.md](rdd.md#field-references)); when it is neither and an open work area has that
-  alias (an alias, not an area's letter or number), the name is that area's `WorkArea` object (a `Table` over the
-  area, with its order, filter and scope), where Clipper's read is error 1003 (`xb_mv_field`). A `LOCAL`, a memory
-  variable or a field of the name still comes first, and a program that works in Clipper reads the same values. The
-  area keeps its object while its table stays open (`xb_area.object`): the same object each time. Once the area is
-  closed, or another table is opened in it, using the object is `DBCMD/2001` `Workarea not in use`. `dbArea( [xArea]
-  )` gives the object of an alias or a number in a variable (the current area without an argument; `__AreaObject()`).
-  The macro compiler follows the same rule.
+  variable (Clipper's rule, [rdd.md](rdd.md#field-references)); when it is neither and an open work area has that alias
+  (an alias, not an area's letter or number), the name is that area's `WorkArea` object (a `Table` over the area, with
+  its order, filter and scope), where Clipper's read is error 1003 (`xb_mv_field`). A `LOCAL`, a memory variable or a
+  field of the name still comes first, and a program that works in Clipper reads the same values. The area keeps its
+  object while its table stays open (`xb_area.object`): the same object each time, which also answers `Alias()` and
+  `Number()` (the area's). Once the area is closed, or another table is opened in it, using the object is `DBCMD/2001`
+  `Workarea not in use`. `dbArea( [xArea] )` gives the object of an alias or a number in a variable (the current area
+  without an argument; `__AreaObject()`). The macro compiler follows the same rule.
 - **`AREA <alias>, ...`** declares names as aliases, as `FIELD` and `MEMVAR` declare (before the first function for
   the whole file, or in a function before its executable statements): the compiler reads the name as the area's
   object directly (`__AreaObject( "ALIAS" )`), with no "undeclared" warning; it cannot be assigned nor passed by
   reference. `AREA` is the declaration only when a name follows it (`area := 1`, `Area()` stay a variable and a call).
-- *(Planned, with the drivers' registry)*: **`USE QUERY <query> [ALIAS <a>] [NEW]`** opens a query as a work area:
+- *(Planned)*: **`USE QUERY <query> [ALIAS <a>] [NEW]`** opens a query as a work area:
   its columns are the fields (names, types, lengths and decimals as [Queries](#queries) says), `SKIP`, `GO TOP`,
   `LIST`, `COPY TO` and the rest work on its rows, `RecNo()` is the row's position. The query of one table without
   computed columns can be changed (`REPLACE`, `DELETE`, `APPEND BLANK` go to the table); another (a join, a `GroupBy`,
   a computed column) is read-only ("Write not allowed"). On an SQL engine the rows come in blocks as the area moves.
   **`USE <table> DATABASE <oDb> [ALIAS ...] [...]`** opens a table of a `Database` as a work area, with the clauses of
   `USE`. **`SET DATABASE TO <oDb>`** makes `USE`, `dbCreate()`, `INDEX ON` and the other commands work in that
-  database when no other is named (`SET DATABASE TO` without one: the files of the current directory, as today); it
-  replaces the `SET DB ENGINE` that [rdd.md](rdd.md#drivers) planned. Programs written for `DBF` run on another engine
-  with that one line. They are clauses of `std.ch` rules over functions that open an area through an engine's driver.
+  database when no other is named (`SET DATABASE TO` without one: the files of the current directory, as today).
+  Programs written for `DBF` run on another engine with that one line. They are clauses of `std.ch` rules over
+  functions that open an area through an engine's driver.
 
 ## Drivers
 
 The work areas' drivers (`xb_rdd`, [rdd.md](rdd.md#drivers)) have a registry by name (done), as the terminal's drivers
-have ([terminal.md](terminal.md)): the runtime's `DBFNTX`, `DBFCDX`, `SDF` and `DELIM`; a library registers its
-drivers in its initialization, before the program's code, replacing a driver of the same name or adding one (linking
-the library is all it takes); `USE ... VIA` and `RddSetDefault()` find them by name. A driver is written either in C,
-against the interface of `xbrt.h` (versioned with the ABI), or in xBase, by inheriting `DatabaseDriver`, whose
-messages the runtime sends through an adapter, as it does the terminal's object drivers
-([rdd.md](rdd.md#drivers-written-in-xbase)).
+have ([terminal.md](terminal.md)): the runtime's `DBFNTX` (also named `DBF`), `DBFCDX`, `SDF` and `DELIM`; a library
+registers its drivers in its initialization, before the program's code, replacing a driver of the same name or adding
+one (linking the library is all it takes), or, registered to keep, giving way to another library's driver of that
+name; `USE ... VIA` and `RddSetDefault()` find them by name. A driver is written either in C, against the interface of
+`xbrt.h` (versioned with the ABI), or in xBase, by inheriting `DatabaseDriver`, whose messages the runtime sends
+through an adapter, as it does the terminal's object drivers ([rdd.md](rdd.md#drivers-written-in-xbase)).
 
-A work area over a library's engine moves on that engine's cursor. What only the file formats have (the file protocol's
-locks, `PACK` of deleted records, order files) is the driver's to have or not, and `Supports()` tells; how `RecNo()`,
-`DELETE` and `RLock()` map onto each SQL engine is decided with that engine ([SQL engines](#sql-engines)).
+*(Planned, with the SQL engines)*: a work area over a library's engine moves on that engine's cursor. What only the
+file formats have (the file protocol's locks, `PACK` of deleted records, order files) is the driver's to have or not,
+and `Supports()` tells; how `RecNo()`, `DELETE` and `RLock()` map onto each SQL engine is decided with that engine
+([SQL engines](#sql-engines)).
 
 ## SQL engines
 
@@ -298,10 +299,10 @@ PostgreSQL's), `DELETE` and `PACK`, and locks.
 - Every provider's result is compared with the memory provider's for the same query over the same data: the same rows
   in the same order, whatever ran where (matrices of conditions, orders, joins, groups, `SET EXACT` on and off, blanks,
   empty dates, numbers at their widths).
-- Work areas and queries: an alias as an object, `AREA`, `USE QUERY` (navigation, changes through a query of one
-  table, the read-only errors), `USE ... DATABASE`, `SET DATABASE`; programs written for `DBF` run under `SET DATABASE`
-  with the same output.
-- SQL engines, as [rdd.md](rdd.md#tests) lists: as SQL alone, as `DBF`, and mixed.
+- Work areas and queries: an alias as an object, `AREA` (`tests/run/data_dbf.prg`); *(planned)* `USE QUERY`
+  (navigation, changes through a query of one table, the read-only errors), `USE ... DATABASE`, `SET DATABASE`;
+  programs written for `DBF` run under `SET DATABASE` with the same output.
+- SQL engines *(planned)*, as [rdd.md](rdd.md#tests) lists: as SQL alone, as `DBF`, and mixed.
 
 ## Order of the work
 

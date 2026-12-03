@@ -3,10 +3,11 @@
 Code: `compiler/src/`. The preprocessor is described in [preprocessor.md](preprocessor.md); the runtime contract the
 generated code relies on is in [runtime.md](runtime.md).
 
-Pipeline (`main.cpp`): preprocess `std.ch` and the source, parse, resolve calls, fold constants, run semantic checks,
-generate xIR and verify it, optimize it (from `-O1` on, [xir.md](xir.md#passes)), lower it to an in-memory LLVM
-module, optimize that, emit the object file. A stage that reports errors stops the compilation of that source; after
-100 errors (`Diagnostics::kMaxErrors`) nothing more is reported and the preprocessor and the parser stop early.
+Pipeline (`main.cpp`): preprocess `std.ch` and the source, parse, make classes functions, resolve calls, fold constants,
+run semantic checks, run the AST passes (from `-O1` on, [AST passes](#ast-passes)), generate xIR and verify it, optimize
+it (from `-O1` on, [xir.md](xir.md#passes)), lower it to an in-memory LLVM module, optimize that, emit the object file.
+A stage that reports errors stops the compilation of that source; after 100 errors (`Diagnostics::kMaxErrors`) nothing
+more is reported and the preprocessor and the parser stop early.
 
 ## Sources and modules
 
@@ -603,20 +604,20 @@ item values and block parameters when `--dump-xir-types` is given too ([xir.md](
 `codegen/` lowers each xIR function to an LLVM function with the dynamic calling convention described in
 [runtime.md](runtime.md#calling-convention), which is, for a function with a direct entry (below), a thunk in front of
 it: `CodeGen.cpp` (types, runtime declarations, the module, functions and frames), `FramePlan.*` (where each item
-lives), `Instructions.cpp`, `Variables.cpp` (variable addresses, references, write barriers), `Literals.cpp`; `Emit.cpp`
-emits the object file. `Branches.h` names the branch instructions for the passes on LLVM 23 (`CondBrInst` and
-`UncondBrInst`, `BranchInst` deprecated), which the release packages are built with, and 22 (one `BranchInst`): both
-build xbc. A function of a carried runtime source (`Function::carried`) is no function of the module: it is declared by
-its library symbol (`functionOf`, `librarySymbol`: `XB_LIBRARY_FUNC_PREFIX`, the module's name and its own), which a
-module of the runtime defines with external linkage for each of its other `FUNCTION`s, `PROCEDURE`s and methods (its
-codeblocks stay its own); `scalar.plain` reads `xb_scalar_replaced` at the value's type, unordered, and tests the type
-against its mask; `object.is` tests the item's type for `XB_T_OBJECT`, then the object's class (`xb_object.cls`) against
-the `runtime` field of the class's `xb_class_def` (written once, when the runtime prepares the class, before any object
-of it exists: the load is unordered and `!invariant.load`, a value read before, null, only failing the test), and the
-branch on it, or on the "or" of several, is likely (`classTest`). `stampSources` stamps those texts
-(`Module::sourceHash`, the FNV-1a 64 the driver takes of each): a module of the runtime defines its stamp
-(`sourceStamp`), and a module given the carried sources references all of theirs from a table the linker must resolve
-(`keepReferences`, as `EXTERNAL`'s requests).
+lives), `Instructions.cpp`, `Variables.cpp` (variable addresses, references, write barriers), `Literals.cpp`, the calls
+of C functions (`Ffi.cpp`, `CAbi.cpp`, `CLayout.cpp`, `CCallback.cpp`: [ffi.md](ffi.md)); `Emit.cpp` emits the object
+file. `Branches.h` names the branch instructions for the passes on LLVM 23 (`CondBrInst` and `UncondBrInst`,
+`BranchInst` deprecated), which the release packages are built with, and 22 (one `BranchInst`): both build xbc. A
+function of a carried runtime source (`Function::carried`) is no function of the module: it is declared by its library
+symbol (`functionOf`, `librarySymbol`: `XB_LIBRARY_FUNC_PREFIX`, the module's name and its own), which a module of the
+runtime defines with external linkage for each of its other `FUNCTION`s, `PROCEDURE`s and methods (its codeblocks stay
+its own); `scalar.plain` reads `xb_scalar_replaced` at the value's type, unordered, and tests the type against its mask;
+`object.is` tests the item's type for `XB_T_OBJECT`, then the object's class (`xb_object.cls`) against the `runtime`
+field of the class's `xb_class_def` (written once, when the runtime prepares the class, before any object of it exists:
+the load is unordered and `!invariant.load`, a value read before, null, only failing the test), and the branch on it, or
+on the "or" of several, is likely (`classTest`). `stampSources` stamps those texts (`Module::sourceHash`, the FNV-1a 64
+the driver takes of each): a module of the runtime defines its stamp (`sourceStamp`), and a module given the carried
+sources references all of theirs from a table the linker must resolve (`keepReferences`, as `EXTERNAL`'s requests).
 
 - Frame: `FramePlan` gives every live item value a frame slot (a GC root): each value's liveness is found by walking
   from its uses back to its definition, slots are assigned by linear scan and reused once free. A dead value's slot
@@ -882,7 +883,8 @@ branch on it, or on the "or" of several, is likely (`classTest`). `stampSources`
   the messages it requires, with no function) and registers them (`xb_classes_register`) with the module, with the class
   variables, the friends' names and the destructor; the driver checks each class whose line the module holds whole
   against the rules of `ABSTRACT`, `FINAL` and interfaces (`ClassModel::check`, [runtime.md](runtime.md#classes)), and
-  `resolve-sends` speculates on the classes that make objects of their own only (not `ABSTRACT` ones nor interfaces).
+  `speculate-sends` speculates on the classes that make objects of their own only (not `ABSTRACT` ones nor
+  interfaces).
   Every `send` calls `xb_op_send_from` with its own inline cache (`xb.send.cache`, a private zeroed `xb_send_cache`:
   `XB_SEND_CACHE_WORDS` pointer-sized words) and, from a method or one of its codeblocks (`classIndex`, `superSend`),
   its class's descriptor (else a null one). Before that call, a send without `...` performs in place the way of the
@@ -1144,6 +1146,10 @@ below: SROA, early CSE, instruction combining, CFG simplification), and code gen
 a function of inline fast paths took kilobytes of stack per call (the `recursion_deep` test's function 3.8 KB on 32-bit
 x86 and 2.4 KB on x86-64; 0.7 KB and 0.2 KB so), and `xbc` emits no debugging information that such code would serve. It
 costs compile time (the `large_function` test's `Main`, below: 15 s at `-O0`, 39 s at `-O2`).
+
+The level is `-O0` to `-O3` (`-O2` by default, `TargetConfig::optLevel`). From `-O1` to `-O3` the AST and xIR passes
+and the loop changes above are the same; the level chooses LLVM's pipeline (`OptimizationLevel`) and code generation's
+(`cgLevel`: `Less` at `-O0` and `-O1`, `Default` at `-O2`, `Aggressive` at `-O3`).
 
 A function of more than 60000 instructions as code generation makes it (`kLargeFunction`: a procedure of a few thousand
 statements) makes the compilation slow: several passes of the pipeline and of code generation take time that grows

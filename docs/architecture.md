@@ -13,7 +13,7 @@ code through LLVM. There is no p-code and no virtual machine.
 | Component | Language | Path | Doc |
 |---|---|---|---|
 | Compiler `xbc` | C++20 + LLVM | `compiler/` | [compiler.md](compiler.md), [preprocessor.md](preprocessor.md) |
-| Runtime `xbrt` | C11 (xBase parts planned) | `runtime/` | [runtime.md](runtime.md) |
+| Runtime `xbrt` | C11 and xBase | `runtime/` | [runtime.md](runtime.md) |
 | Standard header | xBase preprocessor rules | `include/std.ch` | [preprocessor.md](preprocessor.md) |
 
 `xbc` lowers the syntax tree to xIR, its own intermediate representation ([xir.md](xir.md)), then builds an
@@ -33,8 +33,8 @@ textual IR is written (except with the debugging options `--dump-xir` and `--dum
 | Errors | Propagated through the thread context's pending flag; no `setjmp`/`longjmp`, no unwinder. |
 | Memory | Tracing GC: precise mark-region with an Immix heap (blocks of lines, bump allocation per thread into free lines; size-class blocks for medium objects); full collections move objects out of fragmented blocks, pinning what the machine stack points to; no reference counting; two generations (sticky marks, aging, remembered set, write barrier). |
 | Macros `&` | Compiled by the runtime's own expression compiler into code for a small stack machine, cached per text; no JIT. |
-| Classes | Native in the compiler, Clipper-style syntax (`CLASS`/`ENDCLASS`, `METHOD ... CLASS`). *(planned)* |
-| async/await | .NET task model on stackless resumable functions and an M:N work-stealing pool; races never corrupt memory. *(planned)* |
+| Classes | Native in the compiler, Clipper-style syntax (`CLASS`/`ENDCLASS`, `METHOD ... CLASS`). |
+| async/await | .NET task model on stackless resumable functions and an M:N work-stealing pool; races never corrupt memory. Asynchronous I/O is planned ([concurrency.md](concurrency.md#phases)). |
 
 ## Portability
 
@@ -45,32 +45,37 @@ textual IR is written (except with the debugging options `--dump-xir` and `--dum
   arguments and allocation hole, an array's items and the items in its own allocation, a reference's value, a hash's
   entries, an object's variables, a string buffer's bytes and a method descriptor's direct entry.
 - On-disk formats (DBF and NTX are little-endian; CDX keys are big-endian) are read and written only through explicit
-  byte-order helpers, never by copying structures. *(planned)*
+  byte-order helpers (`core/bytes.h`), never by copying structures.
 - Objects have been produced and their layout inspected for x86-64, i686, AArch64, ARMv7, RISC-V 64, LoongArch64,
   s390x, PowerPC 64 and 32, MIPS, SPARC v9, wasm32, Windows COFF and Mach-O. Execution has been verified on x86-64 Linux
   only; the build has been verified with GCC and Clang on Linux (Windows/MSVC and macOS are not verified yet).
 
-## Planned design
+## Design of the larger parts
+
+Each part says what is done and what is planned.
 
 ### Runtime declarations
 
-The runtime is described to the compiler by declaration files written in xBase, loaded automatically, instead of
-hand-written C wrappers:
+The runtime is described to the compiler by a declaration file written in xBase, `include/rtl.ch`, which `std.ch`
+includes, instead of hand-written C wrappers: one `EXTERN FUNCTION` per xBase-callable runtime function, with
+attributes that say how to call it (`NATIVE`: C to the xBase calling convention, `xbf_NAME`), what a program may not
+redefine (`RESERVED`), what the compiler checks (`CHECKED`), evaluates when compiling (`FOLD`) and knows of its
+result (`RESULT`, `TOTAL`, `CHOOSES`) ([compiler.md](compiler.md#calls)); the `runtime.declarations` test keeps it equal
+to the runtime ([testing.md](testing.md)). C functions of other libraries are declared with `EXTERN C FUNCTION` and
+`STRUCTURE` ([ffi.md](ffi.md)): a thunk per C function converts the items through the runtime's helpers.
 
 ```xbase
-DECLARE FUNCTION Str( n, nLen, nDec ) EXTERNAL C "xb_str" PURE
+EXTERN FUNCTION SubStr( cString AS STRING, nStart AS NUMERIC, [nCount] AS NUMERIC ) NATIVE RESERVED CHECKED ;
+   ABBREV 4 FOLD RESULT STRING TOTAL
 EXTERN C FUNCTION send( fd AS INT, buf AS POINTER, len AS SIZE_T, flags AS INT ) AS SSIZE_T
-STRUCTURE sockaddr_in
-   sin_family AS UINT16
-ENDSTRUCTURE
 ```
 
-- `EXTERN C FUNCTION` is done ([ffi.md](ffi.md)): a thunk per C function converts the items through the runtime's
-  helpers, and `STRUCTURE` declares C's structures ([ffi.md](ffi.md#structures)). Planned: the runtime's own C entry
-  points declared the same way, the conversions generated at the call site where the arguments' types are known.
-- `PURE`/`INTRINSIC` allow constant folding and inlining.
+Planned:
+
+- The runtime's own C entry points declared as other C functions are, the conversions generated at the call site
+  where the arguments' types are known.
 - For dynamic calls (`&cFunc`, `Do()`), each module emits a name-to-thunk table, with the thunks of its C functions;
-  today a macro or `Do()` does not find a C function.
+  today a macro or `Do()` does not find a C function ([ffi.md](ffi.md)).
 
 #### Where a C function comes from
 
@@ -100,25 +105,22 @@ compilation reads ([projects.md](projects.md), done):
 - Symbols: a library's public function is `xbx_<LIBRARY>$<NAME>` (`XB_XBLIB_FUNC_PREFIX`), so it clashes neither with
   the program's functions nor with another library's.
 - Linking: `xbc` runs the system's linker driver (`cc`/`clang`/`gcc`, or `link.exe`) with the object, the libraries'
-  archives, the runtime's and the system libraries. An embedded LLD (self-contained, linking for other targets) may
-  replace it later.
+  archives, the runtime's and the system libraries.
 - The libraries xbase itself provides live in `libs/<name>/`, one directory each (its sources, its project file, its
   tests), built by the same mechanism and installed beside the runtime's module file, where `--lib=<name>` finds them
   ([libraries.md](libraries.md)). They hold what a program uses only by choice, above all what needs the system's
-  libraries: the Window terminal driver, the native GUI backends (Win32, Cocoa, GTK 4) with their xBase classes
-  ([terminal.md](terminal.md)), and later sockets, regular expressions, JSON, compression. What every program may use
-  without asking and that needs nothing outside the C library stays in the runtime (the screen model, the events and
-  the Stream, Dump, VT and Console terminal drivers). A library adds what it brings when its module registers (a
-  terminal driver registers itself with the terminal layer, so linking the Window driver makes `//TERM:WINDOW`
+  libraries (planned: the Window terminal driver, the native GUI backends (Win32, Cocoa, GTK 4) with their xBase
+  classes, [terminal.md](terminal.md), and later sockets, regular expressions, JSON, compression). What every program
+  may use without asking and that needs nothing outside the C library stays in the runtime (the screen model, the events
+  and the Stream driver), or is a library every program links unless told not to (`gt`: the VT, Dump and Console
+  terminal drivers, [libraries.md](libraries.md#gt)). A library adds what it brings when its module registers (a
+  terminal driver registers itself with the terminal layer, so linking a library's driver makes `//TERM:<name>`
   available).
-
-Planned:
-
-- Optimizing across a library's boundary: a library's module file carries its modules' xIR, which programs and other
-  libraries compiled with it run in place, as they run the runtime's carried sources, and from which they know what
-  its functions return; each body run in place is covered by the library's stamp, so a mismatch is a link error, never
-  a silent difference; the library's classes are known to the program, which makes their objects and resolves sends to
-  them as to its own classes' (done, [projects.md](projects.md#bodies)).
+- Optimizing across a library's boundary (done, [projects.md](projects.md#bodies)): a library's module file carries its
+  modules' xIR, which programs and other libraries compiled with it run in place, as they run the runtime's carried
+  sources, and from which they know what its functions return; each body run in place is covered by the library's stamp,
+  so a mismatch is a link error, never a silent difference; the library's classes are known to the program, which makes
+  their objects and resolves sends to them as to its own classes'.
 - Replaceable drivers (terminal drivers, database drivers): a program never assumes which one is active. Compiled code
   may call a driver directly only behind a guard on the active driver's identity, as it calls the runtime's classes of
   built-in types behind `xb_scalar_replaced` ([xir.md](xir.md#passes)). Linking a library is all it takes to change
@@ -128,8 +130,13 @@ Planned:
   `VIA`). Drivers are found by name in the registry (`//TERM:`, `RddSetDefault()`, `USE ... VIA`). A driver is written
   in C, against an interface in `xbrt.h` (a structure of entry points, versioned with the ABI), or in xBase, as a class
   that inherits the driver's base class and that the runtime calls through an adapter. The terminal's registry and its
-  interface in `xbrt.h` and its xBase base class are done ([terminal.md](terminal.md#drivers-written-in-c)); the
-  database drivers are a table in the runtime (`rdd/area.c`) until the SQL engines.
+  interface in `xbrt.h` and its xBase base class are done ([terminal.md](terminal.md#drivers-written-in-c)), and so
+  are the database drivers' ([rdd.md](rdd.md#drivers-written-in-xbase)).
+
+Planned:
+
+- The guards on the active driver for compiled code that calls a driver directly.
+- An embedded LLD in place of the system's linker driver (self-contained, linking for other targets).
 - Qualified names (`<library>::Name()`) for a name two libraries declare; shared libraries (`.so`, `.dll`,
   `.dylib`), which need the runtime as a shared library too (one collector, context and symbol table per process), the
   public functions exported (Windows), and modules that register when a library is loaded after the program started.
@@ -150,11 +157,12 @@ ASYNC FUNCTION FetchOrders( cUrl )
    RETURN ParseOrders( cJson )
 ```
 
-*(Planned, [concurrency.md](concurrency.md))*: .NET's task model on stackless resumable functions (the generators'
+Done ([concurrency.md](concurrency.md)): .NET's task model on stackless resumable functions (the generators'
 machinery, [xir.md](xir.md#resumable-functions)), so that a suspended task costs only its frame; an M:N scheduler with
 work stealing over every core, which hands a blocked worker's place to another thread; one heap, where objects
-reachable by two flows are shared objects whose accesses the runtime makes safe; reactors over io_uring or epoll,
-kqueue and IOCP; awaitable database operations for every driver.
+reachable by two flows are shared objects whose accesses the runtime makes safe. Planned
+([concurrency.md](concurrency.md#phases)): reactors over io_uring or epoll, kqueue and IOCP; awaitable database
+operations for every driver.
 
 ## Roadmap
 

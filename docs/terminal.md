@@ -3,10 +3,12 @@
 The screen, the keyboard and the mouse: everything a full-screen program uses (`@ SAY`, `CLS`, `Inkey`, `SaveScreen`,
 `SetColor`, `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`). The screen model, the keyboard's queue and the
 decoding of a terminal's keys, the mouse, the console's destinations, the Stream driver, the registry of drivers
-written in C or in xBase, `GET` and `READ`, and the screen's, the keyboard's, the mouse's and the console's functions
-exist in the runtime (`runtime/src/term/`, `runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c`, `keyboard.prg`,
-`mouse.c`, `console.c`, `terminal.c`, `terminal.prg`, `get.prg` and `getsys.prg`), the VT and Dump drivers in the `gt`
-library (`libs/gt/`, in xBase); the rest is the plan the work follows, each part marked planned until it is done.
+written in C or in xBase, `GET` and `READ`, `Alert`, `@ PROMPT` and `MENU TO`, `TBrowse`, `MemoEdit`, and the screen's,
+the keyboard's, the mouse's and the console's functions exist in the runtime (`runtime/src/term/`,
+`runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c`, `keyboard.prg`, `mouse.c`, `console.c`, `console.prg`,
+`terminal.c`, `terminal.prg`, `get.prg`, `getsys.prg`, `alert.prg`, `menu.prg`, `tbrowse.prg` and `memoedit.prg`), the
+VT, Console and Dump drivers in the `gt` library (`libs/gt/`, in xBase); the rest is the plan the work follows, each
+part marked planned until it is done.
 
 Goals: Clipper's behavior on every platform; programs that adapt to the size of the terminal or window while they run
 (`MaxRow()` and `MaxCol()` follow it, and a resize reaches the program as an event); exact text and colors in any
@@ -58,17 +60,16 @@ terminal in use today; output that tests can check; no library a program must ca
 | Window | later, a library | A window of its own (Windows; X11 and Wayland), drawing the cells with a font; resizable, which reaches the program as a resize like a terminal's. |
 
 The Stream driver is the runtime's; the VT, Console and Dump drivers are the `gt` library's, which every program links
-([The drivers in the gt library](#the-drivers-in-the-gt-library)); the Window
-driver is a library of its own ([Drivers with a window](#drivers-with-a-window-planned)), which registers itself with
-the terminal layer when a program links it. The driver is chosen and opened (`xb_term_open`, from `core/module.c`)
-once the libraries' `INIT` procedures ran, which register their drivers, and before the program's: the one a
-Clipper-style runtime switch on the command line names, which the program does not see (`//TERM:STREAM`,
-`//TERM:DUMP`, `//TERM:VT`, `//TERM:CONSOLE`; a name of no driver changes nothing), else the one a library
-registered as the default, else the platform's terminal's by its name (`xb_platform_terminal_driver`: `VT` on POSIX
-systems, `CONSOLE` on Windows; `gt`'s, none without it); the Stream driver when the one chosen cannot open (the VT
-driver with no terminal in the foreground or on Windows, the Console driver without a console or elsewhere) or there
-is none. Before it opens, a library's `INIT` procedure writes as the Stream driver does. Never an
-environment variable.
+([The drivers in the gt library](#the-drivers-in-the-gt-library)); the Window driver, planned, is to be a library of
+its own ([Drivers with a window](#drivers-with-a-window-planned)), which registers itself with the terminal layer when a
+program links it. The driver is chosen and opened (`xb_term_open`, from `core/module.c`) once the libraries' `INIT`
+procedures ran, which register their drivers, and before the program's: the one a Clipper-style runtime switch on the
+command line names, which the program does not see (`//TERM:STREAM`, `//TERM:DUMP`, `//TERM:VT`, `//TERM:CONSOLE`; a
+name of no driver changes nothing), else the one a library registered as the default, else the platform's terminal's
+by its name (`xb_platform_terminal_driver`: `VT` on POSIX systems, `CONSOLE` on Windows; `gt`'s, none without it); the
+Stream driver when the one chosen cannot open (the VT driver with no terminal in the foreground or on Windows, the
+Console driver without a console or elsewhere) or there is none. Before it opens, a library's `INIT` procedure writes
+as the Stream driver does. Never an environment variable.
 
 ### Drivers written in C
 
@@ -183,11 +184,10 @@ module file names the libraries every program links (`defaults = gt`, [projects.
 links them into a program (not into a library, nor with `--runtime` or `--no-default-libs`). When nothing chose a
 driver, the runtime opens the platform's by name (`VT`, `CONSOLE` on Windows), else the Stream driver; another driver is
 used only when it is specified: a library's registered as the default, or `//TERM:`. The `gt` name is the default
-library's: a library of that name in a `-L` folder would take its place. The pty tests and the Dump driver's tests give
-the same screens as the VT and Dump drivers written in C did (the bytes sent too, but where the C driver drew after each
-part of a console write and the xBase one draws once after it). A full redraw of a 24 x 80 screen whose every row
-changed, colors too, takes about 0.1 ms (4000 of them in 0.39 s, through the pty harness), where the driver in C took
-0.036 ms; `gt` adds about 0.87 MB to every program (its code at `-O2`; 0.61 MB at `-O0`, 8% slower).
+library's: a library of that name in a `-L` folder would take its place. A driver written in xBase draws once after a
+console write, not after each part of it. A full redraw of a 24 x 80 screen whose every row changed, colors too, takes
+about 0.1 ms (4000 of them in 0.39 s, through the pty harness; a VT driver written in C, measured so, took 0.036 ms);
+`gt` adds about 0.87 MB to every program (its code at `-O2`; 0.61 MB at `-O0`, 8% slower).
 
 ### Drivers with a window (planned)
 
@@ -712,6 +712,10 @@ screen (`tests/run/alert.prg`).
   wider than the box cut at 57 characters; the box as high as its lines (Clipper's
   is a row higher for a line of exactly 57 characters, and loses the blank row above the options when a line of a
   message of several lines is cut).
+- The default error handler asks its question (Quit, Retry, Default) with `Alert()` when a user can answer
+  (`__TermCanAsk()`: the driver's input is a terminal's keys, as the VT and Console drivers' is, and has not ended,
+  outside the driver's own `Input()`), one flow at a time
+  ([runtime.md](runtime.md#errors-and-pending-requests)).
 
 ## PROMPT and MENU TO
 
@@ -889,7 +893,8 @@ with SIGTTOU held off, so no change of them ever stops the program.
 5. Done: `GET`/`READ` ([GET and READ](#get-and-read)), `Alert` ([Alert](#alert)), `@ PROMPT` and `MENU TO`
    ([PROMPT and MENU TO](#prompt-and-menu-to)), `TBrowse` ([TBrowse](#tbrowse)), `MemoEdit` ([MemoEdit](#memoedit)).
    Planned: `AChoice`, `dbEdit`, in xBase.
-6. The Window driver and the native GUI as libraries (the libraries' mechanism is done: [projects.md](projects.md)).
+6. Planned: the Window driver and the native GUI as libraries (the libraries' mechanism is done:
+   [projects.md](projects.md)).
 
 ## Settings without a Clipper form
 

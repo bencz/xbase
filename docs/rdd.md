@@ -1,10 +1,10 @@
 # Databases
 
 The work areas and the database drivers (RDDs, Clipper's replaceable database drivers): tables, memos, indexes, locking,
-and the commands and functions over them. Done: work areas, the driver interface, `DBF` tables with `DBT` and `FPT`
-memos, `NTX` and `CDX` orders (indexes), relations, copies to and from tables and text files, sharing and locks, the
-compiler's field references and the commands over them. The rest of this document marked *(planned)* is the plan the
-work follows.
+and the commands and functions over them. Done: work areas, the driver interface and the drivers' registry (drivers
+written in C or in xBase), `DBF` tables with `DBT` and `FPT` memos, `NTX` and `CDX` orders (indexes), relations,
+copies to and from tables and text files, `LIST` and `DISPLAY`, sharing and locks, the compiler's field references and
+the commands over them. The rest of this document marked *(planned)* is the plan the work follows.
 
 Goals: Clipper's behavior, and files that Clipper programs and the reference read and write at the same time as xbase
 programs (the same bytes on disk, the same locks), on every platform and byte order; drivers that can be added without
@@ -40,25 +40,28 @@ touching the rest (SQL engines later), each as a library when it needs one.
   `__dbPack` and `__dbZap` are `DBFNTX/1025` `Write not allowed` (generic code `EG_READONLY`), and nothing changes.
 - `field.c`: the field references of compiled code (below) and `__AreaEval( xArea, bBlock )`, which evaluates
   `alias->( expr )`.
-- `dbf.c`: the `DBF` driver, with its memos in `dbt.c` ([Files](#files)).
+- `dbf.c`: the `DBF` driver, with its memos in `dbt.c` and `fpt.c` behind `memo.h` ([Files](#files)).
 - `order.c`, `index.h`, `ntx.c`, `cdx.c`, `pages.c`, `ordcmd.c`: orders, the interface of their files' formats, NTX
   and CDX files, the pages of files kept in memory (index pages, and `dbf.c`'s records: [Performance](#performance))
   and the functions ([Orders](#orders)).
 - `relation.c`: relations between areas and their functions ([Relations](#relations)).
 - `transfer.c`, `transfer.prg`, `text.c`: the copies between files and the text file drivers ([Copies between
-  files](#copies-between-files)).
+  files](#copies-between-files)); `list.prg`: `LIST` and `DISPLAY` ([LIST and DISPLAY](#list-and-display)).
+- `drivers.prg`, `objdriver.c`: drivers written in xBase ([Drivers written in xBase](#drivers-written-in-xbase)).
+- `tables.prg`, `query.c`: the `DBF` engine of the common data layer and an alias as an object ([data.md](data.md)).
 
 Names: `dbUseArea` and `dbCreate` take the table's name with `.dbf` added when it has no extension (`.DBF` to a name in
 upper case, and found in any letter case: [runtime.md](runtime.md#files)), and its alias is the file name without
-directories and extension unless one is given. Once the table is open (an `Open error` comes first), the alias, trailing
-blanks dropped, must be a name (a letter or `_`, then letters, digits and `_`), else `DBCMD/1010` `Illegal characters in
-alias` (`EG_BADALIAS`); one another area has, or a letter that names an area (`A` to `K`, and `M`, the memory
-variables), is `DBCMD/1011` `Alias already in use` (`EG_DUPALIAS`); either closes the table again. `USE ... NEW` and
-`dbUseArea( .T., ... )` select the lowest free area, which stays current even when the table cannot be opened;
-`dbCreate( ..., lNewArea )` leaves the area current before current then. `SELECT`, `dbSelectArea`, `Select( cName )` and
-`alias->` take a number (`SELECT 0`: the lowest free area) or a string read as `xb_area_named` reads it: digits after
-blanks are a number (what follows them is ignored), else, trailing blanks aside, one of the letters `A` to `K` is area 1
-to 11, else an alias; any other name is `BASE/1002` `Alias does not exist`, which may be retried (`Select()` gives 0).
+directories and extension unless one is given. An alias another area has, trailing blanks dropped, is `DBCMD/1011`
+`Alias already in use` (`EG_DUPALIAS`) before the file is opened. Once the table is open (an `Open error` comes first),
+the alias must be a name (a letter or `_`, then letters, digits and `_`), else `DBCMD/1010` `Illegal characters in
+alias` (`EG_BADALIAS`); a letter that names an area (`A` to `K`, and `M`, the memory variables) is `DBCMD/1011`; either
+closes the table again. `USE ... NEW` and `dbUseArea( .T., ... )` select the lowest free area, which stays current even
+when the table cannot be opened; `dbCreate( ..., lNewArea )` leaves the area current before current then. `SELECT`,
+`dbSelectArea`, `Select( cName )` and `alias->` take a number (`SELECT 0`: the lowest free area) or a string read as
+`xb_area_named` reads it: digits after blanks are a number (what follows them is ignored), else, trailing blanks aside,
+one of the letters `A` to `K` is area 1 to 11, else an alias; any other name is `BASE/1002` `Alias does not exist`,
+which may be retried (`Select()` gives 0).
 
 Errors carry the subsystem of what raised them (`xb_error_of` in [runtime.md](runtime.md#errors-and-pending-requests)):
 `DBCMD` for the functions, the driver's name (`DBFNTX`) for the table. A table that cannot be opened is `DBFNTX/1001`
@@ -72,10 +75,11 @@ one the driver cannot make, is `DBCMD/1014`.
 Where xbase does not follow the reference (each checked by `tests/run/rdd_checks.prg`, `rdd_select.prg`, `rdd_memo.prg`,
 `rdd_macro.prg` and `rdd_lifetime.prg`):
 
-- `dbCreate` takes a field's name in upper case, the blanks around it left out (as Clipper's: `CREATE ... FROM`'s
-  names come padded), only the types the driver writes (`C`, `N`, `D`, `L`, `M`) and at least one field; the reference
-  creates a table from an empty structure or one with a type it cannot use. A memo field is always 10 bytes, the
-  block number as text (the reference also makes one of 4 bytes, a binary number, when asked); a date field is 8 bytes
+- `dbCreate` takes a field's name in upper case, the blanks around it left out (as Clipper's: `CREATE ... FROM`'s names
+  come padded), only the types the driver writes (`C`, `N`, `F` (a number, read and written as `N`), `D`, `L`, `M`) and
+  at least one field; the reference creates a table from an empty structure or one with a type it cannot use. A memo
+  field of a `DBT` table is always 10 bytes, the block number as text (the reference also makes one of 4 bytes, a binary
+  number, when asked; an `FPT` table's is 4 bytes when asked for exactly 4: [Files](#files)); a date field is 8 bytes
   and a logical 1, whatever the width asked (the reference writes the width asked, which cannot hold the value). A
   character field takes 1 to 65535 bytes and a number's decimals leave room for a digit and the point (`N(4,2)`, not
   `N(4,3)`, as dBase); the reference creates fields of no width and numbers with no room for the point.
@@ -89,8 +93,9 @@ Where xbase does not follow the reference (each checked by `tests/run/rdd_checks
   first free block below the end of the file gets new memos after the last one (the reference writes over those
   there).
 - `__dbLocate` on an area with no table is `2001`, as every other function; the reference's subcode is `35`.
-- The same table opened twice under its alias is `Alias already in use` (with locks, step 4, a table open
-  exclusively will be an `Open error`, as in the reference).
+- The same table opened twice under its alias is `Alias already in use`, the alias checked before the file is
+  opened, whether the table is open exclusively or shared (the reference gives the `Open error` of a table open
+  exclusively).
 - `dbSelectArea( "M" )` is `Alias does not exist`; the reference selects an area past the last.
 - A table with a field of no bytes is an `Open error` (general failure, 31), as one with a date that is not 8 bytes
   is in both.
@@ -165,13 +170,13 @@ closing the area included).
   which keeps the records taken so far. Records appended while the build runs are not taken; in record order, blocks
   that move the record do not change which records are taken. A record's key is the one it has when taken: a block
   that changes records the build has taken leaves their entries as they were. The order is not in the area's list
-  while it is built (blocks that run meanwhile do not see it). The key's type and
-  length come from the first record's value (the blank record's when there is none): a string's length (at most 256),
-  a number's `Str()` length and decimals, 8 for a date, 1 for a logical; another type is `DBFNTX/1026` `Data type
-  error`. `UNIQUE` (default `SET UNIQUE`) keeps the first record of each key. `ordCondSet( [cFor], [bFor], [lAll],
-  [bWhile], [bEval], [nEvery], [nStart], [nNext], [nRecord], [lRest], [lDescend], [lCompound], [lAdditive],
-  [lCurrent] )` keeps these settings (`xb_order_conditions`) for the next order made in the area; `lCompound` is
-  NTX's one order per file.
+  while it is built (blocks that run meanwhile do not see it). The key's type and length come from the value of the
+  record the build starts at (the first, or the scope's; the blank record's when there is none): a string's length (cut
+  to 256 bytes for NTX, 240 for CDX; an empty one is `DBFNTX/1021` `Data width error`), a number's `Str()` length and
+  decimals, 8 for a date, 1 for a logical; another type is `DBFNTX/1026` `Data type error`. `UNIQUE` (default `SET
+  UNIQUE`) keeps the first record of each key. `ordCondSet( [cFor], [bFor], [lAll], [bWhile], [bEval], [nEvery],
+  [nStart], [nNext], [nRecord], [lRest], [lDescend], [lCompound], [lAdditive], [lCurrent] )` keeps these settings
+  (`xb_order_conditions`) for the next order made in the area; `lCompound` is NTX's one order per file.
 - Files of tags (CDX): `INDEX ON <key> TAG <name> [TO <file>]` (`ordCreate( [cFile], cTag, ... )`) adds tag
   `<name>` to the file, replacing a tag of that name (its order closed, the new one in its place in the list); without
   `TO` the file is the table's production file, its name with `.cdx` in its directory. `INDEX ON <key> TO <file>`
@@ -318,12 +323,12 @@ value is read from and written into the bytes a table stores by one rule for eve
   scheme. Its orders are `CDX` files.
 - `SDF` and `DELIM` (`text.c`): text files, for the copies between files ([Text files](#text-files)).
 
-A driver tells its tables' extension (`ext`, `dbTableExt( [cDriver] )`'s: the current area's driver, or the named one,
-xbase's), its memo format (`memo`, rdd/memo.h), its order files' format (`index`, rdd/index.h, whose `ext` is
-`ordBagExt()`'s) and its lock scheme (`lockScheme`). A table's memo format comes from its version byte, whatever driver
-opens it (`0x83` DBT, `0xF5` FPT; a table of plain fields, `0x03`, its driver's), so either driver reads and writes the
-other's tables. `DBFNTX()`, `DBFCDX()`, `SDF()` and `DELIM()` are functions only so that `REQUEST DBFCDX` links as in
-Clipper programs.
+A driver tells its tables' extension (`ext`, `dbTableExt( [cDriver] )`'s: the current area's driver, the default one
+with no table open, or the named one, xbase's), its memo format (`memo`, rdd/memo.h), its order files' format (`index`,
+rdd/index.h, whose `ext` is `ordBagExt()`'s) and its lock scheme (`lockScheme`). A table's memo format comes from its
+version byte, whatever driver opens it (`0x83` DBT, `0xF5` FPT; a table of plain fields, `0x03`, its driver's), so
+either driver reads and writes the other's tables. `DBFNTX()`, `DBFCDX()`, `SDF()` and `DELIM()` are functions only so
+that `REQUEST DBFCDX` links as in Clipper programs.
 
 The drivers are found by name in the registry the terminal's drivers have too (`core/registry.c`, any letter case, under
 a lock): the runtime's (`DBF`, `DBFNTX`, `DBFCDX`, `SDF`, `DELIM`), then those registered with `xb_rdd_register( rdd,
@@ -333,9 +338,9 @@ way to a driver of that name, not the runtime's, registered before or after it. 
 replacement of it under its name, is what `USE` without `VIA` opens in environments that set none (`RddSetDefault()`);
 with none registered, the driver named `DBFNTX`. A driver written in C keeps its state of an area with
 `xb_area_set_state` (`xb_area_state`) and gives its fields with `xb_area_set_fields`; `xb_area_recno`,
-`xb_area_is_shared` and `xb_area_is_readonly` tell the rest; it sets `memo`, `index` and `text` to none (a table without
-orders: `INDEX ON` and the order functions are `Operation not supported`), and `mark` when it keeps items for the area
-(`tests/run/rdd_c_driver.c`).
+`xb_area_is_shared` and `xb_area_is_readonly` tell the rest; it sets `memo`, `index`, `text` and `open_with` to none (a
+table without orders: `INDEX ON` and the order functions are `Operation not supported`), and `mark` when it keeps items
+for the area (`tests/run/rdd_c_driver.c`).
 
 ### Drivers written in xBase
 
@@ -349,10 +354,10 @@ structure), `LastRec()`, `GoTo( nRecord )`, `Get( nField )`, and as the table ca
 (`rdd/objdriver.c`) is a C driver whose operations send those messages, with the context:
 
 - A field holds what a `DBF` field would: `Put()` gets the value as such a field keeps it (`Nam` of `Name3` in a field
-  of 3, `1.500` in one of 3 decimals, the stars of a number too wide, read back as 0) after the work area's check of
-  its type (`DATA/1020`, nothing written) and width (`DATA/1021`, after the write, as `DBF`'s); a memo takes the
-  string. A field's bytes (orders, copies between tables) are its value encoded as a `DBF` field (a memo's: blanks), and
-  a record copied into such a table is written field by field.
+  of 3, `1.500` in one of 3 decimals, the stars of a number too wide, read back as 0) after the work area's check of its
+  type (`1020` under the driver's name, nothing written) and width (`1021`, after the write, as `DBF`'s); a memo takes
+  the string. A field's bytes (orders, copies between tables) are its value encoded as a `DBF` field (a memo's: blanks),
+  and a record copied into such a table is written field by field.
 - Outside `1` .. `LastRec()`, and after a `GoTo()` that failed, the area is on the blank record, whose values the
   adapter gives (blanks, 0, an empty date, `.F.`, `""`) without `Get()`.
 - A method answers .F. for "not done"; anything else (NIL, a number) is done. A message that raises an error leaves it
@@ -488,13 +493,13 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   terminator `0x0D` and a `0x00`), records with their deletion flag (`*` deleted, a blank otherwise), the end mark
   `0x1A`. A table whose descriptors cannot be read (an unknown type, a field of no bytes, a date that is not 8 bytes,
   fields past the record's length) is an `Open error` with code 31 (general failure). Field types: Clipper's `C` (up to
-  64 KB, a length past 255 with its high byte in the decimals), `N` (read and written as `Val()` and `Str()` do,
+  64 KB, a length past 255 with its high byte in the decimals), `N` and `F` (read and written as `Val()` and `Str()` do,
   `xb_num_parse` and `xb_num_to_field_buf`; stars when the number is too wide), `D` (`YYYYMMDD`, blanks for the empty
   date), `L` (`T` or `F`; `T`, `t`, `Y`, `y` read as true) and `M` (10 bytes: the number of the memo's first block in
-  the `.dbt`, right-aligned; blanks for none). A table with memo fields has version `0x83` and a `.dbt` of the same
-  name. The record is written when another becomes current or the table closes, the header (record count, date) on
-  `COMMIT` and at closing when the table changed. *(Planned)*: the common extended types (`I`, `B`, `Y`, `T`, `@`, `+`,
-  `V`, `Q`) as the reference reads them.
+  the `.dbt`, right-aligned; blanks for none). A table with memo fields has its memo format's version (`0x83` and a
+  `.dbt` of the same name; `0xF5` and an `.fpt` under `DBFCDX`). The record is written when another becomes current or
+  the table closes, the header (record count, date) on `COMMIT` and at closing when the table changed. *(Planned)*: the
+  common extended types (`I`, `B`, `Y`, `T`, `@`, `+`, `V`, `Q`) as the reference reads them.
 - **DBT** (`dbt.c`, dBASE III memos): 512-byte blocks; block 0 is the header, the number of the first free block in its
   first 4 bytes and zeros after; each memo starts a block, its text followed by two `0x1A` (reading stops at the first
   `0x1A`, so a memo cannot hold one), and the file ends after the last memo (the next one starts at the next block,
@@ -563,7 +568,7 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
     half takes from a sibling with more than half, or joins it (the page freed); a root left empty gives way to its
     only page.
   - The counter of changes goes up once each time pages are written; the reference counts its changes otherwise
-    (sharing, step 4, reads it).
+    (shared access reads the counter: [The file protocol](#the-file-protocol)).
 - **CDX** (`cdx.c`, FoxPro's compound index as the reference writes it): 512-byte pages, every pointer a byte offset.
   A tag has a 1024-byte header (its root's offset, the key's length, its options: unique, partial, FOR condition,
   compact and compound always; `DESCENDING`; the key's and the condition's texts); the header at offset 0 is the
@@ -597,7 +602,7 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   (replaced, removed, its file made anew) finds no page any more, even if an order still names it.
 
 Every format is checked against the reference's files: what one writes, the other reads, and after the same operations
-the files are the same bytes (but the date of the last update). `tests/run/rdd_format.prg`, `rdd_memo_format.prg` and
+the files are the same bytes (but the date of the last update). `tests/run/rdd_format.prg`, `rdd_memo_format.prg`,
 `rdd_index_format.prg` and `rdd_cdx_format.prg` keep files the reference wrote and check both ways.
 
 ## Performance
@@ -617,7 +622,7 @@ the files are the same bytes (but the date of the last update). `tests/run/rdd_f
   than 64 KB), a cache makes a slot only while the total stays within a budget, 256 MB at start, else it reuses its own
   oldest page; a cache never gives back the slots it made, and a file's pages leave the total when it is closed.
   `__dbPageCache( [nBudget] )` returns `{ the bytes the pages take, the budget before the call }` and sets the budget
-  from a number of 0 or more (0: the caches opened after keep their minimum).
+  from a number of 0 or more (0: no cache makes a slot past its minimum; the slots made before stay).
 - A page is searched by halves over its offsets; a key compares with `memcmp`.
 - Counting (`ordKeyCount()`, `ordKeyNo()`) and `ordKeyGoto()` read the pages' entry counts, never one entry at a time:
   the pages where the bounds fall (`ordKeyNo()`: the current entry's path) are searched, the subtrees between them
@@ -659,9 +664,8 @@ the files are the same bytes (but the date of the last update). `tests/run/rdd_f
 
 ## Sharing, locks and concurrency
 
-Tables are shared between programs, and between the areas (and, when they come, the tasks and threads) of one program,
-with one set of rules: two
-work areas on the same table behave the same whether they are in one task, in two tasks on different threads, or in
+Tables are shared between programs, and between the areas, tasks and threads of one program, with one set of rules:
+two work areas on the same table behave the same whether they are in one task, in two tasks on different threads, or in
 two programs. The file protocol is the reference's, so xbase and Clipper/Harbour programs share tables correctly; what
 happens inside the process is xbase's own design, made for threads, tasks and `async`/`await`
 ([architecture.md](architecture.md#asyncawait)).
@@ -723,7 +727,7 @@ Offsets are bytes of the file; POSIX takes them with `fcntl` locks, Windows with
   sets `NetErr()` (`DBFNTX/1001` `Open error` for `dbUseArea`). `SET EXCLUSIVE` (on by default, as in Clipper) chooses
   when `USE` says neither `SHARED` nor `EXCLUSIVE`.
 - In exclusive mode nothing of this costs anything: no locks, the record count kept in memory, pages and records
-  read ahead and written lazily, as now.
+  read ahead and written lazily.
 
 ### Inside the process
 
@@ -761,12 +765,12 @@ what a program with several areas, tasks or threads needs, so the runtime arbitr
   records of different files never wait for each other (`tests/platform/shared_locks.c`).
 - **Waiting**: record and file locks never wait (Clipper's `RLock()` and `FLock()` answer at once). The transient locks
   (append, memo, index) wait for another process: the OS lock is tried again after pauses growing to 63 ms, the
-  file's mutex released in between, so a wait never blocks the process's other users. With one thread, a transient
-  lock held inside the process can only be the caller's own, which the rule below rules out: such a conflict is an
-  error, never a wait.
-  *(With threads)*: a holder inside the process is waited for on a condition of the shared file; a thread that waits
-  is parked for the collector (a safepoint: a collection never waits for it), and an `async` task that waits gives its
-  thread back (below).
+  file's mutex released in between and the thread parked for the collector (`xb_sleeping_run`: a collection never
+  waits for it), so a wait never blocks the process's other users. A transient lock held inside the process (by an
+  area of another thread, or the caller's own, which the rule below rules out) is not waited for: the operation fails
+  at once (an `APPEND BLANK` sets `NetErr()`, an index or memo operation fails with its error). *(Planned)*: a holder
+  inside the process waited for on a condition of the shared file, and an `async` task that waits giving its thread
+  back ([Tasks, threads and async/await](#tasks-threads-and-asyncawait)).
 - **No xBase code under a transient lock**: keys, conditions, filters and other blocks are evaluated before or after
   an index or memo lock, never while it is held, so a block can never wait for a lock its own thread holds. Record and
   file locks are the program's, held across its code as in Clipper; a task asking for a record another task of the
@@ -783,36 +787,38 @@ what a program with several areas, tasks or threads needs, so the runtime arbitr
   `xb_area_append`, `xb_area_record_writable`, `xb_area_exclusive`); the driver's `lock` operation and its shared reads,
   appends and header in `dbf.c`; the memo lock in `dbt.c`; the index lock (`begin`, `finish`) in `ntx.c` and `cdx.c`.
 - **Cost**: an exclusive table takes no lock and makes no extra call (the index benchmark is unchanged). Shared, each
-  index operation is a lock, a read of the header's first 12 bytes and an unlock, each navigation a look at the table's
-  size and the current key read from its record, each record read from the file; measured once on one machine, the index
-  benchmark's work in shared mode (with a lock per change) took less time than the reference's.
+  index operation is a lock, one read of the header (NTX's 1 KB page, CDX's 8 bytes at offset 4) and an unlock, each
+  navigation a look at the table's size and the current key read from its record, each record read from the file;
+  measured once on one machine, the index benchmark's work in shared mode (with a lock per change) took less time than
+  the reference's.
 
 ### Tasks, threads and async/await
 
+A work area belongs to the flow that opened it (its table of areas, `xb_env.areas`), like its `SET` values
+([concurrency.md](concurrency.md#contexts-and-flows)): an `ASYNC` function's areas stay with it across `AWAIT`, on
+whichever thread resumes it, and a new flow (`TaskRun`, `ThreadStart`, an `ASYNC` call) starts with none open. What
+the runtime shares between threads is the shared-file registry and the files' lock tables (a mutex each), the page
+caches' total and budget (atomic words) and the drivers' registry (a lock); the synchronous operations block only
+their thread.
+
 *(Planned, [concurrency.md](concurrency.md#database))*:
 
-- A work area belongs to the flow that opened it (its table of areas, `xb_env.areas`), like its `SET` values; a
-  task that resumes on another thread takes its areas with it. Concurrent branches of one flow share its areas, and
-  each area serializes its operations; a new flow (`TaskRun`, `ThreadStart`) starts with none open. Handing an area
-  from one flow to another is explicit (a function of xbase's own, the area closed in the first and open in the second
-  with its position and locks).
-- What the runtime shares between threads is only the shared-file registry and the files' lock tables (a mutex each),
-  the page caches' total and budget (atomic words) and, when they come, the shared page caches (reader-writer locks);
-  no other global state in the database code.
-- The synchronous operations stay as they are and block only their thread (the scheduler gives its place to another).
-  Awaitable forms (`dbSkipAsync()`, `dbSeekAsync()`, `RLockAsync( [nRecord], [nTimeout], [oToken] )`, cursors as
-  asynchronous enumerators, `AWAIT` forms of the commands) run first on the blocking pool, then from the shared page
-  cache with asynchronous read-ahead; a lock held inside the process is then awaited instead of refused.
+- Handing an area from one flow to another explicitly (a function of xbase's own, the area closed in the first and
+  open in the second with its position and locks).
+- The shared page caches (reader-writer locks, [Inside the process](#inside-the-process)).
+- Awaitable forms (`dbSkipAsync()`, `dbSeekAsync()`, `RLockAsync( [nRecord], [nTimeout], [oToken] )`, cursors as
+  asynchronous enumerators, `AWAIT` forms of the commands) that run first on the blocking pool, then from the shared
+  page cache with asynchronous read-ahead; a lock held inside the process then awaited instead of refused.
 
 ## Text and codepages
 
-A table's bytes are kept as they are: the functions read them as `SET CODEPAGE` says. A codepage per table (the
-header's codepage byte, a `USE ... CODEPAGE` clause) that converts on reading and writing comes later.
+A table's bytes are kept as they are: the functions read them as `SET CODEPAGE` says. *(Planned)*: a codepage per
+table (the header's codepage byte, a `USE ... CODEPAGE` clause) that converts on reading and writing.
 
-## Queries (planned)
+## Queries
 
-Queries (LINQ) over work areas and tables, a work area as an object (`cli:Where( ... )`), a query opened as a work
-area (`USE QUERY`) and the SQL engines are designed in [data.md](data.md).
+Queries (LINQ) over tables and work areas, an alias as an object (`cli:Where( ... )`) and `AREA` are in
+[data.md](data.md); a query opened as a work area (`USE QUERY`) and the SQL engines are planned there.
 
 ## Tests
 
@@ -826,7 +832,7 @@ area (`USE QUERY`) and the SQL engines are designed in [data.md](data.md).
 - Big-endian: the formats are cross-compiled for a big-endian target and, where an emulator is available, run there
   against the same files.
 - SQL engines *(planned)*, each in three ways: as SQL alone (`CREATE TABLE`, `INSERT`, `SELECT` with conditions, joins
-  and order, the results checked); as `DBF` (the same programs as the `DBF` tests, under `SET DB ENGINE`, with the
+  and order, the results checked); as `DBF` (the same programs as the `DBF` tests, under `SET DATABASE`, with the
   same output); and mixed (a table made by SQL read with `USE`, navigation and fields, and one made with `dbCreate` and
   `REPLACE` read by `SELECT`), so that types, record numbers, deletion, blanks and `NULL`, widths and decimals agree
   both ways.
@@ -840,11 +846,12 @@ area (`USE QUERY`) and the SQL engines are designed in [data.md](data.md).
 3. Done: `NTX` indexes: `INDEX ON` with its clauses, `SET INDEX`, `SET ORDER`, `SEEK`, `REINDEX`, `SET SOFTSEEK`,
    `SET UNIQUE`, conditions, scopes, key positions, `ordSkipUnique()`.
 4. Done: sharing and locks: the shared-file registry, the lock manager, the file protocol (tables, memos, NTX), `SET
-   EXCLUSIVE`, `RLock()`, `FLock()`, `dbRLock()`, `dbRUnlock()`, `dbRLockList()`, `UNLOCK`, `NetErr()`. With tasks and
-   threads: waiting inside the process, shared page caches, handing areas between tasks.
+   EXCLUSIVE`, `RLock()`, `FLock()`, `dbRLock()`, `dbRUnlock()`, `dbRLockList()`, `UNLOCK`, `NetErr()`. *(Planned,
+   with tasks and threads)*: waiting inside the process, shared page caches, handing areas between flows.
 5. `DBFCDX`: done: the driver, `FPT` memos, FoxPro's lock scheme, the order operations as an interface of the driver
    (`index.h`, NTX behind it), `CDX` indexes (tags, the production file, `ordDestroy()`, sharing).
 6. Done: relations (`SET RELATION`), `AVERAGE`, `COPY`, `APPEND FROM`, `SDF`, `DELIM`, `CREATE`, `SORT`, `TOTAL`,
    `UPDATE`, `JOIN`, `LIST`, `DISPLAY` ([LIST and DISPLAY](#list-and-display)).
-7. Queries, the common data layer, the drivers' registry and the SQL engines, in the order of
-   [data.md](data.md#order-of-the-work).
+7. Done: queries, the common data layer, the drivers' registry and drivers written in C or in xBase
+   ([data.md](data.md#order-of-the-work), steps 1-4). Next, in the order of data.md: `USE QUERY`, `USE ... DATABASE`,
+   `SET DATABASE`, then the SQL engines.

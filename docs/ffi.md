@@ -66,8 +66,8 @@ folder is looked for where the system looks (`dlopen`, `LoadLibraryW`).
 | `POINTER TO` type | a pointer to it | as `POINTER` (a structure of another name, an array of another type: the argument error) | an object of what it points at ([Structures](#structures)), NIL for NULL |
 | a `STRUCTURE`'s or `UNION`'s name | the structure by value | its object (NIL: zeros) | a new object of it, a copy ([Structures by value](#structures-by-value)) |
 
-- The widths are the target's C ABI's: `INT` is 32 bits, `LONG` 32 bits on Windows, UEFI and 32-bit targets and 64
-  bits elsewhere, `SIZE_T` and the `INTPTR` types the pointer's width (`CodeGen::cType`).
+- The widths are the target's C ABI's: `INT` is 32 bits, `LONG` 32 bits on Windows (not Cygwin), UEFI and 32-bit
+  targets and 64 bits elsewhere, `SIZE_T` and the `INTPTR` types the pointer's width (`CodeGen::cType`).
 - NIL is 0, 0.0, `.F.` or NULL, for every type: an argument left out is NIL.
 - A number goes to an integer type toward zero, as C converts a `double`, and keeps the type's low bits, as C does
   (300 as a `UINT8` is 44, -1 as a `UINT32` is 4294967295); one that a 64-bit integer cannot hold (from -2^63, up to
@@ -211,8 +211,9 @@ frees a pointer: it is the program's to free, through the C function that does i
 ### Owned pointers
 
 A `POINTER` with `OWNED BY name` is an owned pointer: an object of the runtime's class `OWNEDPOINTER` (`ValType()` `O`)
-that holds the address, the owner (`name`, declared `EXTERN C FUNCTION` with one `POINTER` parameter) and a function the
-compiler makes that calls it (`xb.ffi.release.NAME`). The owner runs once on the address, whichever comes first:
+that holds the address, the owner (`name`, declared `EXTERN C FUNCTION` with one pointer parameter, `POINTER` or
+`POINTER TO` a type, not `@`) and a function the compiler makes that calls it (`xb.ffi.release.NAME`). The owner runs
+once on the address, whichever comes first:
 
 - `oPointer:Release()`;
 - the program calls the owner itself with it (`sqlite3_close( pDb )`): the call takes the address, and nothing else
@@ -243,11 +244,11 @@ An error of a call is raised before the call is made, which then is not (but a r
 that comes back, after it): in the C function's frame (`ProcName( 1 )` in
 the error block gives its name), with the call's arguments (`Args`: their values, an `@` argument's too) and its name
 as the operation. The error block may give the call's result instead (`canSubstitute`). The codes are xbase's own
-(`XB_CODE_FFI_*`, `XB_CODE_CSTRUCT_*`, `types/types.h`):
+(`XB_CODE_FFI_*`, `XB_CODE_CSTRUCT_*`, `XB_CODE_CALLBACK_SLOTS`, `types/types.h`):
 
 | Error | Code | Description |
 |---|---|---|
-| an argument of a type its parameter does not take | `BASE/1` (`EG_ARG`) 9054 | `Argument error` |
+| an argument of a type its parameter does not take | `BASE/1` (`EG_ARG`) 9054 | `Argument error`, or what was wrong: `More values than fields`, `No such field`, `More elements than an array holds`, `Memory C keeps keeps no object alive: store oValue:Address()` |
 | a library that cannot be loaded | `BASE/21` (`EG_OPEN`) 9055 | `Cannot load <file>: <the system's reason>`; `filename` the file |
 | a function not in the library | `BASE/12` (`EG_NOFUNC`) 9056 | `No function <symbol> in <file>`; `filename` the file |
 | an owned pointer released, or the memory it kept used | `BASE/1` (`EG_ARG`) 9057 | `Owned pointer released` |
@@ -274,11 +275,12 @@ SDL_AddEventWatch( oWatch, NIL )
   of a C function C calls back: its parameters' and result's C types ([Types](#types), a `POINTER TO` a structure, a
   pointer; no structure by value, no `BUFFER` and no `@` parameter, no string result: what C gives a callback it
   takes as a pointer, and no memory would hold a string's bytes once the callback returned), its convention (`STDCALL`
-  as for functions: the Windows API's `WNDPROC`) and how many of it may be live at once (`SLOTS`, 32 by default, up to
-  4096). Its name is a C type then, for a parameter of a C function, a structure's field, an element of a C array, a
-  `POINTER TO` or another callback's parameter: a pointer to a C function of that type (its descriptor's `size` a
-  pointer's, its `slots` apart). Two modules that declare one name otherwise share no class: the one registered second
-  raises `BASE/9060` at a use of it, as for a structure.
+  as for functions: the Windows API's `WNDPROC`) and how many of it may be live at once (`SLOTS`, 32 by default, from 1
+  up to 4096). Its name is a C type then, for a parameter of a C function, a structure's field, an element of a C
+  array, a `POINTER TO` or another callback's parameter: a pointer to a C function of that type (its descriptor's
+  `size` a pointer's, its `slots` apart); `@` before a C function's parameter of a callback's type is an error of the
+  compilation (C gets a function's address and gives none back that way). Two modules that declare one name otherwise
+  share no class: the one registered second raises `BASE/9060` at a use of it, as for a structure.
 - The compiler makes, for each declaration a module uses, that many trampolines: C functions of the callback's type and
   convention (`codegen/CCallback.cpp`, internal to the module: a few instructions each; no code made while the program
   runs), each bound to one slot of the callback's class in the runtime (`rtl/callback.c`, the first registered
