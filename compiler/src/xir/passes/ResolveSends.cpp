@@ -143,6 +143,35 @@ std::vector<int32_t> answering(const Module &m, const ClassModel &model, const I
   return ownAnswers ? among(0, own) : among(own, (int32_t)classCount(m));
 }
 
+// The one class (that makes objects of its own) answering every message sent in loop `l` to `receiver`, a value from
+// outside it: the class each of those sends is versioned on, alone (its receiver's test the same in every pass, which
+// the loop passes take out of the loop); -1 when no class or more than one answers them all.
+int32_t loopClass(const Module &m, const ClassModel &model, const Loop &l, const Value *receiver) {
+  std::vector<const Instruction *> sends;
+  for (const BasicBlock *b : l.blocks)
+    for (const auto &i : b->insts)
+      if (i->op == Op::Send && !i->superSend && i->operand(0) == receiver) sends.push_back(i.get());
+  int32_t found = -1;
+  for (int32_t c = 0; c < (int32_t)classCount(m) && !sends.empty(); ++c) {
+    const Module::Class &declared = model.declaration(c);
+    if (declared.scalar || (declared.kind & (XB_CLASS_ABSTRACT | XB_CLASS_INTERFACE))) continue;
+    bool all = std::all_of(sends.begin(), sends.end(), [&](const Instruction *s) {
+      return model.resolve(c, s->classIndex, false, s->message).has_value();
+    });
+    if (!all) continue;
+    if (found >= 0) return -1;
+    found = c;
+  }
+  return found;
+}
+
+// Whether `v` is defined outside loop `l` (an argument, a value of a block before it).
+bool definedOutside(const Loop &l, const Value *v) {
+  if (const auto *i = dynamic_cast<const Instruction *>(v)) return !l.contains(i->parent);
+  if (const BlockParam *p = asParam(v)) return !l.contains(p->block);
+  return false;
+}
+
 // Versions send `s` (at position `k` of block `b`) on the class of its receiver: the test goes right before it, and the
 // copy that runs when the receiver is one of `classes` holds `made` instead of the send.
 void version(Function &f, BasicBlock *b, size_t k, const std::vector<int32_t> &classes,
@@ -228,6 +257,7 @@ bool speculateSends(Module &m, Function &f) {
     CFG cfg(f);
     TypeInfo types(cfg);
     ClassInfo classes(f, cfg, model);
+    Loops loops(cfg);
     for (BasicBlock *b : cfg.order()) {
       for (size_t k = 0; k < b->insts.size() && !again; ++k) {
         Instruction &s = *b->insts[k];
@@ -237,8 +267,15 @@ bool speculateSends(Module &m, Function &f) {
             readsOwnSelf(f, s.operand(0)))
           continue;
         std::optional<xb_member> member;
-        std::vector<int32_t> those = answering(m, model, s, member);
-        if (those.empty()) continue;
+        std::vector<int32_t> those;
+        const Loop *l = loops.innermost(b);
+        if (int32_t c = l && definedOutside(*l, s.operand(0)) ? loopClass(m, model, *l, s.operand(0)) : -1; c >= 0) {
+          member = model.resolve(c, s.classIndex, false, s.message);
+          those = {c};
+        } else {
+          those = answering(m, model, s, member);
+        }
+        if (those.empty() || !member) continue;
         std::unique_ptr<Instruction> made = resolved(model, those.front(), *member, s, b);
         if (!made) continue;
         version(f, b, k, those, std::move(made));

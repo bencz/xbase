@@ -477,19 +477,23 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   place.
 - `speculate-sends`, after `resolve-scalar-sends` (`ResolveSends.cpp`): a `send` (without `...`, not `Super`, not one an
   AWAIT fuses, not kept by a version already: `dispatched`) to a value that may be an object whose class `ClassInfo`
-  does not know (made by a macro, read from an element or a parameter), when the classes the module names that answer
-  it (its own, or its libraries' when none of its own does; not `SCALAR` or `ABSTRACT` ones nor interfaces, which make
-  no objects of their own) all reach one method by `ClassModel`'s rules from the send's class, at most
-  `kMaxSpeculated` (8) of them (or one class reaches an instance variable, read or assigned with one value that is
-  no reference), is versioned on the object's class: `object.is` of those classes (their "or": `not( and( not a, not b )
-  )`) right before it, and the copy that runs then holds what `resolve-sends` makes of it (a call, inlined in later
-  rounds; an `object.get` or `object.set`), the other the send (`dispatched`), its value joined after
-  (`joinDefinitions`). A class's members are fixed once it is prepared, so an object of one of those classes, exactly,
-  reaches that member whatever made it; any other value (an object of another module's class, of a class whose line the
-  compiler does not know, a value that is no object) gets what the runtime finds. A method's sends to its own `Self` are
-  left alone (`readsOwnSelf`): its body stays small enough to be inlined where its class is known, and the sends of a
-  body inlined where it is not are the caller's, which this versions. `method_call_overhead`: 180 to 47 ms (its sends to
-  an object a macro made).
+  does not know (made by a macro, read from an element or a parameter), when the classes the module names that answer it
+  (its own, or its libraries' when none of its own does; not `SCALAR` or `ABSTRACT` ones nor interfaces, which make no
+  objects of their own) all reach one method by `ClassModel`'s rules from the send's class, at most `kMaxSpeculated` (8)
+  of them (or one class reaches an instance variable, read or assigned with one value that is no reference), is
+  versioned on the object's class: `object.is` of those classes (their "or": `not( and( not a, not b ) )`) right before
+  it, and the copy that runs then holds what `resolve-sends` makes of it (a call, inlined in later rounds; an
+  `object.get` or `object.set`), the other the send (`dispatched`), its value joined after (`joinDefinitions`). In a
+  loop, a send to a value from outside it is versioned instead on the one class that answers every message the loop
+  sends that value (`loopClass`; none when no class or more than one does), whatever members they reach: each send's
+  test is then the same one, on a value the loop does not change, which the loop passes on LLVM take out of the fast
+  loop (`inheritance_depth`, eight methods `Depth` along a line: 32% fewer instructions;
+  `tests/run/send_loop_class.prg`). A class's members are fixed once it is prepared, so an object of one of those
+  classes, exactly, reaches that member whatever made it; any other value (an object of another module's class, of a
+  class whose line the compiler does not know, a value that is no object) gets what the runtime finds. A method's sends
+  to its own `Self` are left alone (`readsOwnSelf`): its body stays small enough to be inlined where its class is known,
+  and the sends of a body inlined where it is not are the caller's, which this versions. `method_call_overhead`: 180 to
+  47 ms (its sends to an object a macro made).
 - `merge-reads` (`MergeReads.cpp`), after `speculate-sends`, and again right after `typed-continuations`, whose guards
   leave operators that cannot fail between reads: a read repeated with nothing between that could change what it reads
   gives the first one's value, and so does an operator that cannot fail (`TypeInfo::cannotFail`) repeated on the same
