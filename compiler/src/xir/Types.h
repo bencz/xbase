@@ -108,6 +108,10 @@ public:
   // + - * whose integer operands' ranges keep the result within int64: of two integers, an integer (the lowering still
   // tests the overflow, a form LLVM simplifies best).
   bool fits(const Instruction &i) const { return fits_.count(&i) != 0; }
+  // The division of an Int( i / k ) whose dividend lies within ±2^52 (exact as a double, with k) and whose quotient
+  // lies strictly within XB_NUM_FITS_MIN .. XB_NUM_FITS_MAX: the integer division gives Int()'s value and width, with
+  // none of the tests that send other values to the general path (CodeGen::emitIntOfQuotient).
+  bool exactQuotient(const Instruction &div) const { return exactQuotients_.count(&div) != 0; }
   // The types the branches pass to block parameter `p`, before a guard's mask.
   TypeSet passed(const BlockParam &p) const {
     auto it = passed_.find(&p);
@@ -149,6 +153,7 @@ private:
   std::unordered_map<const BasicBlock *, std::vector<Bound>> edgeBounds_; // every one, by its test's block
   std::vector<int64_t> thresholds_; // where a widened range stops, sorted
   std::unordered_set<const Instruction *> fits_;
+  std::unordered_set<const Instruction *> exactQuotients_;
 };
 
 } // namespace xb::xir

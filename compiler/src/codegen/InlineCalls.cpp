@@ -102,7 +102,11 @@ void CodeGen::emitIntOfQuotient(const xir::Instruction &div, Value *d, BasicBloc
   Value *a = addr(div.operand(0)), *bv = addr(div.operand(1));
   BasicBlock *general = newBlock("idiv.general");
   xir::TypeSet ints = xir::kIntType;
-  if ((plan_->types().of(div.operand(0)) & ints) && (plan_->types().of(div.operand(1)) & ints)) {
+  if (plan_->types().exactQuotient(div)) { // the ranges rule the other values out (TypeInfo::exactQuotient)
+    Value *q = b_.CreateSDiv(intValue(a), intValue(bv), "q");
+    storeWords(d, b_.CreateOr(headerWord(XB_T_INT, 0, 0), defaultWidth(b_.getFalse())), q);
+    b_.CreateBr(join);
+  } else if ((plan_->types().of(div.operand(0)) & ints) && (plan_->types().of(div.operand(1)) & ints)) {
     BasicBlock *both = newBlock("idiv.ints"), *divide = newBlock("idiv"), *quotient = newBlock("idiv.q");
     branchLikely(bothInts(typeOf(div.operand(0), a), typeOf(div.operand(1), bv)), both, general);
     b_.SetInsertPoint(both);

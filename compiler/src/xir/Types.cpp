@@ -241,6 +241,14 @@ TypeInfo::TypeInfo(const CFG &cfg, Substitution substitution,
   for (BasicBlock *b : cfg.order())
     for (auto &i : b->insts)
       if (arithmetic(*i) && noOverflow(*i)) fits_.insert(i.get());
+  for (BasicBlock *b : cfg.order()) // before the ranges go: the quotients emitIntOfQuotient computes with no test
+    for (auto &i : b->insts) {
+      IntRange q;
+      if (!intQuotient(*i, &q) || q.empty() || q.lo <= XB_NUM_FITS_MIN || q.hi >= XB_NUM_FITS_MAX) continue;
+      const auto *div = static_cast<const Instruction *>(i->operand(0));
+      IntRange x = rangeOf(div->operand(0), div->parent);
+      if (!x.empty() && x.lo >= -(kExactDoubles / 2) && x.hi < kExactDoubles / 2) exactQuotients_.insert(div);
+    }
   ranges_.clear();
   bounds_.clear();
   edgeBounds_.clear();
