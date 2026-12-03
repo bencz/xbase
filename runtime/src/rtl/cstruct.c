@@ -374,6 +374,12 @@ wrong:
   return 0;
 }
 
+/* A record's class, with the name each field's operation shows (RECORD:FIELD, for its errors), made with it. */
+typedef struct record_cls {
+  xb_class base;
+  char **fieldOps; /* one per field of base.ctype */
+} record_cls;
+
 /* The name a field's operation shows: RECORD:FIELD. */
 static void field_op(char *out, size_t n, const xb_ctype *t, const char *field) {
   snprintf(out, n, "%s:%s", t->name, field);
@@ -397,8 +403,7 @@ int xb_cstruct_member(const xb_class *cls, const char *message, size_t *member) 
 void xb_cstruct_field(xb_ctx *ctx, xb_item *r, size_t field, uint32_t argc, xb_item *argv) {
   const xb_ctype *t = type_of_record(&argv[0]);
   const xb_cfield *f = &t->fields[field / 2];
-  char op[256];
-  field_op(op, sizeof op, t, f->name);
+  const char *op = ((const record_cls *)((const xb_object *)argv[0].v.p)->cls)->fieldOps[field / 2];
   char *at = memory_of(ctx, r, &argv[0], R_ADDRESS, op, argc, argv);
   if (!at) return;
   xb_item keep = *keeper(&argv[0], R_KEEP);
@@ -522,6 +527,22 @@ static const xb_class_method record_methods[] = {
   {"NEW", record_new}, {"ADDRESS", record_address}, {"SIZEOF", record_sizeof}, {"COPY", record_copy},
   {"ASARRAY", record_as_array}, {"OFFSETOF", record_offset_of}};
 
+/* The names of `t`'s fields' operations (field_op), made once, not at each access (a field's read or write shows its
+ * name only for an error). */
+static char **field_ops(const xb_ctype *t) {
+  if (!t->count) return NULL;
+  char **ops = malloc((size_t)t->count * sizeof *ops);
+  if (!ops) xb_gc_fatal("out of memory");
+  for (uint64_t k = 0; k < t->count; ++k) {
+    char op[256];
+    field_op(op, sizeof op, t, t->fields[k].name);
+    ops[k] = malloc(strlen(op) + 1);
+    if (!ops[k]) xb_gc_fatal("out of memory");
+    strcpy(ops[k], op);
+  }
+  return ops;
+}
+
 /* The records' classes, one per name (numbered by `class_names`), made as the modules register (their constructors,
  * before the program runs: one thread); every declaration of a name must describe the same type (same_type), an
  * OPAQUE one any. */
@@ -544,9 +565,12 @@ void xb_cstruct_register(xb_ctype **records, uint32_t n) {
       if (t->kind == XB_CTYPE_CALLBACK) {
         c = xb_callback_class_new(t);
       } else {
-        c = malloc(sizeof *c);
-        if (!c) xb_gc_fatal("out of memory");
-        *c = (xb_class){t->name, R_COUNT_, record_vars, NULL, XB_TABLE_SIZE(record_methods), record_methods, NULL, t};
+        record_cls *rc = malloc(sizeof *rc);
+        if (!rc) xb_gc_fatal("out of memory");
+        rc->base = (xb_class){t->name, R_COUNT_, record_vars, NULL, XB_TABLE_SIZE(record_methods), record_methods,
+                              NULL, t};
+        rc->fieldOps = field_ops(t);
+        c = &rc->base;
       }
       classes[id] = c;
     } else if (!same_type(c->ctype, t)) {
@@ -554,6 +578,7 @@ void xb_cstruct_register(xb_ctype **records, uint32_t n) {
       continue;
     } else if ((c->ctype->flags & XB_CTYPE_OPAQUE) && !(t->flags & XB_CTYPE_OPAQUE)) {
       c->ctype = t; /* the full declaration's fields */
+      if (t->kind == XB_CTYPE_RECORD) ((record_cls *)c)->fieldOps = field_ops(t); /* an OPAQUE one had none */
     }
     t->cls = c;
   }
