@@ -1582,12 +1582,12 @@ Conventions:
   of assignments reads it. Written in xBase, its range rules cost more than a short copy: `dhrystone` (a five-element
   record copied every round) takes 37% fewer cycles with it in C.
 - `AFill( a, xValue, [nStart], [nCount] )` stores `xValue` in `nCount` elements from `nStart` and returns the array;
-  `nStart` follows `ASort`'s rule, `nCount` missing or reaching past the end means the rest, 0 fills nothing, a
-  negative one the rest from the first element and nothing from another (Clipper's rule), and a missing `xValue`
-  nothing. Anything but an array is an argument error (`BASE/6004`). The range is written at once
-  (`xb_array_fill`, through `__ArrayFill`): the array takes the form that holds the value first, an array of logicals
-  gets its bytes in one pass, the write barrier covers the range when the value refers to an object, and a shared
-  array's elements are each stored under its lock.
+  `nStart` follows `ASort`'s rule, `nCount` missing or reaching past the end means the rest, 0 fills nothing, a negative
+  one the rest from the first element and nothing from another (Clipper's rule), and a missing `xValue` nothing.
+  Anything but an array is an argument error (`BASE/6004`). The range is written at once (`xbf_AFILL`, C as `ACopy` is,
+  `xb_array_fill`): the array takes the form that holds the value first, an array of logicals gets its bytes in one
+  pass, the write barrier covers the range when the value refers to an object, and a shared array's elements are each
+  stored under its lock.
 - `ASort( a, [nStart], [nCount], [bOrder] )` sorts in place and returns the array (`NIL` for anything else). `nStart` 0,
   missing or not a number is 1, one past the end or negative sorts nothing (`xb_range_start`, which `AFill` shares);
   `nCount` missing, 0, negative or reaching past the end means the rest. The sort is stable (a merge sort of positions:
@@ -1669,11 +1669,11 @@ Each one moved from C is measured against its C version (callgrind).
   (`rtl/arrays.prg`; they also go through collection objects, those `__IsCollection( xValue )` (`core/control.c`) finds
   `FOR EACH` goes through: an `Enumerable`, a generator's enumerator, from position `nStart`, `nCount` elements; another
   object is `AEval`'s argument error and `AScan`'s 0; `AScan` finds a value in an array with the primitive
-  `__ScanValue`, and in a collection with `__ValueMatches`, both `xb_value_matches`), `AFill`, `HEval`, `HScan` (a value
-  through `__ScanValue` too) and `HMerge` (without a filter, `HCopy`) (`rtl/arrays.prg`), the `Enumerable` class and the
-  classes of the built-in types (`rtl/collections.prg`, see [Classes](#classes)), `ErrorSys` and the default error
-  handler (`rtl/errorsys.prg`), Clipper's time sample functions `Secs`, `TString`, `Days`, `ElapTime`, `AMPM`, and
-  `LenNum` (`rtl/time.prg`), `Directory`, `ADir`, `File`, `MemoRead`, `MemoWrit` and `FReadStr` (`rtl/files.prg`, see
+  `__ScanValue`, and in a collection with `__ValueMatches`, both `xb_value_matches`), `HEval`, `HScan` (a value through
+  `__ScanValue` too) and `HMerge` (without a filter, `HCopy`) (`rtl/arrays.prg`), the `Enumerable` class and the classes
+  of the built-in types (`rtl/collections.prg`, see [Classes](#classes)), `ErrorSys` and the default error handler
+  (`rtl/errorsys.prg`), Clipper's time sample functions `Secs`, `TString`, `Days`, `ElapTime`, `AMPM`, and `LenNum`
+  (`rtl/time.prg`), `Directory`, `ADir`, `File`, `MemoRead`, `MemoWrit` and `FReadStr` (`rtl/files.prg`, see
   [Files](#files)), `CDoW` and `CMonth` (`rtl/dates.prg`), the languages (`rtl/languages.prg`, see
   [Languages](#languages)), the terminal's dialogs, input and driver classes (`Alert`, `GET` and `READ`, `@ PROMPT` and
   `MENU TO`, `TBrowse`, `MemoEdit`, `SetKey`, `WAIT` and `ACCEPT`: `rtl/alert.prg`, `rtl/get.prg`, `rtl/getsys.prg`,
@@ -1683,7 +1683,7 @@ Each one moved from C is measured against its C version (callgrind).
   [rdd.md](rdd.md)). Measured against their C versions (callgrind, x86-64): 200 000 `? i, "abc", .T.` take 267M
   instructions (220M in C; about 6% more time to `/dev/null`); `AEval` over a million elements with `{| x | n += x }`,
   121M (116M). Timed against the C versions they replaced (100,000 elements, 300 rounds): `AScan` of a value and with a
-  block 225 ms (170 ms in C), `AFill` with `ACopy` 108 ms (76 ms; `ACopy` is C again), `HEval` with `{| k, v | n += v }`
+  block 225 ms (170 ms in C), `AFill` with `ACopy` 108 ms (76 ms; both are C again), `HEval` with `{| k, v | n += v }`
   362 ms (290 ms); `HScan` of a value and with a block 347 ms (300 ms), `HMerge` with a filter 807 ms (927 ms); `CDoW`
   with `CMonth`, a million pairs, 103 ms (57 ms). `QQOut` keeps its own loop instead of sharing `OutStd`'s: passing the
   values on through one more call costs `QOut` 13% more cycles.

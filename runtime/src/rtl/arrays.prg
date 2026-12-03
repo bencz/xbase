@@ -1,6 +1,7 @@
-// The functions over a range of an array, a hash or a collection object (AEval, AScan, AFill, ACopy, HEval, HScan,
-// HMerge), with the collection functions' rule for the range (__RangeStart, __RangeCount). The compiler also reads
-// this source to run calls of them in place (docs/xir.md, Inlining).
+// The functions over a range of an array, a hash or a collection object that take a block (AEval, AScan, HEval, HScan,
+// HMerge), with the collection functions' rule for the range (__RangeStart, __RangeCount); AFill and ACopy, which take
+// none, are C. The compiler also reads this source to run calls of them in place, a literal block's body run there too
+// (docs/xir.md, Inlining).
 
 // The elements of a collection object from position nStart (1 when it is no number or less than 1), nCount of them
 // (all when it is no number), one by one to bVisit( element, position ) until it returns .T.: that position, else 0.
@@ -85,33 +86,6 @@ FUNCTION AScan( aTarget, xSearch, nStart, nCount )
       ENDIF
    NEXT
 RETURN 0
-
-// AFill( aTarget, xValue, [nStart], [nCount] ): the range from nStart, up to nCount elements (the rest of the array
-// without it; none when it is 0; a negative count, as in Clipper, is the rest from the first element and nothing from
-// another) takes the value; without a value nothing changes. Returns aTarget; anything but an array is BASE/6004.
-FUNCTION AFill( aTarget, xValue, nStart, nCount )
-   LOCAL nLast
-   IF ValType( aTarget ) != "A"
-      RETURN __ArgError( 6004 )
-   ENDIF
-   IF PCount() < 2
-      RETURN aTarget
-   ENDIF
-   nStart := __RangeStart( Len( aTarget ), nStart )
-   IF nStart == 0
-      RETURN aTarget
-   ENDIF
-   nLast := Len( aTarget )
-   IF ValType( nCount ) == "N"
-      IF Int( nCount ) == 0 .OR. ( Int( nCount ) < 0 .AND. nStart != 1 )
-         RETURN aTarget
-      ENDIF
-      IF Int( nCount ) > 0
-         nLast := Min( nLast, nStart + Int( nCount ) - 1 )
-      ENDIF
-   ENDIF
-   __ArrayFill( aTarget, xValue, nStart, nLast )
-RETURN aTarget
 
 // HEval( hHash, bBlock, [nStart], [nCount] ): calls bBlock( key, value, position ) for each entry of the range still
 // there when its turn comes; returns hHash. A hash and a block are required (BASE/1123).

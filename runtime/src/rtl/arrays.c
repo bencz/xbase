@@ -295,15 +295,28 @@ void xbf___VALUELESS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_logical(ret, argc > 1 && xb_value_less(ctx, &argv[0], &argv[1]));
 }
 
-/* __ArrayFill( aTarget, xValue, nFirst, nLast ): xValue into elements nFirst .. nLast (1-based, within the array:
- * AFill made them so) at once (xb_array_fill). For the runtime's xBase code. */
-void xbf___ARRAYFILL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
-  xb_set_nil(ret);
-  if (argc < 4 || argv[0].type != XB_T_ARRAY || !xb_is_number(&argv[2]) || !xb_is_number(&argv[3])) return;
-  int64_t first = xb_num_to_i64(&argv[2]), last = xb_num_to_i64(&argv[3]);
-  if (first < 1 || last < first) return;
-  xb_array_fill(argv[0].v.p, (size_t)(first - 1), (size_t)last, &argv[1]);
+/* AFill( aTarget, xValue, [nStart], [nCount] ): the range from nStart (xb_range_start), up to nCount elements (the
+ * rest of the array without it; none when it is 0; a negative count, as in Clipper, is the rest from the first element
+ * and nothing from another) takes the value (xb_array_fill); without a value nothing changes. Returns aTarget;
+ * anything but an array is BASE/6004. */
+void xbf_AFILL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  if (argc < 1 || argv[0].type != XB_T_ARRAY) {
+    xb_error(ctx, NULL, EG_ARG, 6004, "AFILL", 0, argc, argv);
+    return;
+  }
+  *ret = argv[0];
+  if (argc < 2) return;
+  xb_array *a = argv[0].v.p;
+  size_t len = xb_array_length(a);
+  uint64_t start = xb_range_start(argc, argv, 2, len);
+  if (!start) return;
+  uint64_t last = len;
+  if (argc > 3 && xb_is_number(&argv[3])) {
+    int64_t count = xb_num_to_i64(&argv[3]); /* Int( nCount ) */
+    if (count == 0 || (count < 0 && start != 1)) return;
+    if (count > 0 && (uint64_t)count <= last - start) last = start + (uint64_t)count - 1;
+  }
+  xb_array_fill(a, (size_t)(start - 1), (size_t)last, &argv[1]);
 }
 
 /* ACopy( aSource, aTarget, [nStart], [nCount], [nTargetPos] ): copies the range of aSource (xb_range_start,

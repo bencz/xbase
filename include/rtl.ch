@@ -599,9 +599,8 @@ EXTERN FUNCTION __BlockTree( bBlock ) NATIVE
 EXTERN FUNCTION __CallWith( xFunction, [aArgs] ) NATIVE
 EXTERN FUNCTION __SendWith( xValue, cMessage, [aArgs] ) NATIVE
 EXTERN FUNCTION __Affix( cText, cPart, lEnd ) NATIVE
-EXTERN FUNCTION __ArrayFill( aTarget, xValue, nFirst, nLast ) NATIVE
-EXTERN FUNCTION __RangeCount( nRest, [nCount] ) NATIVE
-EXTERN FUNCTION __RangeStart( nLen, [nStart] ) NATIVE
+EXTERN FUNCTION __RangeCount( nRest, [nCount] ) NATIVE RESULT INTEGER RANGE 0 TO 9223372036854775807 TOTAL
+EXTERN FUNCTION __RangeStart( nLen, [nStart] ) NATIVE RESULT INTEGER RANGE 0 TO 9223372036854775807 TOTAL
 EXTERN FUNCTION __ScanValue( xTarget, xSearch, nStart, nCount ) NATIVE
 EXTERN FUNCTION __Synchronize( oMutex ) NATIVE
 EXTERN FUNCTION __TermRegister( oDriver, cName, [lDefault], [lKeep] ) NATIVE
