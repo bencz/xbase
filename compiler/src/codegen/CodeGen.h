@@ -323,6 +323,7 @@ private:
   llvm::Value *intValue(llvm::Value *item);
   llvm::Value *itemPointer(llvm::Value *item, const char *name);
   llvm::Value *arrayLength(llvm::Value *array);
+  llvm::Value *arrayData(llvm::Value *array);
   llvm::Value *arrayElement(llvm::Value *array, llvm::Value *pos0);
   llvm::Value *compactElement(llvm::Value *array, llvm::Type *ty, llvm::Value *pos0);
   void storeInt(llvm::Value *dst, llvm::Value *v);
@@ -650,6 +651,8 @@ private:
   // for them: slot() makes a new address at every call, so an address stands for one read of one value.
   std::unordered_map<const xir::Value *, Words> words_;
   std::unordered_map<const llvm::Value *, Words> wordsAt_;
+  // An array's storage pointer read before its element's bounds test (inlineIndex), for the element's access.
+  std::unordered_map<const llvm::Value *, llvm::Value *> arrayData_;
 };
 
 } // namespace xb

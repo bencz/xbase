@@ -700,8 +700,11 @@ sources references all of theirs from a table the linker must resolve (`keepRefe
   path reads) and a `FOR EACH` reference's position (`xb_ref.index`, which `each.move` writes: a string's length and
   bytes stay in registers across it). An address that may be either kind (a variable reached through a possible
   reference, an argument such as `argv` or the result pointer) is not tagged. LLVM then knows that a store into an
-  element changes no frame slot and no array header; by itself this changes little in the code today, and it is the
-  ground for moving array headers out of fast loops.
+  element changes no frame slot and no array header. An element's access reads the array's storage pointer with its
+  state byte, before the form and bounds tests (`inlineIndex`, `arrayData`): those tests leave a fast loop, and LLVM
+  moves no load that runs after a test that leaves a loop out of it (the pointer might not be one there); read before
+  them, in a loop whose tests on an invariant array went out (`LoopGuards.*`), it runs on every pass and goes out too
+  (LICM), the stores into elements not touching it (`sieve` 4% fewer instructions, `dgemm` 2%).
 - Items are stored and copied as two 8-byte words, the header (type, width, decimals; `headerWord`, in the target's byte
   order, as `xb_header_word` in `xbrt.h`) and the value, and fields are read out of the header word (their bit positions
   come from the target's layout, `headerShift`): a load is served by the store that wrote it (store forwarding) only
@@ -1139,10 +1142,13 @@ left it, `kOneRound`, which each round simplifies whole again), versions the fas
 are needed (`FrameSetup.*`, below, whose small entries are then inlined: `AlwaysInlinerPass`), drops the tests of
 pending requests that repeat one made with no call since (`skipRepeatedTests`, below), each followed by the function
 simplification pipeline on the functions it changed, makes the markers of numbers read as doubles tests of their types
-(`lowerDoubleMarks`, below; at `-O0` too), and writes the object with the target's object writer (code generation runs
-on the legacy pass manager: in LLVM 22 and 23 it is the one every target implements). At `-O0` (no xIR passes, LLVM's
-`-O0` pipeline) every function first gets the passes whose time follows its size (`cleanUpFunctions`, below: SROA, early
-CSE, instruction combining, CFG simplification), and code generation allocates registers (`CodeGenOptLevel::Less`, as at
+(`lowerDoubleMarks`, below; at `-O0` too), runs the loop vectorizer again on every function (but those past
+`kOneRound`), now that the fast loops have no polls on their back edges and no calls (the default pipeline's ran before
+xbc's loop passes, where it vectorized nothing: `sieve`'s fill loop stores 16 bytes at a time, `sieve` 14% fewer
+instructions, `matmul` 11%), and writes the object with the target's object writer (code generation runs on the legacy
+pass manager: in LLVM 22 and 23 it is the one every target implements). At `-O0` (no xIR passes, LLVM's `-O0` pipeline)
+every function first gets the passes whose time follows its size (`cleanUpFunctions`, below: SROA, early CSE,
+instruction combining, CFG simplification), and code generation allocates registers (`CodeGenOptLevel::Less`, as at
 `-O1`): the fast allocator of `None` gives every value a stack slot of its own, so that a function of inline fast paths
 took kilobytes of stack per call (the `recursion_deep` test's function 3.8 KB on 32-bit x86 and 2.4 KB on x86-64; 0.7 KB
 and 0.2 KB so), and `xbc` emits no debugging information that such code would serve. It costs compile time (the

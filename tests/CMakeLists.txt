@@ -368,6 +368,9 @@ xb_add_codegen_test(loop_reenter x86_64-linux-gnu "\n[A-Za-z0-9._]*\\.reenter:" 
 # The generic copy's back edge enters the loop again: through a preheader of its own, or an edge block LLVM made of it.
 xb_add_codegen_test(loop_nest_split x86_64-linux-gnu
   "\n(for\\.test(\\.i)?\\.reenter|[A-Za-z0-9._]*\\.generic\\.for\\.test(\\.i)?\\.again[A-Za-z0-9._]*):" loop_nest_split)
+# A fill loop with no call is vectorized after xbc's loop passes (the late vectorizer, Emit.cpp): its stores go
+# several bytes at a time.
+xb_add_codegen_test(array_fill_vectorized x86_64-linux-gnu "store <[0-9]+ x i8>" array_fill_loop)
 # Every module's registration checks the runtime's layouts first (xb_abi_check), not only the program's entry.
 xb_add_codegen_test(abi_check_module x86_64-linux-gnu
   "define internal void @xb\\.module\\.register\\(\\)[^\n]*\nentry:\n *(tail )?call void @xb_abi_check\\(" static_reads_merge)

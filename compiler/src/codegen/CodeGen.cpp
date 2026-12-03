@@ -795,6 +795,7 @@ void CodeGen::genFunction(const xir::Function &f) {
   findSharingLoads(f, plan.cfg());
   words_.clear();
   wordsAt_.clear();
+  arrayData_.clear();
   locals_.clear();
   paramItems_.clear();
   localItems_.clear();

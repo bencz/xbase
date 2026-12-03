@@ -27,6 +27,9 @@
 #include <llvm/Transforms/Scalar/EarlyCSE.h>
 #include <llvm/Transforms/Scalar/SROA.h>
 #include <llvm/Transforms/Scalar/SimplifyCFG.h>
+#include <llvm/Transforms/Utils/LCSSA.h>
+#include <llvm/Transforms/Utils/LoopSimplify.h>
+#include <llvm/Transforms/Vectorize/LoopVectorize.h>
 
 using namespace llvm;
 
@@ -242,7 +245,20 @@ std::vector<std::pair<const Function *, unsigned>> optimizeModule(Module &m, Tar
     fam.invalidate(*f, PreservedAnalyses::none());
     fpm.run(*f, fam);
   }
-  lowerDoubleMarks(m); // last: no pass may move an operation on a double above its type test any more
+  lowerDoubleMarks(m); // no pass may move an operation on a double above its type test any more
+  // The vectorizer again, on the loops as xbc's loop passes left them: the default pipeline ran it before, when every
+  // back edge still polled and the slow paths' calls were still in the loops.
+  FunctionPassManager vectorize;
+  vectorize.addPass(LoopSimplifyPass());
+  vectorize.addPass(LCSSAPass());
+  vectorize.addPass(LoopVectorizePass());
+  vectorize.addPass(InstCombinePass());
+  vectorize.addPass(SimplifyCFGPass());
+  for (Function &f : m) {
+    if (f.isDeclaration() || f.hasOptNone() || (size.count(&f) && size.at(&f) > kOneRound)) continue;
+    fam.invalidate(f, PreservedAnalyses::none());
+    vectorize.run(f, fam);
+  }
   return large;
 }
 

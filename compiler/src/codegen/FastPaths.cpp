@@ -36,17 +36,21 @@ Value *CodeGen::arrayLength(Value *array) {
                               i64_);
 }
 
+// An array's storage: read where its element's bounds test reads its length (inlineIndex), else here.
+Value *CodeGen::arrayData(Value *array) {
+  if (auto it = arrayData_.find(array); it != arrayData_.end()) return it->second;
+  return loadFrom(ptrTy_, b_.CreateStructGEP(arrayTy_, array, ArrayData), Mem::ArrayHeader, "data");
+}
+
 // The address of 0-based element `pos0` of an array of items (XB_ELEMS_ITEMS, within its length).
 Value *CodeGen::arrayElement(Value *array, Value *pos0) {
-  Value *items = loadFrom(ptrTy_, b_.CreateStructGEP(arrayTy_, array, ArrayData), Mem::ArrayHeader, "items");
-  return heapItem(b_.CreateInBoundsGEP(itemTy_, items, b_.CreateZExtOrTrunc(pos0, intPtrTy_), "elem"));
+  return heapItem(b_.CreateInBoundsGEP(itemTy_, arrayData(array), b_.CreateZExtOrTrunc(pos0, intPtrTy_), "elem"));
 }
 
 // The address of 0-based element `pos0` of an array of a compact form, whose elements are of type `ty`. Its accesses
 // are tagged as heap items: the storage is the one items take when the array turns.
 Value *CodeGen::compactElement(Value *array, Type *ty, Value *pos0) {
-  Value *data = loadFrom(ptrTy_, b_.CreateStructGEP(arrayTy_, array, ArrayData), Mem::ArrayHeader, "data");
-  return b_.CreateInBoundsGEP(ty, data, b_.CreateZExtOrTrunc(pos0, intPtrTy_), "elem");
+  return b_.CreateInBoundsGEP(ty, arrayData(array), b_.CreateZExtOrTrunc(pos0, intPtrTy_), "elem");
 }
 
 Value *CodeGen::intValue(Value *item) {
@@ -1016,6 +1020,11 @@ void CodeGen::inlineIndex(const xir::Instruction &i, Value *base, Value *idx, Ba
   pos = indexPosition(idx, typeOf(i.operand(1), idx), isArray, slow);
   array = itemPointer(base, "arr");
   state = objectState(array);
+  // The storage read with the state, before the form and bounds tests, which leave a fast loop: run on every pass of a
+  // loop whose tests on an invariant array went out of it (LoopGuards), it goes out too (LICM), where it would stay
+  // read after a test that leaves the loop (a load LLVM may not move before its guard). The array is one: reading its
+  // storage pointer is safe whatever its form or sharing (unused but on the paths that take it).
+  arrayData_[array] = loadFrom(ptrTy_, b_.CreateStructGEP(arrayTy_, array, ArrayData), Mem::ArrayHeader, "data");
   BasicBlock *ofItems = newBlock("index.items.local");
   if (!compact) {
     branchLikely(isLocalItems(state), ofItems, slow);
