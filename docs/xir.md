@@ -274,7 +274,14 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   the test into it (a loop's header, given the loop's first values), copied as the body's constants are (any other value
   of the entry leaves the call to be made); otherwise its other body (`NAME.byref`). In the body, only a parameter whose
   own argument is a reference (`@x`) reads and writes through what it holds (`bodyVars`); the others are plain variables
-  of the function, read and written directly and promoted (`whetstone`'s `P3( x, y, @z )`: 5% fewer cycles).
+  of the function, read and written directly and promoted (`whetstone`'s `P3( x, y, @z )`: 5% fewer cycles). A
+  parameter whose argument is a reference to a frame variable of the caller (`ref` of it; not a parameter nor a `FOR
+  EACH` variable, which may hold a loop's reference, whose `@` passes a copy of it) and that the body reaches
+  only through what it holds (loads, stores and barriers through it, references to it, a codeblock's capture; no
+  `params.ref` of it) is that variable itself (`aliasReferenceParams`), neither given nor cleared at the body's ends,
+  and the `inline.enter` holds `NIL` for it: the `ref` is left unused, so the variable needs no cell and
+  `unshare-variables` and `promote-variables` may take it (`whetstone`'s `z`: 16% fewer instructions). Not in a body
+  that reads its arguments as received.
   - `fuse-generators`, after it (which shows the enumerator a generator's function makes: `gen.new`): a `FOR EACH` over
     an enumerator made in the function by `gen.new` of a generator of the module, used only by that loop's `each.source`
     (and held by the `inline.enter` of a body it was passed to that does not read its arguments as received: given `NIL`
@@ -373,9 +380,9 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   whose single predecessor jumps to it joins it (not one that opens with the guard of its parameter, which tests the
   value it receives); unreachable blocks go. The steps repeat until nothing changes.
 - `remove-dead-code`: instructions whose result is unused and that cannot fail and write nothing (the effects in
-  `Ops.*`; a `block` nothing uses too: the variables it would move into cells are reached through the cell test), and
-  unused block parameters with their arguments, by a worklist; then the frame variables (not parameters) no instruction
-  reaches any more (those of inlined bodies that promote-variables took).
+  `Ops.*`; a `block` or a `ref` nothing uses too: the variables they would move into cells are reached through the cell
+  test), and unused block parameters with their arguments, by a worklist; then the frame variables (not parameters) no
+  instruction reaches any more (those of inlined bodies that promote-variables took).
 - `unshare-variables`, after it: a frame variable (not a parameter) that nothing captures or passes by reference any
   more (the block that did is gone: inlined, or dead code) loses its cell (`shared`); its accesses become direct and
   their barriers go, so `promote-variables` takes it in the next round.

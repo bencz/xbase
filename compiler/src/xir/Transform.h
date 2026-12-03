@@ -104,14 +104,23 @@ void copyVarFacts(Function &f, const Var &from, Var &to);
 using VarMap = std::unordered_map<const Var *, Var *>;
 VarMap bodyVars(Function &f, const Function &callee, const std::vector<Value *> &args,
                 const std::vector<Var *> &captures, uint32_t firstVar = 0);
+// The parameters of an inlined body (bodyVars) whose argument is a reference to a frame variable of the caller `f`
+// (@x) that is neither a parameter nor a FOR EACH variable (which may hold a loop's reference, whose `@` passes a copy)
+// and that the body reaches only through what they hold (loads, stores and barriers through it, references to it, a
+// codeblock's capture): each becomes that variable in `vars`, and its argument no longer needs to be made. Not when
+// the body reads its arguments as received (`readsArgs`).
+std::unordered_set<const Var *> aliasReferenceParams(const Function &f, const Function &callee,
+                                                     const std::vector<Value *> &args, VarMap &vars);
 // The copied instructions use the function's variables (and captures); a plain one is read and written directly.
 void useBodyVars(const BlockCopy &copy, const VarMap &vars);
 // At the body's entry: the parameters (frame slots `firstVar` on) given the arguments, NIL past the last, and the
 // LOCALs NIL; at its end, every variable NIL, as the callee's frame would be gone (promote-variables drops the stores
 // of those it takes).
+// An aliased parameter (aliasReferenceParams, `aliased`) is the caller's variable: neither given nor cleared.
 void enterBody(Builder &b, const Function &callee, const VarMap &vars, const std::vector<Value *> &args,
-               uint32_t firstVar = 0);
-void leaveBody(Builder &b, const Function &callee, const VarMap &vars);
+               uint32_t firstVar = 0, const std::unordered_set<const Var *> *aliased = nullptr);
+void leaveBody(Builder &b, const Function &callee, const VarMap &vars,
+               const std::unordered_set<const Var *> *aliased = nullptr);
 // Where the blocks of a body run in place unwind when the code around it unwinds to `handler` (a BEGIN SEQUENCE's, a
 // FOR EACH's cleanup), as its call would return with the error: a block that leaves the body's frame (inline.leave)
 // and goes on to `handler` (returned: the one the block entering the body unwinds to), and for a copied block that

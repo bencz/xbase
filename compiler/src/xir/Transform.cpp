@@ -234,19 +234,51 @@ void useBodyVars(const BlockCopy &copy, const VarMap &vars) {
   }
 }
 
-void enterBody(Builder &b, const Function &callee, const VarMap &vars, const std::vector<Value *> &args,
-               uint32_t firstVar) {
+std::unordered_set<const Var *> aliasReferenceParams(const Function &f, const Function &callee,
+                                                     const std::vector<Value *> &args, VarMap &vars) {
+  std::unordered_set<const Var *> aliased;
+  if (callee.readsArgs) return aliased;
+  // The caller's variables that may hold a FOR EACH loop's reference, whose `@` passes a copy of it (the current
+  // element, xb_ref_of): a parameter (its caller's copy), a loop's variable.
+  std::unordered_set<const Var *> loops;
+  for (auto &b : f.blocks)
+    for (auto &i : b->insts)
+      if (i->var && (i->access == Access::ThroughRef || i->op == Op::EachInCell || i->op == Op::EachEnter ||
+                     i->op == Op::EachMove || i->op == Op::EachLeave))
+        loops.insert(i->var);
   for (auto &v : callee.vars) {
-    if (v->kind != Var::Kind::Frame || v->index < firstVar) continue;
+    if (v->kind != Var::Kind::Frame || !v->param || v->index >= callee.numParams || v->index >= args.size()) continue;
+    const Instruction *ref = asInstruction(args[v->index], Op::RefVar);
+    if (ref && ref->var->kind == Var::Kind::Frame && !ref->var->param && !loops.count(ref->var))
+      aliased.insert(v.get());
+  }
+  for (auto &b : callee.blocks)
+    for (auto &i : b->insts) {
+      if (i->op != Op::MakeBlock) // params.ref tests whether they hold references: the caller's variable holds none
+        for (const Var *c : i->captures) aliased.erase(c);
+      if (!i->var || !aliased.count(i->var)) continue;
+      // `@` of it passes the cell the caller's variable is in, as of the reference it held
+      bool through = (i->op == Op::Load || i->op == Op::Store || i->op == Op::Barrier) && i->access == Access::MaybeRef;
+      if (!through && i->op != Op::RefVar) aliased.erase(i->var);
+    }
+  for (const Var *v : aliased) vars[v] = asInstruction(args[v->index], Op::RefVar)->var;
+  return aliased;
+}
+
+void enterBody(Builder &b, const Function &callee, const VarMap &vars, const std::vector<Value *> &args,
+               uint32_t firstVar, const std::unordered_set<const Var *> *aliased) {
+  for (auto &v : callee.vars) {
+    if (v->kind != Var::Kind::Frame || v->index < firstVar || (aliased && aliased->count(v.get()))) continue;
     size_t k = v->index - firstVar;
     bool given = v->param && v->index < callee.numParams && k < args.size();
     b.store(vars.at(v.get()), Access::Direct, given ? args[k] : b.nil());
   }
 }
 
-void leaveBody(Builder &b, const Function &callee, const VarMap &vars) {
+void leaveBody(Builder &b, const Function &callee, const VarMap &vars, const std::unordered_set<const Var *> *aliased) {
   for (auto &v : callee.vars)
-    if (auto it = vars.find(v.get()); v->kind == Var::Kind::Frame && it != vars.end())
+    if (auto it = vars.find(v.get());
+        v->kind == Var::Kind::Frame && it != vars.end() && !(aliased && aliased->count(v.get())))
       b.store(it->second, Access::Direct, b.nil());
 }
 

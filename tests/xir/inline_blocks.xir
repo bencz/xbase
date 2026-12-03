@@ -2,9 +2,7 @@ module INLINE_BLOCKS
 
 function MAIN params 1 {
   $f0 = frame 0 "ALIST"
-  $f1 = frame 1 shared "N"
   $f3 = frame 3 "E"
-  $f6 = frame 6 "R"
 entry:
   %0 = params.ref $f0
   cond_br %0, byref, body
@@ -13,223 +11,195 @@ byref:
   ret %2
 body:
   %4 = load $f0 move
-  store $f1 maybe_ref, 0:w10
-  barrier $f1 maybe_ref
-  %7 = ref $f1
-  inline.enter MAIN.block5 %7
-  store $f6, %7
-  %10 = load $f6 maybe_ref
-  %11 = binary add.one %10, 1:w0
-  store $f6 maybe_ref, %11
-  barrier $f6 maybe_ref
-  store $f6, nil
-  inline.leave
-  %16 = each.source %4, false
-  %17 = subst.check guard 16 %16
-  cond_br %17, body.3.other, body.3
-each.test(%19: i64):
-  %20 = i.add %19, i64 1
-  %21 = enum.len %16
-  %22 = i.cmp le %20, %21
-  cond_br %22, each.body, each.end(%39)
+  %5 = each.source %4, false
+  %6 = subst.check guard 16 %5
+  cond_br %6, body.3.other, body.3
+each.test(%8: i64):
+  %9 = i.add %8, i64 1
+  %10 = enum.len %5
+  %11 = i.cmp le %9, %10
+  cond_br %11, each.body, each.end(%26)
 each.body:
-  %24 = i.add %19, i64 1
-  each.move $f3, false, %24, %16
-  %26 = load $f3 ref
-  inline.enter MAIN.block6 %26
-  %28 = binary mul %26, 2:w10
+  %13 = i.add %8, i64 1
+  each.move $f3, false, %13, %5
+  %15 = load $f3 ref
+  inline.enter MAIN.block6 %15
+  %17 = binary mul %15, 2:w10
   inline.leave
-  store $f3 ref, %28
+  store $f3 ref, %17
   barrier $f3 ref
-  %32 = i.add %19, i64 1
-  br each.test(%32)
-each.end(%34: item):
-  each.leave $f3, false, %34
-  %36 = load $f1 maybe_ref
-  %37 = binary add %36, 3:w0
-  ret %37
+  %21 = i.add %8, i64 1
+  br each.test(%21)
+each.end(%23: item):
+  each.leave $f3, false, %23
+  ret 4:w0
 body.3:
-  %39 = each.enter $f3, false, %16
+  %26 = each.enter $f3, false, %5
   br each.test(i64 0)
 body.3.other:
-  %41 = subst.value %16
-  %42 = subst.check guard 32 %41
-  cond_br %42, body.3.other.2, body.3.each1
+  %28 = subst.value %5
+  %29 = subst.check guard 32 %28
+  cond_br %29, body.3.other.2, body.3.each1
 body.3.each1:
-  %44 = each.enter $f3, false, %41
+  %31 = each.enter $f3, false, %28
   br each.test.each1(i64 0)
-each.test.each1(%46: i64):
-  %47 = i.add %46, i64 1
-  %48 = enum.len %41
-  %49 = i.cmp le %47, %48
-  cond_br %49, each.body.each1, each.end(%44)
+each.test.each1(%33: i64):
+  %34 = i.add %33, i64 1
+  %35 = enum.len %28
+  %36 = i.cmp le %34, %35
+  cond_br %36, each.body.each1, each.end(%31)
 each.body.each1:
-  %51 = i.add %46, i64 1
-  each.move $f3, false, %51, %41
-  %53 = load $f3 ref
-  inline.enter MAIN.block6 %53
-  %55 = binary mul %53, 2:w10
+  %38 = i.add %33, i64 1
+  each.move $f3, false, %38, %28
+  %40 = load $f3 ref
+  inline.enter MAIN.block6 %40
+  %42 = binary mul %40, 2:w10
   inline.leave
-  store $f3 ref, %55
+  store $f3 ref, %42
   barrier $f3 ref
-  %59 = i.add %46, i64 1
-  br each.test.each1(%59)
+  %46 = i.add %33, i64 1
+  br each.test.each1(%46)
 body.3.other.2:
-  %61 = subst.value %41
-  %62 = subst.check guard 1024 %61
-  cond_br %62, body.3.other.3, body.3.each2
+  %48 = subst.value %28
+  %49 = subst.check guard 1024 %48
+  cond_br %49, body.3.other.3, body.3.each2
 body.3.each2:
-  %64 = each.enter $f3, false, %61
+  %51 = each.enter $f3, false, %48
   br each.test.each2(i64 0)
-each.test.each2(%66: i64):
-  %67 = i.add %66, i64 1
-  %68 = enum.len %61
-  %69 = i.cmp le %67, %68
-  cond_br %69, each.body.each2, each.end(%64)
+each.test.each2(%53: i64):
+  %54 = i.add %53, i64 1
+  %55 = enum.len %48
+  %56 = i.cmp le %54, %55
+  cond_br %56, each.body.each2, each.end(%51)
 each.body.each2:
-  %71 = i.add %66, i64 1
-  each.move $f3, false, %71, %61
-  %73 = load $f3 ref
-  inline.enter MAIN.block6 %73
-  %75 = binary mul %73, 2:w10
+  %58 = i.add %53, i64 1
+  each.move $f3, false, %58, %48
+  %60 = load $f3 ref
+  inline.enter MAIN.block6 %60
+  %62 = binary mul %60, 2:w10
   inline.leave
-  store $f3 ref, %75
+  store $f3 ref, %62
   barrier $f3 ref
-  %79 = i.add %66, i64 1
-  br each.test.each2(%79)
+  %66 = i.add %53, i64 1
+  br each.test.each2(%66)
 body.3.other.3:
-  %81 = subst.value %61
-  %82 = each.enter $f3, false, %81
+  %68 = subst.value %48
+  %69 = each.enter $f3, false, %68
   br each.test.each(i64 0)
-each.test.each(%84: i64):
-  %85 = i.add %84, i64 1
-  %86 = enum.len %81
-  %87 = i.cmp le %85, %86
-  cond_br %87, each.body.each, each.end(%82)
+each.test.each(%71: i64):
+  %72 = i.add %71, i64 1
+  %73 = enum.len %68
+  %74 = i.cmp le %72, %73
+  cond_br %74, each.body.each, each.end(%69)
 each.body.each:
-  %89 = i.add %84, i64 1
-  each.move $f3, false, %89, %81
-  %91 = load $f3 ref
-  inline.enter MAIN.block6 %91
-  %93 = binary mul %91, 2:w10
+  %76 = i.add %71, i64 1
+  each.move $f3, false, %76, %68
+  %78 = load $f3 ref
+  inline.enter MAIN.block6 %78
+  %80 = binary mul %78, 2:w10
   inline.leave
-  store $f3 ref, %93
+  store $f3 ref, %80
   barrier $f3 ref
-  %97 = i.add %84, i64 1
-  br each.test.each(%97)
+  %84 = i.add %71, i64 1
+  br each.test.each(%84)
 }
 
 function MAIN.byref internal params 1 {
   $f0 = frame 0 "ALIST"
-  $f1 = frame 1 shared "N"
   $f3 = frame 3 "E"
-  $f5 = frame 5 "R"
 entry:
-  store $f1 maybe_ref, 0:w10
-  barrier $f1 maybe_ref
-  %2 = ref $f1
-  inline.enter MAIN.block2 %2
-  store $f5, %2
-  %5 = load $f5 maybe_ref
-  %6 = binary add.one %5, 1:w0
-  store $f5 maybe_ref, %6
-  barrier $f5 maybe_ref
-  store $f5, nil
-  inline.leave
-  %11 = load $f0 maybe_ref
-  %12 = each.source %11, false
-  %13 = subst.check guard 16 %12
-  cond_br %13, entry.3.other, entry.3
-each.test(%15: i64):
-  %16 = i.add %15, i64 1
-  %17 = enum.len %12
-  %18 = i.cmp le %16, %17
-  cond_br %18, each.body, each.end(%35)
+  %0 = load $f0 maybe_ref
+  %1 = each.source %0, false
+  %2 = subst.check guard 16 %1
+  cond_br %2, entry.3.other, entry.3
+each.test(%4: i64):
+  %5 = i.add %4, i64 1
+  %6 = enum.len %1
+  %7 = i.cmp le %5, %6
+  cond_br %7, each.body, each.end(%22)
 each.body:
-  %20 = i.add %15, i64 1
-  each.move $f3, false, %20, %12
-  %22 = load $f3 ref
-  inline.enter MAIN.block3 %22
-  %24 = binary mul %22, 2:w10
+  %9 = i.add %4, i64 1
+  each.move $f3, false, %9, %1
+  %11 = load $f3 ref
+  inline.enter MAIN.block3 %11
+  %13 = binary mul %11, 2:w10
   inline.leave
-  store $f3 ref, %24
+  store $f3 ref, %13
   barrier $f3 ref
-  %28 = i.add %15, i64 1
-  br each.test(%28)
-each.end(%30: item):
-  each.leave $f3, false, %30
-  %32 = load $f1 maybe_ref
-  %33 = binary add %32, 3:w0
-  ret %33
+  %17 = i.add %4, i64 1
+  br each.test(%17)
+each.end(%19: item):
+  each.leave $f3, false, %19
+  ret 4:w0
 entry.3:
-  %35 = each.enter $f3, false, %12
+  %22 = each.enter $f3, false, %1
   br each.test(i64 0)
 entry.3.other:
-  %37 = subst.value %12
-  %38 = subst.check guard 32 %37
-  cond_br %38, entry.3.other.2, entry.3.each1
+  %24 = subst.value %1
+  %25 = subst.check guard 32 %24
+  cond_br %25, entry.3.other.2, entry.3.each1
 entry.3.each1:
-  %40 = each.enter $f3, false, %37
+  %27 = each.enter $f3, false, %24
   br each.test.each1(i64 0)
-each.test.each1(%42: i64):
-  %43 = i.add %42, i64 1
-  %44 = enum.len %37
-  %45 = i.cmp le %43, %44
-  cond_br %45, each.body.each1, each.end(%40)
+each.test.each1(%29: i64):
+  %30 = i.add %29, i64 1
+  %31 = enum.len %24
+  %32 = i.cmp le %30, %31
+  cond_br %32, each.body.each1, each.end(%27)
 each.body.each1:
-  %47 = i.add %42, i64 1
-  each.move $f3, false, %47, %37
-  %49 = load $f3 ref
-  inline.enter MAIN.block3 %49
-  %51 = binary mul %49, 2:w10
+  %34 = i.add %29, i64 1
+  each.move $f3, false, %34, %24
+  %36 = load $f3 ref
+  inline.enter MAIN.block3 %36
+  %38 = binary mul %36, 2:w10
   inline.leave
-  store $f3 ref, %51
+  store $f3 ref, %38
   barrier $f3 ref
-  %55 = i.add %42, i64 1
-  br each.test.each1(%55)
+  %42 = i.add %29, i64 1
+  br each.test.each1(%42)
 entry.3.other.2:
-  %57 = subst.value %37
-  %58 = subst.check guard 1024 %57
-  cond_br %58, entry.3.other.3, entry.3.each2
+  %44 = subst.value %24
+  %45 = subst.check guard 1024 %44
+  cond_br %45, entry.3.other.3, entry.3.each2
 entry.3.each2:
-  %60 = each.enter $f3, false, %57
+  %47 = each.enter $f3, false, %44
   br each.test.each2(i64 0)
-each.test.each2(%62: i64):
-  %63 = i.add %62, i64 1
-  %64 = enum.len %57
-  %65 = i.cmp le %63, %64
-  cond_br %65, each.body.each2, each.end(%60)
+each.test.each2(%49: i64):
+  %50 = i.add %49, i64 1
+  %51 = enum.len %44
+  %52 = i.cmp le %50, %51
+  cond_br %52, each.body.each2, each.end(%47)
 each.body.each2:
-  %67 = i.add %62, i64 1
-  each.move $f3, false, %67, %57
-  %69 = load $f3 ref
-  inline.enter MAIN.block3 %69
-  %71 = binary mul %69, 2:w10
+  %54 = i.add %49, i64 1
+  each.move $f3, false, %54, %44
+  %56 = load $f3 ref
+  inline.enter MAIN.block3 %56
+  %58 = binary mul %56, 2:w10
   inline.leave
-  store $f3 ref, %71
+  store $f3 ref, %58
   barrier $f3 ref
-  %75 = i.add %62, i64 1
-  br each.test.each2(%75)
+  %62 = i.add %49, i64 1
+  br each.test.each2(%62)
 entry.3.other.3:
-  %77 = subst.value %57
-  %78 = each.enter $f3, false, %77
+  %64 = subst.value %44
+  %65 = each.enter $f3, false, %64
   br each.test.each(i64 0)
-each.test.each(%80: i64):
-  %81 = i.add %80, i64 1
-  %82 = enum.len %77
-  %83 = i.cmp le %81, %82
-  cond_br %83, each.body.each, each.end(%78)
+each.test.each(%67: i64):
+  %68 = i.add %67, i64 1
+  %69 = enum.len %64
+  %70 = i.cmp le %68, %69
+  cond_br %70, each.body.each, each.end(%65)
 each.body.each:
-  %85 = i.add %80, i64 1
-  each.move $f3, false, %85, %77
-  %87 = load $f3 ref
-  inline.enter MAIN.block3 %87
-  %89 = binary mul %87, 2:w10
+  %72 = i.add %67, i64 1
+  each.move $f3, false, %72, %64
+  %74 = load $f3 ref
+  inline.enter MAIN.block3 %74
+  %76 = binary mul %74, 2:w10
   inline.leave
-  store $f3 ref, %89
+  store $f3 ref, %76
   barrier $f3 ref
-  %93 = i.add %80, i64 1
-  br each.test.each(%93)
+  %80 = i.add %67, i64 1
+  br each.test.each(%80)
 }
 
 block MAIN.block1 internal params 1 {

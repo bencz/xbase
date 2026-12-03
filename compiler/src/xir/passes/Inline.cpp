@@ -135,6 +135,7 @@ void inlineCall(Function &f, Instruction *call, const Inlined &in) {
     captures[c.first]->shared = capturedByBlock(in.body, (uint32_t)c.first); // a block within takes its cell
   }
   VarMap vars = bodyVars(f, callee, args, captures);
+  std::unordered_set<const Var *> aliased = aliasReferenceParams(f, callee, args, vars);
   BlockCopy body = copyBlocks(f, in.body, ".inline", [&](Value *v) -> Value * {
     const Constant *c = asConstant(v);
     return c ? copyConstant(f, *c) : v;
@@ -158,7 +159,7 @@ void inlineCall(Function &f, Instruction *call, const Inlined &in) {
       builder.br(out);
       builder.setBlock(out);
     }
-    leaveBody(builder, callee, vars);
+    leaveBody(builder, callee, vars, &aliased);
     builder.inlineLeave();
     builder.br(tail, {value ? value : builder.nil()});
   }
@@ -173,8 +174,10 @@ void inlineCall(Function &f, Instruction *call, const Inlined &in) {
     builder.br(enter);
     builder.setBlock(enter);
   }
-  builder.inlineEnter(in.callee, callee.readsArgs ? args : held(builder, args));
-  enterBody(builder, callee, vars, args);
+  std::vector<Value *> holds = args; // an aliased parameter's argument is the caller's variable, which its frame holds
+  for (const Var *v : aliased) holds[v->index] = builder.nil();
+  builder.inlineEnter(in.callee, callee.readsArgs ? args : held(builder, holds));
+  enterBody(builder, callee, vars, args, 0, &aliased);
   for (const auto &c : in.captured) builder.store(captures[c.first], Access::Direct, c.second);
   std::vector<Value *> startArgs; // the callee's constants, copied as the body's are
   for (const Value *v : in.startArgs) startArgs.push_back(copyConstant(f, *asConstant(v)));

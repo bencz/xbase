@@ -1,0 +1,17 @@
+
+set:         22
+both:         22
+outer:         63
+kept:        163
+error: recovered          7
+loop:     100000.00
+chain:         33.00
+element:          1          3.00
+counted:          1          1
+type:         12 C now a string
+recovered:          8
+in loop:          7         14         21
+string:abc
+hash:        100          3
+array:         10         20         30
+param:aaabbbccc
