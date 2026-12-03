@@ -280,6 +280,7 @@ private:
         bool ok = false;
         for (auto &v : f_.vars) ok |= v.get() == c && (c->kind == Var::Kind::Capture || c->shared);
         if (!ok) fail("a block captures something other than a shared variable of this function");
+        if (std::count(i.captures.begin(), i.captures.end(), c) > 1) fail("a block captures a variable twice");
       }
       break;
     }

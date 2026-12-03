@@ -569,17 +569,18 @@ the loop's. The function and every block that captured it share the cell, which 
 makes a cell holding a copy of a value: a block's capture of a variable by its value (one nothing assigns after the
 block is made, [compiler.md](compiler.md#ast-passes)), which the block alone refers to. A codeblock is a compiled
 function `(ctx, ret, argc, argv, self)` plus the captured cells (`self->cells[]`); `xb_block_new` creates it and the
-compiled code stores the cells. A compiled block with parameters also has a direct entry (`xb_block.direct`, `NULL` for
-a macro's block, a `MemVarBlock()` one, a block without parameters and one that reads its arguments as received) taking
-the context, the result's item, the two words of each of exactly `nparams` arguments, the caller's frame (the context's
-chain head) and the block (`xbrt.h`); none is a reference when the block has a body for arguments without references
-([compiler.md](compiler.md#syntax-tree-to-xir)), whose entry it is then. `Eval( bBlock, ... )` and `xb_block_call` run
-the block's function, the caller having set the result to `NIL`. That function, for a compiled block with a direct
-entry, is a thunk: it reads the arguments (`NIL` past `argc`; those past the parameters left out) and calls the direct
-entry, or, for a block with a body for arguments without references when one of them is a reference, the block's own
-body. Compiled code calls the block of an `Eval` itself: its direct entry when no operand is a reference and the block
-takes as many parameters as arguments, or fewer when at most four arguments are given, else its function; `Eval` for
-anything else.
+compiled code stores the cells (compiled code also makes a block and its new cells in the thread's hole by the same
+rules, [compiler.md](compiler.md#xir-to-llvm)). A compiled block with parameters also has a direct entry
+(`xb_block.direct`, `NULL` for a macro's block, a `MemVarBlock()` one, a block without parameters and one that reads its
+arguments as received) taking the context, the result's item, the two words of each of exactly `nparams` arguments, the
+caller's frame (the context's chain head) and the block (`xbrt.h`); none is a reference when the block has a body for
+arguments without references ([compiler.md](compiler.md#syntax-tree-to-xir)), whose entry it is then. `Eval( bBlock, ...
+)` and `xb_block_call` run the block's function, the caller having set the result to `NIL`. That function, for a
+compiled block with a direct entry, is a thunk: it reads the arguments (`NIL` past `argc`; those past the parameters
+left out) and calls the direct entry, or, for a block with a body for arguments without references when one of them is a
+reference, the block's own body. Compiled code calls the block of an `Eval` itself: its direct entry when no operand is
+a reference and the block takes as many parameters as arguments, or fewer when at most four arguments are given, else
+its function; `Eval` for anything else.
 
 A codeblock of one expression has its expression tree ([data.md](data.md#expression-trees)): bytes in the format of
 `xbrt.h` (`XB_TREE_*`), which the compiler writes for each block literal its module makes and the module's constructor

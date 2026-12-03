@@ -1033,31 +1033,36 @@ sources references all of theirs from a table the linker must resolve (`keepRefe
   `xb_ref_load` copies the value into the load's own item (or its shadow slot), `xb_ref_store` writes it and makes its
   write barrier; they read and write the whole item under the object's counter or lock when it is shared, and raise the
   bound error of an element gone.
-- `block` creates the block first into an item of its own (`block.tmp`), kept as a C root (`xb_gc_root_push`) while it
-  obtains the cells (`xb_cell_of`: the variable's cell, made now if it has none, or a new cell holding the current
-  element of a `FOR EACH` variable, which only the block refers to; `xb_cell_new` for a value captured) and stores each
-  one, then passes the barrier test for the block (a collection meanwhile may have aged it) and copies it to its home,
-  which may be the slot of a variable that moved into its cell meanwhile. `ref` calls `xb_ref_of` (or builds the
-  `XB_T_CELL` item of a captured variable's cell); `ref.index` calls `xb_ref_elem`. `each.enter` and `each.leave` call
-  `xb_each_enter` and `xb_each_leave`; `each.move` stores the position in the loop's reference (a local one: another
-  goes to the runtime), taking the collection's type from the loop's source (its operand, whose type a loop that
-  `version-each` versioned knows: then only that type's path is emitted), and calls `xb_each_move` only when the element
-  is not one it finds in place (an element of a local array of any form within its length, the entry at a position of a
-  local hash without holes; a string's byte goes into the reference's own item as the shared one-byte string, nothing
-  past its end; not an enumerator's element, a shared collection, the bound error), or when the variable is in a shared
-  cell (whose reference only the runtime moves); `each.key` stores the position for anything but a hash, reads the key
-  of a local hash without holes in place, and calls `xb_each_key` for the rest. A read of a `FOR EACH` variable of the
-  frame alone (not shared, not a parameter), whose last change on every path to it is the loop's `each.move`
-  (`FramePlan::findEachLoads`, a forward dataflow of each such variable's last change: no assignment between on any
-  path, nor an inner loop's restore, and none known where an unwinding enters; the plan keeps the source live at those
-  reads and at their uses in their block), takes its element from the loop's source at the step's position
-  (`loadEachElement`), by the source's type (known in a loop `version-each` versioned; tested there in a resumable
-  function, which it leaves alone): a string's byte as the shared one-byte string, a local array's element within it (an
-  item in place; an integer or a logical of a compact form into the read's item, a `NIL` of one through the reference),
-  the value of the entry at the position of a local hash without holes; anything else through the reference. `Asc()` of
-  such a read, and its comparison with a one-character literal (`=`, `==`, `!=`), in the read's own block read the byte
-  from the string (`elementByte`). Over a string whose every read is such (`FramePlan::readsInPlace`), `each.move` does
-  nothing: no one reads the reference's item.
+- `block` without a `STATIC` among its captures is made in the thread's hole (`emitBlockInHole`), with the new cells it
+  needs taken in the same bump: a value's cell, and a local variable's when the variable holds no cell yet (it then
+  moves into it, as `xb_cell_move` does); a variable that holds its cell gives it, an enclosing block's capture its own.
+  Nothing collects before the block is in its home, so it needs no root and no barrier (all of it is young). A variable
+  holding a reference (the current element of a `FOR EACH` variable), a block over `XB_GC_SMALL_MAX` bytes, no hole or
+  no room left take the runtime's path: it creates the block first into an item of its own (`block.tmp`), kept as a C
+  root (`xb_gc_root_push`) while it obtains the cells (`xb_cell_of`: the variable's cell, made now if it has none, or a
+  new cell holding the current element of a `FOR EACH` variable, which only the block refers to; `xb_cell_new` for a
+  value captured) and stores each one, then passes the barrier test for the block (a collection meanwhile may have aged
+  it) and copies it to its home, which may be the slot of a variable that moved into its cell meanwhile. `ref` calls
+  `xb_ref_of` (or builds the `XB_T_CELL` item of a captured variable's cell); `ref.index` calls `xb_ref_elem`.
+  `each.enter` and `each.leave` call `xb_each_enter` and `xb_each_leave`; `each.move` stores the position in the loop's
+  reference (a local one: another goes to the runtime), taking the collection's type from the loop's source (its
+  operand, whose type a loop that `version-each` versioned knows: then only that type's path is emitted), and calls
+  `xb_each_move` only when the element is not one it finds in place (an element of a local array of any form within its
+  length, the entry at a position of a local hash without holes; a string's byte goes into the reference's own item as
+  the shared one-byte string, nothing past its end; not an enumerator's element, a shared collection, the bound error),
+  or when the variable is in a shared cell (whose reference only the runtime moves); `each.key` stores the position for
+  anything but a hash, reads the key of a local hash without holes in place, and calls `xb_each_key` for the rest. A
+  read of a `FOR EACH` variable of the frame alone (not shared, not a parameter), whose last change on every path to it
+  is the loop's `each.move` (`FramePlan::findEachLoads`, a forward dataflow of each such variable's last change: no
+  assignment between on any path, nor an inner loop's restore, and none known where an unwinding enters; the plan keeps
+  the source live at those reads and at their uses in their block), takes its element from the loop's source at the
+  step's position (`loadEachElement`), by the source's type (known in a loop `version-each` versioned; tested there in a
+  resumable function, which it leaves alone): a string's byte as the shared one-byte string, a local array's element
+  within it (an item in place; an integer or a logical of a compact form into the read's item, a `NIL` of one through
+  the reference), the value of the entry at the position of a local hash without holes; anything else through the
+  reference. `Asc()` of such a read, and its comparison with a one-character literal (`=`, `==`, `!=`), in the read's
+  own block read the byte from the string (`elementByte`). Over a string whose every read is such
+  (`FramePlan::readsInPlace`), `each.move` does nothing: no one reads the reference's item.
 - `barrier` ([runtime.md](runtime.md#garbage-collector)): after a store into a local cell that holds no element (a
   captured variable's, or the one a variable holds), the cell's GC state byte is tested inline and `xb_gc_remember`
   called for an old cell (`cellStoreWritten`); a shared cell and an element took the value through `xb_ref_store`,

@@ -1031,7 +1031,7 @@ void CodeGen::emitClassNew(const xir::Instruction &i) {
     b_.SetInsertPoint(alloc);
   }
   uint64_t hdr = dl_.getTypeAllocSize(gcHdrTy_), itemsAt = arrayItemsOffset();
-  uint64_t emptyBytes = hdr + alignTo(itemsAt, XB_GC_ALIGN);
+  uint64_t emptyBytes = objectBytes(itemsAt);
   Value *extra = b_.CreateMul(b_.CreateZExt(empties, intPtrTy_), ConstantInt::get(intPtrTy_, emptyBytes));
   Value *birth = nullptr;
   Value *obj = allocateInHole(size, XB_GC_OBJECT, 0, slow, extra, &birth);
@@ -1100,7 +1100,7 @@ bool CodeGen::emitArrayLiteral(const xir::Instruction &i) {
   if (!items && !nils && deciding.empty()) return false;
   uint64_t itemsAt = arrayItemsOffset();
   uint64_t bytes = ops.size() * itemSize_;
-  if (dl_.getTypeAllocSize(gcHdrTy_) + alignTo(itemsAt + bytes, XB_GC_ALIGN) > XB_GC_SMALL_MAX) return false;
+  if (objectBytes(itemsAt + bytes) > XB_GC_SMALL_MAX) return false;
   Value *elems = operandGroup(i);
   BasicBlock *slow = newBlock("array.call"), *done = newBlock("array.done");
   if (!deciding.empty()) {
@@ -1132,6 +1132,12 @@ bool CodeGen::emitArrayLiteral(const xir::Instruction &i) {
   b_.CreateBr(done);
   b_.SetInsertPoint(done);
   return true;
+}
+
+// The bytes an object of `size` bytes takes in the hole: its header, then itself rounded up to the collector's
+// alignment.
+uint64_t CodeGen::objectBytes(uint64_t size) const {
+  return dl_.getTypeAllocSize(gcHdrTy_) + alignTo(size, XB_GC_ALIGN);
 }
 
 // Where an array's own items start (xb_array.inline_items, after len, cap and data).
@@ -1183,19 +1189,28 @@ Value *CodeGen::allocateInHole(Value *size, xb_gc_kind kind, uint8_t state, Basi
   return b_.CreateGEP(i8_, cursor, ConstantInt::get(intPtrTy_, hdr), "object");
 }
 
-// block: the block made first, into an item of its own (blockTemp_) kept as a C root while its cells are obtained, each
-// stored in it at once: obtaining one may allocate (a variable's first cell, a new one holding the current element of a
-// FOR EACH variable or a value captured, which only the block refers to) and so collect, which may move the block (read
-// again from its item) or age it (the barrier test after the stores). It goes to its home last, which may be the slot
-// of a variable that moved into its cell meanwhile.
+// block: made in the hole when it can be (emitBlockInHole); else by the runtime, the block first, into an item of its
+// own (blockTemp_) kept as a C root while its cells are obtained, each stored in it at once: obtaining one may allocate
+// (a variable's first cell, a new one holding the current element of a FOR EACH variable or a value captured, which
+// only the block refers to) and so collect, which may move the block (read again from its item) or age it (the barrier
+// test after the stores). It goes to its home last, which may be the slot of a variable that moved into its cell
+// meanwhile.
 void CodeGen::emitMakeBlock(const xir::Instruction &i) {
   if (!blockTemp_) blockTemp_ = entryAlloca("block.tmp");
-  size_t ncells = i.valueCells.empty() ? i.captures.size() : i.valueCells.size();
+  auto ncells = static_cast<uint32_t>(i.valueCells.empty() ? i.captures.size() : i.valueCells.size());
   // Its direct entry (its body for arguments without references, when it has one) and the arguments it takes
   // (xb_block in xbrt.h).
   auto direct = direct_.find(i.blockFn->plainTwin ? i.blockFn->plainTwin : i.blockFn);
   Value *entry = direct != direct_.end() ? static_cast<Value *>(direct->second) : ConstantPointerNull::get(ptrTy_);
   Value *function = blockFunction(i.blockFn);
+  BasicBlock *slow = newBlock("block.call"), *done = nullptr;
+  if (emitBlockInHole(i, function, entry, ncells, slow)) {
+    done = newBlock("block.done");
+    b_.CreateBr(done);
+  } else {
+    b_.CreateBr(slow);
+  }
+  b_.SetInsertPoint(slow);
   b_.CreateCall(rtBlockNew_, {fnCtx_, blockTemp_, function, entry,
                               ConstantInt::get(i32_, i.blockFn->numParams), ConstantInt::get(i32_, ncells)});
   b_.CreateCall(rtRootPush_, {fnCtx_, blockTemp_});
@@ -1216,6 +1231,106 @@ void CodeGen::emitMakeBlock(const xir::Instruction &i) {
   recordIfOld(block, stateByte(block, AtomicOrdering::Monotonic));
   b_.CreateCall(rtRootPop_, {fnCtx_, ConstantInt::get(i32_, 1)});
   copyItem(dest(i), blockTemp_);
+  if (done) {
+    b_.CreateBr(done);
+    b_.SetInsertPoint(done);
+  }
+}
+
+// The block made here with the cells it needs (xb_block_new, xb_cell_new, xb_cell_move): a value's cell new; a local
+// variable's the one it holds, or a new one it moves into; an enclosing block's capture its own. The block and its new
+// cells are taken from the thread's hole in one bump, and nothing collects before the block is in its home: no root,
+// and no barrier (they are young). A branch to `slow` when the thread's hole has no room, or a variable holds a
+// reference (the current element of a FOR EACH variable, which takes a cell of its own); false for a STATIC's cell
+// (shared storage takes it under a lock).
+bool CodeGen::emitBlockInHole(const xir::Instruction &i, Value *function, Value *entry, uint32_t ncells,
+                              BasicBlock *slow) {
+  struct Cell {
+    const xir::Value *value = nullptr; // a value's cell
+    const xir::Var *var = nullptr;     // a variable's
+    Value *raw = nullptr;              // a frame variable's own item
+    Value *moves = nullptr;            // whether it moves into a new cell
+  };
+  std::vector<Cell> cells(ncells);
+  size_t var = 0, value = 0;
+  for (Cell &c : cells) {
+    if (!i.valueCells.empty() && i.valueCells[size_t(&c - cells.data())]) {
+      c.value = i.operand(value++);
+      continue;
+    }
+    c.var = i.captures[var++];
+    if (c.var->kind == xir::Var::Kind::Static) return false;
+  }
+  uint64_t hdr = dl_.getTypeAllocSize(gcHdrTy_);
+  Value *cellBytes = ConstantInt::get(intPtrTy_, objectBytes(itemSize_));
+  Value *zero = ConstantInt::get(intPtrTy_, 0);
+  Value *extra = zero;
+  Value *refers = b_.getFalse();
+  for (Cell &c : cells) {
+    if (c.value) {
+      extra = b_.CreateAdd(extra, cellBytes);
+      continue;
+    }
+    if (c.var->kind == xir::Var::Kind::Capture) continue;
+    c.raw = rawAddress(*c.var);
+    Value *type = itemType(c.raw);
+    refers = b_.CreateOr(refers, b_.CreateICmpEQ(type, ConstantInt::get(i32_, XB_T_REF)));
+    c.moves = b_.CreateICmpNE(type, ConstantInt::get(i32_, XB_T_CELL));
+    extra = b_.CreateAdd(extra, b_.CreateSelect(c.moves, cellBytes, zero));
+  }
+  BasicBlock *ready = newBlock("block.ready");
+  branchLikely(b_.CreateNot(refers), ready, slow);
+  b_.SetInsertPoint(ready);
+  uint64_t size = dl_.getStructLayout(blockTy_)->getElementOffset(BlockCells) + ncells * dl_.getPointerSize();
+  Value *birth = nullptr;
+  Value *block = allocateInHole(ConstantInt::get(intPtrTy_, size), XB_GC_BLOCK, 0, slow, extra, &birth);
+  tag(b_.CreateStore(function, b_.CreateStructGEP(blockTy_, block, BlockFn)), Mem::Unknown);
+  tag(b_.CreateStore(entry, b_.CreateStructGEP(blockTy_, block, BlockDirect)), Mem::Unknown);
+  tag(b_.CreateStore(ConstantInt::get(i32_, i.blockFn->numParams), b_.CreateStructGEP(blockTy_, block, BlockParams)),
+      Mem::Unknown);
+  tag(b_.CreateStore(ConstantInt::get(i32_, ncells), b_.CreateStructGEP(blockTy_, block, BlockNcells)),
+      Mem::Unknown);
+  Value *next = b_.CreateConstInBoundsGEP1_64(i8_, block, alignTo(size, XB_GC_ALIGN), "next.cell");
+  auto newCell = [&](Value *from) {
+    writeGcHeader(next, ConstantInt::get(intPtrTy_, itemSize_), XB_GC_CELL, 0, birth);
+    Value *cell = heapItem(b_.CreateConstInBoundsGEP1_64(i8_, next, hdr, "new.cell"));
+    copyItem(cell, from);
+    next = b_.CreateGEP(i8_, next, cellBytes, "next.cell");
+    return cell;
+  };
+  for (uint32_t k = 0; k < ncells; ++k) {
+    const Cell &c = cells[k];
+    Value *cell;
+    if (c.value) {
+      cell = newCell(addr(c.value));
+    } else if (!c.raw) {
+      cell = capturedCell(*c.var);
+    } else {
+      BasicBlock *moves = newBlock("cell.move"), *holds = newBlock("cell.held"), *join = newBlock("cell.join");
+      Value *before = next;
+      b_.CreateCondBr(c.moves, moves, holds);
+      b_.SetInsertPoint(holds);
+      Value *held = itemPointer(c.raw, "cell");
+      b_.CreateBr(join);
+      b_.SetInsertPoint(moves);
+      Value *made = newCell(c.raw);
+      storeTagged(c.raw, XB_T_CELL, made);
+      BasicBlock *movedIn = b_.GetInsertBlock();
+      b_.CreateBr(join);
+      b_.SetInsertPoint(join);
+      PHINode *which = b_.CreatePHI(ptrTy_, 2, "cell");
+      which->addIncoming(held, holds);
+      which->addIncoming(made, movedIn);
+      PHINode *after = b_.CreatePHI(ptrTy_, 2, "next.cell");
+      after->addIncoming(before, holds);
+      after->addIncoming(next, movedIn);
+      next = after;
+      cell = heapItem(which);
+    }
+    tag(b_.CreateStore(cell, capturedCellAddress(block, k)), Mem::BlockCells);
+  }
+  storeTagged(dest(i), XB_T_BLOCK, block);
+  return true;
 }
 
 } // namespace xb

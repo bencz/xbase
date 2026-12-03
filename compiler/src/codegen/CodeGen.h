@@ -98,7 +98,8 @@ private:
   enum GcHdrField : unsigned { GcHdrSize = 0, GcHdrKind = 1, GcHdrState = 2, GcHdrFlags = 3 }; // xb_gc_hdr
   enum ArrayField : unsigned { ArrayLen = 0, ArrayCap = 1, ArrayData = 2 };
   enum ObjectField : unsigned { ObjectCls = 0, ObjectNvars = 1, ObjectVars = 2 }; // xb_object
-  enum BlockField : unsigned { BlockFn = 0, BlockDirect = 1, BlockParams = 2, BlockCells = 4 }; // xb_block
+  // xb_block
+  enum BlockField : unsigned { BlockFn = 0, BlockDirect = 1, BlockParams = 2, BlockNcells = 3, BlockCells = 4 };
   enum RefField : unsigned { RefColl = 0, RefIndex = 1, RefValue = 2, RefKey = 3 };     // xb_ref
   enum HashField : unsigned { HashLen = 0, HashUsed = 1, HashEntries = 6 };           // xb_hash
   enum HEntryField : unsigned { HEntryKey = 0, HEntryValue = 1 };                     // xb_hentry
@@ -403,6 +404,8 @@ private:
                        std::vector<std::pair<llvm::Value *, llvm::BasicBlock *>> *bools = nullptr);
   void emitIndexSet(const xir::Instruction &i);
   void emitMakeBlock(const xir::Instruction &i);
+  bool emitBlockInHole(const xir::Instruction &i, llvm::Value *function, llvm::Value *entry, uint32_t ncells,
+                       llvm::BasicBlock *slow);
   void emitClassNew(const xir::Instruction &i);
   bool emitArrayLiteral(const xir::Instruction &i);
   llvm::Value *allocateInHole(llvm::Value *size, xb_gc_kind kind, uint8_t state, llvm::BasicBlock *slow,
@@ -410,6 +413,7 @@ private:
   llvm::Value *roundToAlign(llvm::Value *size);
   void writeGcHeader(llvm::Value *at, llvm::Value *size, xb_gc_kind kind, uint8_t state, llvm::Value *birth);
   uint64_t arrayItemsOffset() const;
+  uint64_t objectBytes(uint64_t size) const;
 
   // Instructions.cpp
   void emit(const xir::Instruction &i);
