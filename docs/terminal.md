@@ -44,7 +44,8 @@ terminal in use today; output that tests can check; no library a program must ca
    xBase](#drivers-written-in-xbase)).
 4. **The library in xBase** (`runtime/src/rtl/*.prg`): the `GET` class and `READ`, `Alert`, `@ PROMPT` and `MENU TO`
    (done: [GET and READ](#get-and-read), [Alert](#alert), [PROMPT and MENU TO](#prompt-and-menu-to)), `TBrowse` and
-   `TBColumn` ([TBrowse](#tbrowse)); planned: `AChoice`, `MemoEdit`, `dbEdit`: written over layers 1 and 2.
+   `TBColumn` ([TBrowse](#tbrowse)), `MemoEdit` ([MemoEdit](#memoedit)); planned: `AChoice`, `dbEdit`: written over
+   layers 1 and 2.
 
 ## Drivers
 
@@ -464,12 +465,19 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
   ([The mouse](#the-mouse)). A sequence of no key is dropped whole (one longer than 48 bytes too); a control byte or
   DEL inside one cuts it short and is a key itself (an Escape the start of the next). The start of a sequence waits 50
   ms for the rest, counted from when the program read it: a lone Escape is `K_ESC` after it.
-- A device whose events come as such, not as bytes (a window's), posts them from any thread: a key's code
-  (`xb_term_post_key`, `TerminalDriver:PostKey()`), a mouse's report (`xb_term_post_mouse`, `:PostMouse()`: moved,
-  pressed or released, which button, at which cell, `terminal.ch`'s `TERM_MOUSE_*`), from which the queue makes
-  Clipper's events as from a terminal's reports, and a new size (`xb_term_resized`, `:Resized()`: `K_RESIZE`). Such a
-  driver gives no bytes (its input `NIL`, -1 in C), and a wait for a key waits for what it posts. 0 is no event, and
-  only the driver in use posts (another object's posts are refused, `.F.`).
+- A device whose events come as such, not as bytes (a window's), posts them from any thread: a key's code and where it
+  came from (`xb_term_post_key`, `TerminalDriver:PostKey( nKey, [nKind] )`, below), a mouse's report
+  (`xb_term_post_mouse`, `:PostMouse()`: moved, pressed or released, which button, at which cell, `terminal.ch`'s
+  `TERM_MOUSE_*`), from which the queue makes Clipper's events as from a terminal's reports, and a new size
+  (`xb_term_resized`, `:Resized()`: `K_RESIZE`). Such a driver gives no bytes (its input `NIL`, -1 in C), and a wait for
+  a key waits for what it posts. 0 is no event, and only the driver in use posts (another object's posts are refused,
+  `.F.`).
+- Where a key came from (`__KeyKind()`, the last key taken; `terminal.ch`'s `TERM_KEY_*`): a sequence named it
+  (`TERM_KEY_NAMED`: a cursor, editing or function key), or a byte typed it (`TERM_KEY_TYPED`: a character, a control
+  key; a `KEYBOARD`'s codes count so); a driver says which when it posts a key (named by default); the mouse's events
+  and the window's close are no key (`TERM_KEY_NONE`). Clipper's codes give End and Ctrl+F the same number (6), Home
+  and Ctrl+A (1), Ctrl+Right and Ctrl+B (2), Ctrl+End and Ctrl+W (23): `MemoEdit` tells them apart by it, as Clipper's
+  tells them apart by the keyboard's scan codes.
 - `K_WINDOW_CLOSE` (xbase's own, 1102, with the keys): the user closed the window. It waits apart from the device's
   buffer (neither a full buffer nor `CLEAR TYPEAHEAD` or `KEYBOARD` loses it), after the `KEYBOARD`'s keys and before
   the device's; when the program comes to it (`Inkey()`, `NextKey()`, a wait state) it ends the program as `QUIT`
@@ -489,15 +497,15 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
   the events another's would take); the `KEYBOARD`'s keys count whatever the mask. One thread at a time reads the
   device, for 50 ms at most, while the others wait on the queue: a `KEYBOARD` wakes those at once, and the reader sees
   it when its read ends. A `QUIT` ends every wait, the reader's at the end of its read.
-- The wait states (`WAIT`, `ACCEPT`, `INPUT`, and `READ` through `GetApplyKey()`; planned: `MemoEdit`, `AChoice`,
-  `dbEdit`) run the block of a key that has one: `WAIT`, `ACCEPT`, `INPUT` and `MENU TO` through `__WaitStateKey()`,
-  with the name and the line of the wait state's caller (`ProcName()`, `ProcLine()`) and `ReadVar()` (the active `GET`'s
-  variable in a `READ`, the menu's in a `MENU TO`), and the wait goes on; `Inkey()` runs none. `SetKey( nKey, [bAction]
-  )` returns the key's block before the call and sets the block or `NIL` given (another value changes nothing); `SET KEY
-  <n> TO <proc>` sets a block that calls the procedure, `SET KEY <n> TO` takes it away. While the program never set
-  F1's, F1 runs a function `Help()` the program has, as in Clipper. `SET FUNCTION <n> TO <c>` (1 to 10 the keys F1 to
-  F10, 11 to 20 with Shift, 21 to 30 with Ctrl, 31 to 40 with Alt) sets a block that puts `<c>` in the queue as
-  `KEYBOARD` does.
+- The wait states (`WAIT`, `ACCEPT`, `INPUT`, `MemoEdit`, and `READ` through `GetApplyKey()`; planned: `AChoice`,
+  `dbEdit`) run the block of a key that has one: `WAIT`, `ACCEPT`, `INPUT`, `MENU TO` and `MemoEdit` through
+  `__WaitStateKey()`, with the name and the line of the wait state's caller (`ProcName()`, `ProcLine()`) and `ReadVar()`
+  (the active `GET`'s variable in a `READ`, the menu's in a `MENU TO`), and the wait goes on; `Inkey()` runs none.
+  `SetKey( nKey, [bAction] )` returns the key's block before the call and sets the block or `NIL` given (another value
+  changes nothing); `SET KEY <n> TO <proc>` sets a block that calls the procedure, `SET KEY <n> TO` takes it away. While
+  the program never set F1's, F1 runs a function `Help()` the program has, as in Clipper. `SET FUNCTION <n> TO <c>` (1
+  to 10 the keys F1 to F10, 11 to 20 with Shift, 21 to 30 with Ctrl, 31 to 40 with Alt) sets a block that puts `<c>` in
+  the queue as `KEYBOARD` does.
 - `SetCancel( [lCancel] )` (`Set( _SET_CANCEL )`, the program's): while it is `.T.` (at the start) the device's Alt+C
   ends the program when the program comes to it in the queue (`Inkey()`, `NextKey()`, a wait state, a mask that passes
   over it), unless `SetKey()` gave Alt+C a block: the line `Cancelled at: NAME (line)` after a blank one on the
@@ -789,6 +797,50 @@ rule below was checked against CA-Clipper 5.3, screen by screen and value by val
 - Planned: `@ ... GET ... TBROWSE`, and Clipper 5.3's functions over a browse (`TBApplyKey`, `TBCreate`, `TBModal`,
   ...).
 
+## MemoEdit
+
+`MemoEdit( [cString], [nTop], [nLeft], [nBottom], [nRight], [lEditMode], [cUserFunction], [nLineLength], [nTabSize],
+[nTextBufferRow], [nTextBufferColumn], [nWindowRow], [nWindowColumn] )` (`rtl/memoedit.prg`, in xBase; `memoedit.ch`)
+edits a text in a window of the screen (the whole screen by default) as Clipper's does; each rule below was checked
+against CA-Clipper 5.3, screen by screen and text by text (`tests/run/memoedit.prg`, `memoedit_udf.prg`).
+
+- The text is a list of lines: its paragraphs (between hard returns, CR LF; its soft returns, `Chr( 141 )` and LF,
+  dropped, but a 141 that ends a UTF-8 character) cut where they pass the line length (by default `nRight - nLeft`, a
+  column less than the window; 0 cuts nothing) as `MemoLine()` cuts them with word wrap, the cut lines ended by soft
+  returns. Columns count screen columns: tabs stay in the text and take the columns to the next stop (`nTabSize`, 4 by
+  default), a wide character two. The lines show in the standard color, from the window's first row; the window does
+  not save the screen under it.
+- Ctrl+W ends the editing and gives the lines back, each ended by its return (soft returns where lines were cut, also
+  where the text was cut when it was loaded); Esc gives `cString` back, after `Abort Edit? (Y/N)` on the scoreboard
+  (row 0, column 60, with `SET SCOREBOARD ON`) when the text changed: the language's yes ends, another key goes on.
+  The cursor stays where the editing left it.
+- Editing: a character goes in at the cursor, inserted or over the one there as `ReadInsert()` (`Set( _SET_INSERT )`,
+  the program's, kept from one call to the next) says, with blanks up to the cursor when it stands past the line's end
+  (the cursor may, up to the line length: Right, Down and Up keep its column; End goes to the line's end or the line
+  length); Ins and Ctrl+V toggle it, `<insert>` showing on the scoreboard. A line that passes the line length is cut at
+  its last blank and its rest goes to the start of the next line when a soft return ends it (which is cut in turn), else
+  to a new line, after a soft return. Enter splits the line at the cursor in insert mode, else goes to the next line's
+  start (a new line after the last); Backspace deletes the character before the cursor (nothing at a line's start); Del
+  the character at it, and at the line's end joins the next line and cuts the paragraph again (the cursor stays on its
+  character, as after Ctrl+B); Ctrl+Y deletes the line (the last one is emptied); Ctrl+T the rest of the word; Ctrl+B
+  cuts the paragraph again from the cursor's line; Tab inserts blanks to the next stop, or in overstrike mode moves
+  there.
+- Moves: Up, Down, Left, Right (Ctrl+E, Ctrl+X, Ctrl+S, Ctrl+D; Left stops at a line's start), Ctrl+Left and
+  Ctrl+Right (Ctrl+A, Ctrl+F) by words, Home and End in the line, Ctrl+Home and Ctrl+End to the window's first row's
+  start and last row's end, PgUp and PgDn by the window's rows less one, Ctrl+PgUp and Ctrl+PgDn to the text's start
+  and end. Clipper's codes give End and Ctrl+F the same number (Home and Ctrl+A, Ctrl+Right and Ctrl+B, Ctrl+End and
+  Ctrl+W too): `MemoEdit` tells them apart by where the key came from (`__KeyKind()`: a terminal's sequence names End,
+  a byte types Ctrl+F; a `KEYBOARD`'s code is typed), as Clipper's tells them by the keyboard's scan codes.
+- With `lEditMode` `.F.` the text is browsed: Up and Down move it (the cursor's row kept), nothing changes it, and Esc
+  and Ctrl+W give `cString` back.
+- The user function, a function's name, is called with the mode, the cursor's line (from 1) and column (from 0):
+  `ME_INIT` before the editing until it gives 0 (`ME_TOGGLEWRAP`, `ME_TOGGLESCROLL` set the modes; with word wrap turned
+  off then, the text's paragraphs are not cut), `ME_IDLE` when no key waits, `ME_UNKEY` (`ME_UNKEYX` once the text
+  changed) for a key `MemoEdit` leaves to it: Ctrl+Y, Ctrl+T, Ctrl+B, Ins, Ctrl+W, Esc and the keys it has no action
+  for. It gives back `ME_DEFAULT` (the key's own action), a control key's code (that key's action), `ME_IGNORE`,
+  `ME_DATA` (the key as text), `ME_WORDRIGHT`, `ME_BOTTOMRIGHT`. A `cUserFunction` `.F.` shows the text and gives it
+  back at once, the cursor after the window's last row. `MemoEdit` is a wait state: `SET KEY` blocks run.
+
 ## Restoring the terminal
 
 The VT driver puts the terminal back as it found it (its input's modes; the wrap at the right edge, the mouse's
@@ -835,8 +887,8 @@ with SIGTTOU held off, so no change of them ever stops the program.
    the VT and Dump drivers in xBase in the `gt` library every program links.
 4. Done: the Console driver, in `gt`.
 5. Done: `GET`/`READ` ([GET and READ](#get-and-read)), `Alert` ([Alert](#alert)), `@ PROMPT` and `MENU TO`
-   ([PROMPT and MENU TO](#prompt-and-menu-to)), `TBrowse` ([TBrowse](#tbrowse)). Planned: `AChoice`, `MemoEdit`,
-   `dbEdit`, in xBase.
+   ([PROMPT and MENU TO](#prompt-and-menu-to)), `TBrowse` ([TBrowse](#tbrowse)), `MemoEdit` ([MemoEdit](#memoedit)).
+   Planned: `AChoice`, `dbEdit`, in xBase.
 6. The Window driver and the native GUI as libraries (the libraries' mechanism is done: [projects.md](projects.md)).
 
 ## Settings without a Clipper form

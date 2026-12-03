@@ -30,9 +30,9 @@ int32_t xb_keys_peek(struct xb_ctx *ctx, int32_t mask);
  * file's) is not: reading it would read ahead of the events the program took. */
 void xb_keys_poll(struct xb_ctx *ctx);
 /* An event of the device's that comes as no bytes (a driver's K_RESIZE, a window's keys and its close), put in the
- * queue: whether it is one (0, no key, and a snapshot are none); a mouse's report (terminal.ch's TERM_MOUSE_* action
+ * queue as a named key, or a typed one with `kind` TERM_KEY_TYPED (terminal.ch): whether it is one (0, no key, and a snapshot are none); a mouse's report (terminal.ch's TERM_MOUSE_* action
  * and button, at a cell) made the event it makes (term/mouse.h), as a terminal's reports are. Any thread. */
-int xb_keys_event(int32_t code);
+int xb_keys_event(int32_t code, int kind);
 void xb_keys_mouse(int action, int button, int32_t row, int32_t col);
 /* SetCancel(): whether Alt+C from the device ends the program (xb_error_cancel), before the call; then `on` (1, 0;
  * -1: unchanged). xb_keys_cancel_key, xb_keys_close_key: whether SetKey() gave Alt+C, K_WINDOW_CLOSE a block, which
@@ -43,6 +43,8 @@ void xb_keys_close_key(int held);
 
 /* LastKey(): the last event taken (0 before any). */
 int32_t xb_keys_last(void);
+/* Where the last key taken came from (terminal.ch's TERM_KEY_*). */
+int xb_keys_kind(void);
 
 /* SET TYPEAHEAD: the size of the device's buffer before the call; then, unless `size` is negative, the size given (0,
  * or from 50 to 4096: a number below brought up to 50, one above down to 4096), the keys waiting dropped. */

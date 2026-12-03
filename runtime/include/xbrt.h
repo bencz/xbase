@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 77u
+#define XB_ABI_VERSION 78u
 
 /* xbase's version: the project's (the top CMakeLists.txt reads it here), __XBASE__'s and Version()'s. */
 #define XB_VERSION_MAJOR 0
@@ -2038,10 +2038,11 @@ void xb_screen_console(const struct xb_codepage *cp, const char *text, size_t le
  * K_RESIZE comes in the queue. */
 void xb_term_resized(int32_t rows, int32_t cols);
 /* A device's events that come as such, not as bytes (a window's): a key's Inkey() code (inkey.ch; K_WINDOW_CLOSE when
- * the user closes the window; 0 is none: not posted, 0 returned), and the mouse's report: `action` moved, pressed or
+ * the user closes the window; 0 is none: not posted, 0 returned) and where it came from (`kind`, terminal.ch's
+ * TERM_KEY_TYPED for a character or a control key, else a named key), and the mouse's report: `action` moved, pressed or
  * released (terminal.ch's TERM_MOUSE_*), `button` which one, at (row, col), from which the queue makes Clipper's
  * mouse events. Any thread. */
-int xb_term_post_key(int32_t code);
+int xb_term_post_key(int32_t code, int kind);
 void xb_term_post_mouse(int action, int button, int32_t row, int32_t col);
 /* The driver took the whole screen: the line output ends, the console's text goes on the model alone and the standard
  * output's on the screen (a driver with `lines`, from its `show`). */

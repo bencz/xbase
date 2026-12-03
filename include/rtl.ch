@@ -499,12 +499,15 @@ EXTERN FUNCTION ReadUpdated( [lUpdated] ) NATIVE
 EXTERN FUNCTION ReadVar() NATIVE
 EXTERN FUNCTION Updated() NATIVE
 
-// Dialogs, menus and browses (docs/terminal.md#alert, #prompt-and-menu-to, #tbrowse); TBrowse() and TBColumn() are
-// the classes of the browses' objects
+// Dialogs, menus, browses and the editor (docs/terminal.md#alert, #prompt-and-menu-to, #tbrowse, #memoedit);
+// TBrowse() and TBColumn() are the classes of the browses' objects
 EXTERN FUNCTION Alert( xMessage, [aOptions], [cColor] ) NATIVE
 EXTERN FUNCTION __AtPrompt( nRow, nCol, xPrompt, [xMessage] ) NATIVE
 EXTERN FUNCTION __MenuTo( bVar, cName ) NATIVE
 EXTERN FUNCTION __MenuVar( [cName] ) NATIVE
+EXTERN FUNCTION MemoEdit( [cString], [nTop], [nLeft], [nBottom], [nRight], [lEditMode], [xUserFunction], ;
+                          [nLineLength], [nTabSize], [nTextBufferRow], [nTextBufferColumn], [nWindowRow], ;
+                          [nWindowColumn] ) NATIVE
 EXTERN FUNCTION TBColumn() NATIVE
 EXTERN FUNCTION TBColumnNew( [cHeading], [bBlock] ) NATIVE
 EXTERN FUNCTION TBMouse( oBrowse, nRow, nCol ) NATIVE
@@ -571,6 +574,7 @@ EXTERN FUNCTION __IsCollection( xValue ) NATIVE
 EXTERN FUNCTION __KeyText( nKey ) NATIVE
 EXTERN FUNCTION __Keyboard( [xKeys] ) NATIVE
 EXTERN FUNCTION __KeyboardTyped() NATIVE
+EXTERN FUNCTION __KeyKind() NATIVE RESULT INTEGER TOTAL
 EXTERN FUNCTION __LanguageCurrent() NATIVE
 EXTERN FUNCTION __LanguageTexts( cId ) NATIVE
 EXTERN FUNCTION __MemClear() NATIVE
@@ -585,6 +589,7 @@ EXTERN FUNCTION __ScreenChanged( [lWhole], [aFrame] ) NATIVE
 EXTERN FUNCTION __ScreenDump() NATIVE
 EXTERN FUNCTION __ScreenCells( cText ) NATIVE
 EXTERN FUNCTION __ScreenLeft( cText, nCells ) NATIVE RESULT STRING
+EXTERN FUNCTION __Scoreboard( cText, [nCol], [lMove] ) NATIVE
 EXTERN FUNCTION __ScreenKeep() NATIVE
 EXTERN FUNCTION __SetFormat( [bFormat] ) NATIVE
 EXTERN FUNCTION __SetFunction( nFunction, [cText] ) NATIVE
@@ -601,7 +606,7 @@ EXTERN FUNCTION __Synchronize( oMutex ) NATIVE
 EXTERN FUNCTION __TermRegister( oDriver, cName, [lDefault], [lKeep] ) NATIVE
 EXTERN FUNCTION __TermFrame() NATIVE
 EXTERN FUNCTION __TermWholeScreen( oDriver ) NATIVE
-EXTERN FUNCTION __TermPostKey( oDriver, nKey ) NATIVE
+EXTERN FUNCTION __TermPostKey( oDriver, nKey, [nKind] ) NATIVE
 EXTERN FUNCTION __TermPostMouse( oDriver, nAction, nButton, nRow, nCol ) NATIVE
 EXTERN FUNCTION __TermResized( oDriver, nRows, nCols ) NATIVE
 EXTERN FUNCTION __TtyOpen() NATIVE

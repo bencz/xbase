@@ -32,7 +32,7 @@ ENDCLASS
 
 // The Database of the engine cEngine (any letter case) at cWhere; an engine of no name is DATA/1001.
 METHOD Open( cEngine, cWhere, hOptions ) CLASS Database
-   LOCAL cName := IIF( ValType( cEngine ) == "C", Upper( AllTrim( cEngine ) ), "" )
+   LOCAL cName := IIF( ValType( cEngine ) $ "CM", Upper( AllTrim( cEngine ) ), "" )
    IF s_hEngines == NIL .OR. ! cName $ s_hEngines
       RETURN __DataUnsupported( cName, "OPEN" )
    ENDIF

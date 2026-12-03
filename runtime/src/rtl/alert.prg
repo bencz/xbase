@@ -33,12 +33,12 @@ FUNCTION Alert( xMessage, aOptions, cColor )
    LOCAL nInside, nWidth, nHeight, nTop, nLeft, nBottom, nRight, cScreen, nCursor, nRow, nCol
    LOCAL nSel := 1, nKey, nChoice, cText, cInverse, i
 
-   IF ValType( xMessage ) != "C" .OR. xMessage == ""
+   IF !( ValType( xMessage ) $ "CM" ) .OR. xMessage == ""
       RETURN NIL
    ENDIF
    IF ValType( aOptions ) == "A"
       FOR i := 1 TO Len( aOptions )
-         IF ValType( aOptions[ i ] ) == "C"
+         IF ValType( aOptions[ i ] ) $ "CM"
             AAdd( aShown, { aOptions[ i ], i, 0, 0, 0 } )
          ENDIF
       NEXT

@@ -264,9 +264,9 @@ int xb_db_logical_arg(uint32_t argc, const xb_item *argv, uint32_t k);
 xb_area *xb_db_used(xb_ctx *ctx, const char *fn);
 /* The driver argument `k` names (none or "": the default), NULL for a name of none. */
 const xb_rdd *xb_db_driver_arg(xb_ctx *ctx, uint32_t argc, const xb_item *argv, uint32_t k);
-/* A structure as dbCreate() takes it ({ cName, cType, nLength, [nDecimals] } each, names unique): its fields
- * (malloc'ed, not checked by a driver), or 0 when it is none. Creates the file with the driver, the Create error
- * (1004) raised and retried as the error block asks: 1, or 0. */
+/* A structure as dbCreate() takes it ({ cName, cType, nLength, [nDecimals] } each, names unique; a name in upper case,
+ * the blanks around it left out, as Clipper's): its fields (malloc'ed, not checked by a driver), or 0 when it is none.
+ * Creates the file with the driver, the Create error (1004) raised and retried as the error block asks: 1, or 0. */
 int xb_db_struct(const xb_item *spec, xb_field_info **fields, uint32_t *count);
 int xb_db_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count);
 /* Fields as dbStruct() gives them ({ cName, cType, nLength, nDecimals } each) into `r`, which the caller roots. */

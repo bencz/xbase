@@ -1,6 +1,6 @@
 // The languages of the runtime's texts, which SET LANGUAGE TO selects (English until then): the names of the days and
-// of the months (CDoW(), CMonth()), the descriptions of the errors the runtime raises, WAIT's prompt and READ's
-// scoreboard.
+// of the months (CDoW(), CMonth()), the descriptions of the errors the runtime raises, WAIT's prompt, READ's and
+// MemoEdit()'s scoreboard.
 #include "error.ch"
 #include "language.ch"
 
@@ -28,7 +28,8 @@ FUNCTION __LanguageTexts( cId )
            EG_NOORDER => "Workarea not indexed", EG_SHARED => "Exclusive required", EG_UNLOCKED => "Lock required", ;
            EG_READONLY => "Write not allowed", EG_APPENDLOCK => "Append lock failed", EG_LOCK => "Lock Failure" }, ;
          { EG_NOMETHOD => { 41 => "Scope violation (hidden)", 42 => "Scope violation (protected)" } }, ;
-         "Press any key to continue...", "Ins", "Invalid date", "Range: " }
+         "Press any key to continue...", "Ins", "Invalid date", "Range: ", "<insert>", ;
+         "Abort Edit? (Y/N)", "Y" }
    CASE "PT"
       RETURN { "PT", ;
          { "Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado" }, ;
@@ -49,7 +50,8 @@ FUNCTION __LanguageTexts( cId )
            EG_UNLOCKED => "Bloqueio necessário", EG_READONLY => "Gravação não permitida", ;
            EG_APPENDLOCK => "Falha no bloqueio para inclusão", EG_LOCK => "Falha de bloqueio" }, ;
          { EG_NOMETHOD => { 41 => "Violação de escopo (oculto)", 42 => "Violação de escopo (protegido)" } }, ;
-         "Pressione uma tecla para continuar...", "Ins", "Data inválida", "Faixa: " }
+         "Pressione uma tecla para continuar...", "Ins", "Data inválida", "Faixa: ", "<insere>", ;
+         "Abandona? (S/N)", "S" }
    CASE "ES"
       RETURN { "ES", ;
          { "Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado" }, ;
@@ -72,6 +74,7 @@ FUNCTION __LanguageTexts( cId )
            EG_READONLY => "Escritura no permitida", EG_APPENDLOCK => "Falló el bloqueo para añadir", ;
            EG_LOCK => "Falló el bloqueo" }, ;
          { EG_NOMETHOD => { 41 => "Violación de ámbito (oculto)", 42 => "Violación de ámbito (protegido)" } }, ;
-         "Pulse una tecla para continuar...", "Ins", "Fecha no válida", "Rango: " }
+         "Pulse una tecla para continuar...", "Ins", "Fecha no válida", "Rango: ", "<inserta>", ;
+         "¿Abandona? (S/N)", "S" }
    ENDSWITCH
 RETURN NIL

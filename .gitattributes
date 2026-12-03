@@ -8,3 +8,7 @@ tests/run/keyboard_sequences.in binary
 tests/run/alert.in binary
 tests/run/menu_to.in binary
 tests/run/tbrowse.in binary
+tests/run/memoedit.in binary
+tests/run/memoedit_udf.in binary
+tests/run/memoedit_keys.in binary
+tests/run/memoedit_utf8.in binary

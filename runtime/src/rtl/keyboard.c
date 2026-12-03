@@ -76,6 +76,16 @@ static void put_keys(const xb_item *v, int32_t **codes, size_t *n, size_t *cap) 
   }
 }
 
+/* __KeyKind(): where the last key taken came from: 0 a driver posted it, 1 a sequence named it (a cursor or a function
+ * key), 2 a byte typed it (a character, a control key, a KEYBOARD's code). Clipper's codes give End and Ctrl+F (and
+ * others) the same number: MemoEdit() tells them apart by it. */
+void xbf___KEYKIND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_set_int(ret, xb_keys_kind());
+}
+
 /* __KeyboardTyped() (Alert()): the keys typed ahead dropped (xb_keys_drop_typed). */
 void xbf___KEYBOARDTYPED(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);

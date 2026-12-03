@@ -319,7 +319,7 @@ STATIC FUNCTION RowNames( bMap )
       RETURN NIL
    ENDIF
    FOR EACH oKey IN oTree:Body:Keys
-      IF oKey:Kind() != "CONSTANT" .OR. ValType( oKey:Value ) != "C" .OR. Empty( oKey:Value ) .OR. ;
+      IF oKey:Kind() != "CONSTANT" .OR. !( ValType( oKey:Value ) $ "CM" ) .OR. Empty( oKey:Value ) .OR. ;
          Upper( oKey:Value ) $ hSeen
          RETURN NIL
       ENDIF

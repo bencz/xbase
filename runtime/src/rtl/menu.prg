@@ -15,9 +15,9 @@ STATIC s_aPrompts := {}
 // __AtPrompt( nRow, nCol, cPrompt, [cMessage] ) (@ ... PROMPT): the prompt shown in the standard color, the cursor
 // after it, and kept for the next MENU TO with its message.
 FUNCTION __AtPrompt( nRow, nCol, xPrompt, xMessage )
-   LOCAL cPrompt := IIf( ValType( xPrompt ) == "C", xPrompt, Transform( xPrompt, "" ) )
+   LOCAL cPrompt := IIf( ValType( xPrompt ) $ "CM", xPrompt, Transform( xPrompt, "" ) )
    DispOutAt( nRow, nCol, cPrompt, __ColorPair( 1 ) )
-   AAdd( s_aPrompts, { nRow, nCol, cPrompt, IIf( ValType( xMessage ) == "C", xMessage, NIL ) } )
+   AAdd( s_aPrompts, { nRow, nCol, cPrompt, IIf( ValType( xMessage ) $ "CM", xMessage, NIL ) } )
 RETURN .F.
 
 // __MenuTo( bVar, cName ) (MENU TO): the prompts given since the last MENU TO, one of them chosen: the one bVar's

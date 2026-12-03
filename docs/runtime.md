@@ -1657,7 +1657,8 @@ go further.
 
 `SET LANGUAGE TO <id>` (`Set( _SET_LANGUAGE, cId )`; `_SET_LANGUAGE` is xbase's own setting, numbered from 200 as
 `set.ch` says) selects the language of the runtime's texts: the names of the days and months, the descriptions of the
-errors it raises, `WAIT`'s prompt and `READ`'s scoreboard. The languages are written in xBase (`rtl/languages.prg`):
+errors it raises, `WAIT`'s prompt, `READ`'s scoreboard and `MemoEdit()`'s (its insert mode's mark, the question before
+Esc drops what was edited, and the key that answers yes). The languages are written in xBase (`rtl/languages.prg`):
 `__LanguageTexts( cId )` makes the texts of `EN` (English, the default), `PT` (Portuguese) or `ES` (Spanish) in the
 parts `rtl/language.ch` numbers (the same file for xBase and C), NIL for any other name. The context keeps the current
 language's texts (`xb_env.language`, a root of the collector; English, made when first needed), `__LanguageCurrent()`
@@ -1667,8 +1668,8 @@ current language's name; a name in any letter case selects, and one the runtime 
 A description an error carries itself (a class error's, ...) stays English. `__LanguageCurrent()` hands out the very
 texts the runtime reads, which are never to be changed. The English texts, which every environment that starts without
 texts takes (a thread's, an asynchronous function's), are made once for the process and shared (`core/language.c`, a
-root of the collector): an error raised in a new environment does not make them again. The texts are UTF-8 bytes
-(`Len( "Terça-feira" )` is 12), as the source is.
+root of the collector): an error raised in a new environment does not make them again. The texts are UTF-8 bytes (`Len(
+"Terça-feira" )` is 12), as the source is.
 
 ## Codepages
 

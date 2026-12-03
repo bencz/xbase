@@ -311,7 +311,10 @@ int xb_db_struct(const xb_item *spec, xb_field_info **out, uint32_t *count) {
     xb_field_info *fi = &fields[k];
     const xb_str *fname = cols[0].v.s;
     const char *name = xb_str_data(fname);
-    for (size_t i = 0; i < fname->len && i < XB_FIELD_NAME_SIZE - 1; ++i) fi->name[i] = xb_ascii_upper(name[i]);
+    size_t from = 0, to = fname->len; /* the blanks around the name left out, as Clipper's */
+    while (from < to && name[from] == ' ') ++from;
+    while (to > from && name[to - 1] == ' ') --to;
+    for (size_t i = 0; from + i < to && i < XB_FIELD_NAME_SIZE - 1; ++i) fi->name[i] = xb_ascii_upper(name[from + i]);
     fi->type = xb_ascii_upper(xb_str_data(cols[1].v.s)[0]);
     int64_t len = xb_num_to_i64(&cols[2]);
     int64_t dec = row->len > 3 && xb_is_number(&cols[3]) ? xb_num_to_i64(&cols[3]) : 0;

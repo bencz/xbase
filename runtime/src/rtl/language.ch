@@ -18,5 +18,8 @@
 #define LANG_INSERT  7 /* READ's scoreboard: the insert mode (three characters) */
 #define LANG_BAD_DATE 8 /* READ's scoreboard: a date GET's text is no date */
 #define LANG_RANGE   9 /* READ's scoreboard: before a RANGE's bounds */
+#define LANG_MEMO_INSERT 10 /* MemoEdit()'s scoreboard: the insert mode */
+#define LANG_MEMO_ABORT  11 /* MemoEdit()'s scoreboard: the question before Esc drops what was edited */
+#define LANG_YES     12 /* the key that answers yes to such a question (either case) */
 
 #endif

@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 297 of 557 done. Commands (`std.ch` families): 119 of 157 done.
+Functions: 298 of 557 done. Commands (`std.ch` families): 119 of 157 done.
 
 ## Statements (grammar)
 
@@ -52,11 +52,11 @@ VIDEOMODE*, **SET WRAP**, **SKIP**, **SORT**, **STORE**, **SUM**, **TEXT**, *TEX
 Other standard headers, each to be provided with the matching runtime support: `common.ch` (provided: the logical
 constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDATE ... IF ... TO`), `inkey.ch`
 (provided), `set.ch` (partial), `error.ch` (provided: the severities and generic codes), `fileio.ch`, `directry.ch` and
-`dbstruct.ch` (provided), `box.ch` and `setcurs.ch` (provided), `getexit.ch` (provided), `color.ch`, `memoedit.ch`,
-`achoice.ch`, `dbedit.ch`, `tbrowse.ch` (provided), `button.ch` (partial: the codes of `hitTest()`), `ord.ch`,
-`assert.ch` (provided: `ASSERT`, nothing with `NDEBUG`), `simpleio.ch` (provided: `?`, `??` through `OutStd()`, `ACCEPT`
-from the standard input), `blob.ch`; xbase's own `terminal.ch` (provided: what a terminal driver uses,
-[terminal.md](terminal.md#drivers-written-in-xbase)).
+`dbstruct.ch` (provided), `box.ch` and `setcurs.ch` (provided), `getexit.ch` (provided), `color.ch`, `memoedit.ch`
+(provided), `achoice.ch`, `dbedit.ch`, `tbrowse.ch` (provided), `button.ch` (partial: the codes of `hitTest()`),
+`ord.ch`, `assert.ch` (provided: `ASSERT`, nothing with `NDEBUG`), `simpleio.ch` (provided: `?`, `??` through
+`OutStd()`, `ACCEPT` from the standard input), `blob.ch`; xbase's own `terminal.ch` (provided: what a terminal driver
+uses, [terminal.md](terminal.md#drivers-written-in-xbase)).
 
 ## Functions
 
@@ -114,7 +114,7 @@ documents), **dbCloseAll**, **dbCloseArea**, **dbCommit**, **dbCommitAll**, **db
 **FErase**, **FError**, **File**, **FOpen**, **FRead**, **FReadStr**, **FRename**, **FSeek**, *FSetDevMod*, **FWrite**,
 **GetEnv**, *IsDisk*, **MemoRead**, **MemoWrit** ([runtime.md](runtime.md#files))
 
-### Screen, keyboard, mouse and UI (63 of 124 done)
+### Screen, keyboard, mouse and UI (64 of 124 done)
 
 Built on one terminal interface (screen model of character and color cells, cursor; the keyboard's queue) with drivers
 ([terminal.md](terminal.md)): plain standard output (pipes, tests, servers), a dump of the screen for tests and xbase's
@@ -127,7 +127,7 @@ starts or by a runtime switch on the command line, never by an environment varia
 *GetClrFore*, *GetClrPair*, **GetDoSetKey**, **GetNew**, *GetPairLen*, *GetPairPos*, **GetPostValidate**,
 **GetPreValidate**, **GetReader**, *GUIApplyKey*, *GUIPostValidate*, *GUIPreValidate*, *GUIReader*, *HitTest*,
 **Inkey**, *IsQuick*, *IsShortcut*, **LastKey**, *ListBDefCo*, *ListBox*, **MaxCol**, **MaxRow**, **MCol**, **MDblClk**,
-*MemoEdit*, *MenuDefCol*, *MenuItem*, *MenuModal*, **MHide**, **MLeftDown**, **MPresent**, **MRestState**,
+**MemoEdit**, *MenuDefCol*, *MenuItem*, *MenuModal*, **MHide**, **MLeftDown**, **MPresent**, **MRestState**,
 **MRightDown**, **MRow**, **MSaveState**, **MSetBounds**, **MSetCursor**, **MSetPos**, **MShow**, **NextKey**,
 **OutErr**, **OutStd**, **PCol**, *Popup*, **PRow**, *PushButton*, **QOut**, **QQOut**, *RadGrDefCo*, *RadioButton*,
 *RadioGroup*, *RadItDefCo*, **RangeCheck**, **ReadExit**, **ReadFormat**, **ReadInsert**, **ReadKill**, **ReadModal**,

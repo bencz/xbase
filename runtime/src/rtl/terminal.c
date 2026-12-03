@@ -138,12 +138,14 @@ static int int32_arg(uint32_t argc, const xb_item *argv, uint32_t k, int32_t *n)
   return 1;
 }
 
-/* __TermPostKey( oDriver, nKey ): a key or another event's code posted to the queue by the driver in use
- * (xb_term_post_key); whether it was (a number of an event). */
+/* __TermPostKey( oDriver, nKey, [nKind] ): a key or another event's code posted to the queue by the driver in use, from
+ * where nKind says (xb_term_post_key; terminal.ch's TERM_KEY_*, a named key by default); whether it was (a number of an
+ * event). */
 void xbf___TERMPOSTKEY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
-  int32_t key;
-  xb_set_logical(ret, driver_in_use(argc, argv) && int32_arg(argc, argv, 1, &key) && xb_term_post_key(key));
+  int32_t key, kind = TERM_KEY_NAMED;
+  if (argc > 2 && xb_is_number(&argv[2])) kind = xb_clamp_i32(xb_num_to_i64(&argv[2]));
+  xb_set_logical(ret, driver_in_use(argc, argv) && int32_arg(argc, argv, 1, &key) && xb_term_post_key(key, kind));
 }
 
 /* __TermPostMouse( oDriver, nAction, nButton, nRow, nCol ): a mouse's report (terminal.ch's TERM_MOUSE_*) posted by

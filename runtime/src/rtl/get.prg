@@ -107,7 +107,7 @@ ACCESS buffer CLASS Get
 RETURN IIf( ::hasFocus, Joined( ::aChars ), NIL )
 
 ASSIGN buffer( cText ) CLASS Get
-   IF ::hasFocus .AND. ValType( cText ) == "C"
+   IF ::hasFocus .AND. ValType( cText ) $ "CM"
       ::aChars := Padded( cText, Len( ::aTmpl ) )
       ::Edited()
    ENDIF
@@ -314,7 +314,7 @@ METHOD Colors( lSelected ) CLASS Get
    IF ! Set( _SET_INTENSITY )
       RETURN __ColorPair( 1 )
    ENDIF
-   aPairs := __Split( IIf( ValType( ::colorSpec ) == "C", ::colorSpec, SetColor() ), "," )
+   aPairs := __Split( IIf( ValType( ::colorSpec ) $ "CM", ::colorSpec, SetColor() ), "," )
 RETURN IIf( lSelected .AND. Len( aPairs ) > 1, aPairs[ 2 ], aPairs[ 1 ] )
 
 METHOD assign() CLASS Get
@@ -689,7 +689,7 @@ RETURN Self
 
 // The picture, "" when it is no string.
 STATIC FUNCTION PictureOf( xPicture )
-RETURN IIf( ValType( xPicture ) == "C", xPicture, "" )
+RETURN IIf( ValType( xPicture ) $ "CM", xPicture, "" )
 
 // The characters of a text, one an element, as many as the template's positions (blanks after the text).
 STATIC FUNCTION Padded( cText, nWidth )

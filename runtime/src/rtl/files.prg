@@ -12,11 +12,11 @@
 // system, directory, archive: __DirScan).
 FUNCTION Directory( cSpec, cAttributes )
    LOCAL aResult := {}, aEntry
-   cAttributes := IIF( ValType( cAttributes ) == "C", Upper( cAttributes ), "" )
+   cAttributes := IIF( ValType( cAttributes ) $ "CM", Upper( cAttributes ), "" )
    IF "V" $ cAttributes
       RETURN aResult
    ENDIF
-   FOR EACH aEntry IN __DirScan( IIF( ValType( cSpec ) == "C", cSpec, "" ) )
+   FOR EACH aEntry IN __DirScan( IIF( ValType( cSpec ) $ "CM", cSpec, "" ) )
       IF Asked( "D", aEntry[ 5 ], cAttributes ) .AND. Asked( "H", aEntry[ 5 ], cAttributes ) .AND. ;
             Asked( "S", aEntry[ 5 ], cAttributes )
          AAdd( aResult, aEntry )
@@ -33,7 +33,7 @@ RETURN ! cLetter $ cHas .OR. cLetter $ cAsked
 // times and attributes, as far as each array goes; 0 without cSpec.
 FUNCTION ADir( cSpec, aNames, aSizes, aDates, aTimes, aAttributes )
    LOCAL aFiles, i
-   IF ValType( cSpec ) != "C"
+   IF !( ValType( cSpec ) $ "CM" )
       RETURN 0
    ENDIF
    aFiles := Directory( cSpec, IIF( ValType( aAttributes ) == "A", "DHS", "" ) )
@@ -54,13 +54,13 @@ RETURN
 
 // File( cSpec ): whether a file (hidden and system ones too, not a directory) matches cSpec.
 FUNCTION File( cSpec )
-RETURN ValType( cSpec ) == "C" .AND. ! Empty( cSpec ) .AND. Len( Directory( cSpec, "HS" ) ) > 0
+RETURN ValType( cSpec ) $ "CM" .AND. ! Empty( cSpec ) .AND. Len( Directory( cSpec, "HS" ) ) > 0
 
 // MemoRead( cFile ): the file's contents without the end-of-file mark (Chr( 26 )) that ends it; "" when it cannot be
 // read (FError() tells why).
 FUNCTION MemoRead( cFile )
    LOCAL nHandle, nSize, cText
-   IF ValType( cFile ) != "C" .OR. ( nHandle := FOpen( cFile ) ) == F_ERROR
+   IF !( ValType( cFile ) $ "CM" ) .OR. ( nHandle := FOpen( cFile ) ) == F_ERROR
       RETURN ""
    ENDIF
    nSize := FSeek( nHandle, 0, FS_END )
@@ -77,7 +77,7 @@ RETURN cText
 // MemoWrit( cFile, cText ): writes cText and an end-of-file mark (Chr( 26 )) as the whole file: whether it did.
 FUNCTION MemoWrit( cFile, cText )
    LOCAL nHandle, lWritten
-   IF ValType( cFile ) != "C" .OR. ValType( cText ) != "C" .OR. ( nHandle := FCreate( cFile ) ) == F_ERROR
+   IF !( ValType( cFile ) $ "CM" ) .OR. !( ValType( cText ) $ "CM" ) .OR. ( nHandle := FCreate( cFile ) ) == F_ERROR
       RETURN .F.
    ENDIF
    lWritten := FWrite( nHandle, cText + EOF_MARK ) == Len( cText ) + 1

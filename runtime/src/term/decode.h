@@ -4,6 +4,7 @@
 #ifndef XB_TERM_DECODE_H
 #define XB_TERM_DECODE_H
 
+#include "terminal.ch"
 #include "platform/platform.h"
 
 #include <stddef.h>
@@ -25,8 +26,9 @@ struct xb_codepage;
  * to five) and itself. */
 #define XB_DECODE_MOST_EVENTS 6
 
-/* An event decoded: its code (inkey.ch's), and where the mouse was for a mouse event. */
-typedef void (*xb_decode_emit)(void *sink, int32_t code, int32_t row, int32_t col);
+/* An event decoded: its code (inkey.ch's), where the mouse was for a mouse event, and where it came from (terminal.ch's
+ * TERM_KEY_*: a sequence names a key, a byte types it). */
+typedef void (*xb_decode_emit)(void *sink, int32_t code, int32_t row, int32_t col, int kind);
 
 typedef struct xb_decoder {
   /* The bytes are a terminal's keys (the VT driver's): Escape with a key is Alt and that key, Backspace's byte is

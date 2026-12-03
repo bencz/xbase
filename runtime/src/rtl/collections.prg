@@ -393,10 +393,10 @@ STATIC FUNCTION Matches( aLookup, xKey )
    LOCAL nAt := aLookup[ 1 ]:Find( xKey )
 RETURN IIF( nAt == 0, {}, aLookup[ 2 ][ nAt ] )
 
-// Keys found again by value (Distinct, Join, a query's GroupBy): each key Add() meets is given a position, from 1, which
-// an equal key finds again (Find(), 0 for none). Equal: strings by their bytes (a memo is a string), numbers and dates
-// as hash keys compare them, logicals and NIL by value, arrays, hashes (whatever the order of their pairs) and rows by
-// what they hold; any other object, a block, a pointer is only itself (rtl/values.c: __ValueKey, __ValueEqual).
+// Keys found again by value (Distinct, Join, a query's GroupBy): each key Add() meets is given a position, from 1,
+// which an equal key finds again (Find(), 0 for none). Equal: strings by their bytes (a memo is a string), numbers and
+// dates as hash keys compare them, logicals and NIL by value, arrays, hashes (whatever the order of their pairs) and
+// rows by what they hold; any other object, a block, a pointer is only itself (rtl/values.c: __ValueKey, __ValueEqual).
 CLASS ValueLookup
    EXPORTED:
    METHOD New() INLINE ::hKeys := { => }, ::hComposites := { => }, ::aOthers := {}, ::nCount := 0, Self
@@ -560,7 +560,7 @@ METHOD Split( cSeparator ) CLASS CHARACTER
    IF cSeparator == NIL
       cSeparator := " "
    ENDIF
-   IF ValType( cSeparator ) == "C" .AND. Len( cSeparator ) == 0
+   IF ValType( cSeparator ) $ "CM" .AND. Len( cSeparator ) == 0
       RETURN ::ToArray()
    ENDIF
 RETURN __Split( Self, cSeparator ) // one pass, in C: a long text costs what it is; another type is its error

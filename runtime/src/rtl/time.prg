@@ -4,7 +4,7 @@
 // seconds from the 7th; a shorter text has none of them).
 FUNCTION Secs( cTime )
    LOCAL nSecs := 0
-   IF ValType( cTime ) == "C"
+   IF ValType( cTime ) $ "CM"
       nSecs := Int( Val( cTime ) ) * 3600
       IF Len( cTime ) >= 4
          nSecs += Int( Val( SubStr( cTime, 4 ) ) ) * 60
@@ -33,7 +33,7 @@ RETURN TString( IIF( nEnd < nStart, 86400, 0 ) + nEnd - nStart )
 // off (a blank for a leading zero), the rest of the text stays.
 FUNCTION AMPM( cTime )
    LOCAL nHour, cRest
-   IF ValType( cTime ) != "C"
+   IF !( ValType( cTime ) $ "CM" )
       cTime := ""
    ENDIF
    nHour := Int( Val( cTime ) )

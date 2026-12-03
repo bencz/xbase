@@ -80,8 +80,8 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
    `IsDisk`) and `FSetDevMod`.
 2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors, keyboard, mouse, the console's
    destinations, `@ ... GET` and `READ` done, with drivers for plain standard output, tests and terminals (xbase's own,
-   not ncurses, and the Windows console's), `Alert`, `@ PROMPT` and `MENU TO`, `TBrowse`, the printer; planned:
-   `AChoice`, `MemoEdit`, `dbEdit`.
+   not ncurses, and the Windows console's), `Alert`, `@ PROMPT` and `MENU TO`, `TBrowse`, `MemoEdit`, the printer;
+   planned: `AChoice`, `dbEdit`.
 3. The RDD layer and the database functions and commands ([rdd.md](rdd.md)): done but the SQL engines.
 
 The SIx Driver and HiPer-SEEK functions (`sx_*`, `hs_*`, `cfts*`) belong to add-on database drivers; whether xbase

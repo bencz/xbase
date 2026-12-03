@@ -1,11 +1,18 @@
 /* terminal.ch - what a terminal driver written in xBase (a class that inherits TerminalDriver) or in C (xbrt.h) uses
- * besides inkey.ch (docs/terminal.md#drivers): the mouse's reports a driver posts, the elements of the screen's frame
+ * besides inkey.ch (docs/terminal.md#drivers): where a key it posts came from, the mouse's reports a driver posts, the elements of the screen's frame
  * (TerminalDriver:Frame(), :Changes()), and the devices' modes and events (TerminalDevice, ConsoleDevice).
  *
  * Only #define lines and C comments: the runtime (C) includes this same file, so the values are defined once. */
 
 #ifndef XB_TERMINAL_CH
 #define XB_TERMINAL_CH
+
+/* Where a key came from (TerminalDriver:PostKey(), xb_term_post_key, __KeyKind()): Clipper's codes give some named keys
+ * and some typed ones the same number (End and Ctrl+F are 6, Home and Ctrl+A 1, Ctrl+Right and Ctrl+B 2, Ctrl+End and
+ * Ctrl+W 23), which MemoEdit() tells apart by it */
+#define TERM_KEY_NONE      0 /* no key: an event of the mouse, the window's close */
+#define TERM_KEY_NAMED     1 /* a named key: a cursor, editing or function key (a terminal's sequence) */
+#define TERM_KEY_TYPED     2 /* a typed one: a character, a control key (a terminal's byte), KEYBOARD's codes */
 
 /* A mouse's report (TerminalDriver:PostMouse(), xb_term_post_mouse): what happened */
 #define TERM_MOUSE_MOVE    0 /* it moved */

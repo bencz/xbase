@@ -30,7 +30,7 @@ CLASS DbfDatabase INHERIT Database
 ENDCLASS
 
 METHOD New( cWhere, hOptions ) CLASS DbfDatabase
-   ::cDirectory := IIF( ValType( cWhere ) == "C", AllTrim( cWhere ), "" )
+   ::cDirectory := IIF( ValType( cWhere ) $ "CM", AllTrim( cWhere ), "" )
    DO WHILE Len( ::cDirectory ) > 1 .AND. Right( ::cDirectory, 1 ) $ "/\"
       ::cDirectory := Left( ::cDirectory, Len( ::cDirectory ) - 1 )
    ENDDO
@@ -52,7 +52,7 @@ RETURN ASort( aNames )
 
 // What a directory of tables has: record locks and orders, deleted marks; no transactions, no SQL.
 METHOD Supports( cFeature ) CLASS DbfDatabase
-   LOCAL cName := IIF( ValType( cFeature ) == "C", Upper( AllTrim( cFeature ) ), "" )
+   LOCAL cName := IIF( ValType( cFeature ) $ "CM", Upper( AllTrim( cFeature ) ), "" )
 RETURN cName == "RECORD LOCKS" .OR. cName == "ORDERS" .OR. cName == "DELETED"
 
 // A table of a DbfDatabase. Its natural order is the record order; the ascending orders of its production order file

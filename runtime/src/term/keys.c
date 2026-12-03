@@ -27,9 +27,9 @@
 /* How long one read of the device waits at most: a reader looks at the clock, the queue and a QUIT this often. */
 #define READ_SLICE_NS (50 * XB_NS_PER_MS)
 
-/* A device's event: its code, and where the mouse was for a mouse event. */
+/* A device's event: its code, where the mouse was for a mouse event, and where it came from (XB_KEY_*). */
 typedef struct event {
-  int32_t code, row, col;
+  int32_t code, row, col, kind;
 } event;
 
 static struct {
@@ -38,7 +38,7 @@ static struct {
   size_t textLen, textAt, textCap;
   event *ring; /* the device's events, `ringLen` of them from `ringHead`, in `ringCap` slots (ring_size()) */
   uint32_t ringCap, ringHead, ringLen;
-  int32_t typeahead, mask, last;
+  int32_t typeahead, mask, last, lastKind;
   int reading, ended; /* a thread reads the device; its input has ended */
   xb_decoder decoder;
   /* SetCancel(): Alt+C from the device ends the program when the program comes to it in the queue, unless SetKey()
@@ -84,24 +84,24 @@ static void consume_locked(uint32_t k) {
 
 /* A device's event, unless the buffer is full (it is lost then, as a key typed past the typeahead). A move of the
  * mouse right after another replaces it. */
-static void push_locked(int32_t code, int32_t row, int32_t col) {
+static void push_locked(int32_t code, int32_t row, int32_t col, int32_t kind) {
   if (keys.ringCap != ring_size()) {
     keys.ring = grown(keys.ring, ring_size() * sizeof *keys.ring);
     keys.ringCap = ring_size();
     keys.ringHead = keys.ringLen = 0;
   }
   if (code == K_MOUSEMOVE && keys.ringLen && ring_at(keys.ringLen - 1)->code == K_MOUSEMOVE) {
-    *ring_at(keys.ringLen - 1) = (event){code, row, col};
+    *ring_at(keys.ringLen - 1) = (event){code, row, col, kind};
     return;
   }
   if (keys.ringLen == keys.ringCap) return;
-  *ring_at(keys.ringLen) = (event){code, row, col};
+  *ring_at(keys.ringLen) = (event){code, row, col, kind};
   ++keys.ringLen;
 }
 
-static void emit(void *sink, int32_t code, int32_t row, int32_t col) {
+static void emit(void *sink, int32_t code, int32_t row, int32_t col, int kind) {
   (void)sink;
-  push_locked(code, row, col);
+  push_locked(code, row, col, kind);
 }
 
 /* The events of each kind of an event mask: a mouse's by its button, the others with the keys. */
@@ -134,7 +134,7 @@ static int next_locked(int32_t mask, int take, int waits, event *e, int *snapsho
     } else if (take) {
       ++keys.textAt;
     }
-    *e = (event){c, 0, 0};
+    *e = (event){c, 0, 0, TERM_KEY_TYPED}; /* KEYBOARD's codes are as typed */
     return 1;
   }
   if (keys.closed && !keys.closeKey) {
@@ -144,7 +144,7 @@ static int next_locked(int32_t mask, int take, int waits, event *e, int *snapsho
   }
   if (keys.closed && (kind_of(K_WINDOW_CLOSE) & mask)) {
     if (take) keys.closed = 0;
-    *e = (event){K_WINDOW_CLOSE, 0, 0};
+    *e = (event){K_WINDOW_CLOSE, 0, 0, TERM_KEY_NONE};
     return 1;
   }
   for (uint32_t k = 0; k < keys.ringLen; ++k) {
@@ -212,7 +212,10 @@ static int32_t next(xb_ctx *ctx, int32_t mask, int take, int64_t deadline) {
     event e;
     int snapshot = 0, cancel = ENDS_NOT;
     if (next_locked(mask, take, !over, &e, &snapshot, &cancel)) {
-      if (take && e.code) keys.last = e.code;
+      if (take && e.code) {
+        keys.last = e.code;
+        keys.lastKind = e.kind;
+      }
       if (xb_mouse_is_event(e.code)) xb_mouse_at(e.row, e.col);
       unlock();
       return e.code;
@@ -266,11 +269,11 @@ void xb_keys_poll(xb_ctx *ctx) {
   if (read) read_device(ctx, 0, 1);
 }
 
-int xb_keys_event(int32_t code) {
+int xb_keys_event(int32_t code, int kind) {
   if (!code || code == XB_KEY_SNAPSHOT) return 0; /* no key, and the Dump driver's own */
   lock();
   if (code == K_WINDOW_CLOSE) keys.closed = 1;
-  else push_locked(code, 0, 0);
+  else push_locked(code, 0, 0, kind == TERM_KEY_TYPED ? TERM_KEY_TYPED : TERM_KEY_NAMED);
   stamp_locked();
   unlock();
   wake();
@@ -282,7 +285,7 @@ void xb_keys_mouse(int action, int button, int32_t row, int32_t col) {
   int32_t atRow, atCol;
   int32_t code = xb_mouse_report(action, button, row, col, xb_platform_monotonic_ns(), &atRow, &atCol);
   if (code) {
-    push_locked(code, atRow, atCol);
+    push_locked(code, atRow, atCol, TERM_KEY_NONE);
     stamp_locked();
   }
   unlock();
@@ -307,6 +310,13 @@ void xb_keys_cancel_key(int held) {
   lock();
   keys.cancelKey = held;
   unlock();
+}
+
+int xb_keys_kind(void) {
+  lock();
+  int kind = keys.lastKind;
+  unlock();
+  return kind;
 }
 
 int32_t xb_keys_last(void) {

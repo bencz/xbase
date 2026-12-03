@@ -41,9 +41,10 @@ STATIC FUNCTION KeyBlock( nKey )
    ENDIF
 RETURN NIL
 
-// __WaitStateKey( nLevel, [bAfter] ): the next key of a wait state, Inkey( 0 )'s; a key that has a block (SetKey()) runs
-// it with the name and the line of the wait state's caller (nLevel levels above this function's caller) and ReadVar(),
-// then bAfter (the wait state takes what the block changed), and the wait goes on. LastKey() is the key either way.
+// __WaitStateKey( nLevel, [bAfter] ): the next key of a wait state, Inkey( 0 )'s; a key that has a block (SetKey())
+// runs it with the name and the line of the wait state's caller (nLevel levels above this function's caller) and
+// ReadVar(), then bAfter (the wait state takes what the block changed), and the wait goes on. LastKey() is the key
+// either way.
 FUNCTION __WaitStateKey( nLevel, bAfter )
    LOCAL nKey, bAction
 
@@ -147,6 +148,6 @@ FUNCTION __SetFunction( nFunction, cText )
 
    IF ValType( nFunction ) == "N" .AND. Int( nFunction ) >= 1 .AND. Int( nFunction ) <= 40
       nKey := IIf( Int( nFunction ) == 1, K_F1, 1 - Int( nFunction ) )
-      SetKey( nKey, IIf( ValType( cText ) == "C", {|| __Keyboard( cText ) }, NIL ) )
+      SetKey( nKey, IIf( ValType( cText ) $ "CM", {|| __Keyboard( cText ) }, NIL ) )
    ENDIF
 RETURN NIL

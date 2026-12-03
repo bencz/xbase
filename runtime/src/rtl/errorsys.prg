@@ -41,9 +41,9 @@ RETURN .F.
 // ("Warning" below ES_ERROR), then the system's error code when there is one.
 STATIC FUNCTION ErrorMessage( oError )
    LOCAL cMessage := IIF( oError:severity > ES_WARNING, "Error", "Warning" ) + " "
-   cMessage += IIF( ValType( oError:subSystem ) == "C", oError:subSystem, "???" )
+   cMessage += IIF( ValType( oError:subSystem ) $ "CM", oError:subSystem, "???" )
    cMessage += "/" + IIF( ValType( oError:subCode ) == "N", LTrim( Str( oError:subCode ) ), "???" )
-   IF ValType( oError:description ) == "C"
+   IF ValType( oError:description ) $ "CM"
       cMessage += "  " + oError:description
    ENDIF
    IF !Empty( oError:fileName )

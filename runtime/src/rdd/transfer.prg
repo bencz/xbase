@@ -137,7 +137,7 @@ FUNCTION __dbSort( cFile, aKeys, bFor, bWhile, nNext, nRecord, lRest, cDriver )
    ENDIF
    aStruct := dbStruct()
    FOR EACH xKey IN iif( ValType( aKeys ) == "A", aKeys, {} )
-      IF ValType( xKey ) == "C"
+      IF ValType( xKey ) $ "CM"
          cItem := Upper( xKey )
          cFlags := ""
          IF ( nAt := At( "/", cItem ) ) > 0
@@ -162,11 +162,11 @@ FUNCTION __dbTotal( cFile, xKey, aFields, bFor, bWhile, nNext, nRecord, lRest, c
       RETURN .F.
    ENDIF
    IF ValType( xKey ) != "B"
-      xKey := iif( ValType( xKey ) == "C" .AND. ! Empty( xKey ), xKey, IndexKey( 0 ) )
+      xKey := iif( ValType( xKey ) $ "CM" .AND. ! Empty( xKey ), xKey, IndexKey( 0 ) )
       xKey := iif( Empty( xKey ), NIL, Block( xKey ) )
    ENDIF
    FOR EACH xName IN iif( ValType( aFields ) == "A", aFields, {} )
-      IF ValType( xName ) == "C"
+      IF ValType( xName ) $ "CM"
          AAdd( aSums, NameOf( xName ) )
       ENDIF
    NEXT
@@ -233,7 +233,7 @@ FUNCTION __dbJoin( cAlias, cFile, aFields, bFor, cDriver )
    ENDIF
    cDetail := Upper( ( nDetail )->( Alias() ) )
    FOR EACH xName IN iif( ValType( aFields ) == "A", aFields, {} )
-      IF ValType( xName ) == "C"
+      IF ValType( xName ) $ "CM"
          AAdd( aItems, Upper( AllTrim( xName ) ) )
       ENDIF
    NEXT
@@ -292,7 +292,7 @@ STATIC FUNCTION Chosen( aStruct, aFields )
       RETURN aStruct
    ENDIF
    FOR EACH xName IN aFields
-      IF ValType( xName ) == "C"
+      IF ValType( xName ) $ "CM"
          cName := NameOf( xName )
          nAt := AScan( aStruct, {| a | a[ 1 ] == cName } )
          IF nAt > 0 .AND. AScan( aResult, {| a | a[ 1 ] == cName } ) == 0
@@ -348,7 +348,7 @@ RETURN nD > 0 .AND. ( nA == 0 .OR. nD > nA )
 
 // A FOR or WHILE condition given as text, compiled to a block; another value as it is.
 STATIC FUNCTION Block( xCondition )
-   IF ValType( xCondition ) == "C" .AND. ! Empty( xCondition )
+   IF ValType( xCondition ) $ "CM" .AND. ! Empty( xCondition )
       RETURN &( "{||" + xCondition + "}" )
    ENDIF
 RETURN xCondition

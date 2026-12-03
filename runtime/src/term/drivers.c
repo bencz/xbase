@@ -301,10 +301,10 @@ void xb_term_output_done(xb_ctx *ctx, int console) {
 }
 
 void xb_term_resized(int32_t rows, int32_t cols) {
-  if (model_size(rows, cols)) xb_keys_event(K_RESIZE);
+  if (model_size(rows, cols)) xb_keys_event(K_RESIZE, TERM_KEY_NAMED);
 }
 
-int xb_term_post_key(int32_t code) { return xb_keys_event(code); }
+int xb_term_post_key(int32_t code, int kind) { return xb_keys_event(code, kind); }
 
 void xb_term_post_mouse(int action, int button, int32_t row, int32_t col) { xb_keys_mouse(action, button, row, col); }
 

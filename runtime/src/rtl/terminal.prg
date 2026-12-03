@@ -13,7 +13,7 @@ CLASS TerminalDriver
    METHOD Frame()
    METHOD Changes( lWhole, aFrame )
    METHOD WholeScreen()
-   METHOD PostKey( nKey )
+   METHOD PostKey( nKey, nKind )
    METHOD PostMouse( nAction, nButton, nRow, nCol )
    METHOD Resized( nRows, nCols )
    METHOD Open()
@@ -36,7 +36,7 @@ CLASS TerminalDriver
 ENDCLASS
 
 METHOD New( cName ) CLASS TerminalDriver
-   ::cName := IIf( ValType( cName ) == "C", cName, "" )
+   ::cName := IIf( ValType( cName ) $ "CM", cName, "" )
 RETURN Self
 
 // The name //TERM: chooses the driver by (letter case aside); one the runtime's has replaces that driver.
@@ -71,8 +71,8 @@ RETURN __TermWholeScreen( Self )
 // (K_WINDOW_CLOSE when the user closes the window), a mouse's report (terminal.ch's TERM_MOUSE_* action and button,
 // at a cell), a new size of the device (the screen takes it, and a K_RESIZE comes); whether they were such, from the
 // driver in use.
-METHOD PostKey( nKey ) CLASS TerminalDriver
-RETURN __TermPostKey( Self, nKey )
+METHOD PostKey( nKey, nKind ) CLASS TerminalDriver
+RETURN __TermPostKey( Self, nKey, nKind )
 
 METHOD PostMouse( nAction, nButton, nRow, nCol ) CLASS TerminalDriver
 RETURN __TermPostMouse( Self, nAction, nButton, nRow, nCol )

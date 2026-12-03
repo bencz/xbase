@@ -311,7 +311,7 @@ FUNCTION ReadVar()
    IF s_cMenuVar != NIL
       RETURN s_cMenuVar
    ENDIF
-   IF s_oActive == NIL .OR. ValType( s_oActive:name ) != "C"
+   IF s_oActive == NIL .OR. !( ValType( s_oActive:name ) $ "CM" )
       RETURN ""
    ENDIF
    cName := Upper( s_oActive:name )
@@ -412,29 +412,34 @@ RETURN oGet
 
 // The scoreboard's insert mode ("Ins", or blanks), with SET SCOREBOARD ON; the cursor stays.
 STATIC PROCEDURE ShowScoreboard()
-   LOCAL nRow := Row(), nCol := Col()
-   IF Set( _SET_SCOREBOARD )
-      DispOutAt( SCORE_ROW, SCORE_COL, IIf( Set( _SET_INSERT ), __LanguageCurrent()[ LANG_INSERT ], Space( 3 ) ) )
-      SetPos( nRow, nCol )
-   ENDIF
+   __Scoreboard( IIf( Set( _SET_INSERT ), __LanguageCurrent()[ LANG_INSERT ], Space( 3 ) ) )
 RETURN
 
 // A message of the scoreboard, with SET SCOREBOARD ON, shown until the next key (ClearMessage()); the cursor stays.
 STATIC PROCEDURE ShowMessage( cMessage )
-   LOCAL nRow := Row(), nCol := Col()
-   IF Set( _SET_SCOREBOARD )
-      ClearMessage()
-      DispOutAt( SCORE_ROW, MESSAGE_COL, cMessage )
+   ClearMessage()
+   IF __Scoreboard( cMessage, MESSAGE_COL )
       s_nMessage := __ScreenCells( cMessage )
-      SetPos( nRow, nCol )
    ENDIF
 RETURN
 
 STATIC PROCEDURE ClearMessage()
-   LOCAL nRow := Row(), nCol := Col()
    IF s_nMessage > 0
-      DispOutAt( SCORE_ROW, MESSAGE_COL, Space( s_nMessage ) )
+      __Scoreboard( Space( s_nMessage ), MESSAGE_COL )
       s_nMessage := 0
-      SetPos( nRow, nCol )
    ENDIF
 RETURN
+
+// __Scoreboard( cText, [nCol], [lMove] ): with SET SCOREBOARD ON, cText shown on the scoreboard's row at column nCol
+// (by default the insert mode's place), the cursor kept (after the text with lMove); whether it shows (READ's
+// scoreboard, MemoEdit()'s).
+FUNCTION __Scoreboard( cText, nCol, lMove )
+   LOCAL nRow := Row(), nWas := Col()
+   IF !Set( _SET_SCOREBOARD )
+      RETURN .F.
+   ENDIF
+   DispOutAt( SCORE_ROW, IIf( ValType( nCol ) == "N", nCol, SCORE_COL ), cText )
+   IF lMove != .T.
+      SetPos( nRow, nWas )
+   ENDIF
+RETURN .T.

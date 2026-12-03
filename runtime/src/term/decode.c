@@ -92,7 +92,12 @@ typedef struct run {
 } run;
 
 static void put(const run *r, int32_t code) {
-  if (code) r->emit(r->sink, code, 0, 0);
+  if (code) r->emit(r->sink, code, 0, 0, TERM_KEY_TYPED);
+}
+
+/* A key a sequence names (a cursor, an editing or a function key). */
+static void put_named(const run *r, int32_t code) {
+  if (code) r->emit(r->sink, code, 0, 0, TERM_KEY_NAMED);
 }
 
 static int64_t mod_bits(int64_t param) { return param > 1 ? param - 1 : 0; }
@@ -200,7 +205,7 @@ static void mouse(const run *r, int64_t b, int64_t row, int64_t col, int release
   int32_t atRow, atCol;
   int32_t code = xb_mouse_report(what, button, row < 0 ? 0 : row > INT32_MAX ? INT32_MAX : (int32_t)row,
                                  col < 0 ? 0 : col > INT32_MAX ? INT32_MAX : (int32_t)col, r->now, &atRow, &atCol);
-  if (code) r->emit(r->sink, code, atRow, atCol);
+  if (code) r->emit(r->sink, code, atRow, atCol, TERM_KEY_NONE);
 }
 
 static int final_key(unsigned char final) {
@@ -247,13 +252,13 @@ static void csi(const run *r, const unsigned char *p, size_t len) {
   if (final == '~') {
     if (params[0] == 200) r->d->paste = 1;
     else if (params[0] == 27) key_with_mods(r, params[2], params[1]);
-    else if ((key = tilde_key(params[0])) >= 0) put(r, with_mods(key, params[1]));
+    else if ((key = tilde_key(params[0])) >= 0) put_named(r, with_mods(key, params[1]));
   } else if (final == 'u') {
     key_with_mods(r, params[0], params[1]);
   } else if (final == 'Z') {
-    put(r, K_SH_TAB);
+    put_named(r, K_SH_TAB);
   } else if ((key = final_key(final)) >= 0) {
-    put(r, with_mods(key, params[1]));
+    put_named(r, with_mods(key, params[1]));
   }
 }
 
@@ -296,13 +301,13 @@ static void sequence_byte(const run *r, unsigned char b) {
   if (d->held[1] == 'O') { /* SS3: one byte */
     d->heldLen = 0;
     int key = final_key(b);
-    if (key >= 0) put(r, kKeys[key].plain);
+    if (key >= 0) put_named(r, kKeys[key].plain);
     else if (b == 'M') put(r, K_ENTER); /* the keypad's Enter */
     return;
   }
   if (n == 3 && d->held[2] == '[') { /* the Linux console's F1 to F5: CSI [ A to E */
     d->heldLen = 0;
-    if (b >= 'A' && b <= 'E') put(r, kKeys[KEY_F1 + (b - 'A')].plain);
+    if (b >= 'A' && b <= 'E') put_named(r, kKeys[KEY_F1 + (b - 'A')].plain);
     return;
   }
   if (b >= 0x40u && !(n == 2 && (b == '[' || b == 'M'))) { /* the final byte */

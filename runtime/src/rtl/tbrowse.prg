@@ -288,7 +288,7 @@ RETURN ::cColorSpec
 
 ASSIGN colorSpec( cColorSpec ) CLASS TBrowse
    ::cColorSpec := cColorSpec
-   ::aPairs := __Split( IIf( ValType( cColorSpec ) == "C", cColorSpec, SetColor() ), "," )
+   ::aPairs := __Split( IIf( ValType( cColorSpec ) $ "CM", cColorSpec, SetColor() ), "," )
    ::invalidate()
 RETURN cColorSpec
 
@@ -715,7 +715,7 @@ RETURN HTNOWHERE
 
 // The rectangle inside the border: { top, left, bottom, right }.
 METHOD Inside() CLASS TBrowse
-   LOCAL nIn := IIf( ValType( ::cBorder ) == "C" .AND. CharLen( ::cBorder ) == 8, 1, 0 )
+   LOCAL nIn := IIf( ValType( ::cBorder ) $ "CM" .AND. CharLen( ::cBorder ) == 8, 1, 0 )
 RETURN { ::nTopV + nIn, ::nLeftV + nIn, ::nBottomV - nIn, ::nRightV - nIn }
 
 // The rows: the headings (as many as the most lines a heading has), the heading separator when one is given, the data
@@ -723,7 +723,7 @@ RETURN { ::nTopV + nIn, ::nLeftV + nIn, ::nBottomV - nIn, ::nRightV - nIn }
 METHOD Layout() CLASS TBrowse
    LOCAL nWas := ::nRows, nLeft, i
    ::aIn := ::Inside()
-   ::aPairs := __Split( IIf( ValType( ::cColorSpec ) == "C", ::cColorSpec, SetColor() ), "," )
+   ::aPairs := __Split( IIf( ValType( ::cColorSpec ) $ "CM", ::cColorSpec, SetColor() ), "," )
    ::nHeadLines := ::nFootLines := 0
    ::lHeadSep := !Empty( ::cHeadSep )
    ::lFootSep := !Empty( ::cFootSep )
@@ -860,7 +860,7 @@ RETURN nWidth <= aInside[ 4 ] - aInside[ 2 ] + 1
 // The separator on the left of column nColumn: its own, else the browse's.
 METHOD SepOf( nColumn ) CLASS TBrowse
    LOCAL cSep := ::aColumns[ nColumn ]:colSep
-RETURN IIf( ValType( cSep ) == "C", cSep, IIf( ValType( ::cColSep ) == "C", ::cColSep, "" ) )
+RETURN IIf( ValType( cSep ) $ "CM", cSep, IIf( ValType( ::cColSep ) $ "CM", ::cColSep, "" ) )
 
 METHOD SepWidth( nColumn ) CLASS TBrowse
 RETURN __ScreenCells( ::SepOf( nColumn ) )
@@ -1053,13 +1053,13 @@ RETURN NIL
 // column's separator written from the column separator on its left.
 METHOD ShowSepRow( nRow, cSep, lHead ) CLASS TBrowse
    LOCAL aInside := ::aIn, cStandard := ::Pair( 1 ), aShown, cOwn, nColumn, i
-   cSep := IIf( ValType( cSep ) == "C", cSep, "" )
+   cSep := IIf( ValType( cSep ) $ "CM", cSep, "" )
    DispOutAt( nRow, aInside[ 2 ], Replicate( LastChar( cSep ), aInside[ 4 ] - aInside[ 2 ] + 1 ), cStandard )
    FOR i := 1 TO Len( ::aShown )
       aShown := ::aShown[ i ]
       nColumn := aShown[ SHOWN_COLUMN ]
       cOwn := IIf( lHead, ::aColumns[ nColumn ]:headSep, ::aColumns[ nColumn ]:footSep )
-      cOwn := IIf( ValType( cOwn ) == "C" .AND. !( cOwn == "" ), cOwn, cSep )
+      cOwn := IIf( ValType( cOwn ) $ "CM" .AND. !( cOwn == "" ), cOwn, cSep )
       Show( nRow, aShown[ SHOWN_COL ], Replicate( LastChar( cOwn ), ::aWidths[ nColumn ] ), cStandard, aInside[ 4 ] )
    NEXT
    FOR i := 1 TO Len( ::aShown )
@@ -1067,7 +1067,7 @@ METHOD ShowSepRow( nRow, cSep, lHead ) CLASS TBrowse
       IF aShown[ SHOWN_SEP ] != NIL
          nColumn := aShown[ SHOWN_COLUMN ]
          cOwn := IIf( lHead, ::aColumns[ nColumn ]:headSep, ::aColumns[ nColumn ]:footSep )
-         cOwn := IIf( ValType( cOwn ) == "C" .AND. !( cOwn == "" ), cOwn, cSep )
+         cOwn := IIf( ValType( cOwn ) $ "CM" .AND. !( cOwn == "" ), cOwn, cSep )
          Show( nRow, aShown[ SHOWN_SEP ], cOwn, cStandard, aInside[ 4 ] )
       ENDIF
    NEXT
@@ -1187,9 +1187,9 @@ RETURN { cText, nOffset, aColors }
 // A value's text in a column: by its picture, else as ? shows it (a logical T or F, NIL nothing).
 STATIC FUNCTION TextOf( oColumn, xValue )
    DO CASE
-   CASE ValType( oColumn:picture ) == "C" .AND. !Empty( oColumn:picture ) .AND. xValue != NIL
+   CASE ValType( oColumn:picture ) $ "CM" .AND. !Empty( oColumn:picture ) .AND. xValue != NIL
       RETURN Transform( xValue, oColumn:picture )
-   CASE ValType( xValue ) == "C"
+   CASE ValType( xValue ) $ "CM"
       RETURN xValue
    CASE ValType( xValue ) == "N"
       RETURN Str( xValue )
@@ -1202,7 +1202,7 @@ RETURN ""
 
 // A heading's or a footing's lines (";" between them); none for no text.
 STATIC FUNCTION Lines( xText )
-RETURN IIf( ValType( xText ) == "C" .AND. !( xText == "" ), __Split( xText, ";" ), {} )
+RETURN IIf( ValType( xText ) $ "CM" .AND. !( xText == "" ), __Split( xText, ";" ), {} )
 
 // Color number nAt of a column's colors, the first pair when it has none there.
 STATIC FUNCTION ColorOf( aColors, nAt )

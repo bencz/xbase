@@ -72,7 +72,8 @@ one the driver cannot make, is `DBCMD/1014`.
 Where xbase does not follow the reference (each checked by `tests/run/rdd_checks.prg`, `rdd_select.prg`, `rdd_memo.prg`,
 `rdd_macro.prg` and `rdd_lifetime.prg`):
 
-- `dbCreate` takes only the types the driver writes (`C`, `N`, `D`, `L`, `M`) and at least one field; the reference
+- `dbCreate` takes a field's name in upper case, the blanks around it left out (as Clipper's: `CREATE ... FROM`'s
+  names come padded), only the types the driver writes (`C`, `N`, `D`, `L`, `M`) and at least one field; the reference
   creates a table from an empty structure or one with a type it cannot use. A memo field is always 10 bytes, the
   block number as text (the reference also makes one of 4 bytes, a binary number, when asked); a date field is 8 bytes
   and a logical 1, whatever the width asked (the reference writes the width asked, which cannot hold the value). A
