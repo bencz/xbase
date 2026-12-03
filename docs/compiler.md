@@ -1277,9 +1277,9 @@ are, gives a `memset` within the items of an alloca (a frame's slots, a local it
 items again; the lowering names the class in the module (`xb.item.tbaa`).
 
 Numbers read as doubles (`codegen/SpeculatedDoubles.*`): where a number's type (an integer or a double) is known only at
-run time, the lowering reads it as a double (`numberAsDouble`: the double paths of the operators, of the `FOR` limit
-and the index, `Int()`, `Abs()`, the math functions) through a call of a marker, `xb.double.of( bits, header )`, with
-no memory and speculatable, so LLVM moves and merges it as the bitcast it stands for. LLVM computes a value's double and
+run time, the lowering reads it as a double (`numberAsDouble`: the double paths of the operators, of the `FOR` limit and
+the index, `Int()`, `Abs()`, the math functions) through a call of a marker, `xb.double.of( bits, header )`, with no
+memory and speculatable, so LLVM moves and merges it as the bitcast it stands for. LLVM computes a value's double and
 integer forms before the type test that chooses between them where it can: loop-invariant code motion takes the double
 path's product into the preheader of a loop copy (`LoopSplit.*`) that an integer then leaves at once, speculation
 computes both paths' results and selects. An integer's bits taken as a double are a subnormal, which x86 computes with
@@ -1287,16 +1287,17 @@ microcode assists of about 160 cycles each (`sudoku_solver` spent 44% of its cyc
 loop on every call: 4.8 million assists). The marker carries the item's header word shifted to its type, not the type:
 under the branch that tests it, LLVM replaces the type with the constant it was tested equal to (GVN), which the marker
 would then carry wherever it moved; it cannot replace the header. During the pipeline (`FoldDoubleMarks`, at the
-peephole extension point) a marker of a double's bits (a double the code computed, stored in an item and read back) is
-that double, and one whose header is known a double's (`computeKnownBits`: a header the code built) is its bits as a
-double, so forwarding and folding see through them. After the last pass (`lowerDoubleMarks`) each marker becomes its
-bits as a double where its item is surely one: the header known a double's, or a branch (or a `switch` on the type,
-SimplifyCFG's form of a chain of tests) that dominates it proves the type a double (it was not moved); elsewhere
-`type == XB_T_DOUBLE ? bits as a double : bits converted from an integer`, its other value a conversion and no constant
-(an operation on a select of a constant becomes, in instruction selection, a select of the operation's results: the
-operation on the raw bits again). The passes that look for calls (`LoopSplit.*`, `LoopPolls.*`, `FrameSetup.*`) pass
-over the marker (`isDoubleMarker`). `sudoku_solver` 53% fewer cycles (no assist left), `gaussian_elimination` 16% fewer;
-`n_body` and `spectral_norm` 3% more, where a select stays in a loop (perf stat, x86-64).
+peephole extension point) a marker whose header is known a double's (`computeKnownBits`: a header the code built) is its
+bits as a double, so forwarding and folding see through it; bits that are a double's reinterpreted prove nothing (LLVM
+may make the payloads of an integer's way and of a double's way one bitcast of a PHI of doubles:
+`tests/run/meteor_mixed.prg`). After the last pass (`lowerDoubleMarks`) each marker becomes its bits as a double where
+its item is surely one: the header known a double's, or a branch (or a `switch` on the type, SimplifyCFG's form of a
+chain of tests) that dominates it proves the type a double (it was not moved); elsewhere `type == XB_T_DOUBLE ? bits as
+a double : bits converted from an integer`, its other value a conversion and no constant (an operation on a select of a
+constant becomes, in instruction selection, a select of the operation's results: the operation on the raw bits again).
+The passes that look for calls (`LoopSplit.*`, `LoopPolls.*`, `FrameSetup.*`) pass over the marker (`isDoubleMarker`).
+`sudoku_solver` 50% fewer cycles (no assist left); `n_body` 5% more instructions, where a select stays in a loop (perf
+stat, x86-64).
 
 Frames set up where they are needed (`sinkFrameSetup` in `codegen/FrameSetup.*`), last: the entry of a direct entry
 writes its frame's slots (the parameters, `NIL` in the others) and header, links it into the context's chain and tests

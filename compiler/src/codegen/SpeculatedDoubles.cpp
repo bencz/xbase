@@ -123,10 +123,8 @@ PreservedAnalyses FoldDoubleMarks::run(Function &f, FunctionAnalysisManager &) {
     if (auto *call = dyn_cast<CallInst>(u); call && call->getFunction() == &f) calls.push_back(call);
   bool changed = false;
   for (CallInst *call : calls) {
-    Value *bits = call->getArgOperand(0), *value = nullptr;
-    if (auto *cast = dyn_cast<BitCastInst>(bits); cast && cast->getSrcTy()->isDoubleTy()) value = cast->getOperand(0);
-    else if (knownDouble(*call)) value = new BitCastInst(bits, call->getType(), "", call->getIterator());
-    if (!value) continue;
+    if (!knownDouble(*call)) continue;
+    Value *value = new BitCastInst(call->getArgOperand(0), call->getType(), "", call->getIterator());
     value->takeName(call);
     call->replaceAllUsesWith(value);
     call->eraseFromParent();

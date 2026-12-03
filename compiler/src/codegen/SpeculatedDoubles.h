@@ -21,9 +21,9 @@ void lowerDoubleMarks(llvm::Module &m);
 // (LoopSplit, LoopPolls, FrameSetup) pass over it.
 bool isDoubleMarker(const llvm::Instruction &i);
 
-// In the pipeline: a marker whose bits are a double's (a double the code computed, stored in an item and read again)
-// is that double, which no integer's bits can be (an item holding them is a double); one whose header is known a
-// double's is its bits as a double. So the passes that follow see through them (store-to-load forwarding, folding).
+// In the pipeline: a marker whose header is known a double's (a header the code built) is its bits as a double, so the
+// passes that follow see through it (store-to-load forwarding, folding). Bits that are a double's reinterpreted prove
+// nothing: LLVM may make the payloads of an integer's way and of a double's way one bitcast of a PHI of doubles.
 struct FoldDoubleMarks : llvm::PassInfoMixin<FoldDoubleMarks> {
   llvm::PreservedAnalyses run(llvm::Function &f, llvm::FunctionAnalysisManager &fam);
 };
