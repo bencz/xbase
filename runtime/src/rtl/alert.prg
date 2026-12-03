@@ -55,7 +55,7 @@ FUNCTION Alert( xMessage, aOptions, cColor )
    nInside := Max( 1, Min( INSIDE_MAX, MaxCol() - 1 ) )
    aLines := __Split( xMessage, ";" )
    nWidth := 0
-   AEval( aLines, {| c | nWidth := Max( nWidth, CharLen( c ) ) } )
+   AEval( aLines, {| c | nWidth := Max( nWidth, __ScreenCells( c ) ) } )
    nWidth := Min( nWidth + IIf( Len( aLines ) == 1, 6, 2 ), nInside )
    aLines := Wrapped( aLines, Max( 1, nInside - 1 ) )
    IF Len( aLines ) > MaxRow() - 3 // a row left for the options
@@ -77,7 +77,7 @@ FUNCTION Alert( xMessage, aOptions, cColor )
    DispBegin()
    DispBox( nTop, nLeft, nBottom, nRight, B_SINGLE + " ", cBox )
    FOR i := 1 TO Len( aLines )
-      DispOutAt( nTop + i, nLeft + 1 + Int( ( nWidth - CharLen( aLines[ i ] ) + 1 ) / 2 ), aLines[ i ], cBox )
+      DispOutAt( nTop + i, nLeft + 1 + Int( ( nWidth - __ScreenCells( aLines[ i ] ) + 1 ) / 2 ), aLines[ i ], cBox )
    NEXT
    FOR i := 1 TO Len( aShown )
       ShowOption( aShown[ i ], IIf( i == nSel, cSelected, cBox ) )
@@ -113,14 +113,15 @@ FUNCTION Alert( xMessage, aOptions, cColor )
    SetPos( nRow, nCol )
 RETURN nChoice
 
-// The message's lines, each one longer than nMost characters cut at its last blank within them (the blank kept at the
-// end of the first part), or after them when they hold no blank.
+// The message's lines (their widths in screen columns: __ScreenCells()), each one wider than nMost columns cut at its
+// last blank within them (the blank kept at the end of the first part), or after them when they hold no blank.
 STATIC FUNCTION Wrapped( aLines, nMost )
    LOCAL aWrapped := {}, cLine, cPart, nCut, i
    FOR i := 1 TO Len( aLines )
       cLine := aLines[ i ]
-      DO WHILE CharLen( cLine ) > nMost
-         cPart := CharLeft( cLine, nMost )
+      DO WHILE __ScreenCells( cLine ) > nMost
+         cPart := __ScreenLeft( cLine, nMost )
+         cPart := IIf( cPart == "", CharLeft( cLine, 1 ), cPart ) // a character wider than the box
          nCut := RAt( " ", cPart )
          nCut := IIf( nCut == 0, Len( cPart ), nCut )
          AAdd( aWrapped, Left( cLine, nCut ) )
@@ -135,8 +136,8 @@ RETURN aWrapped
 STATIC FUNCTION OptionRows( aOptions, nInside, nMostRows )
    LOCAL aRows := {}, nLongest := Max( 0, nInside - ROW_LEAD - OPT_BLANKS ), i
    FOR i := 1 TO Len( aOptions )
-      aOptions[ i ][ OPT_TEXT ] := CharLeft( aOptions[ i ][ OPT_TEXT ], nLongest )
-      aOptions[ i ][ OPT_WIDTH ] := CharLen( aOptions[ i ][ OPT_TEXT ] ) + OPT_BLANKS
+      aOptions[ i ][ OPT_TEXT ] := __ScreenLeft( aOptions[ i ][ OPT_TEXT ], nLongest )
+      aOptions[ i ][ OPT_WIDTH ] := __ScreenCells( aOptions[ i ][ OPT_TEXT ] ) + OPT_BLANKS
       IF Empty( aRows ) .OR. ATail( aRows )[ 2 ] + aOptions[ i ][ OPT_WIDTH ] > nInside
          IF Len( aRows ) == nMostRows
             ASize( aOptions, i - 1 )

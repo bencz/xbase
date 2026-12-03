@@ -16,7 +16,8 @@ void xb_lines_console(const struct xb_codepage *cp, const char *text, size_t len
 /* The standard output's or error's (`err`) text, on the terminal as the console's goes (not on the model): the
  * error's after the output's, as both reach the terminal. */
 void xb_lines_stream(const struct xb_codepage *cp, int err, const char *text, size_t len);
-/* The program's end: the line output's buffer freed. */
-void xb_lines_end(void);
+/* The program's end: with `on` (the line output in use), the bytes of a character the console's last text ended
+ * inside of written in CP437; the line output's buffer freed. */
+void xb_lines_end(int on);
 
 #endif

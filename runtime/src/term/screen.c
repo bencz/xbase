@@ -231,17 +231,6 @@ static void new_line(void) {
   ++screen.scrolled;
 }
 
-/* The length of `s` up to the UTF-8 character it ends inside of (all of it when it ends with a whole one). */
-static size_t whole_utf8(const char *s, size_t len) {
-  for (size_t k = 1; k <= 3 && k <= len; ++k) {
-    unsigned char b = (unsigned char)s[len - k];
-    if ((b & 0xC0) == 0x80) continue; /* a continuation byte: the lead is further back */
-    size_t need = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
-    return need > k ? len - k : len;
-  }
-  return len;
-}
-
 /* A byte that is a character of width 1 in every codepage, which no console rule changes: printable ASCII. */
 static int plain_byte(unsigned char b) { return b >= 0x20 && b < 0x7F; }
 
@@ -279,6 +268,38 @@ static void console_char(uint32_t ch) {
   }
 }
 
+/* The bytes the console's last text ended inside of shown, in CP437 (no text finished them: another output came,
+ * or the program ends). */
+static void show_pending_locked(void) {
+  if (!screen.pendingLen) return;
+  const xb_codepage *cp437 = xb_codepage_cp437();
+  for (uint8_t k = 0; k < screen.pendingLen; ++k) console_char(cp437->chars[(unsigned char)screen.pending[k]]);
+  screen.pendingLen = 0;
+}
+
+const xb_codepage *xb_screen_console_codepage(const xb_codepage *cp, const char *text, size_t len) {
+  if (cp->chars) return cp;
+  char pending[sizeof screen.pending];
+  lock();
+  size_t pendingLen = screen.pendingLen;
+  memcpy(pending, screen.pending, pendingLen);
+  unlock();
+  if (!pendingLen) return xb_codepage_shown(cp, text, xb_cp_utf8_whole(text, len));
+  char *joined = malloc(pendingLen + len);
+  if (!joined) xb_gc_fatal("out of memory");
+  memcpy(joined, pending, pendingLen);
+  memcpy(joined + pendingLen, text, len);
+  const xb_codepage *shown = xb_codepage_shown(cp, joined, xb_cp_utf8_whole(joined, pendingLen + len));
+  free(joined);
+  return shown;
+}
+
+void xb_screen_console_end(void) {
+  lock();
+  show_pending_locked();
+  unlock();
+}
+
 void xb_screen_console(const xb_codepage *cp, const char *text, size_t len) {
   lock();
   ensure();
@@ -289,7 +310,7 @@ void xb_screen_console(const xb_codepage *cp, const char *text, size_t len) {
   mark_before_cursor();
   int utf8 = !cp->chars;
   char *joined = NULL;
-  if (screen.pendingLen && utf8) { /* the character the last text ended inside of comes first */
+  if (screen.pendingLen) { /* the character the last text ended inside of comes first (in CP437 when this text is) */
     joined = malloc(screen.pendingLen + len);
     if (!joined) xb_gc_fatal("out of memory");
     memcpy(joined, screen.pending, screen.pendingLen);
@@ -297,7 +318,7 @@ void xb_screen_console(const xb_codepage *cp, const char *text, size_t len) {
     len += screen.pendingLen;
     text = joined;
   }
-  size_t whole = utf8 ? whole_utf8(text, len) : len;
+  size_t whole = utf8 ? xb_cp_utf8_whole(text, len) : len;
   memcpy(screen.pending, text + whole, len - whole);
   screen.pendingLen = (uint8_t)(len - whole);
   for (size_t at_byte = 0, n = 0; at_byte < whole; at_byte += n) {
@@ -327,8 +348,10 @@ void xb_screen_console(const xb_codepage *cp, const char *text, size_t len) {
 }
 
 void xb_screen_say(const xb_codepage *cp, const char *text, size_t len, unsigned attr) {
+  cp = xb_codepage_shown(cp, text, len);
   lock();
   ensure();
+  show_pending_locked();
   mark_before_cursor();
   int shown = screen.row >= 0 && screen.row < screen.rows;
   for (size_t at_byte = 0, n = 0; at_byte < len; at_byte += n) {
@@ -419,6 +442,7 @@ void xb_screen_cursor(int32_t *row, int32_t *col) {
 
 void xb_screen_set_cursor(int32_t row, int32_t col) {
   lock();
+  show_pending_locked();
   screen.row = row;
   screen.col = col;
   touch_locked(1);
@@ -439,6 +463,7 @@ int xb_screen_set_size(int32_t rows, int32_t cols) {
   if (!cells) return 0;
   lock();
   ensure();
+  show_pending_locked();
   for (int32_t r = 0; r < rows; ++r)
     for (int32_t c = 0; c < cols; ++c)
       cells[(size_t)r * (size_t)cols + (size_t)c] = r < screen.rows && c < screen.cols ? *at(r, c)
@@ -461,6 +486,7 @@ void xb_screen_scroll(int32_t top, int32_t left, int32_t bottom, int32_t right, 
                       unsigned attr) {
   lock();
   ensure();
+  show_pending_locked();
   scroll_locked(top, left, bottom, right, rows, cols, attr);
   touch_locked(1);
   unlock();
@@ -484,6 +510,7 @@ void xb_screen_box(int32_t top, int32_t left, int32_t bottom, int32_t right, con
   sort_corners(&top, &left, &bottom, &right);
   lock();
   ensure();
+  show_pending_locked();
   for (int32_t r = top > 0 ? top : 0; r <= bottom && r < screen.rows; ++r) {
     for (int32_t c = left > 0 ? left : 0; c <= right && c < screen.cols; ++c) {
       uint32_t ch;
@@ -514,9 +541,7 @@ static void within(int32_t *top, int32_t *left, int32_t *bottom, int32_t *right)
 }
 
 /* A saved screen's characters are in the codepage when it takes one byte a character, else in CP437. */
-static const xb_codepage *saved_codepage(const xb_codepage *cp) {
-  return cp->chars ? cp : xb_codepage_find("CP437", 5);
-}
+static const xb_codepage *saved_codepage(const xb_codepage *cp) { return cp->chars ? cp : xb_codepage_cp437(); }
 
 /* The records of a saved screen (term/screen.h): their data bytes, each saved in a cell's character byte with a 0 in
  * its attribute byte, so that a program changing the attribute bytes (a shadow) leaves them whole: the mark, then
@@ -613,6 +638,7 @@ void xb_screen_restore(int32_t top, int32_t left, int32_t bottom, int32_t right,
   xb_buffer data = {0};
   lock();
   ensure();
+  show_pending_locked();
   within(&top, &left, &bottom, &right);
   int32_t width = right - left + 1;
   size_t cells = (size_t)width * (size_t)(bottom - top + 1);

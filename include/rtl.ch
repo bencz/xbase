@@ -499,11 +499,18 @@ EXTERN FUNCTION ReadUpdated( [lUpdated] ) NATIVE
 EXTERN FUNCTION ReadVar() NATIVE
 EXTERN FUNCTION Updated() NATIVE
 
-// Dialogs and menus (docs/terminal.md#alert, docs/terminal.md#prompt-and-menu-to)
+// Dialogs, menus and browses (docs/terminal.md#alert, #prompt-and-menu-to, #tbrowse); TBrowse() and TBColumn() are
+// the classes of the browses' objects
 EXTERN FUNCTION Alert( xMessage, [aOptions], [cColor] ) NATIVE
 EXTERN FUNCTION __AtPrompt( nRow, nCol, xPrompt, [xMessage] ) NATIVE
 EXTERN FUNCTION __MenuTo( bVar, cName ) NATIVE
 EXTERN FUNCTION __MenuVar( [cName] ) NATIVE
+EXTERN FUNCTION TBColumn() NATIVE
+EXTERN FUNCTION TBColumnNew( [cHeading], [bBlock] ) NATIVE
+EXTERN FUNCTION TBMouse( oBrowse, nRow, nCol ) NATIVE
+EXTERN FUNCTION TBrowse() NATIVE
+EXTERN FUNCTION TBrowseDB( [nTop], [nLeft], [nBottom], [nRight] ) NATIVE
+EXTERN FUNCTION TBrowseNew( [nTop], [nLeft], [nBottom], [nRight] ) NATIVE
 
 // The keyboard (docs/terminal.md#keys-and-events)
 EXTERN FUNCTION Inkey( [nSeconds], [nMask] ) NATIVE RESERVED CHECKED
@@ -577,6 +584,7 @@ EXTERN FUNCTION __ScreenBack() NATIVE
 EXTERN FUNCTION __ScreenChanged( [lWhole], [aFrame] ) NATIVE
 EXTERN FUNCTION __ScreenDump() NATIVE
 EXTERN FUNCTION __ScreenCells( cText ) NATIVE
+EXTERN FUNCTION __ScreenLeft( cText, nCells ) NATIVE RESULT STRING
 EXTERN FUNCTION __ScreenKeep() NATIVE
 EXTERN FUNCTION __SetFormat( [bFormat] ) NATIVE
 EXTERN FUNCTION __SetFunction( nFunction, [cText] ) NATIVE

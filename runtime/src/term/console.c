@@ -146,8 +146,8 @@ static void print_move(int32_t row, int32_t col) {
 
 void xb_console_write_locked(const xb_codepage *cp, const void *flow, int newLine, const char *text, size_t len) {
   if (console.screen) {
-    if (newLine) xb_term_screen_locked(cp, "\n", 1);
-    xb_term_screen_locked(cp, text, len);
+    if (newLine) xb_term_screen_locked(xb_screen_console_codepage(cp, "\n", 1), "\n", 1);
+    xb_term_screen_locked(xb_screen_console_codepage(cp, text, len), text, len);
   }
   if (console.alternate && console.alt.path) put_line(&console.alt, newLine, text, len);
   if (console.prn.on) print_line(cp, newLine, text, len);

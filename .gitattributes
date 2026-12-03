@@ -7,3 +7,4 @@ tests/samples/dosui.in binary
 tests/run/keyboard_sequences.in binary
 tests/run/alert.in binary
 tests/run/menu_to.in binary
+tests/run/tbrowse.in binary

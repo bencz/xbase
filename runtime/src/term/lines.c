@@ -18,6 +18,10 @@ static struct {
    * Chr(8) right after goes back on the line written, not on the one before. */
   int wrapPending;
   xb_buffer out;
+  /* The bytes of a UTF-8 character the console's last text ended inside of, which the next text finishes (or shows in
+   * CP437 with it), as the screen keeps them (term/screen.c). */
+  char pending[4];
+  size_t pendingLen;
 } lines;
 
 static void put(const char *text) { xb_buffer_put(&lines.out, text, strlen(text)); }
@@ -74,6 +78,31 @@ static void backspace(const xb_codepage *cp) {
   put("G");
 }
 
+/* The console's text for the terminal (text_out), after the bytes its last text ended inside of; in UTF-8, the bytes
+ * of a character it ends inside of kept for the next one. */
+static void console_out(const xb_codepage *cp, const char *text, size_t len) {
+  char joined[sizeof lines.pending + 256];
+  while (lines.pendingLen && len) { /* the pending bytes go first, with as much text as the buffer takes */
+    size_t take = len < sizeof joined - lines.pendingLen ? len : sizeof joined - lines.pendingLen;
+    memcpy(joined, lines.pending, lines.pendingLen);
+    memcpy(joined + lines.pendingLen, text, take);
+    size_t n = lines.pendingLen + take;
+    lines.pendingLen = 0;
+    text += take;
+    len -= take;
+    if (len) {
+      text_out(cp, joined, n);
+    } else {
+      console_out(cp, joined, n);
+      return;
+    }
+  }
+  size_t whole = cp->chars ? len : xb_cp_utf8_whole(text, len);
+  text_out(cp, text, whole);
+  memcpy(lines.pending, text + whole, len - whole);
+  lines.pendingLen = len - whole;
+}
+
 void xb_lines_console(const xb_codepage *cp, const char *text, size_t len) {
   for (const char *end = text + len, *bs; text < end; text = bs + 1) {
     bs = memchr(text, '\b', (size_t)(end - text));
@@ -81,7 +110,7 @@ void xb_lines_console(const xb_codepage *cp, const char *text, size_t len) {
     if (bs > text) {
       size_t n = (size_t)(bs - text);
       int32_t row, col;
-      text_out(cp, text, n);
+      console_out(cp, text, n);
       xb_screen_console(cp, text, n);
       xb_screen_cursor(&row, &col);
       lines.wrapPending = col == 0 && text[n - 1] != '\r' && text[n - 1] != '\n'; /* the last column was written */
@@ -98,8 +127,13 @@ void xb_lines_stream(const xb_codepage *cp, int err, const char *text, size_t le
   lines.wrapPending = 0;
 }
 
-void xb_lines_end(void) {
+void xb_lines_end(int on) {
   xb_output_lock();
+  if (on && lines.pendingLen) { /* no text finished them: in CP437, as the screen shows them */
+    text_out(xb_codepage_cp437(), lines.pending, lines.pendingLen);
+    lines.pendingLen = 0;
+    flush_to(stdout);
+  }
   xb_buffer_free(&lines.out);
   xb_output_unlock();
 }

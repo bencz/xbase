@@ -219,3 +219,27 @@ size_t xb_cp_offset(const xb_codepage *cp, const char *s, size_t len, size_t cha
   }
   return i;
 }
+
+const xb_codepage *xb_codepage_cp437(void) { return xb_codepage_find("CP437", 5); }
+
+const xb_codepage *xb_codepage_shown(const xb_codepage *cp, const char *text, size_t len) {
+  if (cp->chars) return cp;
+  for (size_t at = 0, n = 0; at < len; at += n) {
+    if ((unsigned char)text[at] < 0x80) {
+      n = 1;
+      continue;
+    }
+    if (xb_cp_decode(cp, text, len, at, &n) == 0xFFFD && n == 1) return xb_codepage_cp437();
+  }
+  return cp;
+}
+
+size_t xb_cp_utf8_whole(const char *s, size_t len) {
+  for (size_t k = 1; k <= 3 && k <= len; ++k) {
+    unsigned char b = (unsigned char)s[len - k];
+    if ((b & 0xC0) == 0x80) continue; /* a continuation byte: the lead is further back */
+    size_t need = b > 0xF4 ? 1 : b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC2 ? 2 : 1; /* C0, C1, F5 to FF start none */
+    return need > k ? len - k : len;
+  }
+  return len;
+}

@@ -109,6 +109,12 @@ void xb_term_dump(void);
  * too), on the cursor's row only: what lies past the screen's edges is not shown; the cursor moves past it, up to the
  * column after the last (from any column: one past the right edge comes back to it). */
 void xb_screen_say(const struct xb_codepage *cp, const char *text, size_t len, unsigned attr);
+/* The codepage the console's `text` shows in (xb_codepage_shown): under UTF-8, read after the character the console's
+ * last text ended inside of, and up to the one it ends inside of (which the next text finishes). */
+const struct xb_codepage *xb_screen_console_codepage(const struct xb_codepage *cp, const char *text, size_t len);
+/* The bytes of a character the console's last text ended inside of, which no text finished, shown in CP437: at the
+ * program's end (another output on the screen shows them before it). */
+void xb_screen_console_end(void);
 
 /* SetColor(): the five pairs written, separated by commas, into `was` (XB_COLORS * XB_COLOR_TEXT bytes; their length
  * returned); then, unless `spec` is NULL, the pairs it gives, in order (an empty one keeps its pair; past the fifth,

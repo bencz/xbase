@@ -258,11 +258,13 @@ void xb_term_end(xb_ctx *ctx) {
   endedOnce = 1;
   xb_term_open(ctx); /* the program stopped before it opened: the driver ends as it would (the Dump driver's screen) */
   xb_console_end();
+  xb_screen_console_end();
+  int lines = lines_on(current());
   xb_atomic_store32(&ended, 1, XB_RELEASE); /* from now on the streams take what is written: the driver goes */
   const in_use *u = current();
   if (u->o) xb_object_end(ctx, u->o);
   else if (u->d->end) u->d->end();
-  xb_lines_end();
+  xb_lines_end(lines);
 }
 
 void xb_term_screen_locked(const xb_codepage *cp, const char *text, size_t len) {
@@ -352,10 +354,10 @@ void xb_term_stream_locked(const xb_codepage *cp, int err, const char *text, siz
    * to the screen), shown even while updates are held; the standard error when it is that terminal too */
   if (u->lines && !is(&ended) && !is(&suspended) && (!err || xb_platform_tty_stderr())) {
     if (lines_on(u)) {
-      xb_lines_stream(cp, err, text, len);
+      xb_lines_stream(xb_codepage_shown(cp, text, len), err, text, len);
       return;
     }
-    xb_screen_console(cp, text, len);
+    xb_screen_console(xb_screen_console_codepage(cp, text, len), text, len);
     if (u->o) xb_atomic_store32(&streamShown, 1, XB_RELEASE);
     else if (u->d->show) u->d->show(1);
     return;

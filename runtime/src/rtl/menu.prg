@@ -129,12 +129,12 @@ STATIC PROCEDURE Highlight( aPrompt, lBright, aMessage )
       RETURN
    ENDIF
    IF !( aMessage[ 1 ] == "" )
-      DispOutAt( aMessage[ 2 ], aMessage[ 3 ], Space( CharLen( aMessage[ 1 ] ) ), __ColorPair( 1 ) )
+      DispOutAt( aMessage[ 2 ], aMessage[ 3 ], Space( __ScreenCells( aMessage[ 1 ] ) ), __ColorPair( 1 ) )
       aMessage[ 1 ] := ""
    ENDIF
    IF cMessage != NIL
-      nCol := IIf( Set( _SET_MCENTER ), Max( 0, Int( ( MaxCol() - CharLen( cMessage ) ) / 2 ) ), 0 )
-      cMessage := CharLeft( cMessage, MaxCol() + 1 - nCol )
+      nCol := IIf( Set( _SET_MCENTER ), Max( 0, Int( ( MaxCol() - __ScreenCells( cMessage ) ) / 2 ) ), 0 )
+      cMessage := __ScreenLeft( cMessage, MaxCol() + 1 - nCol )
       DispOutAt( nRow, nCol, cMessage, __ColorPair( 1 ) )
       aMessage[ 1 ] := cMessage
       aMessage[ 2 ] := nRow

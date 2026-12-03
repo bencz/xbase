@@ -43,8 +43,8 @@ terminal in use today; output that tests can check; no library a program must ca
    a library adds to, in C or in xBase ([Drivers written in C](#drivers-written-in-c), [Drivers written in
    xBase](#drivers-written-in-xbase)).
 4. **The library in xBase** (`runtime/src/rtl/*.prg`): the `GET` class and `READ`, `Alert`, `@ PROMPT` and `MENU TO`
-   (done: [GET and READ](#get-and-read), [Alert](#alert), [PROMPT and MENU TO](#prompt-and-menu-to)); planned:
-   `AChoice`, `MemoEdit`, `TBrowse` and `TBColumn`, `dbEdit`: written over layers 1 and 2.
+   (done: [GET and READ](#get-and-read), [Alert](#alert), [PROMPT and MENU TO](#prompt-and-menu-to)), `TBrowse` and
+   `TBColumn` ([TBrowse](#tbrowse)); planned: `AChoice`, `MemoEdit`, `dbEdit`: written over layers 1 and 2.
 
 ## Drivers
 
@@ -363,6 +363,12 @@ modes, its cursor and its title are given back when the program ends (also throu
 
 - `DispOut` and the other output functions read their strings as `SET CODEPAGE` says, so `"ação"` shows as four
   characters in UTF-8; the frames of `box.ch` are UTF-8 strings ([Frames and saved screens](#frames-and-saved-screens)).
+  Under UTF-8 a text that is not UTF-8 (a byte in it starts no character) shows in CP437, all of it, as Clipper
+  programs write the frames' characters in bytes (`Chr( 196 )`, `Chr( 179 )`): `@ SAY`, `DevOut`, `DispOut`,
+  `DispOutAt`, `DispBox`, `?` and `??` alike (`xb_codepage_shown`); `?` and `??` read it after the character the text
+  before ended inside of and up to the one it ends inside of, which the next text finishes (or, when none does, another
+  output on the screen or the program's end shows it in CP437). Bytes that happen to be UTF-8 show as UTF-8
+  (`Chr( 195 ) + Chr( 179 )` is `ó`, not `├│`).
 - Wide characters (CJK, emoji) take two cells, as the terminal shows them; a width table generated from the Unicode
   data, as the codepage data is, tells which.
 - Colors are Clipper's: `N B G BG R RB GR W`, `+` bright foreground, `*` bright background (with `SetBlink( .F. )`, as
@@ -397,15 +403,15 @@ modes, its cursor and its title are given back when the program ends (also throu
 ## Frames and saved screens
 
 - `DispBox( nTop, nLeft, nBottom, nRight, [cnFrame], [cColor] )` draws a frame on the part of the rectangle within the
-  screen, its corners in any order (one that is no number: no frame): `cnFrame` is a string of its characters (top
-  left, top, top right, right, bottom right, bottom, bottom left, left, then one that fills the inside), read in the
-  codepage up to a `Chr(0)` (under UTF-8, a string that is not UTF-8 in CP437, as Clipper's frames are written in
-  bytes), marks of no width left out, a missing character the one before it (the inside only filled by a ninth), an
-  empty string blanking the whole box; the number 2 is the double frame and any other (or none) the single one. A
-  frame of one row is its top character, of one column its right one. The cursor stays at the frame's first given
-  corner plus one row and one column. `@ ... BOX`, `@ ... TO` and `@ ... TO ... DOUBLE` draw with it; `box.ch` names
-  the four frames of Clipper's (`B_SINGLE`, `B_DOUBLE`, `B_SINGLE_DOUBLE`, `B_DOUBLE_SINGLE`) in UTF-8, the default
-  codepage (under another, `DispBox` with 1 and 2 draws the single and the double frames).
+  screen, its corners in any order (one that is no number: no frame): `cnFrame` is a string of its characters (top left,
+  top, top right, right, bottom right, bottom, bottom left, left, then one that fills the inside), read in the codepage
+  up to a `Chr(0)` (under UTF-8, a string that is not UTF-8 in CP437, as all output reads it), marks of no width left
+  out, a missing character the one before it (the inside only filled by a ninth), an empty string blanking the whole
+  box; the number 2 is the double frame and any other (or none) the single one. A frame of one row is its top character,
+  of one column its right one. The cursor stays at the frame's first given corner plus one row and one column. `@ ...
+  BOX`, `@ ... TO` and `@ ... TO ... DOUBLE` draw with it; `box.ch` names the four frames of Clipper's (`B_SINGLE`,
+  `B_DOUBLE`, `B_SINGLE_DOUBLE`, `B_DOUBLE_SINGLE`) in UTF-8, the default codepage (under another, `DispBox` with 1 and
+  2 draws the single and the double frames).
 - `SaveScreen( [nTop], [nLeft], [nBottom], [nRight] )` gives the rectangle (the whole screen by default; its corners
   sorted and brought within the screen) as Clipper's string of it: two bytes a cell, row by row, its character (in a
   single-byte codepage that one's byte, in UTF-8 CP437's, `?` when it has none) and its attribute, so that a program
@@ -673,13 +679,14 @@ checked against CA-Clipper 5.3, key by key (`tests/run/get_*.prg`).
 screen and options to choose from, as Clipper's does; each rule below was checked against CA-Clipper 5.3, screen by
 screen (`tests/run/alert.prg`).
 
-- The message's lines are the parts between its `;`s. A line longer than 57 characters is cut at its last blank
-  within them, the blank kept at the end of the first part. The box's inside is as wide as the longest line and 6
-  more for a one-line message, 2 more for one of several lines, at most 58 columns, and at least as wide as the
-  options' row: two blanks, then each option with a blank on either side and two blanks after it. The lines are
-  centered with the odd blank on the left, the options' row with it on the right, one row under a blank row after the
-  lines; the box is centered on the screen, with the odd row below and the odd column on the right. On a screen
-  narrower than 60 columns the inside is at most `MaxCol() - 1` columns, and the lines are cut at one less.
+- The message's lines are the parts between its `;`s. Widths count screen columns (`__ScreenCells()`: a wide character
+  takes two, as everywhere in the dialogs and `TBrowse`). A line wider than 57 columns is cut at its last blank within
+  them, the blank kept at the end of the first part. The box's inside is as wide as the longest line and 6 more for a
+  one-line message, 2 more for one of several lines, at most 58 columns, and at least as wide as the options' row: two
+  blanks, then each option with a blank on either side and two blanks after it. The lines are centered with the odd
+  blank on the left, the options' row with it on the right, one row under a blank row after the lines; the box is
+  centered on the screen, with the odd row below and the odd column on the right. On a screen narrower than 60 columns
+  the inside is at most `MaxCol() - 1` columns, and the lines are cut at one less.
 - The options are `aOptions`'s strings (other elements are left out), by default `Ok`. The first one is selected.
   Enter or Space chooses the selected one; Left and Shift+Tab, Right and Tab select the one before or after (round); a
   key that types an option's first character, in any case, chooses the first such option; Esc gives 0. The result is
@@ -710,8 +717,8 @@ screen (`tests/run/alert.prg`).
   variable does not exist (the assignment then makes it a `PRIVATE`), the last when it is past the last. It shows the
   selected prompt in the enhanced color (the standard one with `SET INTENSITY OFF`, the cursor then at its start and
   left as it is; hidden otherwise) and its message on `SET MESSAGE`'s row (none with `SET MESSAGE TO` or row 0),
-  centered with `CENTER` (column `Int( ( MaxCol() - CharLen( cMessage ) ) / 2 )`), else at column 0, cut at the screen's
-  edge; the menu's message before is blanked.
+  centered with `CENTER` (column `Int( ( MaxCol() - __ScreenCells( cMessage ) ) / 2 )`), else at column 0, cut at the
+  screen's edge; the menu's message before is blanked.
 - Up and Left, Down and Right select the prompt before or after (round with `SET WRAP ON`, else they stop at the ends),
   Home and End the first and the last. Enter, PgUp and PgDn choose the selected prompt; a key that types the first
   character of a prompt past its leading blanks, in any case, chooses the first such prompt; Esc gives 0. With no
@@ -724,6 +731,63 @@ screen (`tests/run/alert.prg`).
 - After it, the prompt chosen stays in the enhanced color and its message stays; the cursor stands at the start of the
   screen's last row but one, as after `READ`. `ReadVar()` gives back the name it gave before the menu, or keeps the
   menu's when it gave none, as Clipper's does.
+
+## TBrowse
+
+`TBrowse` and `TBColumn` (`rtl/tbrowse.prg`, in xBase: the classes, `TBrowseNew()`, `TBrowseDB()`, `TBColumnNew()`,
+`TBMouse()`; `tbrowse.ch`, and `button.ch`'s codes of `hitTest()`) browse table-oriented data as Clipper's do; each
+rule below was checked against CA-Clipper 5.3, screen by screen and value by value (`tests/run/tbrowse.prg`).
+
+- A browse's rows come from its blocks: `goTopBlock` and `goBottomBlock` move the data source to its first and last
+  row, `skipBlock` by the rows it is given and gives the rows it moved. `TBrowseNew()`'s do nothing; `TBrowseDB()`'s are
+  `DBGoTop()`, `DBGoBottom()` and a skip that stops at the first and the last record, of the work area selected when
+  they run. A browse starts at the data source's row where it stands (no `goTop()`).
+- The layout: the headings (lines split at `;`, as many rows as the most lines, each heading at the bottom of them),
+  the heading separator row (when the browse's `headSep` or a column's is given), the data rows (`rowCount`), the
+  footing separator row, the footings (at the top of their rows); inside the `border` (eight characters, as `DispBox`
+  takes them) when one is given. A column is as wide as its `width`, else as the widest of its heading's and footing's
+  lines and its value's text when it was added (or at `configure()`). The columns shown stand in the middle of the
+  browse; with `freeze`, the frozen ones from its left edge and the others, after the separator of the first, in the
+  middle of the room left. A column's separator (its `colSep`, else the browse's, `" "` by default) stands on its left,
+  on the data rows only. A separator row is filled with the last character of the browse's separator (of the
+  column's, under a column that has one), and each column's separator string is written from the column separator on
+  its left (`headSep := "═╤═"` with `colSep := "│"` gives `═╤═` from the `│`).
+- A cell shows its value's text (by the column's `picture`, else as `?` shows it: a logical `T` or `F`, NIL nothing),
+  cut to the column's width (from the left: a number's leading blanks first); a number on the right of the column, a
+  logical in the middle, the others on the left; the rest of the cell, and rows past the data (their separators
+  shown), blank.
+- Colors: `colorSpec` (`SetColor()` when the browse is made); the margins, the separators and the blanks in its first
+  pair; a heading in its column's `defColor[3]` pair (the first when there is none: `defColor` is `{ 1, 2 }`), a
+  footing in `defColor[4]`, a cell's text in the first of the two pairs `colorBlock` gives for its value (it gives none
+  by default: `defColor`), or `colorRect()` gave its cell; the current cell in the second.
+- `stabilize()` does a step and gives `.T.` once the browse is stable: every row shown, the data source at the cursor's
+  row, the current cell highlighted (`autoLite`) and the cursor at the start of its text; `forceStable()` runs them
+  all. The moves asked add up until then: within the rows that hold data the cursor moves; past them the rows scroll
+  by as many as asked, but no further than the data beyond the edge, the cursor's row kept; when there is none, the
+  cursor goes to the last (first) row that holds data, and when it is there already, `hitBottom` (`hitTop`) is set
+  (any other move, or a refresh, clears them). `pageDown()` and `pageUp()` ask `rowCount` rows; `goTop()` and
+  `goBottom()` move the data source and put the cursor on the first row, or the last that holds data.
+- `refreshAll()` takes the data source to the top row at once (the rows from the record there; the cursor's row
+  brought within the data), `refreshCurrent()` the cursor's row, `invalidate()` shows everything again with no data
+  fetched; `rowPos` and `colPos` move the cursor; `left()`, `right()`, `home()`, `end()`, `panLeft()`, `panRight()`,
+  `panHome()`, `panEnd()` move among the columns, bringing the cursor's column into view.
+- `addColumn()`, `insColumn()`, `delColumn()`, `setColumn()`, `getColumn()`, `colWidth()` (0 for a column it does not
+  have), `colCount`, `leftVisible` and `rightVisible` (0 when every column is frozen), `hilite()`, `deHilite()`;
+  `setKey()` and `applyKey()` (the keys' blocks of Clipper's table, Esc `TBR_EXIT`, a left click `TBMouse()`, 0 the
+  block of the keys with none; `TBR_EXCEPTION` for a key with no block), `hitTest()` (the border's parts, a heading, a
+  separator row, a footing, a column separator, a cell: `mRowPos` and `mColPos`), `setStyle()` (a dictionary of
+  logicals: `.F.` for the five predefined styles of a browse, the three of a column; NIL past it, up to 4096).
+- A rectangle too small for all its parts keeps a data row, then, as the rows left allow, the heading separator, the
+  footing separator, the headings' first lines and the footings, as Clipper's. `freeze` takes as many columns as there
+  are at most, and only when they fit the browse (else it keeps its value). `setKey( nKey, bBlock )` gives the block
+  set (with NIL, the one taken away). A pan shows the columns one further and brings the cursor among them.
+- Where xbase differs: widths count screen columns (`__ScreenCells()`, a wide character two), where Clipper counted
+  bytes; a `colPos` or `rowPos` out of range is brought within the columns or the rows that hold data, and the cursor
+  goes there (Clipper's keeps the number and moves nothing); `hitTest()` gives `HTNOWHERE` in the blank margins around
+  the columns (Clipper's `HTCELL`); when the data grew under the browse, the rows past its old end are fetched again
+  before the cursor moves down (Clipper's leaves the cursor where it was).
+- Planned: `@ ... GET ... TBROWSE`, and Clipper 5.3's functions over a browse (`TBApplyKey`, `TBCreate`, `TBModal`,
+  ...).
 
 ## Restoring the terminal
 
@@ -771,7 +835,8 @@ with SIGTTOU held off, so no change of them ever stops the program.
    the VT and Dump drivers in xBase in the `gt` library every program links.
 4. Done: the Console driver, in `gt`.
 5. Done: `GET`/`READ` ([GET and READ](#get-and-read)), `Alert` ([Alert](#alert)), `@ PROMPT` and `MENU TO`
-   ([PROMPT and MENU TO](#prompt-and-menu-to)). Planned: `AChoice`, `MemoEdit`, `TBrowse`, `dbEdit`, in xBase.
+   ([PROMPT and MENU TO](#prompt-and-menu-to)), `TBrowse` ([TBrowse](#tbrowse)). Planned: `AChoice`, `MemoEdit`,
+   `dbEdit`, in xBase.
 6. The Window driver and the native GUI as libraries (the libraries' mechanism is done: [projects.md](projects.md)).
 
 ## Settings without a Clipper form

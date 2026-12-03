@@ -41,6 +41,14 @@ enum { XB_CP_NONE, XB_CP_UPPER, XB_CP_LOWER, XB_CP_LETTER };
  * UTF8, CP850, CP1252, ISO8859-1 ...), NULL for an unknown one (xb_codepage_utf8, xb_cp_decode and xb_cp_encode:
  * xbrt.h, for drivers). */
 const xb_codepage *xb_codepage_find(const char *name, size_t len);
+/* CP437, DOS's codepage, in which the screen shows what is not UTF-8 (and keeps a saved screen's characters). */
+const xb_codepage *xb_codepage_cp437(void);
+/* The codepage `text` shows on the screen in: `cp`, but under UTF-8 CP437 for a text that is not UTF-8 (a byte in it
+ * starts no character), as Clipper programs write the frames' characters in bytes (Chr( 196 )). */
+const xb_codepage *xb_codepage_shown(const xb_codepage *cp, const char *text, size_t len);
+/* The length of `s` up to the UTF-8 character it ends inside of (all of it when it ends with a whole one, or with a
+ * byte that starts none). */
+size_t xb_cp_utf8_whole(const char *s, size_t len);
 /* The codepage of a context (SET CODEPAGE). */
 #define xb_codepage_of(ctx) ((ctx)->env->settings->codepage ? (ctx)->env->settings->codepage : xb_codepage_utf8())
 

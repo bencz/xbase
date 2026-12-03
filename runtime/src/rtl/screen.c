@@ -200,21 +200,13 @@ void xbf_SETMODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 static const uint32_t kSingleFrame[9] = {0x250C, 0x2500, 0x2510, 0x2502, 0x2518, 0x2500, 0x2514, 0x2502, 0};
 static const uint32_t kDoubleFrame[9] = {0x2554, 0x2550, 0x2557, 0x2551, 0x255D, 0x2550, 0x255A, 0x2551, 0};
 
-/* Whether `text` reads in UTF-8 with no byte that starts no character. */
-static int valid_utf8(const char *text, size_t len) {
-  const xb_codepage *utf8 = xb_codepage_utf8();
-  for (size_t at_byte = 0, n = 0; at_byte < len; at_byte += n)
-    if (xb_cp_decode(utf8, text, len, at_byte, &n) == 0xFFFD && n == 1) return 0;
-  return 1;
-}
-
 /* The frame a string gives (read in the codepage up to a Chr(0); under UTF-8, one that is not UTF-8 in CP437, as
  * Clipper's frames are written in bytes): its characters in DispBox()'s order, marks of no width left out, a missing
  * one the one before it (the ninth, filling the inside, only when given); an empty string blanks the whole box. */
 static void frame_of(const xb_codepage *cp, const char *text, size_t len, uint32_t frame[9]) {
   const char *end = memchr(text, 0, len);
   if (end) len = (size_t)(end - text);
-  if (!cp->chars && !valid_utf8(text, len)) cp = xb_codepage_find("CP437", 5);
+  cp = xb_codepage_shown(cp, text, len);
   size_t k = 0;
   for (size_t at_byte = 0, n = 0; at_byte < len && k < 9; at_byte += n) {
     uint32_t ch = xb_cp_decode(cp, text, len, at_byte, &n);
@@ -316,17 +308,43 @@ void xbf___SCREENDUMP(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_term_dump();
 }
 
-/* __ScreenCells( cText ): the columns the text takes on the screen, its characters read in the codepage (a mark 0, a
- * wide character 2: xb_cp_width); 0 for anything but a string. */
+/* __ScreenCells( cText ): the columns the text takes on the screen, its characters read as the screen shows them
+ * (xb_codepage_shown; a mark 0, a wide character 2: xb_cp_width); 0 for anything but a string. */
 void xbf___SCREENCELLS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   int64_t cells = 0;
   if (argc > 0 && argv[0].type == XB_T_STRING) {
     const xb_codepage *cp = xb_codepage_of(ctx);
     const char *p = xb_str_data(argv[0].v.s);
     size_t len = argv[0].v.s->len;
+    cp = xb_codepage_shown(cp, p, len);
     for (size_t at = 0, n; at < len; at += n) cells += xb_cp_width(xb_cp_decode(cp, p, len, at, &n));
   }
   xb_set_int(ret, cells);
+}
+
+/* __ScreenLeft( cText, nCells ): the start of the text that takes nCells columns at most on the screen (as
+ * __ScreenCells() counts them: a wide character that would take one column past them is left out, the marks after
+ * the last character kept); "" for anything but a string. */
+void xbf___SCREENLEFT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  if (argc < 1 || argv[0].type != XB_T_STRING) {
+    xb_set_str(ret, xb_str_new("", 0));
+    return;
+  }
+  const char *p = xb_str_data(argv[0].v.s);
+  size_t len = argv[0].v.s->len, end = 0;
+  int64_t most = xb_num_arg(argc, argv, 1, 0), cells = 0;
+  const xb_codepage *cp = xb_codepage_shown(xb_codepage_of(ctx), p, len);
+  for (size_t at = 0, n; at < len; at += n) {
+    int width = xb_cp_width(xb_cp_decode(cp, p, len, at, &n));
+    if (cells + width > most) break;
+    cells += width;
+    end = at + n;
+  }
+  if (end == len) {
+    *ret = argv[0];
+    return;
+  }
+  xb_set_str(ret, xb_str_new(p, end));
 }
 
 /* WindowTitle( [cTitle] ): the title of the window or the terminal before the call ("" at the start), then cTitle's
