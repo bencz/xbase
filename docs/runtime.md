@@ -1536,10 +1536,13 @@ Conventions:
   time (`xb_find_places8`: the places where its first byte and, `len - 1` further, its last byte stand, from two
   little-endian words, `xb_le64`), then `memchr` again, in the shortest haystacks too: a loop over their bytes would
   stop where the data says, which the processor cannot predict (`At( c, "0123456789ABCDEF" )` 14.5 ns a search so, 4.1
-  with `memchr`; such a loop wins only where the place repeats, as in `strings`, 10% fewer cycles there); backward,
-  eight places at a time throughout. A longer needle is looked for with the two-way search (Crochemore and Perrin's
-  critical factorization: no needle and haystack make it quadratic), the last occurrence as the first one of the
-  reversed strings.
+  with `memchr`; such a loop wins only where the place repeats, as in `strings`, 2% there, where the string was just
+  written and `memchr`'s vector read waits for those stores); one byte looked for forward is `memchr` alone, decided in
+  `xb_bytes_find` ahead of the general search (`xb_find_general`), whose values kept across its calls the function it
+  becomes part of would save and restore at every search (`strings` and `url_encode` 7% fewer cycles); backward, eight
+  places at a time throughout. A longer needle is looked for with the two-way search (Crochemore and Perrin's critical
+  factorization: no needle and haystack make it quadratic), the last occurrence as the first one of the reversed
+  strings.
 - `CHARACTER:Split` is one pass in C (`__Split`), `StartsWith` and `EndsWith` compare in place (`__Affix`).
 - `Stuff( c, nStart, nDelete, cInsert )`: `nStart` 0 is 1; a negative `nStart` or `nDelete` counts as past the end.
 - Trimming from the left, `Val` and `Empty` skip blanks, tabs, carriage returns and line feeds (`xb_is_blank`); trimming

@@ -1795,18 +1795,17 @@ static inline size_t xb_find_last_place(uint64_t m) {
   return m >> 8 ? k + 1 : k;
 }
 
-/* Where the bytes x occur in y: the 1-based position of the first occurrence (`last`: of the last one), 0 when
- * nowhere or x is empty (At(), RAt(), `$`, StrTran()). A short needle is looked for forward with memchr of its first
- * byte (far fastest where that byte is rare), each place it gives tested in place; where it comes back within
- * XB_FIND_SPARSE bytes (a common first byte, as in text) the next XB_FIND_STRETCH places go eight at a time
- * (xb_find_places8: its first and last bytes together, which in text rarely meet where the needle is not), then memchr
- * again, in the shortest haystacks too (a loop over their bytes stops where the data says, which the processor
- * cannot predict: At( c, "0123456789ABCDEF" ) takes 14.5 ns so, 4.1 with memchr). Backward, eight places at a time
- * throughout. A longer needle is looked for with the two-way search. */
+/* xb_bytes_find for any needle. A short needle is looked for forward with memchr of its first byte (far fastest
+ * where that byte is rare), each place it gives tested in place; where it comes back within XB_FIND_SPARSE bytes (a
+ * common first byte, as in text) the next XB_FIND_STRETCH places go eight at a time (xb_find_places8: its first and
+ * last bytes together, which in text rarely meet where the needle is not), then memchr again, in the shortest
+ * haystacks too (a loop over their bytes stops where the data says, which the processor cannot predict:
+ * At( c, "0123456789ABCDEF" ) takes 14.5 ns so, 4.1 with memchr). Backward, eight places at a time throughout. A
+ * longer needle is looked for with the two-way search. */
 #define XB_FIND_SHORT 16u
 #define XB_FIND_SPARSE 64
 #define XB_FIND_STRETCH 512
-static inline size_t xb_bytes_find(const char *x, size_t lx, const char *y, size_t ly, int last) {
+static inline size_t xb_find_general(const char *x, size_t lx, const char *y, size_t ly, int last) {
   if (lx == 0 || lx > ly) return 0;
   if (lx > XB_FIND_SHORT) {
     size_t at = xb_find_two_way(x, lx, y, ly, last);
@@ -1844,6 +1843,19 @@ static inline size_t xb_bytes_find(const char *x, size_t lx, const char *y, size
       }
   }
   return 0;
+}
+
+/* Where the bytes x occur in y: the 1-based position of the first occurrence (`last`: of the last one), 0 when
+ * nowhere or x is empty (At(), RAt(), `$`, StrTran()). One byte looked for forward is memchr and nothing more,
+ * decided here, ahead of xb_find_general: that search keeps eight values across its calls of memchr, which the
+ * function it becomes part of saves, spills and restores at every search (7 cycles of the 18 of a search in 16
+ * bytes). */
+static inline size_t xb_bytes_find(const char *x, size_t lx, const char *y, size_t ly, int last) {
+  if (lx == 1 && ly != 0 && !last) {
+    const char *q = (const char *)memchr(y, *x, ly);
+    return q ? (size_t)(q - y) + 1 : 0;
+  }
+  return xb_find_general(x, lx, y, ly, last);
 }
 
 /* `x op y` of two strings when SET EXACT cannot change it, into *r (0: left to run time): == compares the bytes;
