@@ -103,6 +103,8 @@ EXTERN FUNCTION __RowNew( oTemplate, aValues ) NATIVE
 EXTERN FUNCTION ValueLookup() NATIVE
 EXTERN FUNCTION __ValueKey( xValue ) NATIVE
 EXTERN FUNCTION __ValueEqual( xValue, xOther ) NATIVE
+EXTERN FUNCTION __ValueKeys() NATIVE
+EXTERN FUNCTION __ValuePosition( aKeys, xKey, [lAdd] ) NATIVE
 // What a query of std.ch's syntax left without SELECT reads as: calls these refuse at compile time (no argument)
 EXTERN FUNCTION __QueryWithoutSelect() NATIVE CHECKED
 EXTERN FUNCTION __OrderedQueryWithoutSelect() NATIVE CHECKED

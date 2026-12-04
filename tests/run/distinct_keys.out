@@ -1,0 +1,8 @@
+
+distinct: N:1 C:a D:20240101 L:T U A H O O B B N:2 C:b A L:F 
+by kind: N:1 C:a D:20240101 L:T U A H O B 
+by length: C:aa C:b C:eee 
+deferred:          3          5
+join: C:one=uno C:one=again C:arr=arr2 C:obj=o1 
+left join: C:NN C:CU 
+error: Argument error __VALUEPOSITION

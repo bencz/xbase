@@ -96,12 +96,17 @@ then of the inner ones (the inner collection gone through once); without a resul
 come as `{ element, inner }`. `LeftJoin` gives an element no inner one matches once, with NIL; `GroupJoin` gives each
 element with the array of its inner ones.
 
-Keys are equal by one rule, `ValueLookup`'s (`rtl/collections.prg`), which `Distinct`, `GroupBy` and the joins share:
-strings by their bytes (a memo is a string), numbers and dates as hash keys compare them (1, 1.0 and 1U are one key;
-other doubles by their exact value), logicals and NIL by value (NIL matching NIL), arrays element by element, hashes by
-their pairs whatever their order, rows by their columns and values; any other object, a block or a pointer only itself.
-Strings, numbers and dates are found through a hash, the other values through their exact encoding (`__ValueKey()`,
-`rtl/values.c`), and values that hold something compared by identity one by one (`__ValueEqual()`).
+Keys are equal by one rule, the runtime's (`rtl/values.c`), which `Distinct`, `GroupBy` and the joins share: strings by
+their bytes (a memo is a string), numbers and dates as hash keys compare them (1, 1.0 and 1U are one key; other doubles
+by their exact value), logicals and NIL by value (NIL matching NIL), arrays element by element, hashes by their pairs
+whatever their order, rows by their columns and values; any other object, a block or a pointer only itself. The keys are
+the runtime's (`__ValueKeys()` makes them, `__ValuePosition()` finds a key's position or adds it at the next one;
+`rtl/values.c`): strings, numbers and dates are found through a hash, the other values through their exact encoding
+(`__ValueKey()`), and values that hold something compared by identity one by one (`__ValueEqual()`). `ValueLookup` is a
+class over them for the joins and `GroupBy`; `Distinct` calls them itself, so that it names nothing of its module and
+runs in its caller's loop, its key block inlined there (`fuse-generators`, [xir.md](xir.md)). Values compared by
+identity are kept as `{ value, position }` pairs, one append each, so threads sharing a `ValueLookup` never see half a
+pair.
 
 Rows:
 

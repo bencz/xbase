@@ -897,19 +897,19 @@ function and, when it has one, its direct entry with the parameters it takes and
   `h:Keys()`, `n:Round( 2 )`, `d:Year()`, `b:Eval( ... )`); `ARRAY`, `CHARACTER` and `HASH` inherit `Enumerable`, whose
   methods work on any collection through `FOR EACH` over `Self`: `Select( bMap )`, `Where( bTest )`, `Take( n )`, `Skip(
   n )`, `TakeWhile( bTest )`, `SkipWhile( bTest )`, `SelectMany( bMap )`, `Concat( xOther )`, `Zip( xOther, [bCombine]
-  )`, `Distinct( [bKey] )` (keys equal by value, as `ValueLookup` finds them: [data.md](data.md#queries)), `Join(
-  xInner, bOuterKey, bInnerKey, [bResult], [lLeft] )`, `LeftJoin`, `GroupJoin`, `DefaultIfEmpty( [xDefault] )` and
-  `Reverse()` are generators (the sequence is made as it is gone through, so they chain); `AsQueryable()` gives a query
-  of the collection; `OrderBy( [bKey], [lDescending] )` and `OrderByDescending( [bKey] )` give an ordered sequence
-  (`OrderedEnumerable`, which implements `IOrderedEnumerable`), ordered as `ASort` orders values (the primitive
-  `__ValueLess`) each time it is gone through, as its source is then, equal keys in their order: `ThenBy( bKey,
-  [lDescending] )` and `ThenByDescending( bKey )` order the elements its keys found equal by one more key (a new
-  sequence), and `[]` reads the element at a position; `GroupBy( bKey )` gives a hash of each key to the array of its
-  elements, `ToHash( bKey, [bValue] )` a hash; and `ToArray()`, `Count( [bTest] )`, `Any( [bTest] )`, `All( bTest )`,
-  `First( [bTest] )`, `Last( [bTest] )`, `Contains( x )`, `Aggregate( bFunc, [xSeed] )`, `Sum( [bValue] )`, `Min(
-  [bValue] )`, `Max( [bValue] )`, `Average( [bValue] )` (the last three NIL without elements) and `ForEach( bBlock )` go
-  through it at once. A class that inherits `Enumerable` only needs `GetEnumerator()`; a generator's enumerator answers
-  `Enumerable`'s messages too (`xb_class_send_as`). `ClassName()` and `ValType()` of the values stay Clipper's.
+  )`, `Distinct( [bKey] )` (keys equal by value: [data.md](data.md#queries)), `Join( xInner, bOuterKey, bInnerKey,
+  [bResult], [lLeft] )`, `LeftJoin`, `GroupJoin`, `DefaultIfEmpty( [xDefault] )` and `Reverse()` are generators (the
+  sequence is made as it is gone through, so they chain); `AsQueryable()` gives a query of the collection; `OrderBy(
+  [bKey], [lDescending] )` and `OrderByDescending( [bKey] )` give an ordered sequence (`OrderedEnumerable`, which
+  implements `IOrderedEnumerable`), ordered as `ASort` orders values (the primitive `__ValueLess`) each time it is gone
+  through, as its source is then, equal keys in their order: `ThenBy( bKey, [lDescending] )` and `ThenByDescending( bKey
+  )` order the elements its keys found equal by one more key (a new sequence), and `[]` reads the element at a position;
+  `GroupBy( bKey )` gives a hash of each key to the array of its elements, `ToHash( bKey, [bValue] )` a hash; and
+  `ToArray()`, `Count( [bTest] )`, `Any( [bTest] )`, `All( bTest )`, `First( [bTest] )`, `Last( [bTest] )`, `Contains( x
+  )`, `Aggregate( bFunc, [xSeed] )`, `Sum( [bValue] )`, `Min( [bValue] )`, `Max( [bValue] )`, `Average( [bValue] )` (the
+  last three NIL without elements) and `ForEach( bBlock )` go through it at once. A class that inherits `Enumerable`
+  only needs `GetEnumerator()`; a generator's enumerator answers `Enumerable`'s messages too (`xb_class_send_as`).
+  `ClassName()` and `ValType()` of the values stay Clipper's.
 - Scalar classes: `ASSOCIATE CLASS name WITH TYPE type` (`std.ch`, `ClassAssociate( name(), "type" )`; a type as
   `ClassName()` names it: `ARRAY`, `BLOCK`, `CHARACTER`, `DATE`, `HASH`, `LOGICAL`, `NIL`, `NUMERIC`) makes values of
   the type answer the class's methods and class variables, the value as `Self`; `ClassName()` is the class's, and its

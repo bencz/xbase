@@ -1,11 +1,14 @@
-/* Values compared by what they hold (docs/data.md#queries): the one rule of Distinct, GroupBy and Join's keys
- * (ValueLookup, rtl/collections.prg). Strings by their bytes, numbers and dates as hash keys compare them
- * (xb_number_key), logicals and NIL by value; arrays element by element, hashes by their pairs whatever their order,
- * rows by their columns and values; any other object, a block, a pointer or a symbol is only itself. Nesting past
- * MAX_DEPTH levels (a value that holds itself) compares the containers themselves.
+/* Values compared by what they hold (docs/data.md#queries): the one rule of Distinct, GroupBy and Join's keys, found
+ * by __ValueKeys() and __ValuePosition() below (Distinct directly, the others through ValueLookup). Strings by their
+ * bytes, numbers and dates as hash keys compare them (xb_number_key), logicals and NIL by value; arrays element by
+ * element, hashes by their pairs whatever their order, rows by their columns and values; any other object, a block, a
+ * pointer or a symbol is only itself. Nesting past MAX_DEPTH levels (a value that holds itself) compares the
+ * containers themselves.
  *
  * __ValueKey( x ): a string that two values share exactly when they are equal so, for a value that holds nothing
- * compared by identity; NIL for another. __ValueEqual( x, y ): whether they are equal so. */
+ * compared by identity; NIL for another. __ValueEqual( x, y ): whether they are equal so. __ValueKeys(): new keys
+ * found by value; __ValuePosition( aKeys, x, lAdd ): the position x was given among them, from 1 in the order they
+ * came, 0 for none (with lAdd, a new one is added at the next position). */
 #include "xbrt_int.h"
 
 #include "rtl/rows.h"
@@ -206,4 +209,87 @@ void xbf___VALUEEQUAL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_item nil;
   xb_set_nil(&nil);
   xb_set_logical(ret, equal(argc > 0 ? &argv[0] : &nil, argc > 1 ? &argv[1] : &nil, 0));
+}
+
+/* The parts of the keys __ValueKeys() makes, an array: the strings, numbers and dates with their positions (a hash's
+ * own keys), the other values encode() takes, by their encoding, with theirs, and the values that hold something
+ * compared by identity, as { value, position } pairs (one append each: threads sharing the keys never see half a
+ * pair). */
+enum { KEYS_OWN, KEYS_ENCODED, KEYS_OTHERS, KEYS_PARTS };
+
+void xbf___VALUEKEYS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_array *keys = xb_array_alloc(KEYS_PARTS);
+  xb_set_array(ret, keys); /* rooted there while its parts are made */
+  xb_item part;
+  xb_set_hash(&part, xb_hash_alloc());
+  xb_array_put(keys, KEYS_OWN, &part);
+  xb_set_hash(&part, xb_hash_alloc());
+  xb_array_put(keys, KEYS_ENCODED, &part);
+  xb_set_array(&part, xb_array_alloc(0));
+  xb_array_put(keys, KEYS_OTHERS, &part);
+}
+
+/* Part `k` of `keys`, of type `type`, into `part`; 0 when `keys` is not what __ValueKeys() made. */
+static int keys_part(const xb_item *keys, size_t k, xb_type type, xb_item *part) {
+  return keys->type == XB_T_ARRAY && xb_array_get(keys->v.p, k, part) && part->type == type;
+}
+
+/* The position the next new key takes, one past the keys there, into `next`; 0 as keys_part. */
+static int next_position(const xb_item *keys, xb_item *next) {
+  xb_item own, encoded, others;
+  if (!keys_part(keys, KEYS_OWN, XB_T_HASH, &own) || !keys_part(keys, KEYS_ENCODED, XB_T_HASH, &encoded) ||
+      !keys_part(keys, KEYS_OTHERS, XB_T_ARRAY, &others))
+    return 0;
+  xb_set_int(next, (int64_t)xb_hash_length(own.v.p) + (int64_t)xb_hash_length(encoded.v.p) +
+                       (int64_t)xb_array_length(others.v.p) + 1);
+  return 1;
+}
+
+void xbf___VALUEPOSITION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_item nil, part, at, next, pair;
+  xb_set_nil(&nil);
+  const xb_item *keys = argc > 0 ? &argv[0] : &nil, *key = argc > 1 ? &argv[1] : &nil;
+  int add = argc > 2 && argv[2].type == XB_T_LOGICAL && argv[2].v.l;
+  size_t in = KEYS_OWN;
+  xb_set_int(ret, 0);
+  if (!xb_hash_key_ok(key)) {
+    buf b = {0};
+    in = KEYS_OTHERS;
+    if (encode(&b, key, 0)) {
+      xb_set_str(ret, xb_str_new((const char *)b.p, b.len)); /* rooted there while it is looked up and stored */
+      key = ret;
+      in = KEYS_ENCODED;
+    }
+    free(b.p);
+  }
+  int ok = keys_part(keys, in, in == KEYS_OTHERS ? XB_T_ARRAY : XB_T_HASH, &part);
+  int found = 0;
+  if (ok && in != KEYS_OTHERS) {
+    found = xb_hash_get(part.v.p, key, &at);
+  } else if (ok) {
+    size_t n = xb_array_length(part.v.p);
+    for (size_t k = 0; !found && k < n; ++k)
+      found = xb_array_get(part.v.p, k, &pair) && pair.type == XB_T_ARRAY && xb_array_get(pair.v.p, 0, &at) &&
+              equal(&at, key, 0) && xb_array_get(pair.v.p, 1, &at);
+  }
+  xb_set_int(&next, 0);
+  if (ok && !found && add) ok = next_position(keys, &next);
+  if (!ok) {
+    xb_fn_arg_error(ctx, ret, 0, "__VALUEPOSITION", argc, argv);
+    return;
+  }
+  if (!found && add) {
+    if (in != KEYS_OTHERS) {
+      xb_hash_put(ctx, part.v.p, key, &next);
+    } else {
+      xb_set_array(&pair, xb_array_alloc(2)); /* on the stack, pinned while it is filled and appended */
+      xb_array_put(pair.v.p, 0, key);
+      xb_array_put(pair.v.p, 1, &next);
+      xb_array_append(ctx, part.v.p, &pair);
+    }
+  }
+  *ret = found ? at : next;
 }

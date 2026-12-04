@@ -172,12 +172,14 @@ METHOD Zip( xOther, bCombine ) CLASS Enumerable
    NEXT
 RETURN
 
-// The elements whose value (bKey( element ), with bKey) was not met before, equal as ValueLookup finds them.
+// The elements whose value (bKey( element ), with bKey) was not met before, equal as ValueLookup finds them. The keys
+// are the runtime's (__ValueKeys(), __ValuePosition()), without an object of this module: the generator is then run
+// in its caller's loop, its block inlined there, as Where's and Select's are.
 METHOD Distinct( bKey ) CLASS Enumerable
-   LOCAL x, oSeen := ValueLookup():New(), nSeen
+   LOCAL x, aSeen := __ValueKeys(), nSeen := 0
    FOR EACH x IN Self
-      nSeen := oSeen:Count()
-      IF oSeen:Add( IIF( bKey == NIL, x, Eval( bKey, x ) ) ) > nSeen
+      IF __ValuePosition( aSeen, IIF( bKey == NIL, x, Eval( bKey, x ) ), .T. ) > nSeen // a new key's is the next one
+         ++nSeen
          YIELD x
       ENDIF
    NEXT
@@ -393,51 +395,19 @@ STATIC FUNCTION Matches( aLookup, xKey )
    LOCAL nAt := aLookup[ 1 ]:Find( xKey )
 RETURN IIF( nAt == 0, {}, aLookup[ 2 ][ nAt ] )
 
-// Keys found again by value (Distinct, Join, a query's GroupBy): each key Add() meets is given a position, from 1,
-// which an equal key finds again (Find(), 0 for none). Equal: strings by their bytes (a memo is a string), numbers and
-// dates as hash keys compare them, logicals and NIL by value, arrays, hashes (whatever the order of their pairs) and
-// rows by what they hold; any other object, a block, a pointer is only itself (rtl/values.c: __ValueKey, __ValueEqual).
+// Keys found again by value (Join, a query's GroupBy; Distinct uses the same keys directly): each key Add() meets is
+// given a position, from 1, which an equal key finds again (Find(), 0 for none). Equal: strings by their bytes (a memo
+// is a string), numbers and dates as hash keys compare them, logicals and NIL by value, arrays, hashes (whatever the
+// order of their pairs) and rows by what they hold; any other object, a block, a pointer is only itself
+// (rtl/values.c: __ValueKeys, __ValuePosition).
 CLASS ValueLookup
    EXPORTED:
-   METHOD New() INLINE ::hKeys := { => }, ::hComposites := { => }, ::aOthers := {}, ::nCount := 0, Self
-   METHOD Find( xKey ) INLINE ::Position( xKey, .F. )
-   METHOD Add( xKey ) INLINE ::Position( xKey, .T. )
-   METHOD Count() INLINE ::nCount
+   METHOD New() INLINE ::aKeys := __ValueKeys(), Self
+   METHOD Find( xKey ) INLINE __ValuePosition( ::aKeys, xKey, .F. )
+   METHOD Add( xKey ) INLINE __ValuePosition( ::aKeys, xKey, .T. )
    HIDDEN:
-   VAR hKeys       // strings, numbers and dates, the hash's own keys
-   VAR hComposites // the other values __ValueKey() encodes, by their encoding
-   VAR aOthers     // { key, position } of those that hold something compared by identity
-   VAR nCount
-   METHOD Position( xKey, lAdd )
+   VAR aKeys
 ENDCLASS
-
-METHOD Position( xKey, lAdd ) CLASS ValueLookup
-   LOCAL cKey, h, a
-   IF ValType( xKey ) $ "CNDM"
-      h := ::hKeys
-      cKey := xKey
-   ELSEIF ( cKey := __ValueKey( xKey ) ) != NIL
-      h := ::hComposites
-   ELSE
-      FOR EACH a IN ::aOthers
-         IF __ValueEqual( a[ 1 ], xKey )
-            RETURN a[ 2 ]
-         ENDIF
-      NEXT
-      IF ! lAdd
-         RETURN 0
-      ENDIF
-      AAdd( ::aOthers, { xKey, ++::nCount } )
-      RETURN ::nCount
-   ENDIF
-   IF cKey $ h
-      RETURN h[ cKey ]
-   ENDIF
-   IF ! lAdd
-      RETURN 0
-   ENDIF
-   h[ cKey ] := ++::nCount
-RETURN ::nCount
 
 // The smallest value of the elements of oCollection (of bValue( element ), with bValue), or with lGreatest the
 // greatest; NIL when there is none.

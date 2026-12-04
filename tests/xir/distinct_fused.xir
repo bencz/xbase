@@ -1,0 +1,665 @@
+module DISTINCT_FUSED
+
+function KINDS params 1 {
+  $f0 = frame 0 "A"
+  $f8 = frame 8 "X"
+entry:
+  %0 = params.ref $f0
+  cond_br %0, byref, body
+byref:
+  %2 = call.forward KINDS.byref
+  ret %2
+body:
+  %4 = load $f0 move
+  %5 = block KINDS.block2
+  %6 = scalar.plain 1072 %4
+  cond_br %6, body.2.runtime, body.2
+body.2:
+  %8 = send DISTINCT %4, %5
+  %9 = send COUNT %8
+  br body.2(%9)
+body.2(%11: item):
+  ret %11
+body.2.runtime:
+  inline.enter ENUMERABLE:COUNT
+  inline.enter ENUMERABLE:DISTINCT.resume
+  store $f8, nil
+  %16 = call __VALUEKEYS native
+  %17 = each.source %4, false
+  %18 = subst.check guard 16 %17
+  cond_br %18, body.2.runtime.3.other, body.2.runtime.3
+each.test.fused(%20: i64, %21: i64, %22: item, %23: item):
+  %24 = i.add %20, i64 1
+  %25 = enum.len %17
+  %26 = i.cmp le %24, %25
+  cond_br %26, each.body.fused, each.end.fused(%154, %22)
+each.end.fused(%28: item, %29: item):
+  each.leave $f8, false, %28
+  store $f8, nil
+  inline.leave
+  inline.leave
+  br body.2(%29)
+each.body.fused:
+  %35 = i.add %20, i64 1
+  each.move $f8, false, %35, %17
+  %37 = binary exacteq %5, nil
+  %38 = truth %37
+  cond_br %38, iif.then.fused, iif.else.fused
+iif.else.fused:
+  %40 = load $f8 ref
+  inline.enter KINDS.block2 %40
+  %42 = binary mod %40, 3:w10
+  %43 = subst.check %42
+  cond_br %43, iif.else.fused.subst, iif.else.fused.3
+iif.end.fused(%45: item):
+  %46 = call __VALUEPOSITION native %16, %45, .T.
+  %47 = binary gt %46, %23
+  %48 = truth %47
+  cond_br %48, then.fused, each.next.fused(%21, %22, %23)
+each.next.fused(%50: i64, %51: item, %52: item):
+  %53 = i.add %20, i64 1
+  br each.test.fused(%53, %50, %51, %52)
+then.fused:
+  %55 = binary add.one %23, 1:w0
+  %56 = subst.check guard 4 %55
+  cond_br %56, then.fused.subst, then.fused.2
+iif.then.fused:
+  %58 = load $f8 ref
+  br iif.end.fused(%58)
+iif.else.fused.3:
+  inline.leave
+  br iif.end.fused(%42)
+then.fused.2:
+  %62 = load $f8 ref
+  inline.leave
+  %64 = binary add.one %22, 1:w0
+  %65 = subst.check guard 4 %64
+  cond_br %65, then.fused.2.subst, then.fused.2
+then.fused.2:
+  %67 = i.add %21, i64 1
+  inline.enter ENUMERABLE:DISTINCT.resume
+  br each.next.fused(%67, %64, %55)
+each.end.fused.any:
+  each.leave $f8, false, %104
+  store $f8, nil
+  inline.leave
+  inline.leave
+  ret %98
+each.body.fused.any:
+  %75 = i.add %105, i64 1
+  each.move $f8, false, %75, %103
+  %77 = binary exacteq %101, nil
+  %78 = truth %77
+  cond_br %78, iif.then.fused.any, iif.else.fused.any
+iif.else.fused.any:
+  %80 = load $f8 ref
+  inline.enter KINDS.block2 %80
+  %82 = binary mod %80, 3:w10
+  br iif.else.fused.3.any(%105, %97, %98, %99, %101, %102, %103, %104, %82)
+iif.end.fused.any(%84: item, %85: i64, %86: i64, %87: item, %88: item, %89: item, %90: item, %91: item, %92: item):
+  %93 = call __VALUEPOSITION native %90, %84, .T.
+  %94 = binary gt %93, %88
+  %95 = truth %94
+  cond_br %95, then.fused.any, each.next.fused.any(%86, %87, %88, %85, %89, %90, %91, %92)
+each.next.fused.any(%97: i64, %98: item, %99: item, %100: i64, %101: item, %102: item, %103: item, %104: item):
+  %105 = i.add %100, i64 1
+  %106 = i.add %105, i64 1
+  %107 = enum.len %103
+  %108 = i.cmp le %106, %107
+  cond_br %108, each.body.fused.any, each.end.fused.any
+then.fused.any:
+  %110 = binary add.one %88, 1:w0
+  br then.fused.2.any(%85, %86, %87, %89, %90, %91, %92, %110)
+iif.then.fused.any:
+  %112 = load $f8 ref
+  br iif.end.fused.any(%112, %105, %97, %98, %99, %101, %102, %103, %104)
+iif.else.fused.3.any(%114: i64, %115: i64, %116: item, %117: item, %118: item, %119: item, %120: item, %121: item, %122: item):
+  inline.leave
+  br iif.end.fused.any(%122, %114, %115, %116, %117, %118, %119, %120, %121)
+then.fused.2.any(%125: i64, %126: i64, %127: item, %128: item, %129: item, %130: item, %131: item, %132: item):
+  %133 = load $f8 ref
+  inline.leave
+  %135 = binary add.one %127, 1:w0
+  br then.fused.2.any.2(%125, %126, %128, %129, %130, %131, %132, %135)
+then.fused.2.any.2(%137: i64, %138: i64, %139: item, %140: item, %141: item, %142: item, %143: item, %144: item):
+  %145 = i.add %138, i64 1
+  inline.enter ENUMERABLE:DISTINCT.resume
+  br each.next.fused.any(%145, %144, %143, %137, %139, %140, %141, %142)
+iif.else.fused.subst:
+  %148 = subst.value %42
+  br iif.else.fused.3.any(%20, %21, %22, %23, %5, %16, %17, %154, %148)
+then.fused.subst:
+  %150 = subst.value %55
+  br then.fused.2.any(%20, %21, %22, %5, %16, %17, %154, %150)
+then.fused.2.subst:
+  %152 = subst.value %64
+  br then.fused.2.any.2(%20, %21, %5, %16, %17, %154, %55, %152)
+body.2.runtime.3:
+  %154 = each.enter $f8, false, %17
+  br each.test.fused(i64 0, i64 0, 0:w10, 0:w10)
+body.2.runtime.3.other:
+  %156 = subst.value %17
+  %157 = subst.check guard 32 %156
+  cond_br %157, body.2.runtime.3.other.2, body.2.runtime.3.each1
+body.2.runtime.3.each1:
+  %159 = each.enter $f8, false, %156
+  br each.test.fused.each1(i64 0, i64 0, 0:w10, 0:w10)
+each.test.fused.each1(%161: i64, %162: i64, %163: item, %164: item):
+  %165 = i.add %161, i64 1
+  %166 = enum.len %156
+  %167 = i.cmp le %165, %166
+  cond_br %167, each.body.fused.each1, each.end.fused(%159, %163)
+each.body.fused.each1:
+  %169 = i.add %161, i64 1
+  each.move $f8, false, %169, %156
+  %171 = binary exacteq %5, nil
+  %172 = truth %171
+  cond_br %172, iif.then.fused.each1, iif.else.fused.each1
+iif.then.fused.each1:
+  %174 = load $f8 ref
+  br iif.end.fused.each1(%174)
+iif.else.fused.each1:
+  %176 = load $f8 ref
+  inline.enter KINDS.block2 %176
+  %178 = binary mod %176, 3:w10
+  %179 = subst.check %178
+  cond_br %179, iif.else.fused.subst.each1, iif.else.fused.3.each1
+iif.else.fused.3.each1:
+  inline.leave
+  br iif.end.fused.each1(%178)
+iif.end.fused.each1(%183: item):
+  %184 = call __VALUEPOSITION native %16, %183, .T.
+  %185 = binary gt %184, %164
+  %186 = truth %185
+  cond_br %186, then.fused.each1, each.next.fused.each1(%162, %163, %164)
+then.fused.each1:
+  %188 = binary add.one %164, 1:w0
+  %189 = subst.check guard 4 %188
+  cond_br %189, then.fused.subst.each1, then.fused.2.each1
+then.fused.2.each1:
+  %191 = load $f8 ref
+  inline.leave
+  %193 = binary add.one %163, 1:w0
+  %194 = subst.check guard 4 %193
+  cond_br %194, then.fused.2.subst.each1, then.fused.2.each1.2
+then.fused.2.each1.2:
+  %196 = i.add %162, i64 1
+  inline.enter ENUMERABLE:DISTINCT.resume
+  br each.next.fused.each1(%196, %193, %188)
+each.next.fused.each1(%199: i64, %200: item, %201: item):
+  %202 = i.add %161, i64 1
+  br each.test.fused.each1(%202, %199, %200, %201)
+iif.else.fused.subst.each1:
+  %204 = subst.value %178
+  br iif.else.fused.3.any(%161, %162, %163, %164, %5, %16, %156, %159, %204)
+then.fused.subst.each1:
+  %206 = subst.value %188
+  br then.fused.2.any(%161, %162, %163, %5, %16, %156, %159, %206)
+then.fused.2.subst.each1:
+  %208 = subst.value %193
+  br then.fused.2.any.2(%161, %162, %5, %16, %156, %159, %188, %208)
+body.2.runtime.3.other.2:
+  %210 = subst.value %156
+  %211 = subst.check guard 1024 %210
+  cond_br %211, body.2.runtime.3.other.3, body.2.runtime.3.each2
+body.2.runtime.3.each2:
+  %213 = each.enter $f8, false, %210
+  br each.test.fused.each2(i64 0, i64 0, 0:w10, 0:w10)
+each.test.fused.each2(%215: i64, %216: i64, %217: item, %218: item):
+  %219 = i.add %215, i64 1
+  %220 = enum.len %210
+  %221 = i.cmp le %219, %220
+  cond_br %221, each.body.fused.each2, each.end.fused(%213, %217)
+each.body.fused.each2:
+  %223 = i.add %215, i64 1
+  each.move $f8, false, %223, %210
+  %225 = binary exacteq %5, nil
+  %226 = truth %225
+  cond_br %226, iif.then.fused.each2, iif.else.fused.each2
+iif.then.fused.each2:
+  %228 = load $f8 ref
+  br iif.end.fused.each2(%228)
+iif.else.fused.each2:
+  %230 = load $f8 ref
+  inline.enter KINDS.block2 %230
+  %232 = binary mod %230, 3:w10
+  %233 = subst.check %232
+  cond_br %233, iif.else.fused.subst.each2, iif.else.fused.3.each2
+iif.else.fused.3.each2:
+  inline.leave
+  br iif.end.fused.each2(%232)
+iif.end.fused.each2(%237: item):
+  %238 = call __VALUEPOSITION native %16, %237, .T.
+  %239 = binary gt %238, %218
+  %240 = truth %239
+  cond_br %240, then.fused.each2, each.next.fused.each2(%216, %217, %218)
+then.fused.each2:
+  %242 = binary add.one %218, 1:w0
+  %243 = subst.check guard 4 %242
+  cond_br %243, then.fused.subst.each2, then.fused.2.each2
+then.fused.2.each2:
+  %245 = load $f8 ref
+  inline.leave
+  %247 = binary add.one %217, 1:w0
+  %248 = subst.check guard 4 %247
+  cond_br %248, then.fused.2.subst.each2, then.fused.2.each2.2
+then.fused.2.each2.2:
+  %250 = i.add %216, i64 1
+  inline.enter ENUMERABLE:DISTINCT.resume
+  br each.next.fused.each2(%250, %247, %242)
+each.next.fused.each2(%253: i64, %254: item, %255: item):
+  %256 = i.add %215, i64 1
+  br each.test.fused.each2(%256, %253, %254, %255)
+iif.else.fused.subst.each2:
+  %258 = subst.value %232
+  br iif.else.fused.3.any(%215, %216, %217, %218, %5, %16, %210, %213, %258)
+then.fused.subst.each2:
+  %260 = subst.value %242
+  br then.fused.2.any(%215, %216, %217, %5, %16, %210, %213, %260)
+then.fused.2.subst.each2:
+  %262 = subst.value %247
+  br then.fused.2.any.2(%215, %216, %5, %16, %210, %213, %242, %262)
+body.2.runtime.3.other.3:
+  %264 = subst.value %210
+  %265 = each.enter $f8, false, %264
+  br each.test.fused.each(i64 0, i64 0, 0:w10, 0:w10)
+each.test.fused.each(%267: i64, %268: i64, %269: item, %270: item):
+  %271 = i.add %267, i64 1
+  %272 = enum.len %264
+  %273 = i.cmp le %271, %272
+  cond_br %273, each.body.fused.each, each.end.fused(%265, %269)
+each.body.fused.each:
+  %275 = i.add %267, i64 1
+  each.move $f8, false, %275, %264
+  %277 = binary exacteq %5, nil
+  %278 = truth %277
+  cond_br %278, iif.then.fused.each, iif.else.fused.each
+iif.then.fused.each:
+  %280 = load $f8 ref
+  br iif.end.fused.each(%280)
+iif.else.fused.each:
+  %282 = load $f8 ref
+  inline.enter KINDS.block2 %282
+  %284 = binary mod %282, 3:w10
+  %285 = subst.check %284
+  cond_br %285, iif.else.fused.subst.each, iif.else.fused.3.each
+iif.else.fused.3.each:
+  inline.leave
+  br iif.end.fused.each(%284)
+iif.end.fused.each(%289: item):
+  %290 = call __VALUEPOSITION native %16, %289, .T.
+  %291 = binary gt %290, %270
+  %292 = truth %291
+  cond_br %292, then.fused.each, each.next.fused.each(%268, %269, %270)
+then.fused.each:
+  %294 = binary add.one %270, 1:w0
+  %295 = subst.check guard 4 %294
+  cond_br %295, then.fused.subst.each, then.fused.2.each
+then.fused.2.each:
+  %297 = load $f8 ref
+  inline.leave
+  %299 = binary add.one %269, 1:w0
+  %300 = subst.check guard 4 %299
+  cond_br %300, then.fused.2.subst.each, then.fused.2.each.2
+then.fused.2.each.2:
+  %302 = i.add %268, i64 1
+  inline.enter ENUMERABLE:DISTINCT.resume
+  br each.next.fused.each(%302, %299, %294)
+each.next.fused.each(%305: i64, %306: item, %307: item):
+  %308 = i.add %267, i64 1
+  br each.test.fused.each(%308, %305, %306, %307)
+iif.else.fused.subst.each:
+  %310 = subst.value %284
+  br iif.else.fused.3.any(%267, %268, %269, %270, %5, %16, %264, %265, %310)
+then.fused.subst.each:
+  %312 = subst.value %294
+  br then.fused.2.any(%267, %268, %269, %5, %16, %264, %265, %312)
+then.fused.2.subst.each:
+  %314 = subst.value %299
+  br then.fused.2.any.2(%267, %268, %5, %16, %264, %265, %294, %314)
+}
+
+function KINDS.byref internal params 1 {
+  $f0 = frame 0 "A"
+  $f8 = frame 8 "X"
+entry:
+  %0 = load $f0 maybe_ref
+  %1 = block KINDS.block1
+  %2 = scalar.plain 1072 %0
+  cond_br %2, entry.2.runtime, entry.2
+entry.2:
+  %4 = send DISTINCT %0, %1
+  %5 = send COUNT %4
+  br entry.2(%5)
+entry.2(%7: item):
+  ret %7
+entry.2.runtime:
+  inline.enter ENUMERABLE:COUNT
+  inline.enter ENUMERABLE:DISTINCT.resume
+  store $f8, nil
+  %12 = call __VALUEKEYS native
+  %13 = each.source %0, false
+  %14 = subst.check guard 16 %13
+  cond_br %14, entry.2.runtime.3.other, entry.2.runtime.3
+each.test.fused(%16: i64, %17: i64, %18: item, %19: item):
+  %20 = i.add %16, i64 1
+  %21 = enum.len %13
+  %22 = i.cmp le %20, %21
+  cond_br %22, each.body.fused, each.end.fused(%150, %18)
+each.end.fused(%24: item, %25: item):
+  each.leave $f8, false, %24
+  store $f8, nil
+  inline.leave
+  inline.leave
+  br entry.2(%25)
+each.body.fused:
+  %31 = i.add %16, i64 1
+  each.move $f8, false, %31, %13
+  %33 = binary exacteq %1, nil
+  %34 = truth %33
+  cond_br %34, iif.then.fused, iif.else.fused
+iif.else.fused:
+  %36 = load $f8 ref
+  inline.enter KINDS.block1 %36
+  %38 = binary mod %36, 3:w10
+  %39 = subst.check %38
+  cond_br %39, iif.else.fused.subst, iif.else.fused.3
+iif.end.fused(%41: item):
+  %42 = call __VALUEPOSITION native %12, %41, .T.
+  %43 = binary gt %42, %19
+  %44 = truth %43
+  cond_br %44, then.fused, each.next.fused(%17, %18, %19)
+each.next.fused(%46: i64, %47: item, %48: item):
+  %49 = i.add %16, i64 1
+  br each.test.fused(%49, %46, %47, %48)
+then.fused:
+  %51 = binary add.one %19, 1:w0
+  %52 = subst.check guard 4 %51
+  cond_br %52, then.fused.subst, then.fused.2
+iif.then.fused:
+  %54 = load $f8 ref
+  br iif.end.fused(%54)
+iif.else.fused.3:
+  inline.leave
+  br iif.end.fused(%38)
+then.fused.2:
+  %58 = load $f8 ref
+  inline.leave
+  %60 = binary add.one %18, 1:w0
+  %61 = subst.check guard 4 %60
+  cond_br %61, then.fused.2.subst, then.fused.2
+then.fused.2:
+  %63 = i.add %17, i64 1
+  inline.enter ENUMERABLE:DISTINCT.resume
+  br each.next.fused(%63, %60, %51)
+each.end.fused.any:
+  each.leave $f8, false, %100
+  store $f8, nil
+  inline.leave
+  inline.leave
+  ret %94
+each.body.fused.any:
+  %71 = i.add %101, i64 1
+  each.move $f8, false, %71, %99
+  %73 = binary exacteq %97, nil
+  %74 = truth %73
+  cond_br %74, iif.then.fused.any, iif.else.fused.any
+iif.else.fused.any:
+  %76 = load $f8 ref
+  inline.enter KINDS.block1 %76
+  %78 = binary mod %76, 3:w10
+  br iif.else.fused.3.any(%101, %93, %94, %95, %97, %98, %99, %100, %78)
+iif.end.fused.any(%80: item, %81: i64, %82: i64, %83: item, %84: item, %85: item, %86: item, %87: item, %88: item):
+  %89 = call __VALUEPOSITION native %86, %80, .T.
+  %90 = binary gt %89, %84
+  %91 = truth %90
+  cond_br %91, then.fused.any, each.next.fused.any(%82, %83, %84, %81, %85, %86, %87, %88)
+each.next.fused.any(%93: i64, %94: item, %95: item, %96: i64, %97: item, %98: item, %99: item, %100: item):
+  %101 = i.add %96, i64 1
+  %102 = i.add %101, i64 1
+  %103 = enum.len %99
+  %104 = i.cmp le %102, %103
+  cond_br %104, each.body.fused.any, each.end.fused.any
+then.fused.any:
+  %106 = binary add.one %84, 1:w0
+  br then.fused.2.any(%81, %82, %83, %85, %86, %87, %88, %106)
+iif.then.fused.any:
+  %108 = load $f8 ref
+  br iif.end.fused.any(%108, %101, %93, %94, %95, %97, %98, %99, %100)
+iif.else.fused.3.any(%110: i64, %111: i64, %112: item, %113: item, %114: item, %115: item, %116: item, %117: item, %118: item):
+  inline.leave
+  br iif.end.fused.any(%118, %110, %111, %112, %113, %114, %115, %116, %117)
+then.fused.2.any(%121: i64, %122: i64, %123: item, %124: item, %125: item, %126: item, %127: item, %128: item):
+  %129 = load $f8 ref
+  inline.leave
+  %131 = binary add.one %123, 1:w0
+  br then.fused.2.any.2(%121, %122, %124, %125, %126, %127, %128, %131)
+then.fused.2.any.2(%133: i64, %134: i64, %135: item, %136: item, %137: item, %138: item, %139: item, %140: item):
+  %141 = i.add %134, i64 1
+  inline.enter ENUMERABLE:DISTINCT.resume
+  br each.next.fused.any(%141, %140, %139, %133, %135, %136, %137, %138)
+iif.else.fused.subst:
+  %144 = subst.value %38
+  br iif.else.fused.3.any(%16, %17, %18, %19, %1, %12, %13, %150, %144)
+then.fused.subst:
+  %146 = subst.value %51
+  br then.fused.2.any(%16, %17, %18, %1, %12, %13, %150, %146)
+then.fused.2.subst:
+  %148 = subst.value %60
+  br then.fused.2.any.2(%16, %17, %1, %12, %13, %150, %51, %148)
+entry.2.runtime.3:
+  %150 = each.enter $f8, false, %13
+  br each.test.fused(i64 0, i64 0, 0:w10, 0:w10)
+entry.2.runtime.3.other:
+  %152 = subst.value %13
+  %153 = subst.check guard 32 %152
+  cond_br %153, entry.2.runtime.3.other.2, entry.2.runtime.3.each1
+entry.2.runtime.3.each1:
+  %155 = each.enter $f8, false, %152
+  br each.test.fused.each1(i64 0, i64 0, 0:w10, 0:w10)
+each.test.fused.each1(%157: i64, %158: i64, %159: item, %160: item):
+  %161 = i.add %157, i64 1
+  %162 = enum.len %152
+  %163 = i.cmp le %161, %162
+  cond_br %163, each.body.fused.each1, each.end.fused(%155, %159)
+each.body.fused.each1:
+  %165 = i.add %157, i64 1
+  each.move $f8, false, %165, %152
+  %167 = binary exacteq %1, nil
+  %168 = truth %167
+  cond_br %168, iif.then.fused.each1, iif.else.fused.each1
+iif.then.fused.each1:
+  %170 = load $f8 ref
+  br iif.end.fused.each1(%170)
+iif.else.fused.each1:
+  %172 = load $f8 ref
+  inline.enter KINDS.block1 %172
+  %174 = binary mod %172, 3:w10
+  %175 = subst.check %174
+  cond_br %175, iif.else.fused.subst.each1, iif.else.fused.3.each1
+iif.else.fused.3.each1:
+  inline.leave
+  br iif.end.fused.each1(%174)
+iif.end.fused.each1(%179: item):
+  %180 = call __VALUEPOSITION native %12, %179, .T.
+  %181 = binary gt %180, %160
+  %182 = truth %181
+  cond_br %182, then.fused.each1, each.next.fused.each1(%158, %159, %160)
+then.fused.each1:
+  %184 = binary add.one %160, 1:w0
+  %185 = subst.check guard 4 %184
+  cond_br %185, then.fused.subst.each1, then.fused.2.each1
+then.fused.2.each1:
+  %187 = load $f8 ref
+  inline.leave
+  %189 = binary add.one %159, 1:w0
+  %190 = subst.check guard 4 %189
+  cond_br %190, then.fused.2.subst.each1, then.fused.2.each1.2
+then.fused.2.each1.2:
+  %192 = i.add %158, i64 1
+  inline.enter ENUMERABLE:DISTINCT.resume
+  br each.next.fused.each1(%192, %189, %184)
+each.next.fused.each1(%195: i64, %196: item, %197: item):
+  %198 = i.add %157, i64 1
+  br each.test.fused.each1(%198, %195, %196, %197)
+iif.else.fused.subst.each1:
+  %200 = subst.value %174
+  br iif.else.fused.3.any(%157, %158, %159, %160, %1, %12, %152, %155, %200)
+then.fused.subst.each1:
+  %202 = subst.value %184
+  br then.fused.2.any(%157, %158, %159, %1, %12, %152, %155, %202)
+then.fused.2.subst.each1:
+  %204 = subst.value %189
+  br then.fused.2.any.2(%157, %158, %1, %12, %152, %155, %184, %204)
+entry.2.runtime.3.other.2:
+  %206 = subst.value %152
+  %207 = subst.check guard 1024 %206
+  cond_br %207, entry.2.runtime.3.other.3, entry.2.runtime.3.each2
+entry.2.runtime.3.each2:
+  %209 = each.enter $f8, false, %206
+  br each.test.fused.each2(i64 0, i64 0, 0:w10, 0:w10)
+each.test.fused.each2(%211: i64, %212: i64, %213: item, %214: item):
+  %215 = i.add %211, i64 1
+  %216 = enum.len %206
+  %217 = i.cmp le %215, %216
+  cond_br %217, each.body.fused.each2, each.end.fused(%209, %213)
+each.body.fused.each2:
+  %219 = i.add %211, i64 1
+  each.move $f8, false, %219, %206
+  %221 = binary exacteq %1, nil
+  %222 = truth %221
+  cond_br %222, iif.then.fused.each2, iif.else.fused.each2
+iif.then.fused.each2:
+  %224 = load $f8 ref
+  br iif.end.fused.each2(%224)
+iif.else.fused.each2:
+  %226 = load $f8 ref
+  inline.enter KINDS.block1 %226
+  %228 = binary mod %226, 3:w10
+  %229 = subst.check %228
+  cond_br %229, iif.else.fused.subst.each2, iif.else.fused.3.each2
+iif.else.fused.3.each2:
+  inline.leave
+  br iif.end.fused.each2(%228)
+iif.end.fused.each2(%233: item):
+  %234 = call __VALUEPOSITION native %12, %233, .T.
+  %235 = binary gt %234, %214
+  %236 = truth %235
+  cond_br %236, then.fused.each2, each.next.fused.each2(%212, %213, %214)
+then.fused.each2:
+  %238 = binary add.one %214, 1:w0
+  %239 = subst.check guard 4 %238
+  cond_br %239, then.fused.subst.each2, then.fused.2.each2
+then.fused.2.each2:
+  %241 = load $f8 ref
+  inline.leave
+  %243 = binary add.one %213, 1:w0
+  %244 = subst.check guard 4 %243
+  cond_br %244, then.fused.2.subst.each2, then.fused.2.each2.2
+then.fused.2.each2.2:
+  %246 = i.add %212, i64 1
+  inline.enter ENUMERABLE:DISTINCT.resume
+  br each.next.fused.each2(%246, %243, %238)
+each.next.fused.each2(%249: i64, %250: item, %251: item):
+  %252 = i.add %211, i64 1
+  br each.test.fused.each2(%252, %249, %250, %251)
+iif.else.fused.subst.each2:
+  %254 = subst.value %228
+  br iif.else.fused.3.any(%211, %212, %213, %214, %1, %12, %206, %209, %254)
+then.fused.subst.each2:
+  %256 = subst.value %238
+  br then.fused.2.any(%211, %212, %213, %1, %12, %206, %209, %256)
+then.fused.2.subst.each2:
+  %258 = subst.value %243
+  br then.fused.2.any.2(%211, %212, %1, %12, %206, %209, %238, %258)
+entry.2.runtime.3.other.3:
+  %260 = subst.value %206
+  %261 = each.enter $f8, false, %260
+  br each.test.fused.each(i64 0, i64 0, 0:w10, 0:w10)
+each.test.fused.each(%263: i64, %264: i64, %265: item, %266: item):
+  %267 = i.add %263, i64 1
+  %268 = enum.len %260
+  %269 = i.cmp le %267, %268
+  cond_br %269, each.body.fused.each, each.end.fused(%261, %265)
+each.body.fused.each:
+  %271 = i.add %263, i64 1
+  each.move $f8, false, %271, %260
+  %273 = binary exacteq %1, nil
+  %274 = truth %273
+  cond_br %274, iif.then.fused.each, iif.else.fused.each
+iif.then.fused.each:
+  %276 = load $f8 ref
+  br iif.end.fused.each(%276)
+iif.else.fused.each:
+  %278 = load $f8 ref
+  inline.enter KINDS.block1 %278
+  %280 = binary mod %278, 3:w10
+  %281 = subst.check %280
+  cond_br %281, iif.else.fused.subst.each, iif.else.fused.3.each
+iif.else.fused.3.each:
+  inline.leave
+  br iif.end.fused.each(%280)
+iif.end.fused.each(%285: item):
+  %286 = call __VALUEPOSITION native %12, %285, .T.
+  %287 = binary gt %286, %266
+  %288 = truth %287
+  cond_br %288, then.fused.each, each.next.fused.each(%264, %265, %266)
+then.fused.each:
+  %290 = binary add.one %266, 1:w0
+  %291 = subst.check guard 4 %290
+  cond_br %291, then.fused.subst.each, then.fused.2.each
+then.fused.2.each:
+  %293 = load $f8 ref
+  inline.leave
+  %295 = binary add.one %265, 1:w0
+  %296 = subst.check guard 4 %295
+  cond_br %296, then.fused.2.subst.each, then.fused.2.each.2
+then.fused.2.each.2:
+  %298 = i.add %264, i64 1
+  inline.enter ENUMERABLE:DISTINCT.resume
+  br each.next.fused.each(%298, %295, %290)
+each.next.fused.each(%301: i64, %302: item, %303: item):
+  %304 = i.add %263, i64 1
+  br each.test.fused.each(%304, %301, %302, %303)
+iif.else.fused.subst.each:
+  %306 = subst.value %280
+  br iif.else.fused.3.any(%263, %264, %265, %266, %1, %12, %260, %261, %306)
+then.fused.subst.each:
+  %308 = subst.value %290
+  br then.fused.2.any(%263, %264, %265, %1, %12, %260, %261, %308)
+then.fused.2.subst.each:
+  %310 = subst.value %295
+  br then.fused.2.any.2(%263, %264, %1, %12, %260, %261, %290, %310)
+}
+
+block KINDS.block1 internal params 1 {
+  $f0 = frame 0 "X"
+entry:
+  %0 = load $f0 maybe_ref
+  %1 = binary mod %0, 3:w10
+  ret %1
+}
+
+block KINDS.block1.plain internal params 1 {
+  $f0 = frame 0 "X"
+entry:
+  %0 = load $f0 move
+  %1 = binary mod %0, 3:w10
+  ret %1
+}
+
+block KINDS.block2 internal params 1 {
+  $f0 = frame 0 "X"
+entry:
+  %0 = load $f0 maybe_ref
+  %1 = binary mod %0, 3:w10
+  ret %1
+}
+
+block KINDS.block2.plain internal params 1 {
+  $f0 = frame 0 "X"
+entry:
+  %0 = load $f0 move
+  %1 = binary mod %0, 3:w10
+  ret %1
+}
