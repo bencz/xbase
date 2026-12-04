@@ -597,7 +597,9 @@ void CodeGen::sendInPlace(const xir::Instruction &i, Value *argv, Value *d, Glob
   Value *newestCls = word(at(XB_SEND_CACHE_CLS), AtomicOrdering::Monotonic, "way.cls");
   Value *steady = readWay(at(0), newest);
   BasicBlock *fromNewest = b_.GetInsertBlock(), *others = newBlock("send.ways"), *olderWay = newBlock("send.way");
-  branchLikely(b_.CreateAnd(b_.CreateICmpEQ(newestCls, cls), steady), hit, others);
+  CondBranch *newestHit = b_.CreateCondBr(b_.CreateAnd(b_.CreateICmpEQ(newestCls, cls), steady), hit, others,
+                                          MDBuilder(ctx_).createLikelyBranchWeights());
+  newestHit->setMetadata(kWarmEdge, MDNode::get(ctx_, {})); // a send that sees several classes takes the other side
   b_.SetInsertPoint(others);
   Value *index = b_.CreateCall(sendWay(), {cache, cls}, "way");
   b_.CreateCondBr(b_.CreateICmpULT(index, at(XB_SEND_CACHE_WAYS)), olderWay, slow);
@@ -1035,6 +1037,14 @@ void CodeGen::inlineIndex(const xir::Instruction &i, Value *base, Value *idx, Ba
   branchLikely(b_.CreateICmpULT(pos, arrayLength(array)), compact, slow);
 }
 
+// The test of an array's state byte `state` for a local array of items: to `items`, else to `other`. Weighted for the
+// path of items, but no cold edge (kFormTest): an array of a compact form takes the other side on every pass.
+void CodeGen::branchOnItems(Value *state, BasicBlock *items, BasicBlock *other) {
+  MDBuilder md(ctx_);
+  CondBranch *test = b_.CreateCondBr(isLocalItems(state), items, other, md.createLikelyBranchWeights());
+  test->setMetadata(kFormTest, MDNode::get(ctx_, {}));
+}
+
 // The test of an array's state byte `state` before its elements are accessed in place: to `items` for a local array of
 // items, to `compact` for one of compact form `form`, else to `slow`. A shared array holds items: a compact form is a
 // local array's, so one test of the form says both. The path of items is the likely one, for the layout and the
@@ -1042,9 +1052,7 @@ void CodeGen::inlineIndex(const xir::Instruction &i, Value *base, Value *idx, Ba
 // for it, a loop on an invariant array keeps one path, LoopSplit.h).
 void CodeGen::branchOnForm(Value *state, uint8_t form, BasicBlock *items, BasicBlock *compact, BasicBlock *slow) {
   BasicBlock *other = newBlock("not.items");
-  MDBuilder md(ctx_);
-  CondBranch *test = b_.CreateCondBr(isLocalItems(state), items, other, md.createLikelyBranchWeights());
-  test->setMetadata(kFormTest, MDNode::get(ctx_, {}));
+  branchOnItems(state, items, other);
   b_.SetInsertPoint(other);
   branchLikely(b_.CreateICmpEQ(elemsOf(state), ConstantInt::get(i8_, form)), compact, slow);
 }

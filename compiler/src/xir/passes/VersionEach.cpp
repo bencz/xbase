@@ -121,6 +121,9 @@ void version(Function &f, Instruction *enter, size_t k, std::vector<BasicBlock *
     inside.insert(other);
     Instruction *check = builder.substCheck(tested);
     check->imm = typeBit(types[n]);
+    // A choice between the loop's typed versions, no side rare; the last check's other side, the copy for any
+    // collection, is (index 0: weighted unlikely, so that copy is not split as a loop of its own).
+    check->index = n + 1 < types.size() ? 1 : 0;
     builder.condBr(check, other, into);
     builder.setBlock(other);
     tested = builder.substValue(tested);

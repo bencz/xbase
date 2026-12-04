@@ -379,7 +379,7 @@ Value *CodeGen::loadEachElement(const xir::Instruction &load, Value *own) {
     b_.SetInsertPoint(arr);
     Value *a = itemPointer(item, "arr");
     Value *state = objectState(a);
-    branchLikely(isLocalItems(state), items, compact);
+    branchOnItems(state, items, compact); // a compact array is no cold path of the loop
     b_.SetInsertPoint(items);
     within(arrayLength(a), "each.item");
     read(arrayElement(a, pos0));
@@ -388,6 +388,11 @@ Value *CodeGen::loadEachElement(const xir::Instruction &load, Value *own) {
     b_.SetInsertPoint(compact);
     BasicBlock *ints = newBlock("each.ints"), *logicals = newBlock("each.logicals");
     SwitchInst *form = b_.CreateSwitch(elemsOf(state), miss, 2);
+    // NIL-form and shared arrays: through the reference, a call, as branchOnForm weights their path
+    form->setMetadata(LLVMContext::MD_prof,
+                      MDBuilder(ctx_).createBranchWeights({MDBuilder::kUnlikelyBranchWeight,
+                                                           MDBuilder::kLikelyBranchWeight,
+                                                           MDBuilder::kLikelyBranchWeight}));
     form->addCase(ConstantInt::get(i8_, XB_ELEMS_INT), ints);
     form->addCase(ConstantInt::get(i8_, XB_ELEMS_LOGICAL), logicals);
     for (bool logical : {false, true}) {

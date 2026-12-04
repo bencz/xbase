@@ -433,31 +433,33 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   are. The values that reach the copy are joined to its own by block parameters, built on demand from the uses (Braun et
   al.), and parameters that receive one value only are removed. The copy's operations keep giving any type, so a
   substituted value of any type runs correctly, while the original code keeps registers and constant type tags. The
-  lowering reads the item's real tag for `subst.check` and weights its branch unlikely; between the operation and
-  `subst.value` the result may sit in a home the collector does not see, which holds because the pending test after such
-  an operation calls `xb_pending`, which never collects nor parks the thread for another thread's collection (the
-  request waits for the next poll), and not `xb_pending_gc`. The same pass guards the values that enter a loop with a
-  type the code would not know there (with substitutions counted: a parameter, a variable, a call's result, an operation
-  whose error may substitute it) when the loop takes them as numbers (a `FOR`'s start or limit, an operand of `-`, `*`,
-  `/`, `%`, `^`, a comparison, a negation): `subst.check` with a mask (`imm`: the number types it gives itself, as an
-  integer for `Max()` of integers, both when it gives none) right after the value, into the same copy otherwise, so the
-  loop keeps its values typed and out of the frame; a value read from a variable declared `AS` some of those types is
-  guarded against those alone (`AS INTEGER`: integers; `Var::declared`, a hint: another value takes the generic copy).
-  So does a value read inside an innermost loop (an element, an object's variable, a variable in memory, a call's or a
-  send's result) that operations of the loop take as a number twice or more: one guard where it is read, and those
-  operations typed with no check after each (a single use keeps its operation's check: the guard would only move it, and
-  give `LoopSplit` a nest without a call where it found one; `linpack`'s, split whole, ran 1.5 times the instructions).
-  The guarded value itself keeps a home the collector sees (`TypeInfo::guardNeedsHome`) when until its check it may hold
-  a heap object across a pending test that may collect (a value read from memory, a call of the program's function); the
-  result of an operation whose error may substitute it does not, as for a check after it (its pending test never
-  collects while the result waits in a home the collector does not see). A block parameter is guarded the same way,
-  first in its block (a value carried into loops, a region's join); its home is its types' (nothing runs between the
-  branch and the check, and the check reads the tag the item holds), and its `subst.value` has the types the branches
-  pass (`TypeInfo::passed`). It also speculates: in a loop, `+`, `-` and `*` of two values that are integers once the
-  speculations hold (the greatest set of the loops' values that are integers, `+ - *` or `Int( x / k )` of such, or
-  block parameters all of whose arguments are) and whose ranges may overflow get a guard against the integers alone
-  (`subst.check` with the integer mask; an overflow's double goes on in the copy), so the loop computes with integers in
-  registers; one whose ranges cannot overflow (`fits`) needs none.
+  lowering reads the item's real tag for `subst.check` and weights its branch unlikely (but `version-each`'s, `index` 1:
+  `levenshtein`'s and `longest_common_subsequence`'s loops over arrays, inlined into a version weighted rare, were then
+  too cold for `LoopSplit` to split, 40% more cycles); between the operation and `subst.value` the result may sit in a
+  home the collector does not see, which holds because the pending test after such an operation calls `xb_pending`,
+  which never collects nor parks the thread for another thread's collection (the request waits for the next poll), and
+  not `xb_pending_gc`. The same pass guards the values that enter a loop with a type the code would not know there (with
+  substitutions counted: a parameter, a variable, a call's result, an operation whose error may substitute it) when the
+  loop takes them as numbers (a `FOR`'s start or limit, an operand of `-`, `*`, `/`, `%`, `^`, a comparison, a
+  negation): `subst.check` with a mask (`imm`: the number types it gives itself, as an integer for `Max()` of integers,
+  both when it gives none) right after the value, into the same copy otherwise, so the loop keeps its values typed and
+  out of the frame; a value read from a variable declared `AS` some of those types is guarded against those alone (`AS
+  INTEGER`: integers; `Var::declared`, a hint: another value takes the generic copy). So does a value read inside an
+  innermost loop (an element, an object's variable, a variable in memory, a call's or a send's result) that operations
+  of the loop take as a number twice or more: one guard where it is read, and those operations typed with no check after
+  each (a single use keeps its operation's check: the guard would only move it, and give `LoopSplit` a nest without a
+  call where it found one; `linpack`'s, split whole, ran 1.5 times the instructions). The guarded value itself keeps a
+  home the collector sees (`TypeInfo::guardNeedsHome`) when until its check it may hold a heap object across a pending
+  test that may collect (a value read from memory, a call of the program's function); the result of an operation whose
+  error may substitute it does not, as for a check after it (its pending test never collects while the result waits in a
+  home the collector does not see). A block parameter is guarded the same way, first in its block (a value carried into
+  loops, a region's join); its home is its types' (nothing runs between the branch and the check, and the check reads
+  the tag the item holds), and its `subst.value` has the types the branches pass (`TypeInfo::passed`). It also
+  speculates: in a loop, `+`, `-` and `*` of two values that are integers once the speculations hold (the greatest set
+  of the loops' values that are integers, `+ - *` or `Int( x / k )` of such, or block parameters all of whose arguments
+  are) and whose ranges may overflow get a guard against the integers alone (`subst.check` with the integer mask; an
+  overflow's double goes on in the copy), so the loop computes with integers in registers; one whose ranges cannot
+  overflow (`fits`) needs none.
 - `resolve-sends`, after `fold-constants`: a `send` (without `...`, not one an AWAIT fuses) to an object whose class
   `ClassInfo` knows there (also from an `object.is` that dominates it), and a `Super` send of a method to its own `Self`
   that reaches a method (its parameter 0, which only loads read, `onlyLoaded`: the runtime finds a `Super` member from
@@ -587,13 +589,16 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   `each.enter` on, which follows it: a loop of one collection) may be a string, an array or a hash among other types is
   versioned for them (`VersionEach.cpp`), innermost loops first (up to 8 loops in a function of at most 4000
   instructions, each loop of at most 250 with the blocks its checks lead to and the cleanup blocks only it unwinds to,
-  which restore its variables): a guard on the collection (`subst.check` with the first type's mask) lets the original
-  loop go on with that type, a guard on what goes on (`subst.value`) enters a copy for the next type, and so on, and the
-  rest enters a copy for any collection. The values of the loop used after it, and the collection where the copies meet
-  again (a typed continuation's copy of the loop that the checks lead to), are joined from the copies (`SSAUpdater`).
-  The lowering then knows the collection's type in each copy: the length test, the step and the variable's reads are
-  done in place without testing the loop reference's collection at every pass ([compiler.md](compiler.md)). A loop over
-  a string runs in about 1 ns an element, over a hash in about 3 (`bench/primitives/iteration.prg`).
+  which restore its variables): a guard on the collection (`subst.check` with the first type's mask, `index` 1: a choice
+  between the typed versions, none rarer than the others, which the lowering weights neither way; the last one's other
+  side, the copy for any collection, stays rare, `index` 0, so that copy is not split as a loop of its own) lets the
+  original loop go on with that type, a guard on what goes on (`subst.value`) enters a copy for the next type, and so
+  on, and the rest enters a copy for any collection. The values of the loop used after it, and the collection where the
+  copies meet again (a typed continuation's copy of the loop that the checks lead to), are joined from the copies
+  (`SSAUpdater`). The lowering then knows the collection's type in each copy: the length test, the step and the
+  variable's reads are done in place without testing the loop reference's collection at every pass
+  ([compiler.md](compiler.md)). A loop over a string runs in about 1 ns an element, over a hash in about 3
+  (`bench/primitives/iteration.prg`).
 
 Shared changes of shape are in `Transform.*`: `splitAfter` and `splitBefore` (the rest of a block, after or from a
 position, into a new one it jumps to), `copyBlocks` (blocks copied into their function or another, with the map from

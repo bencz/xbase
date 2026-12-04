@@ -48,7 +48,9 @@ uint64_t loopSize(const Loop &loop) {
 // (kFormTest) is weighted for the layout of the path of items alone: an array
 // of a compact form takes its other side on every pass, no cold path.
 bool coldEdge(const Instruction &term, unsigned succ) {
-  if (term.getMetadata(term.getContext().getMDKindID(kFormTest))) return false;
+  if (term.getMetadata(term.getContext().getMDKindID(kFormTest)) ||
+      term.getMetadata(term.getContext().getMDKindID(kWarmEdge)))
+    return false;
   SmallVector<uint32_t, 4> weights;
   if (!extractBranchWeights(term, weights) || weights.size() != term.getNumSuccessors()) return false;
   uint64_t total = 0;

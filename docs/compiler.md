@@ -1198,32 +1198,35 @@ given explicitly comes after. `--cpu=native` (host target only) uses the CPU and
 Loops without slow paths (`codegen/LoopSplit.*`): every inline fast path keeps a call to the runtime for the other
 cases, behind an edge weighted unlikely (`branchLikely`: edges to runtime calls, and to the rare double index; a choice
 between two inline paths, such as an integer or a double operand, or a variable that holds a cell, is a plain branch).
-The test of an array's form (`kFormTest`) is weighted for the path of items too, but is no cold edge: an array of a
-compact form takes its other side on every pass. The loops with such cold edges, found once per function, are put in
-simplified and LCSSA form and cloned twice: a generic copy and the loop again. A nest is split whole, from its outermost
-loop that fits the limits below and whose fast copy would make no call (`hotCall`: a call reached from the header
-without a cold edge; the write barriers, whose declarations carry `kBarrierAttr`, do not count), so that its inner
-loops' slow paths leave the nest's fast copies too; a nest that does not fit, or calls a function of the program anyway,
-is not, and its inner loops are looked at in turn. In the original, every cold edge goes to the same block of the
-generic copy, which runs the rest of the iteration generically; each back edge of the generic copy (the loop's, and in a
-nest each inner loop's with a single latch) goes to the same header of the loop again, through a preheader of its own,
-whose cold edges go to the generic copy as well (the values of the loop again that the generic copy may now bring are
-joined too). So one slow path (an error, a value of another type, a destructor or a collection's safepoint served by a
-poll) costs one generic iteration, and the next ones run fast paths again: the loop again knows less of the values that
-enter it than the original (their types and ranges come from the generic copy), so the original runs as long as no slow
-path is taken. `SSAUpdater` joins the values of the copies where several may arrive, and the exits receive the copies'
-values. The original and the loop again keep only the calls on their own paths (a `Len()` in a `FOR` limit stays), so
-the function simplification pipeline, run again on the functions that changed, optimizes them as fast loops: values keep
-the types their fast paths give them, and loads can leave them (the loop again computes what it hoisted in its
-preheader, after the generic iteration's calls). A loop of more than 256 cold edges is left as it is, and the copies
-grow a function by at most twice its own size, which bounds a nest's size: a nest is split whole whatever its size
-within that budget, since one left as it is has its inner loops split, whose cold paths join its fast path again, which
-then knows less and keeps what LLVM would otherwise merge (`bitlookup` with integer `%`, its nest of seven inlined calls
-at 3072 instructions: 2.1 times the instructions when the nests were limited to 3000; compiling the benchmarks and
-`tests/run` took 0.3% more CPU without that limit) (`kMaxColdEdges`; the `pi` benchmark's function, a nest of Brainfuck
-loops, then compiles in 5.9 s instead of 3.6 s; a nest at the limit, as `dijkstra`'s at 255, runs slower past it, split
-loop by loop, while `md5_sha1`'s, past it, runs slower split whole). The module is verified after the split (an invalid
-module is an internal error).
+The test of an array's form (`kFormTest`, `branchOnItems`, a `FOR EACH`'s element read too) is weighted for the path of
+items too, but is no cold edge: an array of a compact form takes its other side on every pass (`map_filter_reduce`'s
+loops over integers ran every pass in their generic copies otherwise). Nor is the test of a send's newest cache way
+(`kWarmEdge`): a send that sees several classes takes the older ways on most passes. A `FOR EACH` over a NIL-form or
+shared array reads its elements through the reference, a call, behind an edge weighted unlikely as `branchOnForm`'s. The
+loops with such cold edges, found once per function, are put in simplified and LCSSA form and cloned twice: a generic
+copy and the loop again. A nest is split whole, from its outermost loop that fits the limits below and whose fast copy
+would make no call (`hotCall`: a call reached from the header without a cold edge; the write barriers, whose
+declarations carry `kBarrierAttr`, do not count), so that its inner loops' slow paths leave the nest's fast copies too;
+a nest that does not fit, or calls a function of the program anyway, is not, and its inner loops are looked at in turn.
+In the original, every cold edge goes to the same block of the generic copy, which runs the rest of the iteration
+generically; each back edge of the generic copy (the loop's, and in a nest each inner loop's with a single latch) goes
+to the same header of the loop again, through a preheader of its own, whose cold edges go to the generic copy as well
+(the values of the loop again that the generic copy may now bring are joined too). So one slow path (an error, a value
+of another type, a destructor or a collection's safepoint served by a poll) costs one generic iteration, and the next
+ones run fast paths again: the loop again knows less of the values that enter it than the original (their types and
+ranges come from the generic copy), so the original runs as long as no slow path is taken. `SSAUpdater` joins the values
+of the copies where several may arrive, and the exits receive the copies' values. The original and the loop again keep
+only the calls on their own paths (a `Len()` in a `FOR` limit stays), so the function simplification pipeline, run again
+on the functions that changed, optimizes them as fast loops: values keep the types their fast paths give them, and loads
+can leave them (the loop again computes what it hoisted in its preheader, after the generic iteration's calls). A loop
+of more than 256 cold edges is left as it is, and the copies grow a function by at most twice its own size, which bounds
+a nest's size: a nest is split whole whatever its size within that budget, since one left as it is has its inner loops
+split, whose cold paths join its fast path again, which then knows less and keeps what LLVM would otherwise merge
+(`bitlookup` with integer `%`, its nest of seven inlined calls at 3072 instructions: 2.1 times the instructions when the
+nests were limited to 3000; compiling the benchmarks and `tests/run` took 0.3% more CPU without that limit)
+(`kMaxColdEdges`; the `pi` benchmark's function, a nest of Brainfuck loops, then compiles in 5.9 s instead of 3.6 s; a
+nest at the limit, as `dijkstra`'s at 255, runs slower past it, split loop by loop, while `md5_sha1`'s, past it, runs
+slower split whole). The module is verified after the split (an invalid module is an internal error).
 
 Loop polls (`codegen/LoopPolls.*`), on the loops the splitting left (its fast loops among them): a back edge's poll is a
 load and a branch on every pass, which in a loop of a few instructions costs as much as its work. A loop where a test

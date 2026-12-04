@@ -294,6 +294,7 @@ private:
   void recordIfOld(llvm::Value *obj, llvm::Value *state, const Words *value = nullptr);
   void elementBarrier(const xir::Value *value, llvm::Value *v, llvm::Value *array, llvm::Value *pos0);
   uint8_t compactFormFor(const xir::Value *value);
+  void branchOnItems(llvm::Value *state, llvm::BasicBlock *items, llvm::BasicBlock *other);
   void branchOnForm(llvm::Value *state, uint8_t form, llvm::BasicBlock *items, llvm::BasicBlock *compact,
                     llvm::BasicBlock *slow);
   void storeCompact(uint8_t form, llvm::Value *v, llvm::Value *array, llvm::Value *pos0, llvm::BasicBlock *put,

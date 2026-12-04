@@ -940,7 +940,9 @@ void CodeGen::emit(const xir::Instruction &i) {
     }
     const auto *cond = ops[0]->kind() == xir::Value::Kind::Instruction ? static_cast<const xir::Instruction *>(ops[0])
                                                                        : nullptr;
-    if (cond && cond->op == xir::Op::SubstCheck) // a substituted value of another type: rare
+    if (cond && cond->op == xir::Op::SubstCheck && cond->index == 1) // version-each: an array no rarer than a string
+      b_.CreateCondBr(value(ops[0]), dests[0], dests[1]);
+    else if (cond && cond->op == xir::Op::SubstCheck) // a substituted value of another type: rare
       branchLikely(b_.CreateNot(value(ops[0])), dests[1], dests[0]);
     else if (cond && classTest(*cond)) // speculate-sends: the classes it chose are the ones its objects have
       branchLikely(value(ops[0]), dests[0], dests[1]);

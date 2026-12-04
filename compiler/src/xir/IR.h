@@ -248,7 +248,8 @@ public:
   uint32_t index = 0; // MvParam: the argument, from 0; GenYield: the state it resumes in; SendMacro: 1 to assign;
                       // ObjectGet, ObjectSet: the instance variable's slot; FrameRelease: 1 + the parameter of
                       // blockFn whose LOCAL (parameter versioning) was set to NIL, 0 for any other variable;
-                      // Truth: 1 for the operand of a .NOT. (Builder::truthOfNot)
+                      // Truth: 1 for the operand of a .NOT. (Builder::truthOfNot); SubstCheck: 1 for version-each's
+                      // choice of a FOR EACH version (no side rare)
   // Send from a method: its class, by the number the module's code names it with (classAt: what the send may reach),
   // -1 elsewhere, and whether it is Super:message; ClassNew, ObjectIs: the class.
   int32_t classIndex = -1;

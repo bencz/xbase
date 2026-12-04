@@ -71,4 +71,9 @@ inline constexpr const char *kItemsSide = "xb.form.items";
 // not count a call to one as a call.
 inline constexpr const char *kBarrierAttr = "xb-barrier";
 
+// The metadata the lowering puts on a branch weighted for the layout alone, whose unlikely side is no cold path either
+// (the older ways of a send's cache, which a send that sees several classes takes on most passes): splitColdLoopPaths
+// does not leave the fast loop for it.
+inline constexpr const char *kWarmEdge = "xb.warm";
+
 } // namespace xb
