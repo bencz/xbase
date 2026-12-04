@@ -360,6 +360,10 @@ bool computableOnEntry(const Loop &loop, const DominatorTree &dt, const BasicBlo
 struct InvariantExit {
   CondBranch *br;
   unsigned cold;
+  // The conditions, computable on entry, of the loop's branches that the exit's block is on one side of, each with
+  // that side: what the loop does not change decides the same on every pass, so the exit of a block they never reach
+  // (the integer path of an operand that is a double) leaves on no pass.
+  std::vector<std::pair<Value *, bool>> guards = {};
 };
 
 // Whether the branch tests a PHI of the header that every back edge gives the constant on which the branch stays in
@@ -374,6 +378,26 @@ bool staysAfterEntry(const Loop &loop, const CondBranch &br, unsigned cold) {
     if (!c || c->isZero() != (cold == 0)) return false;
   }
   return true;
+}
+
+// The guards of an exit in block `b` (InvariantExit::guards): the branches of the loop that dominate it from one side,
+// whose conditions can be computed on entry without reading a state.
+std::vector<std::pair<Value *, bool>> entryGuards(const Loop &loop, const DominatorTree &dt, const BasicBlock *pre,
+                                                  const std::vector<StateLoad> &states, const BasicBlock *b) {
+  std::vector<std::pair<Value *, bool>> out;
+  for (auto *n = dt.getNode(b)->getIDom(); n && loop.contains(n->getBlock()); n = n->getIDom()) {
+    BasicBlock *d = n->getBlock();
+    auto *g = condBranch(d->getTerminator());
+    if (!g || g->getSuccessor(0) == g->getSuccessor(1) || !loop.contains(g->getSuccessor(0)) ||
+        !loop.contains(g->getSuccessor(1)))
+      continue;
+    bool onTrue = dt.dominates(BasicBlockEdge(d, g->getSuccessor(0)), b);
+    bool onFalse = dt.dominates(BasicBlockEdge(d, g->getSuccessor(1)), b);
+    std::unordered_set<const LoadInst *> reads;
+    if (onTrue != onFalse && computableOnEntry(loop, dt, pre, states, g->getCondition(), reads) && reads.empty())
+      out.push_back({g->getCondition(), onTrue});
+  }
+  return out;
 }
 
 // Also leaves in `states` only the state loads the exits read: the others' items need no test on entry.
@@ -408,7 +432,7 @@ std::vector<InvariantExit> invariantColdExits(const Loop &loop, const DominatorT
       if (!loop.contains(br->getSuccessor(k)) && loop.contains(br->getSuccessor(1 - k)) && coldEdge(*br, k)) {
         std::unordered_set<const LoadInst *> reads;
         if (staysAfterEntry(loop, *br, k) || computableOnEntry(loop, dt, pre, states, br->getCondition(), reads)) {
-          out.push_back({br, k});
+          out.push_back({br, k, entryGuards(loop, dt, pre, states, b)});
           used.insert(reads.begin(), reads.end());
         }
         break;
@@ -494,6 +518,10 @@ void version(Function &f, Loop &loop, BasicBlock *pre, const std::vector<StateLo
   for (const InvariantExit &x : exits) {
     Value *c = b.CreateFreeze(entryValue(x.br->getCondition()));
     if (x.cold == 1) c = b.CreateNot(c);
+    for (auto [guard, onTrue] : x.guards) { // an exit its block's guards keep from running never leaves
+      Value *g = b.CreateFreeze(entryValue(guard));
+      c = b.CreateAnd(onTrue ? g : b.CreateNot(g), c);
+    }
     leaves = leaves ? b.CreateOr(leaves, c) : c;
   }
   b.CreateCondBr(leaves, copyHeader, header, md.createUnlikelyBranchWeights());

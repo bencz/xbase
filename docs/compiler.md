@@ -1278,25 +1278,28 @@ from its own value on entry when it is a flag of the header that every back edge
 the loop does not change (an array indexed by the loop's counter): the state load carries the item's layout
 (`kStateLoad` metadata, put by `isLocal`), and the preheader reads the item's type and, when it holds an array, a hash,
 a cell or a reference, the object's state byte, and computes the condition from them (an item in `STATIC` storage, which
-another thread may write, is not read so) (without a call, no object this thread alone reaches becomes shared). When any
-would leave, or an item holds no such object, an exact copy of the loop runs, which leaves where the loop would have;
-otherwise the loop runs with those branches gone. Values of the loop used past it become the join of the loop's and the
-copy's (`SSAUpdater`); a loop is versioned once on its arrays holding items, its copy then only on their other forms
-(below), and the copies grow a function by at most its own size. Unlike the guards, the branch need not be the header's:
-the copy, not the generic loop, takes the first pass. A form test whose condition can be computed on entry counts as
-such a branch, its compact side as the one that leaves, and the exits on that side count for nothing (the loop that runs
-when none leaves takes the path of items). LLVM drops metadata it does not know when it merges two equal loads, so a
-state load that lost `kStateLoad` is known by its form: an atomic byte read `XB_GC_STATE_BACK` bytes before a pointer
-read at a constant offset into an object or a frame no smaller than the header word's distance from the pointer word,
-with the layout the module's `xb.item.state` gives (`kItemState`), so that the preheader reads the item's type within
-that object (a merge sort's merge loop: none of its four form tests was taken before); such a pointer that is not an
-item's (a block's cell) still points to an object, whose state byte the test may read. The exact copies' form tests
-(`kCompactSide`) are versioned in turn, in loops without a call (`unswitchArrayForms`, after this pass and after the
-form tests'), each version within the same budget, in this order: on none of the arrays holding items on entry (every
-test computable on entry), the version then taking the paths of compact forms alone; such a version on its other exits
-that can be computed on entry, as the loop of items was; in that version's copy, or in a loop refused it (a test that
-cannot be computed on entry), one array at a time (an array is known by its item's address, or by the test's condition
-when LLVM moved its state out of the loop), its compact path, then in that version's copy its path of items
+another thread may write, is not read so) (without a call, no object this thread alone reaches becomes shared). An exit
+counts on entry only where the loop's branches that can be computed on entry (without a state) let its block run
+(`entryGuards`, each frozen and joined to its condition): the exit of the integer path of an operand that is a double
+leaves on no pass, and does not send every entry to the copy (`fft`'s butterflies: 22% fewer cycles, `knapsack` 20%,
+`bfs_dfs` 6%). When any would leave, or an item holds no such object, an exact copy of the loop runs, which leaves where
+the loop would have; otherwise the loop runs with those branches gone. Values of the loop used past it become the join
+of the loop's and the copy's (`SSAUpdater`); a loop is versioned once on its arrays holding items, its copy then only on
+their other forms (below), and the copies grow a function by at most its own size. Unlike the guards, the branch need
+not be the header's: the copy, not the generic loop, takes the first pass. A form test whose condition can be computed
+on entry counts as such a branch, its compact side as the one that leaves, and the exits on that side count for nothing
+(the loop that runs when none leaves takes the path of items). LLVM drops metadata it does not know when it merges two
+equal loads, so a state load that lost `kStateLoad` is known by its form: an atomic byte read `XB_GC_STATE_BACK` bytes
+before a pointer read at a constant offset into an object or a frame no smaller than the header word's distance from the
+pointer word, with the layout the module's `xb.item.state` gives (`kItemState`), so that the preheader reads the item's
+type within that object (a merge sort's merge loop: none of its four form tests was taken before); such a pointer that
+is not an item's (a block's cell) still points to an object, whose state byte the test may read. The exact copies' form
+tests (`kCompactSide`) are versioned in turn, in loops without a call (`unswitchArrayForms`, after this pass and after
+the form tests'), each version within the same budget, in this order: on none of the arrays holding items on entry
+(every test computable on entry), the version then taking the paths of compact forms alone; such a version on its other
+exits that can be computed on entry, as the loop of items was; in that version's copy, or in a loop refused it (a test
+that cannot be computed on entry), one array at a time (an array is known by its item's address, or by the test's
+condition when LLVM moved its state out of the loop), its compact path, then in that version's copy its path of items
 (`kItemsSide`), each on its other exits next (in the copy of a version on all arrays, the last array's compact version
 would test what that version did, and is not made): loops on arrays of different forms (integers counted into a compact
 array from one of items). A store a compact form does not take calls the runtime, which changes the array's form: a cold
