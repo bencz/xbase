@@ -231,9 +231,14 @@ void split(Function &f, Loop &loop, const std::vector<ColdEdge> &cold) {
 } // namespace
 
 // Each cold edge is an entry into the generic copy, where every value live
-// across it needs a join: a loop of more instructions or with more cold edges
-// is left as it is, and the two copies of each loop grow a function by at most
-// twice its own size.
+// across it needs a join: a loop with more cold edges is left as it is, and the
+// two copies of each loop grow a function by at most twice its own size. A nest
+// is split whole whatever its size within that budget: one left as it is would
+// have its inner loops split, whose cold paths join its fast path again, which
+// then knows less (bitlookup's nest of seven inlined calls, at 3072 instructions
+// with integer remainders, ran 2.1 times the instructions of one split whole:
+// LLVM no longer merged the equal calls). The versions of a loop
+// (below) copy at most kMaxLoopInstructions.
 constexpr uint64_t kMaxLoopInstructions = 3000;
 constexpr size_t kMaxColdEdges = 256;
 
@@ -246,7 +251,7 @@ bool splitColdLoopPaths(Function &f) {
   BranchProbabilityInfo bpi(f, li);
   BlockFrequencyInfo bfi(f, bpi, li);
   uint64_t entryFreq = bfi.getEntryFreq().getFrequency();
-  // The outermost loop of a nest small enough to clone (within the limits and what is left of the budget) whose fast
+  // The outermost loop of a nest that may be cloned (within the cold edges and what is left of the budget) whose fast
   // copy would make no call is split whole: the cold edges of its inner loops go to the generic copy of the nest too.
   // A nest that is not (one that calls a function of the program anyway) is left as it is, and its inner loops are
   // looked at.
@@ -256,7 +261,7 @@ bool splitColdLoopPaths(Function &f) {
     if (bfi.getBlockFreq(l->getHeader()).getFrequency() * 64 < entryFreq) return;
     uint64_t size = loopSize(*l);
     size_t cold = coldEdges(*l).size();
-    if (cold > 0 && cold <= kMaxColdEdges && size <= kMaxLoopInstructions && grown + 2 * size <= budget &&
+    if (cold > 0 && cold <= kMaxColdEdges && grown + 2 * size <= budget &&
         l->isSafeToClone() && (l->isInnermost() || !hotCall(*l))) {
       loops.push_back(l);
       grown += 2 * size;
