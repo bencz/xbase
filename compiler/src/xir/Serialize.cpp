@@ -24,7 +24,7 @@ namespace {
 // as numbers, the runtime's ABI and xbc's version (a reader of other ones reads none of it). Raise kRevision when the
 // layout below or the meaning of an operation or a field changes.
 constexpr const char *kMagic = "XBIR";
-constexpr uint64_t kRevision = 7;
+constexpr uint64_t kRevision = 8;
 // The flags of a function, in their order (functionFlags).
 constexpr unsigned kFunctionFlags = 12;
 
@@ -377,6 +377,7 @@ void writeBody(Writer &w, WriteState &st, const Module &m, const Function &f) {
     for (auto &p : b->params) w.u((uint64_t)p->type());
     w.u(b->insts.size());
     w.u(b->unwind ? blocks.at(b->unwind) + 1 : 0);
+    w.b(b->generic);
   }
   for (auto &b : f.blocks)
     for (auto &i : b->insts) {
@@ -772,6 +773,7 @@ void readBody(Reader &r, ReadState &st, Module &m, Function &f) {
     }
     sizes.push_back(r.count());
     unwinds.push_back((size_t)r.u());
+    f.blocks.back()->generic = r.b();
   }
   if (!r.ok) return;
   for (size_t k = 0; k < nblocks; ++k) {

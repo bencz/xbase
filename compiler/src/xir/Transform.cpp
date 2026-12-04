@@ -27,6 +27,7 @@ BasicBlock *splitAfter(Function &f, BasicBlock *b, size_t k) { return splitBefor
 BasicBlock *splitBefore(Function &f, BasicBlock *b, size_t k) {
   BasicBlock *tail = f.addBlock(b->name);
   tail->unwind = b->unwind;
+  tail->generic = b->generic;
   for (size_t j = k; j < b->insts.size(); ++j) {
     b->insts[j]->parent = tail;
     tail->insts.push_back(std::move(b->insts[j]));
@@ -43,6 +44,7 @@ BlockCopy copyBlocks(Function &f, const std::vector<BasicBlock *> &originals, co
   BlockCopy c;
   for (BasicBlock *b : originals) {
     BasicBlock *nb = f.addBlock(b->name + suffix);
+    nb->generic = b->generic;
     c.blocks[b] = nb;
     c.ends[b] = nb;
     c.order.push_back(b);

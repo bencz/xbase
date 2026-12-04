@@ -30,5 +30,7 @@ std::vector<std::pair<const llvm::Function *, unsigned>> optimizeModule(llvm::Mo
 bool emitObject(llvm::Module &m, llvm::TargetMachine &tm, const std::string &path, std::string &err);
 // Debug aid only: textual dump of the module. Not part of the pipeline.
 bool dumpIR(llvm::Module &m, const std::string &path, std::string &err);
+// The optimized module's functions (--stats): each one's instructions and blocks, then the totals.
+std::string llvmStatistics(const llvm::Module &m);
 
 } // namespace xb

@@ -406,56 +406,57 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   single type (a string concatenation: a constant tag), and that another operation computes with (an index too) or a
   branch passes on, ends its block with `subst.check` (its result is not of its own types: only a substituted value can
   be) and a `cond_br` to a block that takes the value with `subst.value` and enters a generic copy right after the copy
-  of the operation. A function of at most 500 instructions without unwind blocks is copied whole, once, and the copy
-  runs to its end. Another is copied by regions, one at a time in the control flow's order, the checks chosen again for
-  what is not copied yet: a loop nest (its outermost loop), or a guard outside every loop with the code from it up to
-  the first loop it is for; regions that share a block are one, and one of more than 500 instructions, or with a block
-  that unwinds (unwind blocks take no parameters), is not copied. A region's copy leaves it where the region does, and
-  the values that live on are joined there to the original's by block parameters; its `subst.value`s are `joined`, typed
-  with the operation's own types (a speculation's overflow is a double, not any type), so a join keeps the types of both
-  sides (`pi`'s brainfuck function, of 2000 instructions: a loop nest after another, its cell index an integer or a
-  double throughout, ran 1.41 times as long when its joins were of any type). A join that a later loop follows gets a
-  guard against the types its original side gives (the joins it comes through counted), the first operation of its
-  block, so the code after it is typed again and the next region starts there; a second join of the block is passed on
-  to the block after the first guard as a parameter of that block, and guarded there (the copy entered from the first
-  guard takes it unchecked). A whole function's copy, which never joins the original again, stays generic: its
-  `subst.value`s are of any type (typed, its values took registers from the typed code: `levenshtein` and
-  `spectral_norm` ran 1.08 and 1.15 times as long). A copy has at most 64 checks, those of the most nested loops
-  (`Loops` in `Analysis`); a larger copy doubles code that LLVM unrolls and splits again. The guards (below) are chosen
-  first; then the checks, with the guards assumed (`TypeInfo`'s assumed guards: an operation a guard makes safe needs no
-  check, as the next value of a `FOR` counter whose start is guarded), first with the types as if every operation were
-  checked (`Substitution::None`), then again, up to 4 more rounds while one adds any, with the types where only those
-  chosen so far are (`TypeInfo`'s assumed checks): an operation not chosen may still give any type, and what takes it (a
-  `TOTAL` call whose argument it is, an operator) may then fail too (`Asc( SubStr( c, i, 1 ) )`: `SubStr` is not
-  computed with, so `Asc` is checked); a sum that a loop carries stays unchecked where its operands are. The values that
-  reach the copy are joined to its own by block parameters, built on demand from the uses (Braun et al.), and parameters
-  that receive one value only are removed. The copy's operations keep giving any type, so a substituted value of any
-  type runs correctly, while the original code keeps registers and constant type tags. The lowering reads the item's
-  real tag for `subst.check` and weights its branch unlikely; between the operation and `subst.value` the result may sit
-  in a home the collector does not see, which holds because the pending test after such an operation calls `xb_pending`,
-  which never collects nor parks the thread for another thread's collection (the request waits for the next poll), and
-  not `xb_pending_gc`. The same pass guards the values that enter a loop with a type the code would not know there (with
-  substitutions counted: a parameter, a variable, a call's result, an operation whose error may substitute it) when the
-  loop takes them as numbers (a `FOR`'s start or limit, an operand of `-`, `*`, `/`, `%`, `^`, a comparison, a
-  negation): `subst.check` with a mask (`imm`: the number types it gives itself, as an integer for `Max()` of integers,
-  both when it gives none) right after the value, into the same copy otherwise, so the loop keeps its values typed and
-  out of the frame; a value read from a variable declared `AS` some of those types is guarded against those alone (`AS
-  INTEGER`: integers; `Var::declared`, a hint: another value takes the generic copy). So does a value read inside an
-  innermost loop (an element, an object's variable, a variable in memory, a call's or a send's result) that operations
-  of the loop take as a number twice or more: one guard where it is read, and those operations typed with no check after
-  each (a single use keeps its operation's check: the guard would only move it, and give `LoopSplit` a nest without a
-  call where it found one; `linpack`'s, split whole, ran 1.5 times the instructions). The guarded value itself keeps a
-  home the collector sees (`TypeInfo::guardNeedsHome`) when until its check it may hold a heap object across a pending
-  test that may collect (a value read from memory, a call of the program's function); the result of an operation whose
-  error may substitute it does not, as for a check after it (its pending test never collects while the result waits in a
-  home the collector does not see). A block parameter is guarded the same way, first in its block (a value carried into
-  loops, a region's join); its home is its types' (nothing runs between the branch and the check, and the check reads
-  the tag the item holds), and its `subst.value` has the types the branches pass (`TypeInfo::passed`). It also
-  speculates: in a loop, `+`, `-` and `*` of two values that are integers once the speculations hold (the greatest set
-  of the loops' values that are integers, `+ - *` or `Int( x / k )` of such, or block parameters all of whose arguments
-  are) and whose ranges may overflow get a guard against the integers alone (`subst.check` with the integer mask; an
-  overflow's double goes on in the copy), so the loop computes with integers in registers; one whose ranges cannot
-  overflow (`fits`) needs none.
+  of the operation (the copy's blocks and the ways into it are `BasicBlock::generic`, which every copy of a block keeps,
+  an inlined body's and a split's too, and module files write). A function of at most 500 instructions without unwind
+  blocks is copied whole, once, and the copy runs to its end. Another is copied by regions, one at a time in the control
+  flow's order, the checks chosen again for what is not copied yet: a loop nest (its outermost loop), or a guard outside
+  every loop with the code from it up to the first loop it is for; regions that share a block are one, and one of more
+  than 500 instructions, or with a block that unwinds (unwind blocks take no parameters), is not copied. A region's copy
+  leaves it where the region does, and the values that live on are joined there to the original's by block parameters;
+  its `subst.value`s are `joined`, typed with the operation's own types (a speculation's overflow is a double, not any
+  type), so a join keeps the types of both sides (`pi`'s brainfuck function, of 2000 instructions: a loop nest after
+  another, its cell index an integer or a double throughout, ran 1.41 times as long when its joins were of any type). A
+  join that a later loop follows gets a guard against the types its original side gives (the joins it comes through
+  counted), the first operation of its block, so the code after it is typed again and the next region starts there; a
+  second join of the block is passed on to the block after the first guard as a parameter of that block, and guarded
+  there (the copy entered from the first guard takes it unchecked). A whole function's copy, which never joins the
+  original again, stays generic: its `subst.value`s are of any type (typed, its values took registers from the typed
+  code: `levenshtein` and `spectral_norm` ran 1.08 and 1.15 times as long). A copy has at most 64 checks, those of the
+  most nested loops (`Loops` in `Analysis`); a larger copy doubles code that LLVM unrolls and splits again. The guards
+  (below) are chosen first; then the checks, with the guards assumed (`TypeInfo`'s assumed guards: an operation a guard
+  makes safe needs no check, as the next value of a `FOR` counter whose start is guarded), first with the types as if
+  every operation were checked (`Substitution::None`), then again, up to 4 more rounds while one adds any, with the
+  types where only those chosen so far are (`TypeInfo`'s assumed checks): an operation not chosen may still give any
+  type, and what takes it (a `TOTAL` call whose argument it is, an operator) may then fail too (`Asc( SubStr( c, i, 1 )
+  )`: `SubStr` is not computed with, so `Asc` is checked); a sum that a loop carries stays unchecked where its operands
+  are. The values that reach the copy are joined to its own by block parameters, built on demand from the uses (Braun et
+  al.), and parameters that receive one value only are removed. The copy's operations keep giving any type, so a
+  substituted value of any type runs correctly, while the original code keeps registers and constant type tags. The
+  lowering reads the item's real tag for `subst.check` and weights its branch unlikely; between the operation and
+  `subst.value` the result may sit in a home the collector does not see, which holds because the pending test after such
+  an operation calls `xb_pending`, which never collects nor parks the thread for another thread's collection (the
+  request waits for the next poll), and not `xb_pending_gc`. The same pass guards the values that enter a loop with a
+  type the code would not know there (with substitutions counted: a parameter, a variable, a call's result, an operation
+  whose error may substitute it) when the loop takes them as numbers (a `FOR`'s start or limit, an operand of `-`, `*`,
+  `/`, `%`, `^`, a comparison, a negation): `subst.check` with a mask (`imm`: the number types it gives itself, as an
+  integer for `Max()` of integers, both when it gives none) right after the value, into the same copy otherwise, so the
+  loop keeps its values typed and out of the frame; a value read from a variable declared `AS` some of those types is
+  guarded against those alone (`AS INTEGER`: integers; `Var::declared`, a hint: another value takes the generic copy).
+  So does a value read inside an innermost loop (an element, an object's variable, a variable in memory, a call's or a
+  send's result) that operations of the loop take as a number twice or more: one guard where it is read, and those
+  operations typed with no check after each (a single use keeps its operation's check: the guard would only move it, and
+  give `LoopSplit` a nest without a call where it found one; `linpack`'s, split whole, ran 1.5 times the instructions).
+  The guarded value itself keeps a home the collector sees (`TypeInfo::guardNeedsHome`) when until its check it may hold
+  a heap object across a pending test that may collect (a value read from memory, a call of the program's function); the
+  result of an operation whose error may substitute it does not, as for a check after it (its pending test never
+  collects while the result waits in a home the collector does not see). A block parameter is guarded the same way,
+  first in its block (a value carried into loops, a region's join); its home is its types' (nothing runs between the
+  branch and the check, and the check reads the tag the item holds), and its `subst.value` has the types the branches
+  pass (`TypeInfo::passed`). It also speculates: in a loop, `+`, `-` and `*` of two values that are integers once the
+  speculations hold (the greatest set of the loops' values that are integers, `+ - *` or `Int( x / k )` of such, or
+  block parameters all of whose arguments are) and whose ranges may overflow get a guard against the integers alone
+  (`subst.check` with the integer mask; an overflow's double goes on in the copy), so the loop computes with integers in
+  registers; one whose ranges cannot overflow (`fits`) needs none.
 - `resolve-sends`, after `fold-constants`: a `send` (without `...`, not one an AWAIT fuses) to an object whose class
   `ClassInfo` knows there (also from an `object.is` that dominates it), and a `Super` send of a method to its own `Self`
   that reaches a method (its parameter 0, which only loads read, `onlyLoaded`: the runtime finds a `Super` member from

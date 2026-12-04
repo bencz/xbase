@@ -18,6 +18,7 @@
 #include "xir/PassManager.h"
 #include "xir/Printer.h"
 #include "xir/Serialize.h"
+#include "xir/Stats.h"
 #include "xir/Types.h"
 #include "xir/Verifier.h"
 #include "xbrt.h"
@@ -109,6 +110,9 @@ const char *kUsage =
     "  --dump-ast=<file>  debug: also write the module's syntax tree as text (after the AST passes)\n"
     "  --dump-xir=<file>  debug: also write the module's xIR as text\n"
     "  --dump-xir-types   debug: with --dump-xir, each item value's inferred types too\n"
+    "  --stats=<file>     debug: write what the code generator is given and makes: each function's xIR instructions,\n"
+    "                     those in generic copies and its operations by what is known of their operands' types, then\n"
+    "                     its optimized LLVM instructions\n"
     "  --print-targets    list the targets this xbc can generate code for\n"
     "  --print-target-folder\n"
     "                     print the folder of the target's builds of a library (x86_64-linux-gnu)\n"
@@ -483,7 +487,7 @@ bool isObjectFile(const std::string &path) {
 
 static int compile(int argc, char **argv) {
   xb::TargetConfig tcfg;
-  std::string output, irDump, astDump, xirDump, depFile, stdFile = "std.ch", libraryName, outDir;
+  std::string output, irDump, astDump, xirDump, statsFile, depFile, stdFile = "std.ch", libraryName, outDir;
   bool xirTypes = false, compileOnly = false;
   std::vector<std::string> inputs, includeDirs, defines, libs, libDirs, system;
   bool emitEntry = true, ppOnly = false, ppFile = false, useStd = true, customStd = false, runtimeLibrary = false;
@@ -557,6 +561,7 @@ static int compile(int argc, char **argv) {
     else if (startsWith(a, "--dump-ast=")) astDump = a + 11;
     else if (startsWith(a, "--dump-xir=")) xirDump = a + 11;
     else if (std::strcmp(a, "--dump-xir-types") == 0) xirTypes = true;
+    else if (startsWith(a, "--stats=")) statsFile = a + 8;
     else if (startsWith(a, "--depfile=")) depFile = a + 10;
     else if (!std::strcmp(a, "--print-target-folder")) printTargetFolder = true;
     else if (!std::strcmp(a, "--print-targets")) {
@@ -910,6 +915,9 @@ static int compile(int argc, char **argv) {
   }
   if (!xirDump.empty())
     for (const Source &s : sources) xirText += xb::xir::print(*s.xir, xirTypes);
+  std::string statsText;
+  if (!statsFile.empty())
+    for (const Source &s : sources) statsText += xb::xir::statistics(*s.xir);
   if (!astDump.empty()) {
     std::ofstream out(astDump, std::ios::binary);
     out << astText;
@@ -960,6 +968,14 @@ static int compile(int argc, char **argv) {
                      " instructions to optimize): smaller functions compile faster");
   }
 
+  if (!statsFile.empty()) {
+    std::ofstream out(statsFile, std::ios::binary);
+    out << statsText << xb::llvmStatistics(mod);
+    if (!out) {
+      std::fprintf(stderr, "xbc: cannot write '%s'\n", statsFile.c_str());
+      return 1;
+    }
+  }
   if (!irDump.empty() && !xb::dumpIR(mod, irDump, err)) {
     std::fprintf(stderr, "xbc: %s\n", err.c_str());
     return 1;

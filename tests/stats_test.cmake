@@ -1,0 +1,31 @@
+# Statistics test: what xbc --stats writes for a source. Its xIR lines (each function's instructions, those in generic
+# copies, its operations by their operands' types) must equal the expected file; its LLVM lines, whose numbers follow
+# the LLVM in use, must be one per function and a total that is their sum.
+# XBC, SRC, EXPECTED, OUT.
+execute_process(COMMAND ${XBC} -c --no-default-libs ${SRC} -o ${OUT}.o --stats=${OUT}.stats
+                RESULT_VARIABLE rc ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "xbc failed:\n${err}")
+endif()
+file(STRINGS ${OUT}.stats lines)
+set(xir "")
+set(sum 0)
+set(total -1)
+foreach(l ${lines})
+  if(l MATCHES "^xir ")
+    string(APPEND xir "${l}\n")
+  elseif(l MATCHES "^llvm total: insts ([0-9]+) blocks [0-9]+$")
+    set(total ${CMAKE_MATCH_1})
+  elseif(l MATCHES "^llvm [^ ]+: insts ([0-9]+) blocks [0-9]+$")
+    math(EXPR sum "${sum} + ${CMAKE_MATCH_1}")
+  else()
+    message(FATAL_ERROR "unexpected line: ${l}")
+  endif()
+endforeach()
+if(NOT total EQUAL sum)
+  message(FATAL_ERROR "the LLVM total ${total} is not the functions' sum ${sum}")
+endif()
+file(READ ${EXPECTED} expected)
+if(NOT xir STREQUAL expected)
+  message(FATAL_ERROR "xir statistics mismatch\n--- expected ---\n${expected}\n--- actual ---\n${xir}")
+endif()

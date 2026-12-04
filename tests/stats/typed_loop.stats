@@ -1,0 +1,5 @@
+xir SUM: insts 37 generic 17 (45.9%) ops 6 exact 1 several 1 any 4 (66.7%)
+xir TWICE: insts 8 generic 0 (0.0%) ops 2 exact 0 several 0 any 2 (100.0%)
+xir SUM.byref: insts 36 generic 19 (52.8%) ops 6 exact 1 several 1 any 4 (66.7%)
+xir TWICE.byref: insts 4 generic 0 (0.0%) ops 2 exact 0 several 0 any 2 (100.0%)
+xir total TYPED_LOOP: insts 85 generic 36 (42.4%) ops 16 exact 2 several 2 any 12 (75.0%)

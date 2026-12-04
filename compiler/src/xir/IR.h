@@ -298,6 +298,9 @@ public:
   // function (a BEGIN SEQUENCE handler, a FOR EACH cleanup); null: the function
   // returns. It is the block's last successor in the control flow graph.
   BasicBlock *unwind = nullptr;
+  // A block of a generic copy: typed-continuations' code for values of other types than a region's (kept by every copy
+  // of the block, an inlined body's too).
+  bool generic = false;
 
   BlockParam *addParam(Type t);
   // Removes argument k of `branches`, the terminators that branch here (see

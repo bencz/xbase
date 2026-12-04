@@ -396,6 +396,17 @@ foreach(t ${XB_XIR_TESTS})
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xir_${t} -P ${CMAKE_CURRENT_SOURCE_DIR}/dump_test.cmake)
 endforeach()
 
+# Statistics tests: what --stats writes for tests/stats/<name>.prg; its xIR lines must equal <name>.stats
+# (stats_test.cmake).
+file(GLOB XB_STATS_TESTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/stats ${CMAKE_CURRENT_SOURCE_DIR}/stats/*.prg)
+foreach(t ${XB_STATS_TESTS})
+  string(REGEX REPLACE "\\.prg$" "" t ${t})
+  add_test(NAME stats.${t}
+    COMMAND ${CMAKE_COMMAND} -DXBC=$<TARGET_FILE:xbc> -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/stats/${t}.prg
+            -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/stats/${t}.stats -DOUT=${CMAKE_CURRENT_BINARY_DIR}/stats_${t}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/stats_test.cmake)
+endforeach()
+
 # AST tests: the syntax tree of tests/ast/<name>.prg after the AST passes (--dump-ast) must equal <name>.ast.
 file(GLOB XB_AST_TESTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/ast ${CMAKE_CURRENT_SOURCE_DIR}/ast/*.prg)
 foreach(t ${XB_AST_TESTS})

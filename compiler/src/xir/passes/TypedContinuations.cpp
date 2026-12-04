@@ -492,12 +492,14 @@ void copyRegion(Function &f, Region &region, std::unordered_set<const BasicBlock
     if (in.count(b.get())) region.blocks.push_back(b.get());
   CFG before(f);
   BlockCopy copy = copyBlocks(f, region.blocks, ".any");
+  for (auto [orig, nb] : copy.blocks) nb->generic = true;
 
   // The check: a value of another type continues in the copy, right after the copy of the operation.
   std::unordered_map<const BasicBlock *, std::pair<Value *, Value *>> entries; // entry -> (checked, substituted)
   Builder builder(&f);
   for (const Check &c : region.checks) {
     BasicBlock *enter = f.addBlock(c.block->name + ".subst");
+    enter->generic = true; // the way into the copy
     std::vector<Value *> args = c.block->terminator()->targets[0].args; // the next guarded parameter of the block
     c.block->takeTerminator();
     builder.setBlock(c.block);

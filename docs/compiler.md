@@ -454,10 +454,15 @@ Code generation has two steps: the syntax tree becomes xIR ([xir.md](xir.md)), w
 
 ### Syntax tree to xIR
 
-`xir/Gen*.cpp` (`xir::Generator`) emits each function's xIR in Clipper's evaluation order; `xir/Verifier.*` checks
-the result before it goes further (an invalid xIR is an internal error). From `-O1` on the xIR passes run
+`xir/Gen*.cpp` (`xir::Generator`) emits each function's xIR in Clipper's evaluation order; `xir/Verifier.*` checks the
+result before it goes further (an invalid xIR is an internal error). From `-O1` on the xIR passes run
 ([xir.md](xir.md#passes)); `--dump-xir=<file>` writes the xIR that is lowered to LLVM, with the inferred types of its
-item values and block parameters when `--dump-xir-types` is given too ([xir.md](xir.md#types)).
+item values and block parameters when `--dump-xir-types` is given too ([xir.md](xir.md#types)). `--stats=<file>` writes
+what code generation is given and makes (`xir::statistics`, `llvmStatistics`): a line per xIR function, `xir NAME: insts
+N generic G (%) ops O exact E several S any A (%)`, its instructions, those in generic copies (`BasicBlock::generic`)
+and its `binary` and `unary` operations by what the type inference knows of their operands (each of one type, some of
+several, some of any type), and a total per module; then a line per optimized LLVM function, `llvm NAME: insts N blocks
+B`, and their total.
 
 - Evaluation order: binary operators evaluate the left operand, then the right; calls evaluate their arguments in order;
   `x := v` evaluates `v`, then stores; `x op= v` loads `x`, then evaluates `v`; `a[i] := v` evaluates `v`, then `a`,

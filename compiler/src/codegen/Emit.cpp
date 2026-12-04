@@ -283,6 +283,19 @@ bool emitObject(Module &m, TargetMachine &tm, const std::string &path, std::stri
   return true;
 }
 
+std::string llvmStatistics(const Module &m) {
+  std::string out;
+  size_t insts = 0, blocks = 0;
+  for (const Function &f : m) {
+    if (f.isDeclaration()) continue;
+    size_t n = f.getInstructionCount();
+    insts += n;
+    blocks += f.size();
+    out += "llvm " + f.getName().str() + ": insts " + std::to_string(n) + " blocks " + std::to_string(f.size()) + "\n";
+  }
+  return out + "llvm total: insts " + std::to_string(insts) + " blocks " + std::to_string(blocks) + "\n";
+}
+
 bool dumpIR(Module &m, const std::string &path, std::string &err) {
   std::error_code ec;
   raw_fd_ostream out(path, ec, sys::fs::OF_Text);
