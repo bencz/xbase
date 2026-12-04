@@ -1270,11 +1270,30 @@ reference, the object's state byte, and computes the condition from them (an ite
 thread may write, is not read so) (without a call, no object this thread alone reaches becomes shared). When any would
 leave, or an item holds no such object, an exact copy of the loop runs, which leaves where the loop would have;
 otherwise the loop runs with those branches gone. Values of the loop used past it become the join of the loop's and the
-copy's (`SSAUpdater`); a loop is versioned once, its copy never, and the copies grow a function by at most its own size.
-Unlike the guards, the branch need not be the header's: the copy, not the generic loop, takes the first pass. A form
-test whose condition can be computed on entry counts as such a branch, its compact side as the one that leaves, and the
-exits on that side count for nothing (the loop that runs when none leaves takes the path of items). With the
-sharing tests of compiled code (step 3 of [concurrency.md](concurrency.md#shared-objects)), nests split whole and the
+copy's (`SSAUpdater`); a loop is versioned once on its arrays holding items, its copy then only on their other forms
+(below), and the copies grow a function by at most its own size. Unlike the guards, the branch need not be the header's:
+the copy, not the generic loop, takes the first pass. A form test whose condition can be computed on entry counts as
+such a branch, its compact side as the one that leaves, and the exits on that side count for nothing (the loop that runs
+when none leaves takes the path of items). LLVM drops metadata it does not know when it merges two equal loads, so a
+state load that lost `kStateLoad` is known by its form: an atomic byte read `XB_GC_STATE_BACK` bytes before a pointer
+read at a constant offset into an object or a frame no smaller than the header word's distance from the pointer word,
+with the layout the module's `xb.item.state` gives (`kItemState`), so that the preheader reads the item's type within
+that object (a merge sort's merge loop: none of its four form tests was taken before); such a pointer that is not an
+item's (a block's cell) still points to an object, whose state byte the test may read. The exact copies' form tests
+(`kCompactSide`) are versioned in turn, in loops without a call (`unswitchArrayForms`, after this pass and after the
+form tests'), each version within the same budget, in this order: on none of the arrays holding items on entry (every
+test computable on entry), the version then taking the paths of compact forms alone; such a version on its other exits
+that can be computed on entry, as the loop of items was; in that version's copy, or in a loop refused it (a test that
+cannot be computed on entry), one array at a time (an array is known by its item's address, or by the test's condition
+when LLVM moved its state out of the loop), its compact path, then in that version's copy its path of items
+(`kItemsSide`), each on its other exits next (in the copy of a version on all arrays, the last array's compact version
+would test what that version did, and is not made): loops on arrays of different forms (integers counted into a compact
+array from one of items). A store a compact form does not take calls the runtime, which changes the array's form: a cold
+path the fast loop has left, so the forms tested on entry hold in it. Measured in instructions against the code before
+(x86-64, 119 benchmarks: geomean 1.65% fewer, 5% more LLVM instructions): `knapsack` 40% fewer, `bfs_dfs` 31%,
+`radix_sort` 30%, `dijkstra` 20%, `fannkuch_redux` 19%, `counting_sort` 10%, `md5_sha1` 9%, `merge_sort` 4%; `pidigits`
+2% more (the same loops, laid out and allocated differently in larger functions; cycles within 0.3%). With the sharing
+tests of compiled code (step 3 of [concurrency.md](concurrency.md#shared-objects)), nests split whole and the
 versioning, measured against the code before them (the best of 7 runs, x86-64): `pi` 16 to 18% faster, `matmul` 6 to
 11%, `qsort` 7%, the others within their noise (`generator`, `sieve` and `fib` within 2%).
 
@@ -1282,13 +1301,12 @@ Form tests (`unswitchFormTests` in `codegen/LoopSplit.*`), with each round of gu
 innermost loop whose header is the form test of an array the loop does not change (its condition moved out of the loop,
 `makeLoopInvariant`) is versioned on it the same way: the loop runs with the path of items alone when the array holds
 items on entry, its copy otherwise, which takes the path of the compact form alone (no fast loop changes a form: what
-the test reads on entry it reads on every pass), its other form tests plain branches (the copy is versioned no more;
-each pass grows a function by at most its own size). The test, which is no
-guard (both its sides stay in the loop), no longer stands between the guards before it and those after it, so they leave
-the loop in turn: a loop over an invariant row of an array of arrays (`matmul`'s) reads the row in its preheader again.
-The versioning makes a preheader for a loop entered from several blocks. A loop of `pi`'s kind (a tape of integers
-indexed by a moving cell, read and written) runs 56% faster than with items, in a function of its own (perf stat,
-x86-64).
+the test reads on entry it reads on every pass), its other form tests versioned on compact forms next
+(`unswitchArrayForms`; each pass grows a function by at most its own size). The test, which is no guard (both its sides
+stay in the loop), no longer stands between the guards before it and those after it, so they leave the loop in turn: a
+loop over an invariant row of an array of arrays (`matmul`'s) reads the row in its preheader again. The versioning makes
+a preheader for a loop entered from several blocks. A loop of `pi`'s kind (a tape of integers indexed by a moving cell,
+read and written) runs 56% faster than with items, in a function of its own (perf stat, x86-64).
 
 Memory classes of `memset`s (`codegen/MemoryTags.*`): every access the lowering makes carries its memory class
 (`Mem`, TBAA), so that a loop's loads of what it does not change (an array's header, an object's state byte) leave

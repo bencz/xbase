@@ -36,6 +36,13 @@ namespace xb {
 
 namespace {
 
+// The number of instructions in a loop's blocks: what a copy of it adds.
+uint64_t loopSize(const Loop &loop) {
+  uint64_t size = 0;
+  for (const BasicBlock *b : loop.blocks()) size += b->size();
+  return size;
+}
+
 // An edge is cold when its branch weight is below 1/64 of the branch's
 // total: the lowering weights its slow paths as unlikely. A form test
 // (kFormTest) is weighted for the layout of the path of items alone: an array
@@ -247,8 +254,7 @@ bool splitColdLoopPaths(Function &f) {
   uint64_t budget = 2 * f.getInstructionCount(), grown = 0;
   std::function<void(Loop *)> choose = [&](Loop *l) {
     if (bfi.getBlockFreq(l->getHeader()).getFrequency() * 64 < entryFreq) return;
-    uint64_t size = 0;
-    for (BasicBlock *b : l->blocks()) size += b->size();
+    uint64_t size = loopSize(*l);
     size_t cold = coldEdges(*l).size();
     if (cold > 0 && cold <= kMaxColdEdges && size <= kMaxLoopInstructions && grown + 2 * size <= budget &&
         l->isSafeToClone() && (l->isInnermost() || !hotCall(*l))) {
@@ -291,15 +297,32 @@ std::vector<StateLoad> stateLoads(const Loop &loop, const DominatorTree &dt, con
   for (BasicBlock *b : loop.blocks())
     for (Instruction &i : *b)
       if (realCall(i)) return {};
-  const DataLayout &dl = pre->getModule()->getDataLayout();
+  const Module &m = *pre->getModule();
+  const DataLayout &dl = m.getDataLayout();
   unsigned stateKind = pre->getContext().getMDKindID(kStateLoad);
+  const NamedMDNode *itemState = m.getNamedMetadata(kItemState);
+  // A load whose kStateLoad LLVM dropped (it merged equal loads, and their pointers' loads, whose alias tags then go
+  // too): the state byte of a pointer read at a constant offset into an object or a frame at least as far from its
+  // start as an item's value word is from its header, which the test on entry then reads (the item's type: an object,
+  // or the copy runs), within that object.
+  auto structural = [&](const LoadInst &p, int64_t offset) -> MDNode * {
+    if (!itemState || itemState->getNumOperands() < 1 || offset != -int64_t(XB_GC_STATE_BACK) ||
+        !p.getType()->isPointerTy())
+      return nullptr;
+    MDNode *layout = itemState->getOperand(0);
+    int64_t headerDelta = mdconst::extract<ConstantInt>(layout->getOperand(0))->getSExtValue(), at = 0;
+    GetPointerBaseWithConstantOffset(p.getPointerOperand(), at, dl);
+    return at + headerDelta >= 0 ? layout : nullptr;
+  };
   for (BasicBlock *b : loop.blocks())
     for (Instruction &i : *b) {
       auto *s = dyn_cast<LoadInst>(&i);
       MDNode *md = s ? s->getMetadata(stateKind) : nullptr;
-      if (!md) continue;
+      if (!s || (!md && (!s->getType()->isIntegerTy(8) || !s->isAtomic()))) continue; // no state byte
       int64_t offset = 0;
       auto *p = dyn_cast<LoadInst>(GetPointerBaseWithConstantOffset(s->getPointerOperand(), offset, dl));
+      if (!md && p) md = structural(*p, offset);
+      if (!md) continue;
       if (!p || loop.contains(p) || !dt.dominates(p, pre->getTerminator())) continue;
       if (isa<GlobalVariable>(getUnderlyingObject(p->getPointerOperand()))) continue; // STATIC storage: shared storage
       auto field = [&](unsigned k) { return mdconst::extract<ConstantInt>(md->getOperand(k))->getSExtValue(); };
@@ -484,6 +507,11 @@ void version(Function &f, Loop &loop, BasicBlock *pre, const std::vector<StateLo
     for (Use *u : outside) up.RewriteUse(*u);
   }
 
+  // The copy's tests of arrays holding items on entry: versioned next on their holding compact forms (kCompactSide).
+  unsigned formKind = ctx.getMDKindID(kFormTest), compactKind = ctx.getMDKindID(kCompactSide);
+  for (const InvariantExit &x : exits)
+    if (MDNode *form = x.br->getMetadata(formKind); form && x.cold == 1)
+      cast<Instruction>(vmap[x.br])->setMetadata(compactKind, form);
   for (const InvariantExit &x : exits) {
     BasicBlock *from = x.br->getParent(), *gone = x.br->getSuccessor(x.cold), *stay = x.br->getSuccessor(1 - x.cold);
     gone->removePredecessor(from, /*KeepOneInputPHIs=*/true);
@@ -508,6 +536,177 @@ bool hasFormTest(const Loop &loop) {
   return false;
 }
 
+// The copies of loops versioned on their arrays holding items, versioned in turn on their arrays' forms. In order of
+// what each version saves, each taking `budget` (shared with the calling pass, `grown`) before the next:
+//   1. every array on its compact form at once (kCompactSide; the common case: none holds items);
+//   2. such a version on the loop's other exits that can be computed on entry, as the loop of items was;
+//   3. in the copy of a version of the first kind, or in a loop refused one (a test that cannot be computed on entry),
+//      one array at a time: its compact path (kCompactSide), then, in that version's copy, its path of items
+//      (kItemsSide), for loops on arrays of different forms (integers counted into a compact array from one of
+//      items); each such version on its other exits next. In the copy of a version of the first kind, the last
+//      array's compact version would test what that version did (all compact), and would never run: its version on
+//      the path of items is made alone.
+// A store that a compact form does not take calls the runtime, which changes the array's form: a cold path, which
+// the fast loop has left (splitColdLoopPaths), so the forms the loop tested on entry hold in it.
+bool unswitchArrayForms(Function &f, uint64_t budget, uint64_t &grown) {
+  LLVMContext &ctx = f.getContext();
+  unsigned compactKind = ctx.getMDKindID(kCompactSide), itemsKind = ctx.getMDKindID(kItemsSide);
+  std::unordered_set<const BasicBlock *> copies;
+  std::unordered_set<const BasicBlock *> perArray; // loops versioned one array at a time (3)
+  std::unordered_set<const BasicBlock *> mixed;    // of those, the ones whose arrays are not all compact on entry
+  std::unordered_set<const BasicBlock *> versioned[2];      // headers whose other exits are next, by kind (1, 3)
+  bool changed = false;
+  auto marked = [&](const Loop &l) {
+    std::vector<CondBranch *> out;
+    for (BasicBlock *b : l.blocks())
+      if (CondBranch *br = condBranch(b->getTerminator()))
+        if (br->getMetadata(compactKind) || br->getMetadata(itemsKind)) out.push_back(br);
+    return out;
+  };
+  auto unmark = [&](Instruction *br) {
+    br->setMetadata(compactKind, nullptr);
+    br->setMetadata(itemsKind, nullptr);
+  };
+  // A loop that may be versioned: its preheader (made when missing: a version's copy is entered from the test and
+  // from the read of the states), null when it may not, within the budget.
+  auto prepare = [&](Loop &l, DominatorTree &dt, LoopInfo &li) -> BasicBlock * {
+    if (!l.getLoopPreheader()) changed |= InsertPreheaderForLoop(&l, &dt, &li, nullptr, false) != nullptr;
+    BasicBlock *pre = l.getLoopPreheader();
+    uint64_t size = loopSize(l);
+    if (!pre || !isBranch(pre->getTerminator()) || !l.isSafeToClone() || size > kMaxLoopInstructions ||
+        grown + size > budget)
+      return nullptr;
+    return pre;
+  };
+  auto grow = [&](const Loop &l) {
+    grown += loopSize(l);
+    changed = true;
+  };
+  // The version of a loop on its other exits (kinds 2 and 3); its copy, an exact one, is versioned no more.
+  auto versionOthers = [&](Loop &l, DominatorTree &dt, LoopInfo &li) {
+    BasicBlock *pre = prepare(l, dt, li);
+    if (!pre) return false;
+    std::vector<StateLoad> loads = stateLoads(l, dt, pre);
+    std::vector<InvariantExit> exits = invariantColdExits(l, dt, pre, loads);
+    if (exits.empty() || exits.size() > kMaxColdEdges) return false;
+    grow(l);
+    ValueToValueMapTy vmap;
+    version(f, l, pre, loads, exits, copies, &vmap);
+    for (BasicBlock *b : copyBlocks(l, vmap)) unmark(b->getTerminator());
+    return true;
+  };
+  // The version of a loop on its arrays' forms: all at once (kind 1) or the first array's (kind 3).
+  auto versionForms = [&](Loop &l, DominatorTree &dt, LoopInfo &li, bool whole) {
+    std::vector<CondBranch *> tested = marked(l);
+    BasicBlock *pre = prepare(l, dt, li);
+    if (!pre) {
+      for (CondBranch *br : tested) unmark(br);
+      return false;
+    }
+    // The tests that can be computed on entry (from what LLVM moved out of the loop, or from states read on entry)
+    // and the states they read. All of them, for a version on every array (else the loop is versioned one array at a
+    // time); then at most one state each, the others plain branches. An array is known by its item's address, or by
+    // the test's condition when no state is read (an array's state moved out of the loop).
+    std::vector<StateLoad> loads = stateLoads(l, dt, pre);
+    struct Test {
+      InvariantExit exit;
+      std::vector<const StateLoad *> states;
+      const Value *array;
+    };
+    std::vector<Test> found;
+    for (CondBranch *br : tested) {
+      std::unordered_set<const LoadInst *> read;
+      bool ok = l.contains(br->getSuccessor(0)) && l.contains(br->getSuccessor(1)) &&
+                computableOnEntry(l, dt, pre, loads, br->getCondition(), read) && (whole || read.size() <= 1);
+      if (!ok && whole) {
+        perArray.insert(l.getHeader());
+        return false;
+      }
+      if (!ok) {
+        unmark(br);
+        mixed.erase(l.getHeader()); // the array it tests may be the one not compact
+        continue;
+      }
+      Test t{{br, br->getMetadata(compactKind) ? 0u : 1u}, {}, br->getCondition()};
+      for (const StateLoad &x : loads)
+        if (read.count(x.state)) t.states.push_back(&x);
+      if (t.states.size() == 1) t.array = t.states.front()->payload->getPointerOperand();
+      found.push_back(t);
+    }
+    if (found.empty()) return false;
+    if (mixed.count(l.getHeader()) && std::all_of(found.begin(), found.end(), [&](const Test &t) {
+          return t.exit.cold == 0 && t.array == found.front().array;
+        })) {
+      for (const Test &t : found) { // its path of items next
+        MDNode *form = t.exit.br->getMetadata(compactKind);
+        unmark(t.exit.br);
+        t.exit.br->setMetadata(itemsKind, form);
+      }
+      return false;
+    }
+    std::vector<InvariantExit> tests;
+    std::vector<StateLoad> used;
+    std::vector<std::pair<BasicBlock *, MDNode *>> next; // version() replaces the tests: their blocks stay
+    for (auto &[x, states, array] : found) {
+      if (!whole && array != found.front().array) continue;
+      tests.push_back(x);
+      next.push_back({x.br->getParent(), x.cold == 0 ? x.br->getMetadata(compactKind) : nullptr});
+      for (const StateLoad *state : states)
+        if (std::none_of(used.begin(), used.end(), [&](const StateLoad &u) { return u.state == state->state; }))
+          used.push_back(*state);
+    }
+    grow(l);
+    ValueToValueMapTy vmap;
+    version(f, l, pre, used, tests, copies, &vmap);
+    versioned[whole ? 0 : 1].insert(l.getHeader());
+    if (whole) {
+      perArray.insert(cast<BasicBlock>(vmap[l.getHeader()]));
+      mixed.insert(cast<BasicBlock>(vmap[l.getHeader()]));
+      return true;
+    }
+    // The copy runs when the array's form is not the one this version took: its compact tests try the path of
+    // items next. The copy of a version on the path of items runs when the array holds neither form on entry (it
+    // holds no array, or one shared or of NILs, which leave by calls): versioned no more.
+    if (tests.front().cold == 1) {
+      for (BasicBlock *b : copyBlocks(l, vmap)) unmark(b->getTerminator());
+      return true;
+    }
+    for (auto [block, form] : next) {
+      Instruction *copy = cast<BasicBlock>(vmap[block])->getTerminator();
+      unmark(copy);
+      copy->setMetadata(itemsKind, form);
+    }
+    return true;
+  };
+  while (true) {
+    DominatorTree dt(f);
+    LoopInfo li(dt);
+    std::vector<Loop *> loops;
+    for (Loop *l : li.getLoopsInPreorder())
+      if (l->isInnermost()) loops.push_back(l);
+    auto first = [&](auto &&take) {
+      for (Loop *l : loops)
+        if (take(*l)) return true;
+      return false;
+    };
+    auto whole = [&](Loop &l) {
+      std::vector<CondBranch *> tested = marked(l);
+      return !tested.empty() && !perArray.count(l.getHeader()) &&
+             std::all_of(tested.begin(), tested.end(), [&](CondBranch *br) { return br->getMetadata(compactKind); }) &&
+             versionForms(l, dt, li, true);
+    };
+    auto others = [&](unsigned kind) {
+      return [&, kind](Loop &l) {
+        return marked(l).empty() && versioned[kind].erase(l.getHeader()) && versionOthers(l, dt, li);
+      };
+    };
+    auto single = [&](Loop &l) { return !marked(l).empty() && versionForms(l, dt, li, false); };
+    if (!first(others(0)) && !first(whole) && !first(others(1)) && !first(single)) break;
+  }
+  for (BasicBlock &b : f) unmark(b.getTerminator());
+  return changed;
+}
+
 } // namespace
 
 bool unswitchFormTests(Function &f, FunctionAnalysisManager &) {
@@ -515,6 +714,7 @@ bool unswitchFormTests(Function &f, FunctionAnalysisManager &) {
   uint64_t budget = f.getInstructionCount(), grown = 0;
   bool changed = false;
   unsigned formKind = f.getContext().getMDKindID(kFormTest);
+  unsigned compactKind = f.getContext().getMDKindID(kCompactSide);
   while (true) {
     DominatorTree dt(f);
     LoopInfo li(dt);
@@ -529,27 +729,30 @@ bool unswitchFormTests(Function &f, FunctionAnalysisManager &) {
           !l->getLoopPreheader() || !l->makeLoopInvariant(br->getCondition(), hoisted))
         continue;
       changed |= hoisted;
-      uint64_t size = 0;
-      for (BasicBlock *b : l->blocks()) size += b->size();
+      uint64_t size = loopSize(*l);
       if (size > kMaxLoopInstructions || grown + size > budget) continue;
       chosen = l;
       test = br;
       grown += size;
       break;
     }
-    if (!chosen) return changed;
+    if (!chosen) return unswitchArrayForms(f, budget, grown) || changed;
     BasicBlock *pre = chosen->getLoopPreheader(), *header = chosen->getHeader();
     ValueToValueMapTy vmap;
     version(f, *chosen, pre, {}, {{test, 1}}, copies, &vmap);
     // The copy runs when the array does not hold items on entry, and the condition the loop does not change says so
     // on every pass: its test goes to the other side alone (the path of a compact form, which tests the rest). Its
-    // other form tests are plain branches: the copy is versioned no more.
+    // other form tests are versioned on the arrays' other forms next (kCompactSide, unswitchArrayForms).
     auto *copyTest = cast<CondBranch>(cast<BasicBlock>(vmap[header])->getTerminator());
     BasicBlock *compact = copyTest->getSuccessor(1);
     copyTest->getSuccessor(0)->removePredecessor(copyTest->getParent(), /*KeepOneInputPHIs=*/true);
     createBranch(compact, copyTest->getIterator());
     copyTest->eraseFromParent();
-    for (BasicBlock *b : copyBlocks(*chosen, vmap)) b->getTerminator()->setMetadata(formKind, nullptr);
+    for (BasicBlock *b : copyBlocks(*chosen, vmap)) {
+      Instruction *t = b->getTerminator();
+      if (MDNode *form = t->getMetadata(formKind)) t->setMetadata(compactKind, form); // versioned on compact forms next
+      t->setMetadata(formKind, nullptr);
+    }
     changed = true;
   }
 }
@@ -575,8 +778,7 @@ bool versionInvariantColdExits(Function &f, FunctionAnalysisManager &) {
         pre = InsertPreheaderForLoop(l, &dt, &li, nullptr, /*PreserveLCSSA=*/false);
         changed |= pre != nullptr;
       }
-      uint64_t size = 0;
-      for (BasicBlock *b : l->blocks()) size += b->size();
+      uint64_t size = loopSize(*l);
       if (!pre || !isBranch(pre->getTerminator()) || size > kMaxLoopInstructions || grown + size > budget) continue;
       states = stateLoads(*l, dt, pre);
       exits = invariantColdExits(*l, dt, pre, states);
@@ -585,7 +787,7 @@ bool versionInvariantColdExits(Function &f, FunctionAnalysisManager &) {
       grown += size;
       break;
     }
-    if (!chosen) return changed;
+    if (!chosen) return unswitchArrayForms(f, budget, grown) || changed;
     done.insert(chosen->getHeader());
     version(f, *chosen, chosen->getLoopPreheader(), states, exits, copies);
     changed = true;

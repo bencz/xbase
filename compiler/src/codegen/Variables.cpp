@@ -75,13 +75,16 @@ Value *CodeGen::isLocal(Value *obj, bool fromItem) { return isLocalState(objectS
 
 LoadInst *CodeGen::objectState(Value *obj, bool fromItem) {
   LoadInst *state = stateByte(obj, AtomicOrdering::Unordered);
-  if (fromItem) {
-    int64_t header = -static_cast<int64_t>(dl_.getStructLayout(itemTy_)->getElementOffset(FValue));
-    Metadata *where[] = {ConstantAsMetadata::get(ConstantInt::getSigned(i64_, header)),
-                         ConstantAsMetadata::get(ConstantInt::get(i64_, headerShift(FType)))};
-    state->setMetadata(kStateLoad, MDNode::get(ctx_, where));
-  }
+  if (fromItem) state->setMetadata(kStateLoad, itemLayout());
   return state;
+}
+
+// Where an item's header word is from its pointer word, and the type's shift in it (kStateLoad, kItemState).
+MDNode *CodeGen::itemLayout() {
+  int64_t header = -static_cast<int64_t>(dl_.getStructLayout(itemTy_)->getElementOffset(FValue));
+  Metadata *where[] = {ConstantAsMetadata::get(ConstantInt::getSigned(i64_, header)),
+                       ConstantAsMetadata::get(ConstantInt::get(i64_, headerShift(FType)))};
+  return MDNode::get(ctx_, where);
 }
 
 // A local array of items (XB_ELEMS_ITEMS): one test of its state byte.

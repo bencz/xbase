@@ -80,6 +80,7 @@ void CodeGen::initTypes() {
     tbaa_[(size_t)m] = md.createTBAAStructTagNode(type, type, 0);
   }
   mod_.getOrInsertNamedMetadata(kItemTagName)->addOperand(tbaa_[(size_t)Mem::Item]); // TagItemMemsets
+  mod_.getOrInsertNamedMetadata(kItemState)->addOperand(itemLayout()); // versionInvariantColdExits
   // the [ABI] fields of xb_ctx
   ctxHeadTy_ = StructType::create(ctx_, {i32_, i32_, ptrTy_, ptrTy_, ptrTy_, ptrTy_}, "xb_ctx_head");
   tlabTy_ = StructType::create(ctx_, {ptrTy_, ptrTy_, intPtrTy_, i16_}, "xb_tlab");
