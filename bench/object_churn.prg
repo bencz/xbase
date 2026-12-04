@@ -23,7 +23,7 @@ PROCEDURE Main()
    FOR EACH o IN aSlots
       n += o:Weight()
    NEXT
-   ok := n == 5162688
+   ok := n == 5112642
    ? "object_churn", ElapsedMs() - t, IIf( ok, "ok", "WRONG" )
    RETURN
 
@@ -42,7 +42,7 @@ ENDCLASS
 
 CLASS TList INHERIT TLeaf
    VAR aItems
-   METHOD New( n, o ) INLINE ::nValue := n, ::aItems := { o, n, Str( n ) }, Self
+   METHOD New( n, o ) INLINE ::nValue := n, ::aItems := { o, n, Str( n, 10 ) }, Self
    METHOD Weight() INLINE ::nValue + ::aItems[ 1 ]:nValue + Len( ::aItems[ 3 ] )
 ENDCLASS
 

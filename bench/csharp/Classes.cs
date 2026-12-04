@@ -127,10 +127,10 @@ static class ObjectChurnBench {
     public override long Weight() => nValue + oLeft.nValue + oRight.nValue;
   }
 
-  // Its items an array of three values, as the .prg's { o, n, Str( n ) } (n a remainder: Str() gives two decimals).
+  // Its items an array of three values, as the .prg's { o, n, Str( n, 10 ) }.
   sealed class TList : TLeaf {
     readonly object[] aItems;
-    public TList(long n, TLeaf o) : base(n) { aItems = new object[] { o, n, XbNum.Str2(n) }; }
+    public TList(long n, TLeaf o) : base(n) { aItems = new object[] { o, n, XbNum.Str(n, 10, 0) }; }
     public override long Weight() => nValue + ((TLeaf)aItems[0]).nValue + ((string)aItems[2]).Length;
   }
 
@@ -156,7 +156,7 @@ static class ObjectChurnBench {
       slots[k] = o;
     }
     foreach (TLeaf o in slots) n += o.Weight();
-    Program.Report("object_churn", sw, n == 5162688);
+    Program.Report("object_churn", sw, n == 5112642);
   }
 }
 

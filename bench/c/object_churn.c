@@ -26,7 +26,7 @@ typedef struct {
   Leaf *o;
   int64_t n;
   char *s;
-} Items; /* { o, n, Str( n ) }: n is i % 100, a number with 2 decimals (SET DECIMALS), so Str() gives 13 characters */
+} Items; /* { o, n, Str( n, 10 ) }: n is i % 100, its string 10 characters */
 
 typedef struct {
   Leaf leaf;
@@ -77,7 +77,7 @@ static Leaf *new_list(int64_t n, Leaf *x) {
   List *o = track(malloc(sizeof *o));
   Items *items = track(malloc(sizeof *items));
   char *s = track(malloc(24));
-  snprintf(s, 24, "%13.2f", (double)n);
+  snprintf(s, 24, "%10lld", (long long)n);
   *items = (Items){x, n, s};
   *o = (List){{&list_methods, n}, items};
   return &o->leaf;
@@ -101,7 +101,7 @@ int main(void) {
     slots[k] = o;
   }
   for (int64_t i = 0; i < len; ++i) n += slots[i]->m->weight(slots[i]);
-  bench_report("object_churn", t, n == 5162688);
+  bench_report("object_churn", t, n == 5112642);
   for (int64_t i = 0; i < nall; ++i) free(all[i]);
   free(all);
   free(slots);

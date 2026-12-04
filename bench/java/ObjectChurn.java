@@ -34,8 +34,8 @@ public class ObjectChurn {
     Object[] items;
     TList init(long n, TLeaf o) {
       value = n;
-      // the .prg's { o, n, Str( n ) }: n is a remainder, a number with 2 decimals, so Str() makes 13 columns
-      items = new Object[] {o, n, String.format(Locale.ROOT, "%13.2f", (double) n)};
+      // the .prg's { o, n, Str( n, 10 ) }: 10 columns
+      items = new Object[] {o, n, String.format(Locale.ROOT, "%10d", n)};
       return this;
     }
     @Override long weight() { return value + ((TLeaf) items[0]).value + ((String) items[2]).length(); }
@@ -60,6 +60,6 @@ public class ObjectChurn {
       slots[k] = o;
     }
     for (TLeaf o : slots) n += o.weight();
-    Bench.report("object_churn", t, n == 5162688);
+    Bench.report("object_churn", t, n == 5112642);
   }
 }

@@ -173,20 +173,21 @@ fixpoint, since each needs the other: `+`, `-` and `*` of two integers give an i
 ranges keep the result within int64 (`TypeInfo::fits`, the corners computed with LLVM's checked arithmetic), and `Int( x
 / k )` of an integer `x` (`k` an integer constant other than -1, 0 and 1, `intQuotientDividend`) is an integer (its
 range exact within 2^53, where the double quotient is; past it the quotient and its truncation move by less than 2^-51
-of it and one more, a slack the range takes). `BitAnd` with a non-negative constant is within it, a negation negates the
-range and `Int()` of an integer keeps it, and a value an error may substitute has any range, checked or not (a
-`subst.check` lets a substituted value of the operation's own types through). A block parameter's range is widened once
-it has grown twice: on the side that grows, to the next of the function's integer constants, their neighbours (c - 1,
-c + 1) or the end of int64 (thresholds), so that the fixpoint ends (and the hull of two empty ranges is the one empty
-range, however a bound wrote them: `1..0` for a FOR that never runs); two rounds of narrowing then compute every range
-again from the others, and the types once more with the ranges fixed. The tests bound the values they compare (`Bound`):
-a FOR's true branch bounds its counter by its limit (no greater; no less with a negative step) when both and the step
-are integers and the step's sign is known, and either branch of a comparison `<` `<=` `>` `>=` of two numbers bounds
-each operand by the other when that is an integer (the false branch by the negation). Such a bound holds in the blocks
-its branch dominates when the branch's edge is the only way into its block from outside it (its other predecessors are
-back edges), at most 16 of each value (the first in reverse postorder: a value compared in thousands of places would
-make each look-up as long), and for the arguments that branch passes to a block parameter in any case (a loop's back
-edge from an `IF n > 3; EXIT`). `--dump-xir-types` prints the types after each item value and block parameter.
+of it and one more, a slack the range takes). `%` of two integers is below the divisor's largest magnitude, with the
+dividend's sign and within its range, `BitAnd` with a non-negative constant is within it, a negation negates the range
+and `Int()` of an integer keeps it, and a value an error may substitute has any range, checked or not (a `subst.check`
+lets a substituted value of the operation's own types through). A block parameter's range is widened once it has grown
+twice: on the side that grows, to the next of the function's integer constants, their neighbours (c - 1, c + 1) or the
+end of int64 (thresholds), so that the fixpoint ends (and the hull of two empty ranges is the one empty range, however a
+bound wrote them: `1..0` for a FOR that never runs); two rounds of narrowing then compute every range again from the
+others, and the types once more with the ranges fixed. The tests bound the values they compare (`Bound`): a FOR's true
+branch bounds its counter by its limit (no greater; no less with a negative step) when both and the step are integers
+and the step's sign is known, and either branch of a comparison `<` `<=` `>` `>=` of two numbers bounds each operand by
+the other when that is an integer (the false branch by the negation). Such a bound holds in the blocks its branch
+dominates when the branch's edge is the only way into its block from outside it (its other predecessors are back edges),
+at most 16 of each value (the first in reverse postorder: a value compared in thousands of places would make each
+look-up as long), and for the arguments that branch passes to a block parameter in any case (a loop's back edge from an
+`IF n > 3; EXIT`). `--dump-xir-types` prints the types after each item value and block parameter.
 
 ## Passes
 
@@ -356,25 +357,25 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   is its boolean), `+`, `-`, `*`, the bit operators, unary `-` and `~`, and the comparisons of two number constants (and
   of two logicals, and `=`, `==`, `!=` with a `NIL` constant: `compareLogicals`, `compareNil`), as the run-time
   operators compute them from two values (`foldNumbers`, `foldNumber` and `compareNumbers` of `opt/Fold`, with
-  `runtime`: an integer result is a computed one, of width 0; a double's decimals are the operator's; `/`, `%`, `^` and
-  an integer product that overflows, whose decimals are SET DECIMALS at run time, stay), `+` and `-` of two string
-  constants (`stringJoin`), `=`, `==` and `!=` of two string constants when SET EXACT cannot change the result, and
-  their `$` (`stringTest`; both in `opt/Fold`, which the syntax tree's folding uses too), a call of a `FOLD` function on
-  constants (`evaluateCall` of `opt/Fold`, without `literal`: the value the function returns at run time, an integer a
-  computed one; [compiler.md](compiler.md#constant-folding)), `ValType()` of a value whose types all have one letter
-  (`XB_TYPE_LETTERS`; not a string, which may be a memo field's value: an array, codeblock or hash literal, a number, a
-  logical), an `index` at a constant position within an array literal (no `...`) whose every use reads an element of it
-  at a position that is a number (one that is not raises an error whose handler receives the array, may change it and
-  goes on) or holds it in an `inline.enter` of a body that does not read its arguments as received (`readOnlyArray`:
-  nothing changes it or lets it out) is the element it was made with (`codeblock_eval`'s blocks, which `inline-blocks`
-  then runs inline; `ray_tracer`'s vectors); such an array that inlined bodies only hold, whose elements' lifetimes
-  nothing can see (`heldUnseen`, or values that refer to no heap object), is held as `NIL` instead, so that
-  `remove-dead-code` takes it away (an element that may be an object stays held by its array until the bodies end, as a
-  parameter holds its argument); a `table.index` at a constant position within a frame table whose slot holds NIL
-  wherever it is read (`wholeTables`: every read's position a number, in a block that unwinds nowhere, so a read that
-  fails ends the call; not in a resumable function, whose frame a later resumption finds) is its item, and its
-  `table.len` the items' count; and `cond_br` on a constant becomes `br`. A folded instruction is removed at once, also
-  one that can fail in general (`truth`) but not with these operands.
+  `runtime`: an integer result is a computed one, of width 0, a remainder of two integers too; a double's decimals are
+  the operator's; `/`, `%` of a double, `^` and an integer product that overflows, whose decimals are SET DECIMALS at
+  run time, stay), `+` and `-` of two string constants (`stringJoin`), `=`, `==` and `!=` of two string constants when
+  SET EXACT cannot change the result, and their `$` (`stringTest`; both in `opt/Fold`, which the syntax tree's folding
+  uses too), a call of a `FOLD` function on constants (`evaluateCall` of `opt/Fold`, without `literal`: the value the
+  function returns at run time, an integer a computed one; [compiler.md](compiler.md#constant-folding)), `ValType()` of
+  a value whose types all have one letter (`XB_TYPE_LETTERS`; not a string, which may be a memo field's value: an array,
+  codeblock or hash literal, a number, a logical), an `index` at a constant position within an array literal (no `...`)
+  whose every use reads an element of it at a position that is a number (one that is not raises an error whose handler
+  receives the array, may change it and goes on) or holds it in an `inline.enter` of a body that does not read its
+  arguments as received (`readOnlyArray`: nothing changes it or lets it out) is the element it was made with
+  (`codeblock_eval`'s blocks, which `inline-blocks` then runs inline; `ray_tracer`'s vectors); such an array that
+  inlined bodies only hold, whose elements' lifetimes nothing can see (`heldUnseen`, or values that refer to no heap
+  object), is held as `NIL` instead, so that `remove-dead-code` takes it away (an element that may be an object stays
+  held by its array until the bodies end, as a parameter holds its argument); a `table.index` at a constant position
+  within a frame table whose slot holds NIL wherever it is read (`wholeTables`: every read's position a number, in a
+  block that unwinds nowhere, so a read that fails ends the call; not in a resumable function, whose frame a later
+  resumption finds) is its item, and its `table.len` the items' count; and `cond_br` on a constant becomes `br`. A
+  folded instruction is removed at once, also one that can fail in general (`truth`) but not with these operands.
 - `simplify-cfg`: a block holding only `br` whose parameters nothing else uses is skipped by its predecessors; two
   branches to one block differing only in a `true`/`false` argument become a jump passing the condition; a block
   whose single predecessor jumps to it joins it (not one that opens with the guard of its parameter, which tests the

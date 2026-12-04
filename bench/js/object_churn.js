@@ -7,8 +7,8 @@ const rand = (n) => {
   seed = (seed * 16807) % 2147483647;
   return seed % n;
 };
-// Str( n ) of the .prg's i % 100: a remainder carries 2 decimals in xBase, so Str() writes it in 13 characters.
-const str = (n) => n.toFixed(2).padStart(13, " ");
+// Str( n, 10 ) of the .prg's i % 100: 10 characters.
+const str = (n) => String(n).padStart(10, " ");
 
 class TLeaf {
   constructor(n) { this.nValue = n; }
@@ -49,4 +49,4 @@ for (let i = 1; i <= 700000; i++) {
 }
 let n = 0;
 for (const o of aSlots) n += o.weight();
-report("object_churn", t, n === 5162688);
+report("object_churn", t, n === 5112642);

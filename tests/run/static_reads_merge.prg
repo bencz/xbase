@@ -27,7 +27,7 @@ PROCEDURE Main()
 RETURN
 
 STATIC FUNCTION Random()
-   s_nSeed := ( s_nSeed * 1103515245 + 12345 ) % 2147483648
+   s_nSeed := ( s_nSeed * 1103515245 + 12345 ) % 2147483648.0 // a double, as the reference computes it
 RETURN s_nSeed % 100 + s_nSeed % 7
 
 STATIC PROCEDURE Modify()

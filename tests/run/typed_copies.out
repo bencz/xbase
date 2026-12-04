@@ -1,7 +1,7 @@
 
 fib       6765       6765.0          1.5          0         -3 N      75025
 big .T. N         56 .T.
-assigned         28.00          0         35.00
+assigned         28          0         35
 strings ababab          9 .T.
 by ref         11         11         12         11
 macro         55        144         89

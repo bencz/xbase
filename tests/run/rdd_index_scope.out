@@ -29,27 +29,27 @@ count filter:          9
 no filter:          7
 order 0:          9          9 NIL
 by name:          9          7          9
-none       6000       6000   72018292.00          0 .T.
-c-f       1846       1846   22123042.00          0 .T.
-d        462        462    5557360.00          0 .T.
-d50-e3        240        240    2875961.00          0 .T.
-x          0          0          0.00          0 .T.
-crossed          0          0          0.00          0 .T.
-bottom b          0          0          0.00          0 .T.
-top l        922        922   11072277.00          0 .T.
-block c       5077       5077   60869963.00          0 .T.
-block k       1384       1384   16612796.00          0 .T.
+none       6000       6000   72018292          0 .T.
+c-f       1846       1846   22123042          0 .T.
+d        462        462    5557360          0 .T.
+d50-e3        240        240    2875961          0 .T.
+x          0          0          0          0 .T.
+crossed          0          0          0          0 .T.
+bottom b          0          0          0          0 .T.
+top l        922        922   11072277          0 .T.
+block c       5077       5077   60869963          0 .T.
+block k       1384       1384   16612796          0 .T.
 scope val: B NIL
 scope 2: NIL g g
-scope 2 g        461        461    5591497.00          0 .T.
+scope 2 g        461        461    5591497          0 .T.
 scope 2 clear: NIL NIL NIL
 wrong type: NIL NIL
-after wrong type       6000       6000   72018292.00          0 .T.
+after wrong type       6000       6000   72018292          0 .T.
 keygoto 0: .F.       6001
-desc none       6000       6000   71987487.00          0 .T.
-desc f-c       1846       1846   22135602.00          0 .T.
-desc c-f          0          0          0.00          0 .T.
-num 100-400        100        100     111753.00          0 .T.
+desc none       6000       6000   71987487          0 .T.
+desc f-c       1846       1846   22135602          0 .T.
+desc c-f          0          0          0          0 .T.
+num 100-400        100        100     111753          0 .T.
 not in order:          0 NIL
 reindex eval:         18       6000       6000       2000
 unique keys:       1261

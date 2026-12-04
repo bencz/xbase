@@ -53,7 +53,9 @@ constexpr BinaryRule kBinaryRules[] = {
     {BinOp::Div, kDouble, kUInt, kDouble},
     {BinOp::Div, kUInt, kUInt | kIntType, kUInt}, // C's: truncated
     {BinOp::Div, kIntType, kUInt, kUInt},
-    {BinOp::Mod, kNumberTypes, kNumberTypes, kDouble},
+    {BinOp::Mod, kIntType, kIntType, kIntType}, // the integers' remainder
+    {BinOp::Mod, kDouble, kNumberTypes, kDouble},
+    {BinOp::Mod, kNumberTypes, kDouble, kDouble},
     {BinOp::Mod, kUInt, kDouble, kDouble},
     {BinOp::Mod, kDouble, kUInt, kDouble},
     {BinOp::Mod, kUInt, kUInt | kIntType, kUInt},
@@ -641,6 +643,14 @@ IntRange TypeInfo::computeRange(const Instruction &i) const {
       if (const Constant *c = asConstant(i.operand(k)); c && c->lit == Constant::Lit::Integer && c->ival >= 0)
         return {0, c->ival};
     return IntRange::full();
+  }
+  if (i.op == Op::Binary && i.binop == BinOp::Mod) { // of integers: |x % y| < |y|, with x's sign (0 for y = -1)
+    IntRange x = rangeOf(i.operand(0), i.parent), y = rangeOf(i.operand(1), i.parent);
+    if (x.empty() || y.empty()) return {};
+    auto magnitude = [](int64_t v) { return v < 0 ? 0 - (uint64_t)v : (uint64_t)v; };
+    uint64_t most = std::max(magnitude(y.lo), magnitude(y.hi));
+    int64_t m = most == 0 ? 0 : (int64_t)std::min<uint64_t>(most - 1, INT64_MAX);
+    return {x.lo < 0 ? std::max(x.lo, -m) : 0, x.hi > 0 ? std::min(x.hi, m) : 0};
   }
   if (i.op == Op::Unary && i.unop == UnOp::Neg) { // -INT64_MIN is a double
     IntRange x = rangeOf(i.operand(0), i.parent);

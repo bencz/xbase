@@ -1,7 +1,7 @@
 # bench/csv_parse.prg in Python: CSV parsed character by character, a 40,000-line text (about 2 MB) of 5 fields, some
 # quoted with commas, doubled quotes and line breaks inside, read by a state machine into a list of records; numbers
-# read with float() (the .prg's Val(); its Rand() numbers print with two decimals, "12345.00"); 6 rounds. The text is a
-# list of lines joined (PyPy copies a string on every +=).
+# read with float() (the .prg's Val(); its Rand() numbers, remainders of two integers, print as integers, "12345"); 6
+# rounds. The text is a list of lines joined (PyPy copies a string on every +=).
 from bench import report, start
 
 seed = 1999
@@ -57,7 +57,7 @@ def make_field():
 def make():
     lines = []
     for i in range(1, 40001):
-        lines.append(str(i) + "," + make_field() + "," + "%.2f" % rand(100000) + "," + make_field() + ","
+        lines.append(str(i) + "," + make_field() + "," + "%d" % rand(100000) + "," + make_field() + ","
                      + "w" * rand(10) + "\n")
     return "".join(lines)
 

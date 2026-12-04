@@ -31,7 +31,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 78u
+#define XB_ABI_VERSION 79u
 
 /* xbase's version: the project's (the top CMakeLists.txt reads it here), __XBASE__'s and Version()'s. */
 #define XB_VERSION_MAJOR 0
@@ -199,7 +199,7 @@ enum {
  * nothing); nothing turns it back. A new array of the program (Array( n )
  * of one dimension, an empty literal) starts as XB_ELEMS_NIL, which the first
  * value stored in it makes logical, integer or items; a literal of logicals or
- * integers (NILs among them) starts in their form, one of NILs alone and any
+ * integers alone starts in their form, one with a NIL (a placeholder) and any
  * other in items (xb_array_new, and compiled code's literals made in place);
  * the runtime's own arrays, and every array other threads may reach, hold
  * items. Compiled code reads `len`, `data` and the state byte to access
@@ -1602,9 +1602,9 @@ static inline xb_folded xb_folded_double(double v, uint16_t dec) {
  * division of two integers is an integer, an integer product that overflows a
  * double with no decimals, a quotient's decimals SET DECIMALS when the code
  * runs); with it, as the run-time operator makes it from two values (an
- * integer is a computed one; /, %, ^ and an integer product that overflows,
- * whose decimals are SET DECIMALS, and a product with more decimals than a
- * literal holds, give 0). */
+ * integer is a computed one, a remainder of two integers too; /, % of a
+ * double, ^ and an integer product that overflows, whose decimals are SET
+ * DECIMALS, and a product with more decimals than a literal holds, give 0). */
 static inline int xb_fold_numbers(xb_fold_op op, const xb_folded *a, const xb_folded *b, int runtime, xb_folded *r) {
   int ints = a->is_int && b->is_int;
   int computed = runtime || (a->is_int && a->width == 0) || (b->is_int && b->width == 0);
@@ -1636,8 +1636,9 @@ static inline int xb_fold_numbers(xb_fold_op op, const xb_folded *a, const xb_fo
     else *r = xb_folded_double(x / y, XB_DEC_AT_RUN);
     return 1;
   case XB_FOLD_MOD:
-    if (runtime || y == 0.0) return 0;
+    if (y == 0.0) return 0;
     if (ints) *r = xb_folded_int(b->i == -1 ? 0 : a->i % b->i, computed); /* INT64_MIN % -1 is undefined in C */
+    else if (runtime) return 0;
     else *r = xb_folded_double(fmod(x, y), XB_DEC_AT_RUN);
     return 1;
   case XB_FOLD_POW:

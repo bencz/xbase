@@ -101,18 +101,20 @@ typedef struct xb_item {
   times as long (`sieve` takes 59% fewer cycles). An array of the program starts as `XB_ELEMS_NIL`: `Array( n )` of one
   dimension (with more, every level holds items: the rows' first stores, one per row, would each go to the runtime, and
   the loops that fill them row by row on to their generic copies), and a literal, which takes the form that holds its
-  elements (`{}` that of `NIL`s, a literal of `NIL`s alone items: placeholders, read on the path of items); the first
-  value stored makes it logical, integer or items. Storing a value the form does not hold turns the array into items
-  first, in place, from its last element down (an item covers only the places of the elements at or past its own): no
-  allocation, so it may happen anywhere; nothing turns an array back. The runtime's own arrays (frames, task lists,
-  `Directory()`'s rows, ...) are made as items (`xb_array_alloc`), and so is every array other threads may reach:
-  `xb_share` turns one before it can be reached, so only a local array changes form, and only its own thread changes its
-  state byte while it runs (a load and a store; a publication, which turns the arrays of the program's storage, runs
-  while the other threads are stopped). C code reads and writes elements in place through `xb_array_items`, which turns
-  an array of another form first, or handles the forms itself: `xb_array_get`, `xb_array_put`, `xb_array_fill`,
-  `xb_array_last`, `xb_array_append`, `AIns`/`ADel`, resizing and `xb_array_snapshot` (whose copy keeps the form) in
-  `types/array.c`, and the collector. `AClone` copies the form; the other array functions (`ASort`, `AScan`, `AEval`,
-  ...) read through `xb_array_items` or `xb_array_get`.
+  elements (`{}` that of `NIL`s, a literal with a `NIL` items: a placeholder for a value of another type, as a node's
+  links in `{ key, value, NIL, NIL }`, which would otherwise turn to items at its first link, through a call;
+  `lru_cache`, its nodes of integer keys: 10% fewer cycles than as a compact form); the first value stored makes it
+  logical, integer or items. Storing a value the form does not hold turns the array into items first, in place, from its
+  last element down (an item covers only the places of the elements at or past its own): no allocation, so it may happen
+  anywhere; nothing turns an array back. The runtime's own arrays (frames, task lists, `Directory()`'s rows, ...) are
+  made as items (`xb_array_alloc`), and so is every array other threads may reach: `xb_share` turns one before it can be
+  reached, so only a local array changes form, and only its own thread changes its state byte while it runs (a load and
+  a store; a publication, which turns the arrays of the program's storage, runs while the other threads are stopped). C
+  code reads and writes elements in place through `xb_array_items`, which turns an array of another form first, or
+  handles the forms itself: `xb_array_get`, `xb_array_put`, `xb_array_fill`, `xb_array_last`, `xb_array_append`,
+  `AIns`/`ADel`, resizing and `xb_array_snapshot` (whose copy keeps the form) in `types/array.c`, and the collector.
+  `AClone` copies the form; the other array functions (`ASort`, `AScan`, `AEval`, ...) read through `xb_array_items` or
+  `xb_array_get`.
 - Compiled code reads `len`, `data` and the state byte to access elements in place: one test of the byte tells a
   local array of items, the usual one, from the others, and the paths of the compact forms follow
   ([compiler.md](compiler.md#xir-to-llvm)); a store whose value the form does not hold, and the first one into an
@@ -1299,7 +1301,7 @@ goes to that block again, as in the reference, until the limit of nested handler
 | `*` on integers | 64-bit, exact; on overflow a double with `SET DECIMALS` decimals |
 | `+` `-` `*` on numbers | double; decimals: the larger of both for `+`/`-`, the sum for `*` |
 | `/` | always a double with `SET DECIMALS` (2) decimals; zero divisor is an error |
-| `%` | always a double with `SET DECIMALS` decimals (remainder of the integers, or `fmod`); zero divisor is an error |
+| `%` | of two integers, their remainder as C# gives it: an integer, with the dividend's sign (`-7 % 3` is -1), 0 for a divisor of -1 (C# raises an error for the least integer's alone), where Clipper and Harbour give a double (`1.00`); with a double, `fmod` as a double with `SET DECIMALS` decimals; zero divisor is an error |
 | `^` | double with `SET DECIMALS` decimals |
 | `+` on strings | concatenation; an append (`x += y`) from 512 bytes a view, grown at its buffer's tip ([Values](#values)) |
 | `-` on strings | concatenation moving the left operand's trailing blanks to the end |

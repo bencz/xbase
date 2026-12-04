@@ -1075,29 +1075,26 @@ void CodeGen::emitClassNew(const xir::Instruction &i) {
   b_.SetInsertPoint(done);
 }
 
-// An array literal whose form the types of its elements tell (xb_array_new's rule: an empty one holds NILs, one of
-// elements all surely NIL holds items, NIL ones, and so does one with an element that is surely neither NIL, a logical
-// nor an integer), made in the thread's hole when it fits:
-// false when it is left to xb_array_new. Nothing collects between the allocation and the store into its home.
+// An array literal whose form the types of its elements tell (xb_array_new's rule: an empty one holds NILs, one with
+// an element that is surely neither a logical nor an integer, a NIL included, holds items), made in the thread's hole
+// when it fits: false when it is left to xb_array_new. Nothing collects between the allocation and the store into its
+// home.
 bool CodeGen::emitArrayLiteral(const xir::Instruction &i) {
   const auto &ops = i.operands();
   if (i.hasRest()) return false;
-  constexpr xir::TypeSet compact =
-      xir::typeBit(XB_T_NIL) | xir::typeBit(XB_T_LOGICAL) | xir::typeBit(XB_T_INT);
+  constexpr xir::TypeSet compact = xir::typeBit(XB_T_LOGICAL) | xir::typeBit(XB_T_INT);
   bool items = std::any_of(ops.begin(), ops.end(), [&](const xir::Value *v) {
     xir::TypeSet t = plan_->types().of(v);
     return t != 0 && (t & compact) == 0;
   });
-  bool nils = std::all_of(ops.begin(), ops.end(),
-                          [&](const xir::Value *v) { return plan_->types().of(v) == xir::typeBit(XB_T_NIL); });
-  // The elements that may be of a type the compact forms do not hold: when one is, the runtime would make an array of
-  // items too (xb_array_new), so the test of their types at run time decides (linked_list's { i, head }, `head` NIL
-  // or an array).
+  // The elements that may be of a type the compact forms do not hold, NIL included: when one is, the runtime would
+  // make an array of items too (xb_array_new), so the test of their types at run time decides (linked_list's
+  // { i, head }, `head` NIL or an array).
   std::vector<const xir::Value *> deciding;
-  if (!items && !nils)
+  if (!items)
     for (const xir::Value *v : ops)
       if (xir::TypeSet t = plan_->types().of(v); t != 0 && (t & ~compact) != 0) deciding.push_back(v);
-  if (!items && !nils && deciding.empty()) return false;
+  if (!items && !ops.empty() && deciding.empty()) return false;
   uint64_t itemsAt = arrayItemsOffset();
   uint64_t bytes = ops.size() * itemSize_;
   if (objectBytes(itemsAt + bytes) > XB_GC_SMALL_MAX) return false;
@@ -1107,9 +1104,8 @@ bool CodeGen::emitArrayLiteral(const xir::Instruction &i) {
     Value *any = nullptr;
     for (const xir::Value *v : deciding) {
       Value *t = typeOf(v, addr(v));
-      Value *other = b_.CreateAnd(b_.CreateICmpNE(t, ConstantInt::get(i32_, XB_T_NIL)),
-                                  b_.CreateAnd(b_.CreateICmpNE(t, ConstantInt::get(i32_, XB_T_LOGICAL)),
-                                               b_.CreateICmpNE(t, ConstantInt::get(i32_, XB_T_INT))));
+      Value *other = b_.CreateAnd(b_.CreateICmpNE(t, ConstantInt::get(i32_, XB_T_LOGICAL)),
+                                  b_.CreateICmpNE(t, ConstantInt::get(i32_, XB_T_INT)));
       any = any ? b_.CreateOr(any, other) : other;
     }
     BasicBlock *ofItems = newBlock("array.items");

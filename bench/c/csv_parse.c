@@ -137,7 +137,7 @@ int main(void) {
     snprintf(num, sizeof num, "%lld,", (long long)i);
     puts_(&c, num);
     make_field(&c);
-    snprintf(num, sizeof num, ",%lld.00,", (long long)rnd(100000)); /* Rand()'s % gives 2 decimals */
+    snprintf(num, sizeof num, ",%lld,", (long long)rnd(100000)); /* Rand()'s % of two integers: an integer */
     puts_(&c, num);
     make_field(&c);
     putc_(&c, ',');

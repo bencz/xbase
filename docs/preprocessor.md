@@ -60,11 +60,12 @@ Directive names may be abbreviated to four letters, like dBASE keywords (`#ifde`
 | `#error`, `#warning`, `#stdout` | Report an error, a warning, or print the text. |
 | `#pragma` | Accepted and ignored. |
 
-`#if` expressions support integers, `.T.`/`.F.`, `defined(NAME)`, `!`/`.NOT.`, unary `+` `-` `~`, `*` `/` `%` `+` `-`,
-the shifts `<<` `>>`, comparisons (`=` `==` `!=` `<>` `#` `<` `<=` `>` `>=`), the bit operators `&` `^^` `|` (with
-the language's precedence and rules, `xb_bit_apply`), `.AND.` and `.OR.`, on 64-bit integers. Defines are expanded
-first; names that remain are 0. Overflow, division by zero, a number outside the 64-bit range, or more than 256
-nested operators make the expression invalid.
+`#if` expressions support integers, `.T.`/`.F.`, `defined(NAME)`, `!`/`.NOT.`, unary `+` `-` `~`, `*` `/` `%` (the
+remainder with the dividend's sign, 0 for a divisor of -1, as the operator gives it at run time) `+` `-`, the shifts
+`<<` `>>`, comparisons (`=` `==` `!=` `<>` `#` `<` `<=` `>` `>=`), the bit operators `&` `^^` `|` (with the language's
+precedence and rules, `xb_bit_apply`), `.AND.` and `.OR.`, on 64-bit integers. Defines are expanded first; names that
+remain are 0. Overflow, division by zero, a number outside the 64-bit range, or more than 256 nested operators make the
+expression invalid.
 
 Include files nest up to 64 levels.
 

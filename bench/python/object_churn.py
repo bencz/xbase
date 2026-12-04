@@ -1,6 +1,6 @@
 # bench/object_churn.prg in Python: objects replaced in a graph, 50,000 slots holding objects of three classes that
 # point to other slots' objects (cycles included); 700,000 times a slot's object is replaced by a new one, then the
-# graph is walked. The .prg's Str( i % 100 ) has 13 characters (its % gives SET DECIMALS decimals): "%13.2f".
+# graph is walked. The .prg's Str( i % 100, 10 ) has 10 characters: "%10d".
 from bench import report, start
 
 seed = 9
@@ -33,7 +33,7 @@ class TPair(TLeaf):
 class TList(TLeaf):
     def __init__(self, n, o):
         super().__init__(n)
-        self.items = [o, n, "%13.2f" % n]
+        self.items = [o, n, "%10d" % n]
 
     def weight(self):
         return self.value + self.items[0].value + len(self.items[2])
@@ -55,4 +55,4 @@ def run():
 
 
 t = start()
-report("object_churn", t, run() == 5162688)
+report("object_churn", t, run() == 5112642)

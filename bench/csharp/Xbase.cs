@@ -19,9 +19,6 @@ static class XbNum {
     return dec >= width || s.Length > width ? new string('*', width) : s.PadLeft(width);
   }
 
-  // Str( x ) of a number with SET DECIMALS (2) decimals, as every remainder (%) is: 10 integer columns.
-  public static string Str2(double x) => Str(x, 13, 2);
-
   public static string StrZero(double x, int width, int dec = 0) {
     string s = Str(x, width, dec);
     int blanks = s.Length - s.TrimStart(' ').Length;

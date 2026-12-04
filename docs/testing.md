@@ -182,17 +182,19 @@ library only), `bench/csharp/` (one project, `Bench <name>`; `Xbase.cs` holds th
 need), `bench/java/` (one class each), `bench/js/` (Node.js), `bench/python/` (CPython and PyPy; `base64` is
 `base64_bench.py`, since a file named for a standard module would hide that module from the ports that import it) and
 `bench/harbour/` (Harbour, for the programs whose `.prg` it cannot compile as they are: its bit functions for xbase's
-bit operators, its hash functions and token splitter for xbase's, position loops for `FOR EACH` over a hash's pairs,
-its threads for tasks; it compiles the others themselves). Each uses its language's own tools where xBase uses the
-runtime's (its sort, strings, hash tables, threads, tasks, channels and `async`); where its library has none, the port
-writes one (C's hash tables, queues and pool of tasks, JSON in C and Java). `bench/c/pi.c` and the other `pi` ports
-are translated statement by statement from `bench/pi.prg`. Where a compiler would remove the work the benchmark
-measures, the port keeps it as xbase does it: `bitlookup` makes its 7 calls of `AND()` a pair (IOR and XOR written out
-as the `.prg`'s macros expand them; C `noinline, noipa`, Rust `inline(never)` with `black_box` arguments, C#
-`NoInlining`; the Java and JavaScript JITs may still inline them), C's `generator` steps through function pointers it
-cannot follow, and the calls, dispatch and objects the object benchmarks measure go through the same barriers. The
-ports follow two xBase rules that matter for them: a `FOR` loop's limit is evaluated at every test (`TO 3 + Rand( 6 )`
-draws again), and `%` gives a number with SET DECIMALS decimals (`Str( i % 100 )` is 13 columns wide).
+bit operators, its hash functions and token splitter for xbase's, position loops for `FOR EACH` over a hash's pairs, its
+threads for tasks; it compiles the others themselves). Each uses its language's own tools where xBase uses the runtime's
+(its sort, strings, hash tables, threads, tasks, channels and `async`); where its library has none, the port writes one
+(C's hash tables, queues and pool of tasks, JSON in C and Java). `bench/c/pi.c` and the other `pi` ports are translated
+statement by statement from `bench/pi.prg`. Where a compiler would remove the work the benchmark measures, the port
+keeps it as xbase does it: `bitlookup` makes its 7 calls of `AND()` a pair (IOR and XOR written out as the `.prg`'s
+macros expand them; C `noinline, noipa`, Rust `inline(never)` with `black_box` arguments, C# `NoInlining`; the Java and
+JavaScript JITs may still inline them), C's `generator` steps through function pointers it cannot follow, and the calls,
+dispatch and objects the object benchmarks measure go through the same barriers. The ports follow two xBase rules that
+matter for them: a `FOR` loop's limit is evaluated at every test (`TO 3 + Rand( 6 )` draws again), and `%` of two
+integers gives an integer, which `Str()` shows without decimals (`Str( Rand( 1000 ) )` is 10 columns wide; Clipper and
+Harbour give a double, 13 wide, so a program whose result depends on that width, as `object_churn`'s, gives `Str()` the
+width itself).
 
 The differences that remain:
 

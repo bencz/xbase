@@ -4,9 +4,9 @@ both:         22
 outer:         63
 kept:        163
 error: recovered          7
-loop:     100000.00
-chain:         33.00
-element:          1          3.00
+loop:     100000
+chain:         33
+element:          1          3
 counted:          1          1
 type:         12 C now a string
 recovered:          8

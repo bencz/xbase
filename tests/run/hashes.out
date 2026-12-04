@@ -31,7 +31,7 @@ ANA B          5
          1          1 Abc .F.
       2300       2300    2956850 k2 k2999 k3000        300
       3300 k2998          2          0       -300
- N:3.00 N:1.00 N:6.00 N:4.00 N:2.00
+ N:3 N:1 N:6 N:4 N:2
 read C       1132 Bound error array access .F.
 set C ok
 read L       1068 Argument error array access .T.

@@ -39,4 +39,4 @@ in .T. .T. .F. .F. .T.
 delat          0          2       1187 Bound error HDELAT          3
 delat          4          2       1187 Bound error HDELAT          3
 in error       1109 Argument error
-model      16020         0
+model      11877         0

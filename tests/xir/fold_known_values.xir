@@ -5,8 +5,8 @@ entry:
   inline.enter MUL
   %1 = binary mul 9223372036854775807:w20, 2:w10
   inline.leave
-  %3 = binary mod 14:w0, 4:w10
-  %4 = array 2.0099999999999998:w0:d2, 12:w0, -3:w0:d1, %1, %3, "gt"
+  %3 = binary mod 15:w0:d1, 4:w10
+  %4 = array 2.0099999999999998:w0:d2, 12:w0, -3:w0:d1, %1, 2:w0, %3, "gt"
   ret %4
 }
 

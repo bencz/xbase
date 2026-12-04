@@ -358,7 +358,7 @@ static class CsvParseBench {
   public static void Run() {
     var sb = new StringBuilder();
     for (int i = 1; i <= 40000; i++) {
-      string line = i + "," + MakeField() + "," + XbNum.Str2(Rand(100000)).TrimStart() + ",";
+      string line = i + "," + MakeField() + "," + Rand(100000) + ",";
       line += MakeField() + "," + new string('w', Rand(10)) + "\n";
       sb.Append(line);
     }
@@ -562,8 +562,8 @@ static class TokenizeSplitBench {
   public static void Run() {
     var lines = new string[200000];
     for (int i = 0; i < lines.Length; i++) {
-      string first = XbNum.Str2(Rand(100000)).TrimStart() + ",name" + (i + 1) + ",";
-      string third = XbNum.Str2(Rand(1000)).TrimStart() + ",,";
+      string first = Rand(100000) + ",name" + (i + 1) + ",";
+      string third = Rand(1000) + ",,";
       lines[i] = first + third + new string('z', Rand(12)) + ",end";
     }
     var sw = Stopwatch.StartNew();

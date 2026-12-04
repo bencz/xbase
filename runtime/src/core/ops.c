@@ -196,8 +196,10 @@ void xb_op_mul(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b) {
   }
 }
 
-/* `/` and `%` produce a double with SET DECIMALS decimals; an integer result for exact division only comes from
- * compile-time folding. Of unsigned integers they are C's: the quotient truncated, the remainder. */
+/* `/` produces a double with SET DECIMALS decimals (an integer for exact division only comes from compile-time
+ * folding), and `%` too but of two integers: their remainder as C# gives it, an integer (the dividend's sign; 0 for a
+ * divisor of -1, the least integer's too, which C# raises an error for), where Clipper shows a double (1.00). Of
+ * unsigned integers they are C's: the quotient truncated, the remainder. */
 void xb_op_div(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b) {
   if (a->type == XB_T_OBJECT && xb_class_operator(ctx, r, XB_OPERATOR_DIV, a, b, NULL)) return;
   if (!xb_is_number(a) || !xb_is_number(b)) { arg_error2(ctx, r, 1084, "/", a, b); return; }
@@ -217,10 +219,11 @@ void xb_op_mod(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b) {
     xb_set_uint(r, a->v.u % b->v.u);
     return;
   }
-  double v;
-  if (a->type == XB_T_INT && b->type == XB_T_INT) v = b->v.i == -1 ? 0.0 : (double)(a->v.i % b->v.i);
-  else v = fmod(xb_num_value(a), xb_num_value(b));
-  xb_set_double(r, v, xb_decimals(ctx));
+  if (a->type == XB_T_INT && b->type == XB_T_INT) {
+    xb_set_int(r, b->v.i == -1 ? 0 : a->v.i % b->v.i);
+    return;
+  }
+  xb_set_double(r, fmod(xb_num_value(a), xb_num_value(b)), xb_decimals(ctx));
 }
 
 void xb_num_default_dec(xb_ctx *ctx, xb_item *r, double value) {

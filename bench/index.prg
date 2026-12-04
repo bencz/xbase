@@ -44,5 +44,5 @@ PROCEDURE Main()
 RETURN
 
 STATIC FUNCTION Rand( n )
-   nSeed := ( nSeed * 1103515245 + 12345 ) % 2147483648
+   nSeed := ( nSeed * 1103515245 + 12345 ) % 2147483648.0 // a double, as the reference computes it: the same work
 RETURN Int( nSeed / 65536 ) % n

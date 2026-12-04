@@ -876,9 +876,12 @@ Value *CodeGen::setDecimals() {
 }
 
 // `/` and `%` of two numbers and a divisor other than 0 (-0 included): a
-// double with SET DECIMALS decimals, as xb_op_div and xb_op_mod make it; `%`
-// of two integers is their remainder (0 for a divisor of -1). Anything else
-// calls the operator, which raises the errors.
+// double with SET DECIMALS decimals, as xb_op_div and xb_op_mod make it, but
+// `%` of two integers: their remainder, an integer (0 for a divisor of -1).
+// Anything else calls the operator, which raises the errors, integers past
+// 2^53 among them: a path of their own in the loop would count against LLVM's
+// full unrolling of it, which bitlookup's 4-pass loops then miss (2.5 times
+// the instructions).
 void CodeGen::emitDivMod(const xir::Instruction &i, Value *a, Value *bv, Value *d) {
   BasicBlock *dblBB = newBlock("double"), *other = newBlock("other"), *numBB = newBlock("num");
   BasicBlock *slow = newBlock("op"), *join = newBlock("join");
@@ -904,27 +907,19 @@ void CodeGen::emitDivMod(const xir::Instruction &i, Value *a, Value *bv, Value *
   Value *r;
   if (i.binop == BinOp::Div) {
     r = b_.CreateFDiv(fx, fy);
-  } else { // two integers' remainder (0 for a divisor of -1), else the doubles'
-    BasicBlock *ints = newBlock("rem.int"), *dbls = newBlock("rem.double"), *rem = newBlock("rem");
+  } else { // two integers: their remainder, an integer (0 for a divisor of -1); else the doubles'
+    BasicBlock *ints = newBlock("rem.int"), *nonzero = newBlock("rem.int.nonzero"), *dbls = newBlock("rem.double");
     b_.CreateCondBr(bothInts(ta, tb), ints, dbls);
     b_.SetInsertPoint(ints);
     Value *xi = intValue(a), *yi = intValue(bv);
+    branchLikely(b_.CreateICmpNE(yi, ConstantInt::get(i64_, 0)), nonzero, slow);
+    b_.SetInsertPoint(nonzero);
     Value *minus1 = b_.CreateICmpEQ(yi, ConstantInt::getSigned(i64_, -1));
-    Value *safe = b_.CreateSelect(b_.CreateOr(minus1, b_.CreateICmpEQ(yi, ConstantInt::get(i64_, 0))),
-                                  ConstantInt::get(i64_, 1), yi); // srem must not trap where it is not used
-    Value *ir = b_.CreateSelect(minus1, ConstantFP::get(b_.getDoubleTy(), 0.0),
-                                b_.CreateSIToFP(b_.CreateSRem(xi, safe), b_.getDoubleTy()));
-    BasicBlock *intsEnd = b_.GetInsertBlock();
-    b_.CreateBr(rem);
+    Value *safe = b_.CreateSelect(minus1, ConstantInt::get(i64_, 1), yi); // srem must not trap where it is not used
+    storeInt(d, b_.CreateSelect(minus1, ConstantInt::get(i64_, 0), b_.CreateSRem(xi, safe)));
+    b_.CreateBr(join);
     b_.SetInsertPoint(dbls);
-    Value *dr = doubleRemainder(fx, fy);
-    BasicBlock *dblsEnd = b_.GetInsertBlock();
-    b_.CreateBr(rem);
-    b_.SetInsertPoint(rem);
-    PHINode *phi = b_.CreatePHI(b_.getDoubleTy(), 2, "rem");
-    phi->addIncoming(ir, intsEnd);
-    phi->addIncoming(dr, dblsEnd);
-    r = phi;
+    r = doubleRemainder(fx, fy);
   }
   finish(r, fy);
   b_.SetInsertPoint(slow);

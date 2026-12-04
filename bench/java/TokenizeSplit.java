@@ -1,6 +1,6 @@
 // bench/tokenize_split.prg in Java: 200,000 comma-separated lines of 6 fields cut with indexOf() and substring() into
 // lists (written out, the rest of the line cut again after each field), the numeric fields parsed; 2 rounds. The
-// numbers have 2 decimals, as the .prg's Str() shows its random numbers (remainders, which have SET DECIMALS ones).
+// numbers are integers, as the .prg's Str() shows its random numbers (remainders of two integers).
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,7 +26,7 @@ public class TokenizeSplit {
   public static void main(String[] args) {
     String[] lines = new String[200000];
     for (int i = 0; i < lines.length; i++)
-      lines[i] = rand(100000) + ".00,name" + (i + 1) + "," + rand(1000) + ".00,," + "z".repeat((int) rand(12)) + ",end";
+      lines[i] = rand(100000) + ",name" + (i + 1) + "," + rand(1000) + ",," + "z".repeat((int) rand(12)) + ",end";
     long t = System.nanoTime();
     double n = 0;
     for (int r = 1; r <= 2; r++)

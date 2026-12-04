@@ -60,8 +60,8 @@ fn main() {
             }
             _ => {
                 let o = Rc::clone(&slots[rand(&mut seed, len) as usize]);
-                // Str( n ) of a remainder: xBase's % gives a number shown with SET DECIMALS (2) places, 13 columns.
-                Rc::new(TList { value: i % 100, items: (o, i % 100, format!("{:13.2}", (i % 100) as f64)) })
+                // Str( n, 10 ): 10 columns.
+                Rc::new(TList { value: i % 100, items: (o, i % 100, format!("{:10}", i % 100)) })
             }
         };
         slots[k] = o;
@@ -70,6 +70,6 @@ fn main() {
     for o in &slots {
         n += o.weight();
     }
-    let ok = n == 5162688 && slots.len() == 50000;
+    let ok = n == 5112642 && slots.len() == 50000;
     println!("object_churn {} {}", t.elapsed().as_millis(), if ok { "ok" } else { "WRONG" });
 }

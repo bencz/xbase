@@ -56,8 +56,8 @@ int main(void) {
     memset(z, 'z', (size_t)nz);
     z[nz] = '\0';
     lines[i - 1] = malloc(64);
-    /* Rand()'s % gives 2 decimals, which Str() shows */
-    snprintf(lines[i - 1], 64, "%lld.00,name%lld,%lld.00,,%s,end", (long long)a, (long long)i, (long long)b, z);
+    /* Rand()'s % of two integers: an integer, which Str() shows without decimals */
+    snprintf(lines[i - 1], 64, "%lld,name%lld,%lld,,%s,end", (long long)a, (long long)i, (long long)b, z);
   }
   long long t = bench_ms();
   for (int r = 1; r <= 2; ++r)

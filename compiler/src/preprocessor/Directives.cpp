@@ -90,10 +90,10 @@ struct CondEval {
       int64_t r = unary();
       if (op == Tok::Star) {
         if (llvm::MulOverflow(v, r, v)) return fail();
-      } else if (r == 0 || (v == std::numeric_limits<int64_t>::min() && r == -1)) {
+      } else if (r == 0 || (op == Tok::Slash && v == std::numeric_limits<int64_t>::min() && r == -1)) {
         return fail();
       } else {
-        v = op == Tok::Slash ? v / r : v % r;
+        v = op == Tok::Slash ? v / r : r == -1 ? 0 : v % r; // the least integer's % -1 is undefined in C++, 0 here
       }
     }
     return v;

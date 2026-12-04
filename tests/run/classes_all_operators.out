@@ -1,5 +1,5 @@
 
-arithmetic:         10          2         12          1.50          2.00         36.00        216.00
+arithmetic:         10          2         12          1.50          2         36.00        216.00
 equality: = 4 == 4 .T. .T. .T. same
 order: .F. .F. .T. .T.
 contains: $ 4 $ 3

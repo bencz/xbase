@@ -86,7 +86,8 @@ STATIC PROCEDURE Random()
    FOR i := 1 TO 300
       c := ""
       FOR j := 0 TO i % 8
-         nSeed := ( nSeed * 1103515245 + 12345 ) % 2147483648
+         // a double divisor: the seed a double, as the strings were checked against the reference with
+         nSeed := ( nSeed * 1103515245 + 12345 ) % 2147483648.0
          c += SubStr( cChars, Int( nSeed / 65536 ) % Len( cChars ) + 1, 1 )
       NEXT
       SetColor( "" )
