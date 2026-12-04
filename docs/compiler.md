@@ -533,10 +533,11 @@ item values and block parameters when `--dump-xir-types` is given too ([xir.md](
   An ascending loop over several collections stops at the first one at its end, so an enumerator after it is not moved.
   One reference per variable serves the loop and is moved to each element (`each.move`). A variable shared when the loop
   starts (in a cell, or a parameter that received an element by reference; `each.in_cell`) holds it inside its cell, so
-  everyone sharing the variable sees the current element and, after the loop, the restored value. A codeblock or
-  reference that takes a `LOCAL` or parameter while it holds a loop's reference gets the current element instead of the
-  variable, which stays the loop's: later iterations, inner loops on the same variable (here or in a callee) and the
-  restore do not change what it designates. A `STATIC` is one variable for everyone: a reference to it designates it,
+  everyone sharing the variable sees the current element and, after the loop, the restored value. A codeblock that
+  takes a `LOCAL` or parameter while it holds a loop's reference gets the current element instead of the variable,
+  which stays the loop's: later iterations, inner loops on the same variable (here or in a callee) and the restore do
+  not change what it designates. `@` of such a variable passes the loop's reference itself: what the callee writes is
+  what assigning the variable writes. A `STATIC` is one variable for everyone: a reference to it designates it,
   and the loop follows its cell from the moment one is made. A memory variable is a cell, its binding: the loop takes
   the one visible when it starts (`mv.ref`, error 1003 for none) into a frame variable of its own and works inside it,
   so every function, macro and codeblock that reads or assigns the name meets the element, a `PRIVATE` of the name made

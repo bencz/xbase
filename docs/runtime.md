@@ -534,9 +534,9 @@ letter case matters in its string keys (keys that become equal merge). Those tha
   place or adds the key last; a value that cannot be a key is `Argument error: array assign` (1069). A reference to
   `h[k]` (`@h[k]`) designates the entry of key `k` (`xb_ref.key`, the entry's own key as it is spelled): it finds it
   again at every use, wherever deletions move it, and using it once the key is gone is the bound error (1132). The `FOR
-  EACH` reference designates a position; a codeblock or a reference that takes the loop's current element gets the
-  entry's key instead. A literal `{ k => v, ... }` is built by `xb_hash_new` from frame slots; a value that cannot be a
-  key raises `Bound error: array assign` (1133) with the hash built so far, the key and the value as arguments.
+  EACH` reference designates a position, also when `@` passes it; a codeblock that takes the loop's current element gets
+  the entry's key instead. A literal `{ k => v, ... }` is built by `xb_hash_new` from frame slots; a value that cannot
+  be a key raises `Bound error: array assign` (1133) with the hash built so far, the key and the value as arguments.
 - The `H*` functions raise `Argument error` (1123) for a first argument that is not a hash or a key that cannot be one,
   and `Bound error` (1187, named after the function, `HDelAt` included, where the reference implementation gives 1133)
   for a position outside `1 .. Len( h )`. `Hash( k1, v1, ... )` with a key and no value is `Bound error: array
@@ -962,7 +962,8 @@ place.
 
 - A `FOR EACH` variable holds an `XB_T_REF` during the loop (see [Operators](#operators)).
 - An argument passed by reference: `@x` passes the variable's cell (`xb_ref_of`), or for a `LOCAL` or parameter that
-  holds a loop's reference a copy of it (the current element; a `STATIC` is always passed itself); `@a[i]` passes a
+  holds a loop's reference that reference itself (what the callee writes is what assigning the variable writes: the
+  loop's current element; a `STATIC` is always passed itself); `@a[i]` passes a
   new `XB_T_REF` from `xb_ref_elem`, which raises the errors of reading `a[i]` (1068, 1132). So the callee, and a
   codeblock that captures its parameter, share the caller's variable. A reference records whether a loop made it,
   so a parameter given an element can be told from a loop variable.

@@ -135,7 +135,7 @@ void inlineCall(Function &f, Instruction *call, const Inlined &in) {
     captures[c.first]->shared = capturedByBlock(in.body, (uint32_t)c.first); // a block within takes its cell
   }
   VarMap vars = bodyVars(f, callee, args, captures);
-  std::unordered_set<const Var *> aliased = aliasReferenceParams(f, callee, args, vars);
+  std::unordered_set<const Var *> aliased = aliasReferenceParams(callee, args, vars);
   BlockCopy body = copyBlocks(f, in.body, ".inline", [&](Value *v) -> Value * {
     const Constant *c = asConstant(v);
     return c ? copyConstant(f, *c) : v;

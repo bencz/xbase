@@ -2,26 +2,22 @@ module INLINE_FUNCTIONS
 
 function MAIN params 1 {
   $f0 = frame 0 shared "N"
-  $f3 = frame 3 "X"
 entry:
   %0 = load $f0 maybe_ref
   inline.enter SQ %0
   %2 = binary mul %0, %0
   inline.leave
-  %4 = ref $f0
-  inline.enter BUMP.byref %4
-  store $f3, %4
-  %7 = load $f3 maybe_ref
-  %8 = binary add.one %7, 1:w0
-  store $f3 maybe_ref, %8
-  barrier $f3 maybe_ref
-  store $f3, nil
+  inline.enter BUMP.byref
+  %5 = load $f0 maybe_ref
+  %6 = binary add.one %5, 1:w0
+  store $f0 maybe_ref, %6
+  barrier $f0 maybe_ref
   inline.leave
-  %13 = load $f0 maybe_ref
-  %14 = binary add %2, %13
-  %15 = call FACT.typed1 3:w10
-  %16 = binary add %14, %15
-  ret %16
+  %10 = load $f0 maybe_ref
+  %11 = binary add %2, %10
+  %12 = call FACT.typed1 3:w10
+  %13 = binary add %11, %12
+  ret %13
 }
 
 function SQ internal params 1 {

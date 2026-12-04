@@ -2,9 +2,9 @@
 // variable. Writes and reads through it, the same variable passed twice, passed on by reference again, captured by a
 // codeblock that runs after the call, changed before an error, changed in a loop many times, a parameter of the caller
 // passed on by reference, an element passed by reference, a body that counts its arguments, a body that fails inside
-// the caller's BEGIN SEQUENCE. A FOR EACH variable, and a parameter holding a copy of its reference, passed by
-// reference pass a copy of the loop's reference (the current element: docs/runtime.md; the reference passes the
-// loop's own), whether the body is inlined or not.
+// the caller's BEGIN SEQUENCE. A FOR EACH variable, and a parameter holding its loop's reference, passed by reference
+// pass the loop's reference itself: the callee writes what assigning the variable writes (a string's current
+// character, an array's element, a hash's entry at the loop's position), whether the body is inlined or not.
 PROCEDURE Main()
    LOCAL z := 1, a := 0, b, i, aArr := { 1, 2 }, n := 0
    SetTwice( @z )

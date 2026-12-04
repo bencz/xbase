@@ -234,23 +234,14 @@ void useBodyVars(const BlockCopy &copy, const VarMap &vars) {
   }
 }
 
-std::unordered_set<const Var *> aliasReferenceParams(const Function &f, const Function &callee,
-                                                     const std::vector<Value *> &args, VarMap &vars) {
+std::unordered_set<const Var *> aliasReferenceParams(const Function &callee, const std::vector<Value *> &args,
+                                                     VarMap &vars) {
   std::unordered_set<const Var *> aliased;
   if (callee.readsArgs) return aliased;
-  // The caller's variables that may hold a FOR EACH loop's reference, whose `@` passes a copy of it (the current
-  // element, xb_ref_of): a parameter (its caller's copy), a loop's variable.
-  std::unordered_set<const Var *> loops;
-  for (auto &b : f.blocks)
-    for (auto &i : b->insts)
-      if (i->var && (i->access == Access::ThroughRef || i->op == Op::EachInCell || i->op == Op::EachEnter ||
-                     i->op == Op::EachMove || i->op == Op::EachLeave))
-        loops.insert(i->var);
   for (auto &v : callee.vars) {
     if (v->kind != Var::Kind::Frame || !v->param || v->index >= callee.numParams || v->index >= args.size()) continue;
     const Instruction *ref = asInstruction(args[v->index], Op::RefVar);
-    if (ref && ref->var->kind == Var::Kind::Frame && !ref->var->param && !loops.count(ref->var))
-      aliased.insert(v.get());
+    if (ref && ref->var->kind == Var::Kind::Frame) aliased.insert(v.get());
   }
   for (auto &b : callee.blocks)
     for (auto &i : b->insts) {

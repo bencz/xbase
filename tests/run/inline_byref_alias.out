@@ -11,7 +11,7 @@ counted:          1          1
 type:         12 C now a string
 recovered:          8
 in loop:          7         14         21
-string:abc
-hash:        100          3
+string:ZZZ
+hash:          2        100
 array:         10         20         30
-param:aaabbbccc
+param:ZZZZZZZZZ

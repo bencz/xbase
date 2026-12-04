@@ -27,7 +27,7 @@ void xb_ref_copy(xb_item *r, const xb_item *ref) {
 void xb_ref_of(xb_ctx *ctx, xb_item *r, xb_item *var, uint32_t is_static) {
   /* `var` is a root: the copy and the cell are made while it is reachable */
   if (!is_static && xb_is_loop_ref(var)) {
-    xb_ref_copy(r, var); /* the current element: the variable stays the loop's */
+    *r = *var; /* the loop's own reference: the callee writes what assigning the variable writes */
     return;
   }
   xb_cell *cell = xb_cell_move(ctx, var, is_static);

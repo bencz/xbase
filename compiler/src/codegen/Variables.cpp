@@ -514,8 +514,8 @@ Value *CodeGen::eachHow(const xir::Instruction &i) {
 }
 
 // A reference to the variable, for an argument passed by reference: its cell
-// (made now if it has none), or the current element of a FOR EACH variable
-// (see xb_ref_of).
+// (made now if it has none), or the FOR EACH loop's reference it holds (see
+// xb_ref_of).
 void CodeGen::refOf(const xir::Var &v, Value *dst) {
   if (v.kind == xir::Var::Kind::Capture) {
     storeTagged(dst, XB_T_CELL, capturedCell(v));

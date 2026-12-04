@@ -275,8 +275,8 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   of the entry leaves the call to be made); otherwise its other body (`NAME.byref`). In the body, only a parameter whose
   own argument is a reference (`@x`) reads and writes through what it holds (`bodyVars`); the others are plain variables
   of the function, read and written directly and promoted (`whetstone`'s `P3( x, y, @z )`: 5% fewer cycles). A
-  parameter whose argument is a reference to a frame variable of the caller (`ref` of it; not a parameter nor a `FOR
-  EACH` variable, which may hold a loop's reference, whose `@` passes a copy of it) and that the body reaches
+  parameter whose argument is a reference to a frame variable of the caller (`ref` of it: its cell, or the `FOR EACH`
+  loop's reference it holds) and that the body reaches
   only through what it holds (loads, stores and barriers through it, references to it, a codeblock's capture; no
   `params.ref` of it) is that variable itself (`aliasReferenceParams`), neither given nor cleared at the body's ends,
   and the `inline.enter` holds `NIL` for it: the `ref` is left unused, so the variable needs no cell and

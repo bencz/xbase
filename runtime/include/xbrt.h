@@ -594,8 +594,9 @@ void     xb_gc_root_pop(xb_ctx *ctx, unsigned n);
  * A variable's own item is its frame slot or STATIC storage; it moves into a
  * cell when it is first shared (a LOCAL or parameter captured by a codeblock,
  * any variable passed by reference). A LOCAL or parameter that holds the
- * reference of a FOR EACH loop is not moved: whoever takes it gets the
- * current element, and the variable stays the loop's.
+ * reference of a FOR EACH loop is not moved: a codeblock that captures it
+ * gets the current element, @var the loop's reference itself, and the
+ * variable stays the loop's.
  * xb_cell_of returns the cell a codeblock captures for the variable whose own
  * item is `var` (`is_static`: a STATIC's, shared storage once threads run);
  * xb_ref_of stores in `r` the reference an argument @var passes (`is_static`:

@@ -193,7 +193,9 @@ PROCEDURE Main()
    ? "coletor", n, s, h[ "k20000" ][ "s" ], DToS( h[ "k364" ][ "d" ] )
 
    // A reference to an entry designates its key: deleting entries before it does not move it to another one, and
-   // writing it after its key is gone is the bound error. The current element of a loop, taken by a block, too.
+   // writing it after its key is gone is the bound error. The current element of a loop, taken by a block, too; the
+   // loop variable passed by reference is the loop's reference, at a position (deleting the first entry moves "z" to
+   // where "y" was), as assigning the variable is.
    h := { "a" => 1, "b" => 2, "c" => 3 }
    DropFirstAndAdd( @h[ "c" ], h, 100 )
    ? "ref", h[ "c" ], Len( h ), HKeyAt( h, 1 ), HKeyAt( h, 2 )

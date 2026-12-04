@@ -104,13 +104,12 @@ void copyVarFacts(Function &f, const Var &from, Var &to);
 using VarMap = std::unordered_map<const Var *, Var *>;
 VarMap bodyVars(Function &f, const Function &callee, const std::vector<Value *> &args,
                 const std::vector<Var *> &captures, uint32_t firstVar = 0);
-// The parameters of an inlined body (bodyVars) whose argument is a reference to a frame variable of the caller `f`
-// (@x) that is neither a parameter nor a FOR EACH variable (which may hold a loop's reference, whose `@` passes a copy)
-// and that the body reaches only through what they hold (loads, stores and barriers through it, references to it, a
-// codeblock's capture): each becomes that variable in `vars`, and its argument no longer needs to be made. Not when
-// the body reads its arguments as received (`readsArgs`).
-std::unordered_set<const Var *> aliasReferenceParams(const Function &f, const Function &callee,
-                                                     const std::vector<Value *> &args, VarMap &vars);
+// The parameters of an inlined body (bodyVars) whose argument is a reference to a frame variable of the caller (@x:
+// its cell, or the FOR EACH loop's reference it holds) and that the body reaches only through what they hold (loads,
+// stores and barriers through it, references to it, a codeblock's capture): each becomes that variable in `vars`, and
+// its argument no longer needs to be made. Not when the body reads its arguments as received (`readsArgs`).
+std::unordered_set<const Var *> aliasReferenceParams(const Function &callee, const std::vector<Value *> &args,
+                                                     VarMap &vars);
 // The copied instructions use the function's variables (and captures); a plain one is read and written directly.
 void useBodyVars(const BlockCopy &copy, const VarMap &vars);
 // At the body's entry: the parameters (frame slots `firstVar` on) given the arguments, NIL past the last, and the
