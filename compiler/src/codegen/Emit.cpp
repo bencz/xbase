@@ -252,6 +252,10 @@ std::vector<std::pair<const Function *, unsigned>> optimizeModule(Module &m, Tar
   vectorize.addPass(LoopSimplifyPass());
   vectorize.addPass(LCSSAPass());
   vectorize.addPass(LoopVectorizePass());
+  // SimplifyCFG first: the exit blocks LoopSimplify gave a loop hold PHIs of a flag the exits know (true on each
+  // edge but the header's), which it folds; InstCombine would replace them with the header's flag, live to every exit
+  // (gaussian_elimination's loop then spills one: 9% of its cycles).
+  vectorize.addPass(SimplifyCFGPass());
   vectorize.addPass(InstCombinePass());
   vectorize.addPass(SimplifyCFGPass());
   for (Function &f : m) {

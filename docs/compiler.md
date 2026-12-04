@@ -1160,15 +1160,19 @@ pending requests that repeat one made with no call since (`skipRepeatedTests`, b
 simplification pipeline on the functions it changed, makes the markers of numbers read as doubles tests of their types
 (`lowerDoubleMarks`, below; at `-O0` too), runs the loop vectorizer again on every function (but those past
 `kOneRound`), now that the fast loops have no polls on their back edges and no calls (the default pipeline's ran before
-xbc's loop passes, where it vectorized nothing: `sieve`'s fill loop stores 16 bytes at a time, `sieve` 14% fewer
-instructions, `matmul` 11%), and writes the object with the target's object writer (code generation runs on the legacy
-pass manager: in LLVM 22 and 23 it is the one every target implements). At `-O0` (no xIR passes, LLVM's `-O0` pipeline)
-every function first gets the passes whose time follows its size (`cleanUpFunctions`, below: SROA, early CSE,
-instruction combining, CFG simplification), and code generation allocates registers (`CodeGenOptLevel::Less`, as at
-`-O1`): the fast allocator of `None` gives every value a stack slot of its own, so that a function of inline fast paths
-took kilobytes of stack per call (the `recursion_deep` test's function 3.8 KB on 32-bit x86 and 2.4 KB on x86-64; 0.7 KB
-and 0.2 KB so), and `xbc` emits no debugging information that such code would serve. It costs compile time (the
-`large_function` test's `Main`, below: 15 s at `-O0`, 39 s at `-O2`).
+xbc's loop passes, where it vectorized nothing: `sieve`'s fill loop stores 16 bytes at a time, about 5% of `sieve`'s
+cycles), then CFG simplification, instruction combining and CFG simplification again on them (this cleanup after
+`lowerDoubleMarks`, not the vectorizer, gives `matmul` 8% and `linpack` 6% fewer cycles; the CFG simplification first
+folds the flags LoopSimplify's exit blocks hold, `phi i1` of `true` but on the header's edge, which instruction
+combining would replace with the header's own flag, live to every exit: `gaussian_elimination`'s loop then spilled one),
+and writes the object with the target's object writer (code generation runs on the legacy pass manager: in LLVM 22 and
+23 it is the one every target implements). At `-O0` (no xIR passes, LLVM's `-O0` pipeline) every function first gets the
+passes whose time follows its size (`cleanUpFunctions`, below: SROA, early CSE, instruction combining, CFG
+simplification), and code generation allocates registers (`CodeGenOptLevel::Less`, as at `-O1`): the fast allocator of
+`None` gives every value a stack slot of its own, so that a function of inline fast paths took kilobytes of stack per
+call (the `recursion_deep` test's function 3.8 KB on 32-bit x86 and 2.4 KB on x86-64; 0.7 KB and 0.2 KB so), and `xbc`
+emits no debugging information that such code would serve. It costs compile time (the `large_function` test's `Main`,
+below: 15 s at `-O0`, 39 s at `-O2`).
 
 The level is `-O0` to `-O3` (`-O2` by default, `TargetConfig::optLevel`). From `-O1` to `-O3` the AST and xIR passes
 and the loop changes above are the same; the level chooses LLVM's pipeline (`OptimizationLevel`) and code generation's
@@ -1266,13 +1270,16 @@ LLVM's own unswitching does not do it: the exit receives values the loop changes
 Loop versioning (`versionInvariantColdExits` in `codegen/LoopSplit.*`), after the guards: in an innermost loop, the
 branches whose condition can be computed on entry and whose cold side leaves the loop (into the generic copy) are tested
 once in the preheader, together (each condition frozen first: one the loop never reaches may be poison on entry). A
-condition can be computed on entry from what LLVM moved out of the loop (an array's type, an invariant index's bounds)
-and, in a loop that makes no call (the write barriers aside), from the sharing state of an object an item holds that the
-loop does not change (an array indexed by the loop's counter): the state load carries the item's layout (`kStateLoad`
-metadata, put by `isLocal`), and the preheader reads the item's type and, when it holds an array, a hash, a cell or a
-reference, the object's state byte, and computes the condition from them (an item in `STATIC` storage, which another
-thread may write, is not read so) (without a call, no object this thread alone reaches becomes shared). When any would
-leave, or an item holds no such object, an exact copy of the loop runs, which leaves where the loop would have;
+condition can be computed on entry from what LLVM moved out of the loop (an array's type, an invariant index's bounds),
+from its own value on entry when it is a flag of the header that every back edge sets to the side that stays
+(`staysAfterEntry`: an array's type the generic copy brings unknown into the loop again, which a fast pass leaves known;
+`gaussian_elimination`'s row update then reads its row's storage and length once, 17% fewer cycles, `prime_sieve_atkin`
+5%) and, in a loop that makes no call (the write barriers aside), from the sharing state of an object an item holds that
+the loop does not change (an array indexed by the loop's counter): the state load carries the item's layout
+(`kStateLoad` metadata, put by `isLocal`), and the preheader reads the item's type and, when it holds an array, a hash,
+a cell or a reference, the object's state byte, and computes the condition from them (an item in `STATIC` storage, which
+another thread may write, is not read so) (without a call, no object this thread alone reaches becomes shared). When any
+would leave, or an item holds no such object, an exact copy of the loop runs, which leaves where the loop would have;
 otherwise the loop runs with those branches gone. Values of the loop used past it become the join of the loop's and the
 copy's (`SSAUpdater`); a loop is versioned once on its arrays holding items, its copy then only on their other forms
 (below), and the copies grow a function by at most its own size. Unlike the guards, the branch need not be the header's:

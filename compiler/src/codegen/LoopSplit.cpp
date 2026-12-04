@@ -362,6 +362,20 @@ struct InvariantExit {
   unsigned cold;
 };
 
+// Whether the branch tests a PHI of the header that every back edge gives the constant on which the branch stays in
+// the loop (its successor `cold` leaves): only the value the loop is entered with can leave, so the test of that value
+// on entry is the branch's on every pass (a type the generic copy brings unknown, which a fast pass leaves known).
+bool staysAfterEntry(const Loop &loop, const CondBranch &br, unsigned cold) {
+  auto *phi = dyn_cast<PHINode>(br.getCondition());
+  if (!phi || phi->getParent() != loop.getHeader()) return false;
+  for (unsigned n = 0; n < phi->getNumIncomingValues(); ++n) {
+    if (!loop.contains(phi->getIncomingBlock(n))) continue;
+    auto *c = dyn_cast<ConstantInt>(phi->getIncomingValue(n));
+    if (!c || c->isZero() != (cold == 0)) return false;
+  }
+  return true;
+}
+
 // Also leaves in `states` only the state loads the exits read: the others' items need no test on entry.
 std::vector<InvariantExit> invariantColdExits(const Loop &loop, const DominatorTree &dt, const BasicBlock *pre,
                                               std::vector<StateLoad> &states) {
@@ -393,7 +407,7 @@ std::vector<InvariantExit> invariantColdExits(const Loop &loop, const DominatorT
     for (unsigned k = 0; k < 2; ++k)
       if (!loop.contains(br->getSuccessor(k)) && loop.contains(br->getSuccessor(1 - k)) && coldEdge(*br, k)) {
         std::unordered_set<const LoadInst *> reads;
-        if (computableOnEntry(loop, dt, pre, states, br->getCondition(), reads)) {
+        if (staysAfterEntry(loop, *br, k) || computableOnEntry(loop, dt, pre, states, br->getCondition(), reads)) {
           out.push_back({br, k});
           used.insert(reads.begin(), reads.end());
         }
@@ -468,6 +482,8 @@ void version(Function &f, Loop &loop, BasicBlock *pre, const std::vector<StateLo
     auto *i = dyn_cast<Instruction>(v);
     if (!i || !loop.contains(i)) return v;
     if (auto it = onEntry.find(v); it != onEntry.end()) return it->second;
+    if (auto *phi = dyn_cast<PHINode>(i); phi && phi->getParent() == header) // staysAfterEntry's: its entry value
+      return phi->getIncomingValueForBlock(pre);
     Instruction *c = i->clone();
     for (Use &op : c->operands()) op.set(entryValue(op.get()));
     b.Insert(c);
