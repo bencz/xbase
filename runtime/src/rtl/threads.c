@@ -942,9 +942,16 @@ void xbf_SEMAPHORE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 /* Atomic integers: one integer, changed in place while it is local; once it is shared, read whole and changed by one
  * compare-and-swap of its word (xb_seq_int_step), or under the object's lock where items' words are 4 bytes. */
 
-enum { A_VALUE, A_COUNT_ };
-static const xb_class_var atomic_vars[] = {{"(VALUE)", XB_VAR_ANY}};
+/* The integer is the last variable: the ones before it put its word at least XB_CACHE_LINE bytes after the object's
+ * class (and its header before it), which every message reads, so that the line the threads change is never one of
+ * theirs (shared_counter's Add phase: 93 to 97 ms wherever the object lies, 85 to 102 as its place fell before). */
+enum { A_BEFORE_0, A_BEFORE_1, A_BEFORE_2, A_VALUE, A_COUNT_ };
+static const xb_class_var atomic_vars[] = {
+    {"(BEFORE)", XB_VAR_ANY}, {"(BEFORE)", XB_VAR_ANY}, {"(BEFORE)", XB_VAR_ANY}, {"(VALUE)", XB_VAR_ANY}};
 _Static_assert(XB_TABLE_SIZE(atomic_vars) == A_COUNT_, "one A_ index per AtomicInt variable");
+_Static_assert(offsetof(xb_object, vars) + A_VALUE * sizeof(xb_item) + offsetof(xb_item, v) >=
+                   XB_CACHE_LINE + offsetof(xb_object, cls),
+               "an AtomicInt's word is a cache line after its class");
 
 
 /* The value replaced by next( value, args ) unless that returns 0, in one step: the value it had. */

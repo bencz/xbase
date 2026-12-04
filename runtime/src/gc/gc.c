@@ -2261,12 +2261,28 @@ static size_t pick_class_defrag(void) {
   return emptied;
 }
 
-/* The blocks the full collection in progress empties: the emptiest of those partly used (defrag_candidate), as long
- * as the free blocks and a reserve of new ones (a sixteenth of the heap, which the emptied blocks give back) can take
- * what lives there (live_estimate: the copies are packed). True when there are some. */
-static int pick_defrag(void) {
+/* The bytes a full collection may move objects into: the free blocks and a reserve of new ones (a sixteenth of the
+ * heap, which the emptied blocks give back). Under the lock. */
+static size_t defrag_space(void) {
   size_t space = heap.blockCount / XB_GC_DEFRAG_RESERVE * XB_GC_DATA_BYTES;
   for (const xb_hblock *b = heap.freeBlocks; b; b = b->next) space += XB_GC_DATA_BYTES;
+  return space;
+}
+
+/* Whether a full collection now could not empty every block it may (defrag_candidate): what lives in them is more
+ * than defrag_space, the free blocks being those the allocation since the last collection left; a young collection
+ * first frees the blocks that allocation filled. Under the lock (blocks change hands and state under it). */
+static int defrag_starved(void) {
+  size_t space = defrag_space(), live = 0;
+  for (size_t i = 0; i < heap.blockCount && live <= space; ++i)
+    if (defrag_candidate(heap.blocks[i])) live += live_estimate(heap.blocks[i]);
+  return live > space;
+}
+
+/* The blocks the full collection in progress empties: the emptiest of those partly used (defrag_candidate), as long
+ * as defrag_space can take what lives there (live_estimate: the copies are packed). True when there are some. */
+static int pick_defrag(void) {
+  size_t space = defrag_space();
   heap.defragLen = 0;
   for (size_t i = 0; i < heap.blockCount; ++i) { /* the lists lose blocks allocation found no hole in: all of them */
     xb_hblock *b = heap.blocks[i];
@@ -2318,8 +2334,11 @@ static void collect(int full, int due) {
     return;
   }
   /* A young collection when a full one is due already: the full one alone (it marks all the young one would, and the
-   * young one's marking and sweeping would be done again right after it). */
-  if (!full && full_due(heap.allocatedSinceFull + heap.allocated, xb_platform_monotonic_ns())) full = 1;
+   * young one's marking and sweeping would be done again right after it), unless it would lack the free blocks to
+   * empty the blocks it may (url_encode: 55 of 116 emptied so, 3,400 slow allocations a cycle after it, against 180):
+   * the young one then runs first, and the full one follows it (fullNext below). */
+  if (!full && full_due(heap.allocatedSinceFull + heap.allocated, xb_platform_monotonic_ns()) && !defrag_starved())
+    full = 1;
   stop_world(self);
   for (xb_tlh *t = heap.threads; t; t = t->next) { /* the threads' holes end: blocks are swept anew */
     report_allocation(t);

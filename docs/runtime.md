@@ -283,9 +283,11 @@ runs (`xb_abi_check`, its registration's first call: a library's module or an ob
   live data (at least 8 MB) was allocated since, when 30 seconds passed with a young budget allocated, or when 1024
   objects with destructors became old (or half as many as were old already, when more): old objects that died, and the
   resources their destructors free (files, connections), are never kept long by a program whose old generation stopped
-  growing. Those are tested after each young collection (what it promoted counts) and before it: a young collection
-  when a full one is due already is that full one alone (`full_due`), not a young one and then a full one that marks
-  and sweeps all of it again (`gc` 3% fewer cycles).
+  growing. Those are tested after each young collection (what it promoted counts) and before it: a young collection when
+  a full one is due already is that full one alone (`full_due`), not a young one and then a full one that marks and
+  sweeps all of it again, unless the full one would lack the free blocks to empty the blocks it may (`defrag_starved`:
+  the allocation since the last collection used them): the young one then runs first and frees them (`url_encode`'s 40
+  rounds: 55 of 116 blocks emptied the other way, then 3,400 slow allocations a cycle instead of 180).
 - Aging: a young object reached by a young collection ages, and is promoted by the next one that reaches it, so
   objects that die soon after a collection (a table whose entries are replaced) die young. An object that is old
   after a young collection and still refers to a young one stays in the remembered set (an array keeps the card
@@ -1532,8 +1534,9 @@ Conventions:
   its first byte, each place tested in place (first and last bytes, then the rest); where `memchr` comes back within
   `XB_FIND_SPARSE` bytes (a common first byte, as in text) the next `XB_FIND_STRETCH` places are looked at eight at a
   time (`xb_find_places8`: the places where its first byte and, `len - 1` further, its last byte stand, from two
-  little-endian words, `xb_le64`), then `memchr` again; in a haystack of at most `XB_FIND_TINY` (16) bytes, byte by byte
-  (`At( "D", w )` on a word: `strings` 14% fewer cycles than with a call of `memchr`, which reads in vectors); backward,
+  little-endian words, `xb_le64`), then `memchr` again, in the shortest haystacks too: a loop over their bytes would
+  stop where the data says, which the processor cannot predict (`At( c, "0123456789ABCDEF" )` 14.5 ns a search so, 4.1
+  with `memchr`; such a loop wins only where the place repeats, as in `strings`, 10% fewer cycles there); backward,
   eight places at a time throughout. A longer needle is looked for with the two-way search (Crochemore and Perrin's
   critical factorization: no needle and haystack make it quadratic), the last occurrence as the first one of the
   reversed strings.

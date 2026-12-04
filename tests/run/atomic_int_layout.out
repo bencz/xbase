@@ -1,0 +1,5 @@
+
+vars:          0 .F. .F.
+methods: .T. .T.
+local:          5          7 .T. .F.          1
+shared:      40001

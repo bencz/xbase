@@ -248,8 +248,10 @@ Done (`rtl/threads.c`, [runtime.md](runtime.md#threads-and-synchronization)); th
   `Value` reads it, `Value := n` stores n, `Add( n )` adds n and returns the new value (wrapping as two's complement
   does), `CompareExchange( nExpected, nNew )` stores nNew when the value is nExpected and tells whether it did; each in
   one step whatever other threads do: once it is shared, one compare-and-swap of its value's word, without a lock
-  (`xb_seq_int_step`; under its stripe's lock where items' words are 4 bytes, 32-bit x86). An argument that is no
-  number is `BASE/9020`.
+  (`xb_seq_int_step`; under its stripe's lock where items' words are 4 bytes, 32-bit x86). An argument that is no number
+  is `BASE/9020`. Its word lies a cache line or more after the object's class (variables before it, nameless to the
+  program), which every message reads: threads that change it never take that line from those that send to it
+  (`shared_counter`'s `Add` phase 93 to 97 ms wherever the object lies; 85 to 102 ms before, as its place fell).
 - Console output: what one `QOut()`, `QQOut()`, `OutStd()` or `OutErr()` call writes, and the runtime's report of an
   unrecoverable error, is written whole: the outputs of threads never split one another
   ([runtime.md](runtime.md#functions-written-in-xbase)). The default error handler's report is several `OutErr()`
