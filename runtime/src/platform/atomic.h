@@ -211,11 +211,19 @@ static inline int xb_atomic_casptr(void **p, void **expected, void *desired, int
   return __atomic_compare_exchange_n(p, expected, desired, 0, order, XB_ATOMIC_FAIL_ORDER(order));
 }
 
-static inline uint64_t xb_atomic_load64(const uint64_t *p, int order) { return __atomic_load_n(p, order); }
-static inline void xb_atomic_store64(uint64_t *p, uint64_t v, int order) { __atomic_store_n(p, v, order); }
-static inline uint64_t xb_atomic_add64(uint64_t *p, uint64_t v, int order) { return __atomic_fetch_add(p, v, order); }
+/* The 64-bit fields are aligned to 8 bytes (above); the type says so where a 32-bit ABI aligns uint64_t to 4. */
+typedef uint64_t xb_atomic_u64 __attribute__((aligned(8)));
+static inline uint64_t xb_atomic_load64(const uint64_t *p, int order) {
+  return __atomic_load_n((const xb_atomic_u64 *)p, order);
+}
+static inline void xb_atomic_store64(uint64_t *p, uint64_t v, int order) {
+  __atomic_store_n((xb_atomic_u64 *)p, v, order);
+}
+static inline uint64_t xb_atomic_add64(uint64_t *p, uint64_t v, int order) {
+  return __atomic_fetch_add((xb_atomic_u64 *)p, v, order);
+}
 static inline int xb_atomic_cas64(uint64_t *p, uint64_t *expected, uint64_t desired, int order) {
-  return __atomic_compare_exchange_n(p, expected, desired, 0, order, XB_ATOMIC_FAIL_ORDER(order));
+  return __atomic_compare_exchange_n((xb_atomic_u64 *)p, expected, desired, 0, order, XB_ATOMIC_FAIL_ORDER(order));
 }
 
 static inline void xb_atomic_fence(int order) { __atomic_thread_fence(order); }
