@@ -1,0 +1,69 @@
+
+UTF8 bytes  698493097 random  333811812 letters  671035707
+74,233,90,196 106,233,122,196 75,233,90,196 107,233,122,196 76,233,90,196 108,233,122,196
+CP437 bytes   55490416 random  124895348 letters  641094519
+74,233,90,196 106,233,122,196 75,233,90,196 107,233,122,196 76,233,90,196 108,233,122,196
+CP850 bytes  120073201 random  847510850 letters  239793836
+74,233,90,196 106,163,122,196 75,233,90,196 107,163,122,196 76,233,90,196 108,163,122,196
+CP1252 bytes  604258542 random  807849382 letters  612527627
+74,201,90,196 106,233,122,228 75,201,90,196 107,233,122,228 76,201,90,196 108,233,122,228
+ISO8859-1 bytes  833976459 random  371245549 letters  708179090
+74,201,90,196 106,233,122,228 75,201,90,196 107,233,122,228 76,201,90,196 108,233,122,228
+         0 ||
+         1 A|a|
+         2 AB|ab|
+         3 ABC|abc|
+         4 ABCD|abcd|
+         5 ABCDE|abcde|
+         6 ABCDEF|abcdef|
+         7 ABCDEFG|abcdefg|
+         8 ABCDEFGH|abcdefgh|
+         9 ABCDEFGHI|abcdefghi|
+        10 ABCDEFGHIJ|abcdefghij|
+        11 ABCDEFGHIJK|abcdefghijk|
+        12 ABCDEFGHIJKL|abcdefghijkl|
+        13 ABCDEFGHIJKLM|abcdefghijklm|
+        14 ABCDEFGHIJKLMN|abcdefghijklmn|
+        15 ABCDEFGHIJKLMNO|abcdefghijklmno|
+        16 ABCDEFGHIJKLMNOP|abcdefghijklmnop|
+        17 ABCDEFGHIJKLMNOPQ|abcdefghijklmnopq|
+        18 ABCDEFGHIJKLMNOPQR|abcdefghijklmnopqr|
+        19 ABCDEFGHIJKLMNOPQRS|abcdefghijklmnopqrs|
+        20 ABCDEFGHIJKLMNOPQRST|abcdefghijklmnopqrst|
+        21 ABCDEFGHIJKLMNOPQRSTU|abcdefghijklmnopqrstu|
+        22 ABCDEFGHIJKLMNOPQRSTUV|abcdefghijklmnopqrstuv|
+        23 ABCDEFGHIJKLMNOPQRSTUVW|abcdefghijklmnopqrstuvw|
+        24 ABCDEFGHIJKLMNOPQRSTUVWX|abcdefghijklmnopqrstuvwx|
+        12 STUVWXYZ[`{@|stuvwxyz[`{@|
+        13 RSTUVWXYZ[`{@|rstuvwxyz[`{@|
+        14 QRSTUVWXYZ[`{@|qrstuvwxyz[`{@|
+        15 PQRSTUVWXYZ[`{@|pqrstuvwxyz[`{@|
+        16 OPQRSTUVWXYZ[`{@|opqrstuvwxyz[`{@|
+        17 NOPQRSTUVWXYZ[`{@|nopqrstuvwxyz[`{@|
+        18 MNOPQRSTUVWXYZ[`{@|mnopqrstuvwxyz[`{@|
+        19 LMNOPQRSTUVWXYZ[`{@|lmnopqrstuvwxyz[`{@|
+        20 KLMNOPQRSTUVWXYZ[`{@|klmnopqrstuvwxyz[`{@|
+        21 JKLMNOPQRSTUVWXYZ[`{@|jklmnopqrstuvwxyz[`{@|
+        22 IJKLMNOPQRSTUVWXYZ[`{@|ijklmnopqrstuvwxyz[`{@|
+        23 HIJKLMNOPQRSTUVWXYZ[`{@|hijklmnopqrstuvwxyz[`{@|
+        24 GHIJKLMNOPQRSTUVWXYZ[`{@|ghijklmnopqrstuvwxyz[`{@|
+        25 FGHIJKLMNOPQRSTUVWXYZ[`{@|fghijklmnopqrstuvwxyz[`{@|
+        26 EFGHIJKLMNOPQRSTUVWXYZ[`{@|efghijklmnopqrstuvwxyz[`{@|
+        27 DEFGHIJKLMNOPQRSTUVWXYZ[`{@|defghijklmnopqrstuvwxyz[`{@|
+        28 CDEFGHIJKLMNOPQRSTUVWXYZ[`{@|cdefghijklmnopqrstuvwxyz[`{@|
+        29 BCDEFGHIJKLMNOPQRSTUVWXYZ[`{@|bcdefghijklmnopqrstuvwxyz[`{@|
+        30 ABCDEFGHIJKLMNOPQRSTUVWXYZ[`{@|abcdefghijklmnopqrstuvwxyz[`{@|
+       485 78,79,80,81,82,83,84,85,86 110,111,112,113,114,115,116,117,118
+       501 94,95,96,246,66,67,68,69,70 94,95,96,246,98,99,100,101,102
+       502 95,96,246,66,67,68,69,70,71 95,96,246,98,99,100,101,102,103
+       503 96,246,66,67,68,69,70,71,72 96,246,98,99,100,101,102,103,104
+       509 70,71,72,73,74,75,76,77,78 102,103,104,105,106,107,108,109,110
+       510 71,72,73,74,75,76,77,78,79 103,104,105,106,107,108,109,110,111
+       511 72,73,74,75,76,77,78,79,80 104,105,106,107,108,109,110,111,112
+       517 78,79,80,81,82,83,84,85,86 110,111,112,113,114,115,116,117,118
+       518 79,80,81,82,83,84,85,86,87 111,112,113,114,115,116,117,118,119
+       519 80,81,82,83,84,85,86,87,88 112,113,114,115,116,117,118,119,120
+       525 86,87,88,89,90,65,66,67,68 118,119,120,121,122,97,98,99,100
+       526 87,88,89,90,65,66,67,68,69 119,120,121,122,97,98,99,100,101
+       527 88,89,90,65,66,67,68,69,227 120,121,122,97,98,99,100,101,227
+views  692146660        700 84,85,86,87,88,89,90,65,66,67,68,69

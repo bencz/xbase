@@ -117,6 +117,46 @@ static uint64_t change_case8(uint64_t w, int upper) {
   return upper ? w - (letters >> 2) : w + (letters >> 2); /* 0x20 in each such byte */
 }
 
+/* The result of a case change: the string `r`, the bytes it was made from or-ed in `high` (those above 0x7F are
+ * characters the codepage reads). */
+static inline void change_case_done(xb_ctx *ctx, xb_item *ret, xb_str *r, uint64_t high, int upper) {
+  if (high & UINT64_C(0x8080808080808080)) xb_cp_change_case(xb_codepage_of(ctx), xb_str_buffer(r), r->len, upper);
+  xb_set_str(ret, r);
+}
+
+/* From this many bytes left after the eights of a string of 8 bytes or more, they go as eight too, where a register
+ * holds eight (CASE_END8): fewer are less work one at a time, and so are all of them where eight bytes are two
+ * registers (measured on a 32-bit x86). A shorter string has no eight bytes to read: docs/runtime.md, Codepages. */
+#define CASE_END_MIN 6u
+#if UINTPTR_MAX > 0xFFFFFFFFu
+#define CASE_END8 1
+#else
+#define CASE_END8 0
+#endif
+/* A new string has room for eight bytes there: its header ends 0 or 4 bytes past a multiple of XB_GC_ALIGN, the size
+ * its object is rounded up to, and four or more bytes and their NUL end within the next multiple either way. */
+_Static_assert(offsetof(xb_str, bytes) % 4 == 0 && XB_GC_ALIGN == 8 && CASE_END_MIN >= 4,
+               "the last bytes of a new string have room for eight");
+
+#if CASE_END8
+/* The end of a case change of the bytes at `p` into the new string `r`, of the same length, 8 or more, when
+ * CASE_END_MIN to 7 bytes follow its last multiple of 8 (the ones before are done, or-ed in `high`), and its result.
+ * Those bytes are read with one load, from the eight that end with them (all of them the string's: nothing past its
+ * end is read), and written as eight with one store, zeros after them: no loop over their count, which the data
+ * decides. A function of its own, called last: the loops of its caller keep their registers. */
+static XB_NOINLINE void change_case_end(xb_ctx *ctx, xb_item *ret, xb_str *r, const char *p, uint64_t high,
+                                        int upper) {
+  size_t n = r->len & 7;
+  uint64_t w;
+  memcpy(&w, p + r->len - 8, 8);
+  w = xb_little_endian() ? w >> 8 * (8 - n) : w << 8 * (8 - n); /* the last n, first in memory */
+  high |= w;
+  w = change_case8(w, upper);
+  memcpy(xb_str_buffer(r) + r->len - n, &w, 8);
+  change_case_done(ctx, ret, r, high, upper);
+}
+#endif
+
 static void change_case(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int upper, const char *fn) {
   const xb_str *s = str_arg(argv, argc, 0);
   if (!s) {
@@ -127,7 +167,7 @@ static void change_case(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv,
   const char *p = xb_str_data(s);
   char *out = xb_str_buffer(r);
   size_t i = 0;
-  uint64_t high = 0; /* bytes above 0x7F: characters the codepage reads */
+  uint64_t high = 0;
   for (; i + 8 <= s->len; i += 8) {
     uint64_t w;
     memcpy(&w, p + i, 8);
@@ -135,12 +175,17 @@ static void change_case(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv,
     w = change_case8(w, upper);
     memcpy(out + i, &w, 8);
   }
+#if CASE_END8
+  if (i && (s->len & 7) >= CASE_END_MIN) {
+    change_case_end(ctx, ret, r, p, high, upper);
+    return;
+  }
+#endif
   for (; i < s->len; ++i) {
     high |= (unsigned char)p[i];
     out[i] = upper ? xb_ascii_upper(p[i]) : xb_ascii_lower(p[i]);
   }
-  if (high & UINT64_C(0x8080808080808080)) xb_cp_change_case(xb_codepage_of(ctx), xb_str_buffer(r), r->len, upper);
-  xb_set_str(ret, r);
+  change_case_done(ctx, ret, r, high, upper);
 }
 
 void xbf_UPPER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {

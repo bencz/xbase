@@ -1,4 +1,4 @@
-// Upper() and Lower() change ASCII letters only, eight bytes at a time and then one by one: strings of every length
+// Upper() and Lower() change ASCII letters only, eight bytes at a time and then the rest: strings of every length
 // around eight, the bytes next to the letters (@ [ ` {) and bytes above 127 kept. At() and RAt() find the first or last
 // occurrence: one byte or several, at the start, the end, overlapping, with NUL bytes, a first byte that matches where
 // the rest does not, a needle longer than the string.

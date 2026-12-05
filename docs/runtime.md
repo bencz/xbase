@@ -496,16 +496,16 @@ letter case matters in its string keys (keys that become equal merge). Those tha
   (`imask`, the index's slots less one, is 0 without one). A slot holds its entry's number plus one in the bits of
   `imask` (0 is free) and the key hash's other bits above them, a tag. Lookups probe the index linearly from the key
   hash and compare an entry's key only in a slot whose tag is the key's, without reading the entries' hashes; the
-  index is at most half full. A shared hash's lockless reader compares the entry's hash in the dense array too. A store without an index is searched in order:
-  first for the same key item (the same string, as a literal key is, or an equal number of the same type), then by
-  hash. A local hash keeps the entry a lookup found last (`hint`, plus one), and its lookups and assignments try it
-  first, so `k $ h` followed by `h[k] += 1` finds the key once; a deletion clears it, and it is compared by key, so a
-  store moved or compacted meanwhile only makes it miss (a shared hash's lock-free lookups neither read nor set it; a
-  deletion searches by hash). An insertion takes the free slot the lookup before it found. Deleting an
-  entry frees its index slot by moving back the slots after it that probing would no longer reach (no tombstones) and
-  leaves a hole (a `NIL` key) in the store. A full store whose holes are a quarter of it is compacted (the live
-  entries move down in order); otherwise it doubles. A new hash has no store; the first holds 8 entries, the largest
-  `XB_HASH_MAX_LEN` (2^30). `HAllocate` past it, or past what memory holds, is `BASE/9032 Memory low`. A cleared
+  index is at most half full. A shared hash's lockless reader compares the entry's hash in the dense array too. A
+  store without an index is searched in order: first for the same key item (the same string, as a literal key is, or an
+  equal number of the same type), then by hash. A local hash keeps the entry a lookup found last (`hint`, plus one), and
+  its lookups and assignments try it first, so `k $ h` followed by `h[k] += 1` finds the key once; a deletion clears it,
+  and it is compared by key, so a store moved or compacted meanwhile only makes it miss (a shared hash's lock-free
+  lookups neither read nor set it; a deletion searches by hash). An insertion takes the free slot the lookup before it
+  found. Deleting an entry frees its index slot by moving back the slots after it that probing would no longer reach (no
+  tombstones) and leaves a hole (a `NIL` key) in the store. A full store whose holes are a quarter of it is compacted
+  (the live entries move down in order); otherwise it doubles. A new hash has no store; the first holds 8 entries, the
+  largest `XB_HASH_MAX_LEN` (2^30). `HAllocate` past it, or past what memory holds, is `BASE/9032 Memory low`. A cleared
   hash (`HClear`) of more than 64 entries' room drops its store (O(1), the room given back; the next key makes a small
   one); a local hash that a deletion leaves with an eighth of its room or less (above 64) moves into a store twice as
   large as it needs, so a cache whose keys came and went gives its peak's room back.
@@ -1749,9 +1749,18 @@ take them (`core/codepage.c`, `xb_env.codepage`, per environment): `UTF8` (the d
 `ISO-8859-1`, `LATIN1`, in any letter case). `Set( _SET_CODEPAGE )` returns the current one's name; an unknown name
 leaves it as it is.
 
-- `Upper` and `Lower` change ASCII letters eight bytes at a time and, only when a string has bytes above 0x7F, the other
-  letters as the codepage reads them; a string never changes length: in UTF-8 a letter whose other case takes another
-  number of bytes keeps its case (`ß`, `ı`). `IsAlpha`, `IsUpper` and `IsLower` read the first character.
+- `Upper` and `Lower` change ASCII letters eight bytes at a time (`change_case8`, `rtl/strings.c`) and, only when a
+  string has bytes above 0x7F, the other letters as the codepage reads them; a string never changes length: in UTF-8 a
+  letter whose other case takes another number of bytes keeps its case (`ß`, `ı`). The bytes after the last multiple
+  of 8 go one at a time, except 6 or 7 of them in a string of 8 bytes or more on a 64-bit target, which go as eight
+  too (`change_case_end`): read with one load from the eight bytes that end with them, never past the string's end,
+  and written with one store, zeros after them, in the room the new string's object has there (its size is rounded
+  up to `XB_GC_ALIGN` bytes); no loop then runs a number of times that the data decides and the processor cannot
+  predict (`upper_lower_alltrim` 10% fewer cycles). Up to 5 bytes are no more work one at a time, measured length by
+  length, and a string shorter than 8 bytes goes that way whole: read as eight bytes, one just made waits for the
+  stores that wrote it (`strings` 1.4% more cycles), and writing every such string with one store costs each of them
+  1 to 2 cycles. On a 32-bit target, where eight bytes are two registers, the bytes after the last multiple of 8
+  always go one at a time. `IsAlpha`, `IsUpper` and `IsLower` read the first character.
 - The data (`core/codepage_data.c`, generated: it says how) holds the Unicode 18.0 letters by class (uppercase,
   lowercase, other) and the simple case mappings that keep the UTF-8 length, as runs of code points, and for each
   single-byte codepage the code point, the upper and lower case and the class of each of its bytes. Writing a character
