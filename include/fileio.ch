@@ -37,4 +37,11 @@
 /* What FOpen() and FCreate() return when they fail */
 #define F_ERROR        ( -1 )
 
+/* FSetDevMod() device modes */
+#define FD_RAW         1
+#define FD_BINARY      1
+#define FD_COOKED      2
+#define FD_TEXT        2
+#define FD_ASCII       2
+
 #endif

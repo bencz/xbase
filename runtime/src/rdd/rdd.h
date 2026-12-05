@@ -124,11 +124,11 @@ typedef struct xb_text_open {
  * APPEND FROM): as xb_area_open otherwise; a text file that cannot be created is a Create error (1004). */
 int xb_area_open_with(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *path, int readonly, int exclusive,
                       const xb_text_open *text);
-/* Opens `len` bytes of `name` (the driver's extension added to a name without one) in the lowest free area that is not
- * the current one (code run meanwhile with the current area current reads its own), without an alias, as
- * xb_area_open_with does (`text` NULL: a table); the current area stays current. The area's number, 0 after an error
- * (raised). The copies between files and the data layer's own areas (rdd/query.c). */
-uint32_t xb_area_open_own(xb_ctx *ctx, const char *name, size_t len, const xb_rdd *rdd, int readonly, int exclusive,
+/* Opens the file at `path` in the lowest free area that is not the current one (code run meanwhile with the current
+ * area current reads its own), without an alias, as xb_area_open_with does (`text` NULL: a table); the current area
+ * stays current. The area's number, 0 after an error (raised). The copies between files and the data layer's own areas
+ * (rdd/query.c). */
+uint32_t xb_area_open_own(xb_ctx *ctx, const char *path, const xb_rdd *rdd, int readonly, int exclusive,
                           const xb_text_open *text);
 /* Writes what is pending and closes the table of area `n`, which is free before a close error is raised. */
 void xb_area_close(xb_ctx *ctx, uint32_t n);

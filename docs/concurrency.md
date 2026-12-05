@@ -152,8 +152,9 @@ The context is split in two (done, [runtime.md](runtime.md#threads-and-synchroni
   of frames on the machine stack, the stack limit, `SET DECIMALS`), the C roots, per-thread caches (the
   macro cache), and a pointer to the current flow's environment.
 - The **environment** of a flow of execution (`xb_env`): the `SET` values, `ErrorBlock`, the memory variables, the
-  current work area number, `SET LANGUAGE` and `SET CODEPAGE`, `FError()`, the default RDD, and the flow's work areas. A
-  task runs in an environment of its own, made from the snapshot its creator's gave it, in front of the thread's (done).
+  current work area number, `SET LANGUAGE` and `SET CODEPAGE`, `FError()` and `DosError()`, the default RDD, and the
+  flow's work areas. A task runs in an environment of its own, made from the snapshot its creator's gave it, in front of
+  the thread's (done).
   An `ASYNC` function has an environment of its own from its call to its end (done): at the call a copy of its caller's
   (the `SET` values, `ErrorBlock()`, the language, the code page, the default driver, the PRIVATE variables visible, the
   same variables; the `SET` values and the bindings shared until one of the two changes them, and borrowed without a

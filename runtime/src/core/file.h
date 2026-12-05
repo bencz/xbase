@@ -3,6 +3,7 @@
 #define XB_FILE_H
 
 #include "platform/platform.h"
+#include "xbrt.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -35,5 +36,20 @@ char *xb_file_path_with_ext(const char *name, size_t len, const char *ext);
 /* `path` with its last component's extension (if any) replaced by `ext` (".dbt"): malloc'ed, NUL ended. The extension
  * takes the case of the name, or of the extension replaced when the name has no letters (123.DBF gives 123.DBT). */
 char *xb_file_path_replace_ext(const char *path, const char *ext);
+
+/* SET DEFAULT and SET PATH (docs/runtime.md#files). A name with a directory of its own (a separator in it) is the
+ * path itself. Another one is made in SET DEFAULT's directory, and an existing one is looked for there first, then in
+ * each directory of SET PATH's list (apart by ',' or ';'); blanks around a directory are not part of it. */
+
+/* The `i`th place (from 0) `len` bytes of `name` with `ext` (xb_file_path_with_ext; NULL: none) are looked for in:
+ * malloc'ed, NULL past the last. The first is where such a file is made. */
+char *xb_file_place(xb_ctx *ctx, const char *name, size_t len, const char *ext, uint32_t i);
+/* The path of a file to make (the first place), and of an existing one: the first place where it is, else where it
+ * would be made. Malloc'ed. */
+char *xb_file_new_path(xb_ctx *ctx, const char *name, size_t len, const char *ext);
+char *xb_file_found_path(xb_ctx *ctx, const char *name, size_t len, const char *ext);
+
+/* Whether `path` names the file open as `f` (the same identity). */
+int xb_file_is(xb_file f, const char *path);
 
 #endif

@@ -31,9 +31,12 @@ static uint32_t order_or_none(const xb_area *a, uint32_t argc, const xb_item *ar
 
 static void set_text(xb_item *ret, const char *s) { xb_set_str(ret, xb_str_new(s, strlen(s))); }
 
-/* A bag's path: its name with the driver's extension (".ntx") when it has none (malloc'ed). */
-static char *bag_path(const xb_area *a, const xb_str *name) {
-  return xb_file_path_with_ext(xb_str_data(name), name->len, a->rdd->index->ext);
+/* A bag's path: its name with the driver's extension (".ntx") when it has none, where a file is made (`create`) or
+ * found (SET DEFAULT, SET PATH: core/file.h); malloc'ed. */
+static char *bag_path(xb_ctx *ctx, const xb_area *a, const xb_str *name, int create) {
+  const char *ext = a->rdd->index->ext;
+  return create ? xb_file_new_path(ctx, xb_str_data(name), name->len, ext)
+                : xb_file_found_path(ctx, xb_str_data(name), name->len, ext);
 }
 
 /* The area's first order of bag `path`, 0 for none. */
@@ -111,7 +114,7 @@ static void create_order(xb_ctx *ctx, const char *fn, const xb_str *bag, const x
     xb_error_of(ctx, XB_DBCMD, EG_ARG, 1006, fn, NULL, 0, 0, 0, NULL, 0, NULL);
     return;
   }
-  char *path = !tagged ? bag_path(a, bag ? bag : tag) : bag ? bag_path(a, bag) : NULL;
+  char *path = !tagged ? bag_path(ctx, a, bag ? bag : tag, 1) : bag ? bag_path(ctx, a, bag, 1) : NULL;
   if (!path) {
     path = malloc(strlen(a->production) + 1);
     if (!path) xb_gc_fatal("out of memory");
@@ -186,7 +189,7 @@ void xbf_ORDDESTROY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     return;
   if (!xb_area_writable(ctx, a)) return;
   const xb_str *bag = xb_db_str_arg(argc, argv, 1);
-  char *path = bag && bag->len ? bag_path(a, bag) : NULL;
+  char *path = bag && bag->len ? bag_path(ctx, a, bag, 0) : NULL;
   xb_area_pin(a);
   uint32_t n = 0;
   if (xb_area_cold(ctx, a) && !a->closed) /* the order found once the change is written: its handler may close it */
@@ -210,7 +213,7 @@ void xbf_ORDCOUNT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   const xb_str *bag = xb_db_str_arg(argc, argv, 0);
   int64_t n = 0;
   if (a && a->rdd->index) {
-    char *path = bag && bag->len ? bag_path(a, bag) : NULL;
+    char *path = bag && bag->len ? bag_path(ctx, a, bag, 0) : NULL;
     for (uint32_t i = 0; i < a->norders; ++i) n += !path || strcmp(a->orders[i]->bag->path, path) == 0;
     free(path);
   }
@@ -223,7 +226,7 @@ static void add_bag(xb_ctx *ctx, const char *fn, uint32_t argc, xb_item *argv) {
   xb_area *a = xb_db_used(ctx, fn);
   const xb_str *bag = xb_db_str_arg(argc, argv, 0);
   if (!a || !bag || !bag->len || !orders_known(ctx, a, fn) || !orders_free(ctx, a, fn)) return;
-  char *path = bag_path(a, bag);
+  char *path = bag_path(ctx, a, bag, 0);
   xb_area_pin(a);
   if (!bag_open(a, path) && xb_area_cold(ctx, a) && !a->closed) {
     xb_order **list = NULL;

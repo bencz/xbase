@@ -63,11 +63,11 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
 
 ### Commands, statements and headers
 
-- `std.ch` has 120 of 157 command families ([coverage.md](coverage.md#commands-stdch)). Missing: the file commands
-  (`COPY FILE`, `DELETE FILE`, `ERASE`, `RENAME`, `DIR`), `LABEL FORM`, `REPORT FORM`, `CALL`, `DO <file>.prg`,
-  `SET PROCEDURE` and `CLOSE PROCEDURE`, `TEXTBLOCK`, the GUI controls of `@ ... GET` (`CHECKBOX`, `LISTBOX`,
-  `PUSHBUTTON`, `RADIOGROUP`, `TBROWSE`), and the `SET` commands coverage.md marks missing (`SET DEFAULT`, `SET PATH`,
-  `SET SAFETY`, `SET DIRCASE`, `SET FILECASE`, `SET MEMOBLOCK`, ...).
+- `std.ch` has 127 of 157 command families ([coverage.md](coverage.md#commands-stdch)). Missing: `LABEL FORM`,
+  `REPORT FORM`, `CALL`, `DO <file>.prg`, `SET PROCEDURE` and `CLOSE PROCEDURE`, `TEXTBLOCK`, the GUI controls of
+  `@ ... GET` (`CHECKBOX`, `LISTBOX`, `PUSHBUTTON`, `RADIOGROUP`, `TBROWSE`), and the `SET` commands coverage.md marks
+  missing (`SET SAFETY`, `SET MEMOBLOCK`, ...; `SET DIRCASE`, `SET FILECASE` and `SET DIRSEPARATOR` are Harbour's, not
+  Clipper 5.3's).
 - `TEXT ... ENDTEXT`, `TEXT TO FILE` and `TEXT TO PRINTER` are done ([preprocessor.md](preprocessor.md#text-blocks),
   [terminal.md](terminal.md#the-consoles-destinations)).
 - Standard headers still to provide: `color.ch`, `achoice.ch`, `dbedit.ch`, `ord.ch`, `blob.ch`, and the rest of
@@ -75,10 +75,9 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
 
 ### Runtime library
 
-298 of 557 functions are done ([coverage.md](coverage.md#functions)). By area, in the planned order:
+307 of 557 functions are done ([coverage.md](coverage.md#functions)). By area, in the planned order:
 
-1. Files and directories: done ([runtime.md](runtime.md#files)) but the drive functions (`DiskChange`, `DiskName`,
-   `IsDisk`) and `FSetDevMod`.
+1. Files and directories: done ([runtime.md](runtime.md#files)).
 2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors, keyboard, mouse, the console's
    destinations, `@ ... GET` and `READ` done, with drivers for plain standard output, tests and terminals (xbase's own,
    not ncurses, and the Windows console's), `Alert`, `@ PROMPT` and `MENU TO`, `TBrowse`, `MemoEdit`, the printer;

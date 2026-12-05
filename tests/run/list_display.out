@@ -2,8 +2,8 @@ recno          2 .F.
 l1.txt <eol>      1  ab              3.0 <eol>      2  cd             -4.0 <eol>      3 *ef              0.0 <eol> ab     <eol> cd     <eol>*ef     <eol>      4           0.0   /  /   .F.  <eol>      1  ab     01/02/03 .T. memo <eol>      2  cd       /  /   .F.  <eol>      3 *ef       /  /   .F.  <eol>      1  ab     <eol>      1  ab       1.5 <eol>      2  cd      -2.0 <eol>      3 *ef       0.0 <eol>      1  ab     <26> 
 l2.txt <eol>      1  ab       1.5 <eol>      2  cd      -2.0 <eol>      3 *ef       0.0 <26> 
 a1.txt <eol>one<eol>two|after<eol>one<eol>two<eol>line one<eol>  two XV<26> 
-z2.txt <eol>one<eol>two<26> 
-t3.txt <eol>text file<26> 
+z2 one<eol>two<26>three 
+t3.prn <eol>text file<26> 
 alt after text .T. [] .T. 
 error         21       2011 Open error nofile.txt .T. .T. 
 error         35       2001 Workarea not in use  .F. .F. 

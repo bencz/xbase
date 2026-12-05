@@ -75,7 +75,7 @@ static char *found_path(const char *path, int whole) {
 /* An operation on a file that must be there failed with `err`: the path found otherwise spelled to try again, or NULL
  * (not found: 2; path not found: 3). */
 static char *found_after(const char *path, int32_t err) {
-  return err == 2 || err == 3 ? found_path(path, 1) : NULL;
+  return err == 2 || err == XB_FERR_PATH ? found_path(path, 1) : NULL;
 }
 
 /* A file about to be made: the one there otherwise spelled, which it is (malloc'ed), or NULL. */
@@ -421,7 +421,7 @@ static void run_file_rename(void *p) {
   if (from) fromThere = xb_os_path_id(from, &fromId, &err);
   /* A new name that is another file otherwise spelled is one that exists (5); the same file's: its case changes. */
   char *other = fromThere ? found_before(a->to) : NULL, *to = other ? found_path(a->to, 0) : NULL;
-  if (other && xb_os_path_id(other, &toId, &err) && (toId.volume != fromId.volume || toId.index != fromId.index)) {
+  if (other && xb_os_path_id(other, &toId, &err) && !xb_file_id_same(&toId, &fromId)) {
     *a->err = 5;
     a->r = 0;
   } else {
@@ -539,6 +539,39 @@ static void run_chdir(void *p) {
 int xb_platform_chdir(const char *path, int32_t *err) {
   os_chdir a = {path, err, 0};
   xb_blocking_run(run_chdir, &a);
+  return a.r;
+}
+
+typedef struct os_dir_change {
+  const char *path;
+  int32_t *err;
+  int r;
+} os_dir_change;
+
+static void run_dir_make(void *p) {
+  os_dir_change *a = p;
+  char *found = found_before(a->path);
+  a->r = xb_os_dir_make(found ? found : a->path, a->err);
+  free(found);
+}
+
+int xb_platform_dir_make(const char *path, int32_t *err) {
+  os_dir_change a = {path, err, 0};
+  xb_blocking_run(run_dir_make, &a);
+  return a.r;
+}
+
+static void run_dir_remove(void *p) {
+  os_dir_change *a = p;
+  a->r = xb_os_dir_remove(a->path, a->err);
+  char *found = a->r ? NULL : found_after(a->path, *a->err);
+  if (found) a->r = xb_os_dir_remove(found, a->err);
+  free(found);
+}
+
+int xb_platform_dir_remove(const char *path, int32_t *err) {
+  os_dir_change a = {path, err, 0};
+  xb_blocking_run(run_dir_remove, &a);
   return a.r;
 }
 

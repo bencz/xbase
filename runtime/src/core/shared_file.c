@@ -117,7 +117,7 @@ static void *grow(void *p, uint32_t *cap, size_t size) {
 
 static entry *find(const xb_file_id *id) {
   for (entry *e = registry.files; e; e = e->next)
-    if (e->id.volume == id->volume && e->id.index == id->index) return e;
+    if (xb_file_id_same(&e->id, id)) return e;
   return NULL;
 }
 
@@ -171,7 +171,7 @@ static void give_up(entry *e, xb_file f, int use) {
 
 static int sharing_refused(const entry *e, int exclusive, int32_t *err) {
   if (!e || (!e->exclusive && !exclusive)) return 0; /* inside the process, as the OS gives it outside */
-  *err = 32;
+  *err = XB_FERR_SHARING;
   return 1;
 }
 
@@ -508,7 +508,7 @@ int xb_shared_plain_open(const char *path, int32_t mode, xb_file *f, int32_t *er
   entry *e = in_use(path, 0);
   int access = mode & 3, ok = 0;
   if (e && plain_refused(e, mode)) {
-    *err = 32;
+    *err = XB_FERR_SHARING;
     xb_mutex_unlock(&registry.lock);
     return 0;
   }
@@ -526,7 +526,7 @@ int xb_shared_plain_open(const char *path, int32_t mode, xb_file *f, int32_t *er
 int xb_shared_plain_create(const char *path, int32_t attr, xb_file *f, int32_t *err) {
   registry_lock();
   int ok = !in_use(path, 0); /* it would empty the users' file */
-  if (!ok) *err = 32;
+  if (!ok) *err = XB_FERR_SHARING;
   else ok = xb_platform_file_create(path, attr, f, err);
   xb_mutex_unlock(&registry.lock);
   return ok;

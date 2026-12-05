@@ -42,10 +42,10 @@ METHOD New( cWhere, hOptions ) CLASS DbfDatabase
    ::lReadonly := IIF( "READONLY" $ hOptions, hOptions[ "READONLY" ], .F. )
 RETURN Self
 
-// The names of the tables in the directory, in upper case, sorted.
+// The names of the tables in the directory (without one, SET DEFAULT's), in upper case, sorted.
 METHOD Tables() CLASS DbfDatabase
    LOCAL cExt := dbTableExt( ::cDriver ), aNames := {}, aFile
-   FOR EACH aFile IN Directory( ::Path( "*" + cExt ) )
+   FOR EACH aFile IN Directory( IIF( Empty( ::cDirectory ), DefPath(), "" ) + ::Path( "*" + cExt ) )
       AAdd( aNames, Upper( Left( aFile[ F_NAME ], Len( aFile[ F_NAME ] ) - Len( cExt ) ) ) )
    NEXT
 RETURN ASort( aNames )

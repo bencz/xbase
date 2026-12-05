@@ -6,6 +6,7 @@
 
 #include "core/file.h"
 #include "core/shared_file.h"
+#include "term/console.h"
 #include "term/screen.h"
 
 #include <stdlib.h>
@@ -326,4 +327,168 @@ void xbf___DIRSCAN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   while (xb_platform_dir_next(d, &e))
     if (mask_matches(e.name, mask, maskLen)) add_entry(ret, &e);
   xb_platform_dir_close(d);
+}
+
+/* DosError( [nNewOsCode] ): the osCode of the last error raised (0 for one without; 16 bits, as Clipper keeps it),
+ * set to nNewOsCode when it is a number. FError() is the low-level file functions' own. */
+void xbf_DOSERROR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_int(ret, ctx->env->dos_error);
+  if (argc > 0 && xb_is_number(&argv[0])) ctx->env->dos_error = (uint16_t)xb_num_to_i64(&argv[0]);
+}
+
+/* MakeDir( cDirectory ), DirRemove( cDirectory ): 0 when the directory was made (removed), else the error's code (-1
+ * for a name that is not a string); FError() is left alone. */
+void xbf_MAKEDIR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_set_int(ret, -1);
+  if (argc < 1 || argv[0].type != XB_T_STRING) return;
+  const char *path = path_arg(argc, argv, 0);
+  int32_t err = XB_FERR_PATH;
+  xb_set_int(ret, path && xb_platform_dir_make(path, &err) ? 0 : err);
+}
+
+void xbf_DIRREMOVE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_set_int(ret, -1);
+  if (argc < 1 || argv[0].type != XB_T_STRING) return;
+  const char *path = path_arg(argc, argv, 0);
+  int32_t err = XB_FERR_PATH;
+  xb_set_int(ret, path && xb_platform_dir_remove(path, &err) ? 0 : err);
+}
+
+/* The drive letter a string argument starts with (upper case), 0 for none. */
+static int drive_arg(uint32_t argc, const xb_item *argv) {
+  if (argc < 1 || argv[0].type != XB_T_STRING || argv[0].v.s->len == 0) return 0;
+  int letter = (unsigned char)xb_ascii_upper(xb_str_data(argv[0].v.s)[0]);
+  return letter >= 'A' && letter <= 'Z' ? letter : 0;
+}
+
+/* IsDisk( cDrive ): whether the drive cDrive starts with is there (platform.h: none but on Windows). */
+void xbf_ISDISK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  int letter = drive_arg(argc, argv);
+  xb_set_logical(ret, letter && xb_platform_drive_exists(letter));
+}
+
+/* DiskChange( cDrive ): whether the drive cDrive starts with became the current one (its own current directory). */
+void xbf_DISKCHANGE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  int letter = drive_arg(argc, argv);
+  char drive[3] = {(char)letter, ':', '\0'};
+  int32_t err = 0;
+  xb_set_logical(ret, letter && xb_platform_drive_exists(letter) && xb_platform_chdir(drive, &err));
+}
+
+/* DiskName(): the current drive's letter, "" without one (platform.h). */
+void xbf_DISKNAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  char letter = (char)xb_platform_drive();
+  xb_set_str(ret, xb_str_new(&letter, letter ? 1 : 0));
+}
+
+/* FSetDevMod( nHandle, nMode ): the handle's mode before, FD_RAW (fileio.ch): the runtime reads and writes the bytes
+ * of every handle as they are, on every system, so no handle is ever FD_COOKED and nothing changes. */
+void xbf_FSETDEVMOD(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_set_int(ret, FD_RAW);
+}
+
+/* NetName(): the computer's name on the network, "" without one. */
+void xbf_NETNAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  char *name = xb_platform_host_name();
+  xb_set_str(ret, name ? xb_str_new(name, strlen(name)) : xb_str_empty());
+  free(name);
+}
+
+/* DefPath(): SET DEFAULT's directory with a separator after it, "" when none is set (core/file.h). */
+void xbf_DEFPATH(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  char *dir = xb_file_new_path(ctx, "", 0, NULL);
+  xb_set_str(ret, xb_str_new(dir, strlen(dir)));
+  free(dir);
+}
+
+/* __FilePlaces( cName ): the paths where a file of the name is looked for, in order (core/file.h): the first is where
+ * one is made. For File() and __Dir() (rtl/files.prg). */
+void xbf___FILEPLACES(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_array(ret, xb_array_alloc(0));
+  const char *name = path_arg(argc, argv, 0);
+  if (!name) return;
+  char *path;
+  for (uint32_t i = 0; (path = xb_file_place(ctx, name, strlen(name), NULL, i)) != NULL; ++i) {
+    xb_array *list = ret->v.p;
+    xb_array_resize(list, (uint64_t)i + 1);
+    xb_set_str(&xb_array_items(list)[i], xb_str_new(path, strlen(path)));
+    xb_gc_write_item(list, i);
+    free(path);
+  }
+}
+
+/* The source of __CopyFile() opened (found through SET DEFAULT and SET PATH) in `*f`: 0 after its error, EG_OPEN 2012,
+ * was defaulted. */
+static int copy_source(xb_ctx *ctx, const char *name, xb_file *f) {
+  char *path = xb_file_found_path(ctx, name, strlen(name), NULL);
+  int opened = 0;
+  for (uint16_t tries = 1; !opened; ++tries) {
+    int32_t err = 0;
+    opened = xb_shared_plain_open(path, FO_READ | FO_SHARED, f, &err);
+    if (!opened && xb_error_file(ctx, "__COPYFILE", EG_OPEN, 2012, path, err, tries) != 2) break;
+  }
+  free(path);
+  return opened;
+}
+
+/* The target of __CopyFile() made anew (where SET DEFAULT says) in `*f`, unless making it would empty a file in use:
+ * the source's file (5, as DOS refuses it), or one the console writes to, the alternate, printer or a TO FILE file (the
+ * sharing violation 32, where Clipper writes over it under the console). 0 after its error, EG_CREATE 2012, was
+ * defaulted. */
+static int copy_target(xb_ctx *ctx, const char *name, xb_file from, xb_file *f) {
+  char *path = xb_file_new_path(ctx, name, strlen(name), NULL);
+  int made = 0;
+  for (uint16_t tries = 1; !made; ++tries) {
+    int32_t err = XB_FERR_ACCESS;
+    int source = xb_file_is(from, path), console = !source && xb_console_writes_to(path);
+    if (console) err = XB_FERR_SHARING;
+    made = !source && !console && xb_shared_plain_create(path, FC_NORMAL, f, &err);
+    if (!made && xb_error_file(ctx, "__COPYFILE", EG_CREATE, 2012, path, err, tries) != 2) break;
+  }
+  free(path);
+  return made;
+}
+
+/* __CopyFile( cSource, cTarget ) (COPY FILE): copies the file's bytes to a new file (one there replaced); NIL, .F.
+ * after an error that was defaulted or a read or write that failed. Names that are not strings are BASE/2010.
+ * FError() is left alone. */
+void xbf___COPYFILE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  if (argc < 2 || argv[0].type != XB_T_STRING || argv[1].type != XB_T_STRING) {
+    xb_error_in(ctx, "__COPYFILE", NULL, EG_ARG, 2010, "__COPYFILE", 0, argc, argv);
+    return;
+  }
+  xb_set_logical(ret, 0);
+  const char *source = xb_item_cstr(&argv[0]), *target = xb_item_cstr(&argv[1]); /* a NUL ends a name */
+  xb_file from, to;
+  if (!copy_source(ctx, source, &from)) return;
+  int copied = copy_target(ctx, target, from, &to);
+  int32_t err = 0;
+  if (copied) {
+    enum { CHUNK = 65536 };
+    char *chunk = malloc(CHUNK);
+    if (!chunk) xb_gc_fatal("out of memory");
+    int64_t got;
+    while ((got = xb_platform_file_read(from, chunk, CHUNK, &err)) > 0 &&
+           xb_platform_file_write(to, chunk, (size_t)got, &err)) {
+    }
+    free(chunk);
+    copied = xb_shared_plain_close(to, &err) && got == 0;
+  }
+  xb_shared_plain_close(from, &err);
+  if (copied) xb_set_nil(ret);
 }

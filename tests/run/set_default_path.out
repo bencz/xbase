@@ -1,0 +1,41 @@
+settings sdp_def sdp_pth sdp_def/ 
+file .T. .T. .F. .T. .F. .F. 
+file masks .T. .T. .F. 
+cases .T. inB   
+.T. .T. sdp_def/ 
+fopen .F. .F. .T. 
+memoread          0          0          5 
+directory          1 
+use default inA  memoA 
+use path inB   
+use current error sdp_def/sdp_tc.dbf 2 1001 
+use its own error sub/sdp_td.dbf 3 1001 
+use none error sdp_def/sdp_none.dbf 2 1001 
+index default FIELD->F 
+index path FIELD->F 
+append          2 
+restore default memA 
+restore path memB 
+restore current error sdp_def/sdp_mc.mem 2 2005 
+type current error sdp_def/sdp_xc.txt 2 2011 
+copy file path copied 
+copy file current error sdp_def/sdp_xc.txt 2 2012 
+-- made 
+current  sdp_n9.txt sdp_na.txt 
+default  sdp_n1.txt sdp_n3.mem sdp_n4.txt sdp_n5.prn sdp_n6.ntx sdp_n7.dbf sdp_n8.dbf 
+path  
+-- erase and rename 
+        -1         -1          2 
+.F.          0          1 
+         0          0 
+-- the settings' texts 
+sdp_none .F. 
+sdp_none;sdp_pth .T. 
+sdp_none,,sdp_pth/ .T. 
+sdp_none;sdp_pth .T. 
+sdp_none;sdp_pth 
+ sdp_none ; sdp_pth  .T. 
+sdp_def/ sdp_def/ .T. 
+sdp_def/ 
+[  sdp_def  ] sdp_def/ .T. 
+[] [] [] 

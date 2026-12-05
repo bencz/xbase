@@ -15,9 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The sharing violation (FError() 32) that making anew a file the console writes to is: it would empty it. */
-#define FERR_SHARING 32
-
 typedef struct console_file {
   xb_file f;
   char *path;       /* NULL: none open */
@@ -196,7 +193,7 @@ static int open_additive(const char *path, xb_file *f, int32_t *err) {
 static int same_file(const console_file *file, const xb_file_id *id) {
   xb_file_id its;
   int32_t err;
-  return file->path && xb_platform_file_id(file->f, &its, &err) && its.volume == id->volume && its.index == id->index;
+  return file->path && xb_platform_file_id(file->f, &its, &err) && xb_file_id_same(&its, id);
 }
 
 /* Whether `path` names a file the console writes to (`except` aside). */
@@ -216,7 +213,7 @@ static int writes_to(const char *path, const console_file *except) {
 static int open_file(console_file *file, const char *path, int additive, const console_file *except, int32_t *err) {
   xb_file f;
   if (!additive && writes_to(path, except)) {
-    *err = FERR_SHARING;
+    *err = XB_FERR_SHARING; /* making it anew would empty it */
     return 0;
   }
   if (!(additive ? open_additive(path, &f, err) : xb_shared_plain_create(path, 0, &f, err))) return 0;
@@ -397,7 +394,7 @@ static int open_named(xb_ctx *ctx, const char *frame, op_kind kind, const char *
     if (kind != OP_TO_FILE_OPEN) run((console_op){.kind = kind, .err = &err});
     return kind == OP_PRN_OPEN;
   }
-  char *path = xb_file_path_with_ext(name, len, ext);
+  char *path = xb_file_new_path(ctx, name, len, ext);
   int opened = 0;
   for (uint16_t tries = 1; !opened; ++tries) {
     opened = run((console_op){.kind = kind, .value = additive, .path = path, .flow = ctx->env, .err = &err});
@@ -420,8 +417,8 @@ static char *path_of(op_kind kind) {
 
 char *xb_console_alternate_path(void) { return path_of(OP_ALT_PATH); }
 
-int xb_console_to_file_open(xb_ctx *ctx, const char *frame, const char *name, size_t len) {
-  return open_named(ctx, frame, OP_TO_FILE_OPEN, name, len, 0, ".txt");
+int xb_console_to_file_open(xb_ctx *ctx, const char *frame, const char *name, size_t len, const char *ext) {
+  return open_named(ctx, frame, OP_TO_FILE_OPEN, name, len, 0, ext);
 }
 
 void xb_console_to_printer_open(const void *flow) {

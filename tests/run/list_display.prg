@@ -2,8 +2,9 @@
 // where Clipper shows none): a line a record, its number (OFF: none) and its deletion mark, then each value as ? shows
 // it, each followed by a blank; LIST's scope ALL, DISPLAY's the current record (past the last one too) unless a scope
 // or a condition is given; TO FILE (.txt added); with SET CONSOLE OFF to the alternate file only. TYPE: a new line,
-// then the file up to a Ctrl-Z, TO FILE too; a file that cannot be opened (Open error 2011). TEXT TO FILE. LIST without
-// a table (Workarea not in use). The files shown with each new line as <eol>.
+// then the file up to a Ctrl-Z; TO FILE copies the file (COPY FILE); a file that cannot be opened (Open error
+// 2011). TEXT TO FILE (.prn added). LIST without a table (Workarea not in use). The files shown with each new line as
+// <eol>.
 #define NL Chr( 10 )
 
 FIELD name, n, d, l, m
@@ -60,8 +61,8 @@ line one
 text file
    ENDTEXT
    Show( "a1.txt" )
-   Show( "z2.txt" )
-   Show( "t3.txt" )
+   Show( "z2" )
+   Show( "t3.prn" )
    OutStd( "alt after text", Set( _SET_ALTERNATE ), "[" + Set( _SET_ALTFILE ) + "]", Set( _SET_CONSOLE ), NL )
    b := ErrorBlock( {| e | OutStd( "error", e:genCode, e:subCode, e:description, e:filename, e:canRetry, ;
       e:canDefault, NL ), Break( e ) } )

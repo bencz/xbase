@@ -12,9 +12,9 @@ after ADDITIVE in a callee:         42 public -
 in the callee: - - hello
 after RESTORE in a callee: - - -
 after RESTORE in a codeblock: -
-error:         21       2005 Open error memvars_save_none          2 .T. .T. .F.  U
+error:         21       2005 Open error memvars_save_none.mem          2 .T. .T. .F.  U
 after a failed RESTORE:          1
-error:         20       2006 Create error memvars_save_no/dir/file          3 .T. .T. .F.  U
+error:         20       2006 Create error memvars_save_no/dir/file.mem          3 .T. .T. .F.  U
 after a failed SAVE
 try          1
 try          2

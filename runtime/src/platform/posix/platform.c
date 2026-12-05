@@ -428,6 +428,8 @@ char **xb_platform_args(int argc, char **argv, int *count) {
 
 int xb_platform_path_separator(char c) { return c == '/'; }
 
+char xb_platform_dir_separator(void) { return '/'; }
+
 const char *xb_platform_eol(void) { return "\n"; }
 
 void xb_platform_with_registers(void (*fn)(void *), void *arg) {
@@ -444,7 +446,7 @@ static int32_t dos_error(int e) {
     int errno_value;
     int32_t dos;
   } table[] = {
-    {ENOENT, 2},  {ENOTDIR, 3},  {EMFILE, 4},  {ENFILE, 4},   {EACCES, 5}, {EPERM, 5},
+    {ENOENT, 2},  {ENOTDIR, XB_FERR_PATH},  {EMFILE, 4},  {ENFILE, 4},   {EACCES, 5}, {EPERM, 5},
     {EROFS, 5},   {EISDIR, 5},   {EBADF, 6},   {ENOMEM, 8},   {EBUSY, 32}, {ETXTBSY, 32},
     {EEXIST, 80}, {EINVAL, 87},  {ENOSPC, 112}, {ENAMETOOLONG, 206},
 #ifdef EDQUOT /* macOS declares it only outside strict POSIX */
@@ -476,7 +478,7 @@ static int32_t path_error(const char *path, int e) {
   struct stat st;
   int found = stat(dir, &st) == 0 && S_ISDIR(st.st_mode);
   free(dir);
-  return found ? dos_error(e) : 3;
+  return found ? dos_error(e) : XB_FERR_PATH;
 }
 
 static int open_as(const char *path, int flags, mode_t perms, xb_file *f, int32_t *err) {
@@ -574,7 +576,7 @@ int xb_os_file_share(xb_file f, int kind, int32_t *err) {
     r = flock((int)f, how);
   } while (r != 0 && errno == EINTR);
   if (r == 0) return 1;
-  *err = errno == EWOULDBLOCK ? 32 : dos_error(errno);
+  *err = errno == EWOULDBLOCK ? XB_FERR_SHARING : dos_error(errno);
   return 0;
 }
 
@@ -719,7 +721,7 @@ int xb_os_file_rename(const char *from, const char *to, int32_t *err) {
   if (rename(from, to) == 0) return 1;
   int e = errno;
   *err = path_error(from, e);
-  if (*err != 3) *err = path_error(to, e);
+  if (*err != XB_FERR_PATH) *err = path_error(to, e);
   return 0;
 }
 
@@ -851,6 +853,38 @@ int xb_os_chdir(const char *path, int32_t *err) {
   if (chdir(path) == 0) return 1;
   *err = dos_error(errno);
   return 0;
+}
+
+int xb_os_dir_make(const char *path, int32_t *err) {
+  if (mkdir(path, 0777) == 0) return 1;
+  *err = errno == EEXIST ? XB_FERR_ACCESS : path_error(path, errno);
+  return 0;
+}
+
+int xb_os_dir_remove(const char *path, int32_t *err) {
+  if (rmdir(path) == 0) return 1;
+  int e = errno; /* entries in it, a file, or "." (EINVAL): access denied, as DOS says */
+  if (e == ENOENT) *err = XB_FERR_PATH;
+  else if (e == ENOTEMPTY || e == EEXIST || e == ENOTDIR || e == EINVAL) *err = XB_FERR_ACCESS;
+  else *err = dos_error(e);
+  return 0;
+}
+
+int xb_platform_drive(void) { return 0; }
+
+int xb_platform_drive_exists(int letter) {
+  (void)letter;
+  return 0;
+}
+
+char *xb_platform_host_name(void) {
+  char name[256];
+  if (gethostname(name, sizeof name) != 0) return NULL;
+  name[sizeof name - 1] = '\0'; /* a name cut to fit may lack its NUL */
+  size_t len = strlen(name);
+  char *out = len ? malloc(len + 1) : NULL;
+  if (out) memcpy(out, name, len + 1);
+  return out;
 }
 
 int xb_os_disk_free(int drive, int64_t *bytes, int32_t *err) {

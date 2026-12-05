@@ -20,28 +20,27 @@ void xbf___DBUSED(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 }
 
 /* Opens the other file of a copy in the lowest free area (the current area stays current; the driver's extension
- * added to a name without one): created (a table or a text file of the fields), opened exclusive; else a table opened
- * shared and read-only, or a text file read with the fields. Its number, 0 after an error (raised). */
+ * added to a name without one): created (a table or a text file of the fields) where new files are made, opened
+ * exclusive; else one found (SET DEFAULT, SET PATH), a table opened shared and read-only, or a text file read with the
+ * fields. Its number, 0 after an error (raised). */
 static uint32_t open_other(xb_ctx *ctx, const xb_str *name, const xb_rdd *rdd, int create, xb_field_info *fields,
                            uint32_t count, const xb_item *delimiter) {
   xb_text_open text = {fields, count, create, delimiter};
-  if (!rdd->text && create) {
-    char *path = xb_file_path_with_ext(xb_str_data(name), name->len, rdd->ext);
-    int made = xb_db_create(ctx, rdd, path, fields, count);
-    free(path);
-    if (!made) return 0;
-  }
-  return xb_area_open_own(ctx, xb_str_data(name), name->len, rdd, !create, create, rdd->text ? &text : NULL);
+  char *path = create ? xb_file_new_path(ctx, xb_str_data(name), name->len, rdd->ext)
+                      : xb_file_found_path(ctx, xb_str_data(name), name->len, rdd->ext);
+  uint32_t n = 0;
+  if (rdd->text || !create || xb_db_create(ctx, rdd, path, fields, count))
+    n = xb_area_open_own(ctx, path, rdd, !create, create, rdd->text ? &text : NULL);
+  free(path);
+  return n;
 }
 
-uint32_t xb_area_open_own(xb_ctx *ctx, const char *name, size_t len, const xb_rdd *rdd, int readonly, int exclusive,
+uint32_t xb_area_open_own(xb_ctx *ctx, const char *path, const xb_rdd *rdd, int readonly, int exclusive,
                           const xb_text_open *text) {
-  char *path = xb_file_path_with_ext(name, len, rdd->ext);
   uint32_t before = ctx->env->areaCurrent, n = xb_area_free(ctx);
   while (n == before || xb_area_at(ctx, n)) ++n; /* never the current area's number, even with no table there */
   int ok = xb_area_open_with(ctx, n, rdd, path, readonly, exclusive, text);
   ctx->env->areaCurrent = before;
-  free(path);
   return ok ? n : 0;
 }
 

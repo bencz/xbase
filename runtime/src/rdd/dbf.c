@@ -833,10 +833,33 @@ static int dbf_zap(xb_ctx *ctx, xb_area *a, int32_t *err) {
 static uint32_t dbf_header_size(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); return state(a)->headerLen; }
 static uint32_t dbf_record_size(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); return state(a)->recordLen; }
 
+/* The date of the last update a header tells (0, the empty date, for none that is valid). */
+static int64_t header_date(const unsigned char *h) {
+  return xb_date_encode(1900 + h[DBF_UPDATED], h[DBF_UPDATED + 1], h[DBF_UPDATED + 2]);
+}
+
 static int64_t dbf_last_update(xb_ctx *ctx, xb_area *a) {
   XB_UNUSED(ctx);
-  const unsigned char *h = state(a)->header;
-  return xb_date_encode(1900 + h[DBF_UPDATED], h[DBF_UPDATED + 1], h[DBF_UPDATED + 2]);
+  return header_date(state(a)->header);
+}
+
+/* __DbfHeader( cFile ): { nRecords, dLastUpdate } as the header of the file at that path tells them, read as bytes
+ * whatever the file is (DIR's list of tables, rtl/files.prg); { 0, the empty date } when it has fewer bytes than the
+ * two or cannot be read. */
+void xbf___DBFHEADER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  unsigned char h[DBF_UPDATED + DBF_STAMP_LEN] = {0}; /* the header up to the end of its date and count */
+  const char *path = argc > 0 && argv[0].type == XB_T_STRING ? xb_item_cstr(&argv[0]) : NULL;
+  xb_file f;
+  int32_t err = 0;
+  if (path && xb_shared_plain_open(path, FO_READ | FO_SHARED, &f, &err)) {
+    if (!xb_file_read_at(f, 0, h, sizeof h, &err)) memset(h, 0, sizeof h);
+    xb_shared_plain_close(f, &err);
+  }
+  xb_array *a = xb_array_alloc(2);
+  xb_set_array(ret, a);
+  xb_set_int(&xb_array_items(a)[0], xb_get_le32(h + DBF_COUNT));
+  xb_set_date(&xb_array_items(a)[1], header_date(h));
 }
 
 /* The flag is written with the header (its date and count too) in an exclusive table, alone in a shared one. */

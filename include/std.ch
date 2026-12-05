@@ -361,7 +361,7 @@
 /* TEXT ... ENDTEXT: each line between them, as written, through QOut(), then QQOut(); `text` is the preprocessor's
    form that takes the lines (see preprocessor.md). TO FILE echoes them to a file. */
 #command TEXT                          => text QOut, QQOut
-#command TEXT TO FILE <(file)>         => __TextSave( <(file)> ) ; text QOut, __TextRestore
+#command TEXT TO FILE <(file)>         => __TextSave( <(file)>, , ".prn" ) ; text QOut, __TextRestore
 #command TEXT TO PRINTER               => __TextSave( , .T. ) ; text QOut, __TextRestore
 
 /* The console's destinations (docs/terminal.md#the-consoles-destinations). */
@@ -372,7 +372,20 @@
 #command SET ALTERNATE TO              => Set( _SET_ALTFILE, "" )
 #command SET ALTERNATE TO <(file)> [<add: ADDITIVE>] => Set( _SET_ALTFILE, <(file)>, <.add.> )
 #command CLOSE ALTERNATE               => Set( _SET_ALTFILE, "" )
-#command TYPE <(file)> [<print: TO PRINTER>] [TO FILE <(dest)>] => __TypeFile( <(file)>, <.print.> [, <(dest)>] )
+#command TYPE <(file)> [<print: TO PRINTER>] [TO FILE <(dest)>] => ;
+         __TypeFile( <(file)>, <.print.> ) [; COPY FILE <(file)> TO <(dest)>]
+#command TYPE <(file)> [<print: TO PRINTER>] => __TypeFile( <(file)>, <.print.> )
+
+/* Files and directories (docs/runtime.md#files): where files are made and looked for, the DOS file commands. */
+#command SET PATH TO <*path*>          => Set( _SET_PATH, <(path)> )
+#command SET PATH TO                   => Set( _SET_PATH, "" )
+#command SET DEFAULT TO <(path)>       => Set( _SET_DEFAULT, <(path)> )
+#command SET DEFAULT TO                => Set( _SET_DEFAULT, "" )
+#command ERASE <(file)>                => FErase( <(file)> )
+#command DELETE FILE <(file)>          => FErase( <(file)> )
+#command RENAME <(old)> TO <(new)>     => FRename( <(old)>, <(new)> )
+#command COPY FILE <(src)> TO <(dest)> => __CopyFile( <(src)>, <(dest)> )
+#command DIR [<(spec)>]                => __Dir( <(spec)> )
 
 /* The printer (docs/terminal.md#the-printer). */
 #command SET PRINTER <x:ON,OFF,&>      => Set( _SET_PRINTER, <(x)> )

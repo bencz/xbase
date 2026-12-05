@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 298 of 557 done. Commands (`std.ch` families): 120 of 157 done.
+Functions: 307 of 557 done. Commands (`std.ch` families): 127 of 157 done.
 
 ## Statements (grammar)
 
@@ -29,19 +29,20 @@ Grouped by their leading words; each group covers every variant of the command.
 **!**, **?**, **??**, *@*, **ACCEPT**, **APPEND**, **APPEND BLANK**, **AVERAGE**, *CALL*, **CANCEL**, **CLEAR**, **CLEAR
 ALL**, **CLEAR GETS**, **CLEAR MEMORY**, **CLEAR SCREEN**, **CLEAR TYPEAHEAD**, **CLOSE**, **CLOSE ALL**, **CLOSE
 ALTERNATE**, **CLOSE DATABASES**, **CLOSE FORMAT**, **CLOSE INDEXES**, *CLOSE PROCEDURE*, **CLS**, **COMMIT**,
-**CONTINUE**, **COPY**, *COPY FILE*, **COUNT**, **CREATE**, **DELETE**, *DELETE FILE*, **DELETE TAG**, *DIR*,
-**DISPLAY**, *DO*, **EJECT**, **END**, **ENDCASE**, **ENDDO**, **ENDFOR**, **ENDIF**, **ENDSEQUENCE**, *ERASE*,
+**CONTINUE**, **COPY**, **COPY FILE**, **COUNT**, **CREATE**, **DELETE**, **DELETE FILE**, **DELETE TAG**, **DIR**,
+**DISPLAY**, *DO*, **EJECT**, **END**, **ENDCASE**, **ENDDO**, **ENDFOR**, **ENDIF**, **ENDSEQUENCE**, **ERASE**,
 **FIND**, **GO**, **GOTO**, **INDEX ON**, **INPUT**, **JOIN**, **KEYBOARD**, *LABEL FORM*, **LIST**, **LOCATE**,
 **MENU**, **NEXT**, **PACK**, **QUIT**, **READ**, **READ SAVE**, **RECALL**, **REINDEX**, **RELEASE**, **RELEASE ALL**,
-*RENAME*, **REPLACE**, *REPORT FORM*, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**,
+**RENAME**, **REPLACE**, *REPORT FORM*, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**,
 **SAVE SCREEN**, **SAVE TO**, **SEEK**, **SELECT**, **SET ALTERNATE**, *SET AUTOPEN*, *SET AUTORDER*, *SET AUTOSHARE*,
 **SET BELL**, **SET CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET CONFIRM**,
-**SET CONSOLE**, **SET CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME*, **SET DECIMALS**, *SET DEFAULT*, **SET DELETED**,
-**SET DELIMITERS**, *SET DESCENDING*, **SET DEVICE**, *SET DIRCASE*, *SET DIRSEPARATOR*, *SET ECHO*, **SET EOL**, **SET
-EPOCH**, **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, *SET FILECASE*, **SET FILTER**, **SET
+**SET CONSOLE**, **SET CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME*, **SET DECIMALS**, **SET DEFAULT**, **SET DELETED**,
+**SET DELIMITERS**, *SET DESCENDING*, **SET DEVICE**, *SET DIRCASE* (Harbour's), *SET DIRSEPARATOR* (Harbour's),
+*SET ECHO*, **SET EOL**, **SET EPOCH**, **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, *SET
+FILECASE* (Harbour's), **SET FILTER**, **SET
 FIXED**, **SET FORMAT**, **SET FUNCTION**, *SET HARDCOMMIT*, *SET HEADING*, **SET INDEX**, **SET INTENSITY**, **SET
 KEY**, **SET LANGUAGE** (an xbase command), **SET MARGIN**, *SET MBLOCKSIZE*, *SET MEMOBLOCK*, *SET MENU*, **SET
-MESSAGE**, *SET MFILEEXT*, *SET OPTIMIZE*, **SET ORDER**, *SET PATH*, **SET PRINTER**, *SET PROCEDURE*, **SET
+MESSAGE**, *SET MFILEEXT*, *SET OPTIMIZE*, **SET ORDER**, **SET PATH**, **SET PRINTER**, *SET PROCEDURE*, **SET
 RELATION**, *SET SAFETY*, **SET SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**,
 *SET STATUS*, *SET STEP*, *SET STRICTREAD*, **SET TALK**, *SET TIME*, **SET TYPEAHEAD**, **SET UNIQUE**, *SET
 VIDEOMODE*, **SET WRAP**, **SKIP**, **SORT**, **STORE**, **SUM**, **TEXT**, *TEXTBLOCK*, **TOTAL**, **TYPE**,
@@ -108,11 +109,11 @@ documents), **dbCloseAll**, **dbCloseArea**, **dbCommit**, **dbCommitAll**, **db
 **AAdd**, **AClone**, **ACopy**, **ADel**, **AEval**, **AFill**, **AIns**, **Array**, **AScan**, **ASize**, **ASort**,
 **ATail**
 
-### Files, directories and environment (19 of 23 done)
+### Files, directories and environment (23 of 23 done)
 
-**ADir**, **CurDir**, **DirChange**, **Directory**, *DiskChange*, *DiskName*, **DiskSpace**, **FClose**, **FCreate**,
-**FErase**, **FError**, **File**, **FOpen**, **FRead**, **FReadStr**, **FRename**, **FSeek**, *FSetDevMod*, **FWrite**,
-**GetEnv**, *IsDisk*, **MemoRead**, **MemoWrit** ([runtime.md](runtime.md#files))
+**ADir**, **CurDir**, **DirChange**, **Directory**, **DiskChange**, **DiskName**, **DiskSpace**, **FClose**,
+**FCreate**, **FErase**, **FError**, **File**, **FOpen**, **FRead**, **FReadStr**, **FRename**, **FSeek**,
+**FSetDevMod**, **FWrite**, **GetEnv**, **IsDisk**, **MemoRead**, **MemoWrit** ([runtime.md](runtime.md#files))
 
 ### Screen, keyboard, mouse and UI (64 of 124 done)
 
@@ -137,9 +138,9 @@ runtime switch on the command line, never by an environment variable.
 *TBGoBot*, *TBGoTop*, *TBInsCol*, *TBModal*, **TBMouse**, *TBReader*, **TBrowseNew**, *TBSBlock*, *TBSkip*, **Updated**,
 *_CHECKBOX_*, *_LISTBOX_*, *_PUSHBUTT_*, *_RADIOGRP_*
 
-### Errors (3 of 4 done)
+### Errors (4 of 4 done)
 
-*DosError*, **ErrorBlock**, **ErrorNew**, **ErrorSys**
+**DosError**, **ErrorBlock**, **ErrorNew**, **ErrorSys**
 
 ### Numbers and math (21 of 21 done)
 
@@ -153,14 +154,16 @@ runtime switch on the command line, never by an environment variable.
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
 **Stuff**, **Upper**, *Word*
 
-### Language, settings and runtime (41 of 94 done)
+### Language, settings and runtime (45 of 94 done)
 
 *AltD*, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
 *cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers*, *CLIPPER520*, *CLIPPER530*, **Days**,
-*dbDrop*, *dbExists*, **DBFCDX**, *DBFFPT*, *DBFNSX*, **DBFNTX**, *DbgShadow*, *dbRename*, *DefPath*, *DirRemove*,
+*dbDrop* (Harbour's), *dbExists* (Harbour's), **DBFCDX**, *DBFFPT*, *DBFNSX*, **DBFNTX**, *DbgShadow*, *dbRename*
+(Harbour's), **DefPath**, **DirRemove**,
 **Do**, **ElapTime**, **Empty**, *ErrorInHandler*, **ErrorLevel**, **Eval**, **FieldBlock**, **FieldDec**, **FieldLen**,
 **FieldType**, **FieldWBlock**, *FKLabel*, *FKMax*, **Get**, **GetE**, *IOUSR_Register*, *IOUSR_SetError*, *IsAffirm*,
-**IsColor**, *IsDefColor*, *IsNegative*, *MakeDir*, **Memory**, **MemVarBlock**, *MMiddleDown*, *NationMsg*, *NetName*,
+**IsColor**, *IsDefColor*, *IsNegative*, **MakeDir**, **Memory**, **MemVarBlock**, *MMiddleDown*, *NationMsg*,
+**NetName**,
 *NoSnow*, **OS**, **Pad**, **PCount**, **ProcFile**, **ProcLine**, **ProcName**, **PValue**, *rddInfo*, *ReadKey*,
 **RestScreen**, **SaveScreen**, **Secs**, **Set**, **SetCancel**, **SetMode**, *SetTypeahead*, *SIXCDX*,
 *sx_ClearOrder*, *sx_FindRec*, *SYMBOL*, *SYSINIT*, **TBColumn**, **TBrowse**, **TBrowseDB**, *Tone*, *TopBar*,

@@ -61,7 +61,7 @@ void xbf_CTOD(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     return;
   }
   const xb_settings *s = ctx->env->settings;
-  xb_set_date(ret, xb_date_parse(xb_str_data(argv[0].v.s), argv[0].v.s->len, s->date_format, s->epoch));
+  xb_set_date(ret, xb_date_parse(xb_str_data(argv[0].v.s), argv[0].v.s->len, xb_settings_date_format(s), s->epoch));
 }
 
 void xbf_DTOC(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -69,7 +69,7 @@ void xbf_DTOC(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   int64_t jd = date_arg(ctx, ret, argc, argv, "DTOC", 1118, &ok);
   if (!ok) return;
   char out[XB_DATE_TEXT_SIZE];
-  size_t n = xb_date_format(jd, ctx->env->settings->date_format, out);
+  size_t n = xb_date_format(jd, xb_settings_date_format(ctx->env->settings), out);
   xb_set_str(ret, xb_str_new(out, n));
 }
 

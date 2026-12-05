@@ -22,10 +22,34 @@ void xb_settings_initial_eol(const char *eol) { xb_settings_eol_copy(initialEol,
 
 const char *xb_settings_eol(const xb_settings *s) { return s->eol[0] ? s->eol : xb_platform_eol(); }
 
+/* The texts of a block of settings' texts (xb_settings.texts): where each starts, and its length. */
+static void texts_split(const char *block, const char *texts[XB_SET_TEXTS], size_t lens[XB_SET_TEXTS]) {
+  for (int i = 0; i < XB_SET_TEXTS; ++i) {
+    texts[i] = block;
+    lens[i] = strlen(block);
+    block += lens[i] + 1;
+  }
+}
+
+/* The bytes of a block of texts, each with its NUL. */
+static size_t texts_size(const size_t lens[XB_SET_TEXTS]) {
+  size_t n = 0;
+  for (int i = 0; i < XB_SET_TEXTS; ++i) n += lens[i] + 1;
+  return n;
+}
+
+const char *xb_settings_text(const xb_settings *s, int which) {
+  const char *texts[XB_SET_TEXTS];
+  size_t lens[XB_SET_TEXTS];
+  texts_split(s->texts, texts, lens);
+  return texts[which];
+}
+
 /* Settings of `from`'s values (NULL: Clipper's: SET EPOCH 1900, the rest off, no codepage or driver chosen, the line
- * end //EOL: gave) with the date format `fmt` (`len` bytes), used by one environment. */
-static xb_settings *settings_new(const xb_settings *from, const char *fmt, size_t len) {
-  xb_settings *s = malloc(sizeof *s + len + 1);
+ * end //EOL: gave) with the texts `texts` (`lens` bytes each; XB_SET_TEXTS of them), used by one environment. */
+static xb_settings *settings_new(const xb_settings *from, const char *const texts[XB_SET_TEXTS],
+                                 const size_t lens[XB_SET_TEXTS]) {
+  xb_settings *s = malloc(sizeof *s + texts_size(lens));
   if (!s) xb_gc_fatal("out of memory");
   if (from) {
     memcpy(s, from, sizeof *s);
@@ -37,8 +61,12 @@ static xb_settings *settings_new(const xb_settings *from, const char *fmt, size_
     memcpy(s->eol, initialEol, sizeof initialEol);
   }
   s->refs = 1;
-  memcpy(s->date_format, fmt, len); /* `fmt` may be `from`'s own: copied before `from` may go */
-  s->date_format[len] = '\0';
+  char *at = s->texts; /* the texts may be `from`'s own: copied before `from` may go */
+  for (int i = 0; i < XB_SET_TEXTS; ++i) {
+    memcpy(at, texts[i], lens[i]);
+    at[lens[i]] = '\0';
+    at += lens[i] + 1;
+  }
   return s;
 }
 
@@ -50,7 +78,10 @@ xb_settings *xb_settings_own(xb_ctx *ctx) {
   xb_env *env = ctx->env;
   xb_settings *s = env->settings;
   if (!env->borrowsSettings && xb_atomic_load32(&s->refs, XB_ACQUIRE) == 1) return s;
-  xb_settings *mine = settings_new(s, s->date_format, strlen(s->date_format));
+  const char *texts[XB_SET_TEXTS];
+  size_t lens[XB_SET_TEXTS];
+  texts_split(s->texts, texts, lens);
+  xb_settings *mine = settings_new(s, texts, lens);
   env->settings = mine;
   if (env->borrowsSettings) env->borrowsSettings = 0;
   else settings_release(s);
@@ -77,7 +108,11 @@ static xb_env *env_new(xb_ctx *ctx, int fresh) {
   memset(env, 0, sizeof *env);
   xb_set_nil(&env->error_block);
   xb_set_nil(&env->language);
-  if (fresh) env->settings = settings_new(NULL, "mm/dd/yy", 8);
+  if (fresh) {
+    static const char *const texts[XB_SET_TEXTS] = {"mm/dd/yy", "", ""};
+    static const size_t lens[XB_SET_TEXTS] = {8, 0, 0};
+    env->settings = settings_new(NULL, texts, lens);
+  }
   env->areaCurrent = 1;
   return env;
 }
@@ -125,7 +160,7 @@ typedef struct env_sets {
   char eol[XB_EOL_MOST + 1];
 } env_sets;
 
-enum { SNAP_SETS, SNAP_DATE_FORMAT, SNAP_ERROR_BLOCK, SNAP_LANGUAGE, SNAP_MEMVARS, SNAP_COUNT_ };
+enum { SNAP_SETS, SNAP_TEXTS, SNAP_ERROR_BLOCK, SNAP_LANGUAGE, SNAP_MEMVARS, SNAP_COUNT_ };
 
 void xb_env_capture(xb_ctx *ctx, xb_item *r) {
   const xb_env *env = ctx->env;
@@ -139,7 +174,10 @@ void xb_env_capture(xb_ctx *ctx, xb_item *r) {
   xb_set_str(&xb_array_items(a)[SNAP_SETS], xb_str_new((const char *)&sets, sizeof sets));
   xb_gc_write(a);
   st = ctx->env->settings; /* an allocation may have collected: the settings stay (no collection frees them) */
-  xb_set_str(&xb_array_items(a)[SNAP_DATE_FORMAT], xb_str_new(st->date_format, strlen(st->date_format)));
+  const char *texts[XB_SET_TEXTS];
+  size_t lens[XB_SET_TEXTS];
+  texts_split(st->texts, texts, lens);
+  xb_set_str(&xb_array_items(a)[SNAP_TEXTS], xb_str_new(st->texts, texts_size(lens)));
   xb_gc_write(a);
   xb_array_items(a)[SNAP_ERROR_BLOCK] = env->error_block;
   xb_array_items(a)[SNAP_LANGUAGE] = env->language;
@@ -160,9 +198,12 @@ static void restore_settings(xb_ctx *ctx, xb_env *env, const xb_item *snapshot) 
   xb_array_get(snapshot->v.p, SNAP_SETS, &it);
   memcpy(&sets, xb_str_data(it.v.s), sizeof sets);
   ctx->set_decimals = sets.decimals;
-  xb_array_get(snapshot->v.p, SNAP_DATE_FORMAT, &it);
+  xb_array_get(snapshot->v.p, SNAP_TEXTS, &it);
+  const char *texts[XB_SET_TEXTS];
+  size_t lens[XB_SET_TEXTS];
+  texts_split(xb_str_data(it.v.s), texts, lens);
   xb_settings *old = env->settings;
-  xb_settings *st = settings_new(old, xb_str_data(it.v.s), it.v.s->len);
+  xb_settings *st = settings_new(old, texts, lens);
   if (old && !env->borrowsSettings) settings_release(old);
   env->settings = st;
   env->borrowsSettings = 0;
@@ -577,11 +618,21 @@ static int32_t exitCode;
 int32_t xb_exit_code(void) { return (int32_t)xb_atomic_load32((uint32_t *)&exitCode, XB_RELAXED); }
 void xb_exit_code_set(int32_t code) { xb_atomic_store32((uint32_t *)&exitCode, (uint32_t)code, XB_RELAXED); }
 
-void xb_ctx_set_date_format(xb_ctx *ctx, const char *s, size_t len) {
+void xb_settings_text_set(xb_ctx *ctx, int which, const char *s, size_t len) {
   xb_settings *old = ctx->env->settings;
-  ctx->env->settings = settings_new(old, s, len); /* `s` may be the old picture: copied first */
+  const char *texts[XB_SET_TEXTS];
+  size_t lens[XB_SET_TEXTS];
+  texts_split(old->texts, texts, lens);
+  const char *nul = memchr(s, '\0', len);
+  texts[which] = s; /* `s` may be one of the old texts: copied first */
+  lens[which] = nul ? (size_t)(nul - s) : len;
+  ctx->env->settings = settings_new(old, texts, lens);
   if (ctx->env->borrowsSettings) ctx->env->borrowsSettings = 0;
   else settings_release(old);
+}
+
+void xb_ctx_set_date_format(xb_ctx *ctx, const char *s, size_t len) {
+  xb_settings_text_set(ctx, XB_SET_TEXT_DATE, s, len);
 }
 
 /* Slow paths of the pending test (xbrt.h). xb_pending never collects and never parks the thread for another's

@@ -28,10 +28,10 @@ PROCEDURE Main()
    ? "CDX closed:", __dbPageCache()[ 1 ]
    __dbPageCache( nDefault )
    ? "CDX check:", Check( "DBFCDX" ), "closed:", __dbPageCache()[ 1 ]
-   Erase()
+   EraseFiles()
 RETURN
 
-STATIC PROCEDURE Erase()
+STATIC PROCEDURE EraseFiles()
    AEval( Directory( "rdd_page_budget_writes*.*" ), {| a | FErase( a[ 1 ] ) } )
 RETURN
 
@@ -52,7 +52,7 @@ RETURN aKeys[ k ]
 // Builds the table and its orders under the budget in force, then appends, replaces keys and deletes.
 STATIC PROCEDURE Changes( cRdd )
    LOCAL n, k
-   Erase()
+   EraseFiles()
    dbCreate( "rdd_page_budget_writes", { { "ID", "N", 6, 0 }, { "NAME", "C", 20, 0 }, { "AMOUNT", "N", 10, 2 } }, cRdd )
    USE rdd_page_budget_writes VIA cRdd EXCLUSIVE NEW
    FOR n := 1 TO RECORDS / 2

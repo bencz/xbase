@@ -97,14 +97,17 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
         else ctx->set_decimals = (int32_t)n;
       }
       break;
-    case _SET_DATEFORMAT:
-      xb_set_str(ret, xb_str_new(ctx->env->settings->date_format, strlen(ctx->env->settings->date_format)));
+    case _SET_DATEFORMAT: {
+      const char *was = xb_settings_date_format(ctx->env->settings);
+      xb_set_str(ret, xb_str_new(was, strlen(was)));
       if (value && value->type == XB_T_STRING) {
         xb_ctx_set_date_format(ctx, xb_str_data(value->v.s), value->v.s->len);
         size_t start;
-        ctx->env->settings->century = year_run(ctx->env->settings->date_format, &start) >= 4; /* its own now */
+        xb_settings *own = ctx->env->settings; /* its own now */
+        own->century = year_run(xb_settings_date_format(own), &start) >= 4;
       }
       break;
+    }
     case _SET_EPOCH:
       xb_set_int(ret, ctx->env->settings->epoch);
       if (value && xb_is_number(value)) {
@@ -113,6 +116,15 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
         else xb_settings_own(ctx)->epoch = n > INT32_MAX ? INT32_MAX : (int32_t)n;
       }
       break;
+    case _SET_PATH:
+    case _SET_DEFAULT: { /* a string, kept as it is given (core/file.c reads it); another value leaves it */
+      int text = which == _SET_PATH ? XB_SET_TEXT_PATH : XB_SET_TEXT_DEFAULT;
+      const char *was = xb_settings_text(ctx->env->settings, text);
+      xb_set_str(ret, xb_str_new(was, strlen(was)));
+      if (value && value->type == XB_T_STRING)
+        xb_settings_text_set(ctx, text, xb_str_data(value->v.s), value->v.s->len);
+      break;
+    }
     case _SET_DELETED:
       xb_set_logical(ret, ctx->env->settings->set_deleted);
       if (value) xb_settings_own(ctx)->set_deleted = set_logical(value, ctx->env->settings->set_deleted);
@@ -250,7 +262,7 @@ void xbf___SETCENTURY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   int now = set_logical(&argv[0], old);
   if (now == old) return;
   xb_settings_own(ctx)->century = now; /* the new picture's settings copy it */
-  const char *old_fmt = ctx->env->settings->date_format;
+  const char *old_fmt = xb_settings_date_format(ctx->env->settings);
   const char *year = now ? "YYYY" : "YY";
   size_t start;
   size_t run = year_run(old_fmt, &start);

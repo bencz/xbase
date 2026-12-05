@@ -114,6 +114,7 @@ private:
   bool expandDefines(Toks &st, int &budget);
   bool applyTranslates(Toks &st, int &budget);
   bool applyCommand(Toks &st, int &budget);
+  bool wildTakesLine(const Toks &line, size_t from) const;
   static std::string quoteString(const std::string &value);
 
   // Directives.cpp

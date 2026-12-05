@@ -198,7 +198,9 @@ that every program has them; libraries add engines by name.
 - **What an engine supports** (`Supports()`): `"RECORD LOCKS"`, `"ORDERS"`, `"DELETED"` (DBF), `"TRANSACTIONS"`,
   `"SQL"` (SQL engines).
 
-The `DBF` engine: `DbfDatabase` is a directory (`cWhere`, `""` or `"."` the current one; `hOptions`: `"DRIVER"`, the
+The `DBF` engine: `DbfDatabase` is a directory (`cWhere`; `""`: its tables' names as given, so `SET DEFAULT` and `SET
+PATH` place them as `USE` and `dbCreate` do, and `Tables()` lists `SET DEFAULT`'s directory,
+[runtime.md](runtime.md#files); `"."` the current one; `hOptions`: `"DRIVER"`, the
 driver of its tables, without it the default one when that is a driver of `.dbf` tables, else `DBFNTX`; `"SHARED"`, .T.
 without it; `"READONLY"`, .F.). `Tables()` gives the names of its tables (upper case, sorted; `dbTableExt( cDriver )`),
 `Drop()` erases a table with its memo file and production order file (`__dbDrop()`). A `DbfTable` opens its table for

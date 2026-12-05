@@ -1,0 +1,12 @@
+error         20       2012          5 zqssrc.txt 
+zqoa.prn <eol>text one<eol>text two<26> 
+zqoalt.txt <eol>text four<26> 
+zqob.xyz <eol>text three<26> 
+zqoc typed<eol>two<9>end<26> 
+zqod.lst typed<eol>two<9>end<26> 
+zqoe.txt <eol>      1        <26> 
+zqof.out <eol>      1        <26> 
+zqog.txt <eol>      2        <26> 
+zqoh.dsp <eol>      2        <26> 
+zqoi.prn <eol>text four<26> 
+zqssrc.txt typed<eol>two<9>end<26> 

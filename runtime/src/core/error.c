@@ -219,17 +219,20 @@ static int raise(xb_ctx *ctx, const failure *f, xb_item *result) {
   const char *frame = f->frame;
   uint32_t flags = f->flags, argc = f->argc;
   const xb_item *args = f->args;
-  int32_t gencode = f->gencode;
+  int32_t gencode = f->gencode, oscode = f->oscode;
   if (f->error) {
     xb_item g;
     xb_object_get(f->error->v.p, ERR_GENCODE, &g);
     gencode = xb_is_number(&g) ? (int32_t)xb_num_to_i64(&g) : 0;
+    xb_object_get(f->error->v.p, ERR_OSCODE, &g);
+    oscode = xb_is_number(&g) ? (int32_t)xb_num_to_i64(&g) : 0;
   }
   if (ctx->error_trap) { /* Type() evaluating: it ends here */
     ctx->error_trapped = gencode ? gencode : -1;
     xb_pending_set(ctx, XB_PENDING_TRAP);
     return 0;
   }
+  ctx->env->dos_error = (uint16_t)oscode; /* DosError(): 16 bits, as Clipper keeps it */
   xb_proc proc = XB_RUNTIME_PROC(frame, 0);
   xb_frame inside;
   if (frame) xb_frame_push(ctx, &inside, &proc);

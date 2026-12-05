@@ -255,6 +255,7 @@ EXTERN FUNCTION Year( dDate AS DATE ) NATIVE RESERVED CHECKED RESULT INTEGER TOT
 
 // Errors
 EXTERN FUNCTION Break( [xValue] ) NATIVE RESERVED
+EXTERN FUNCTION DosError( [nNewOsCode] ) NATIVE
 EXTERN FUNCTION ErrorBlock( [bNew] ) NATIVE
 EXTERN FUNCTION ErrorLevel( [nNew] ) NATIVE
 EXTERN FUNCTION Version() NATIVE
@@ -436,8 +437,12 @@ EXTERN FUNCTION __dbZap() NATIVE
 // Files, directories and environment
 EXTERN FUNCTION ADir( cSpec, [aNames], [aSizes], [aDates], [aTimes], [aAttributes] ) NATIVE
 EXTERN FUNCTION CurDir( [cDrive] ) NATIVE
+EXTERN FUNCTION DefPath() NATIVE
 EXTERN FUNCTION DirChange( cDirectory ) NATIVE
 EXTERN FUNCTION Directory( [cSpec], [cAttributes] ) NATIVE
+EXTERN FUNCTION DirRemove( cDirectory ) NATIVE
+EXTERN FUNCTION DiskChange( cDrive ) NATIVE
+EXTERN FUNCTION DiskName() NATIVE
 EXTERN FUNCTION DiskSpace( [nDrive] ) NATIVE
 EXTERN FUNCTION FClose( nHandle ) NATIVE
 EXTERN FUNCTION FCreate( cFile, [nAttribute] ) NATIVE
@@ -449,12 +454,18 @@ EXTERN FUNCTION FRead( nHandle, @cBuffer, nBytes ) NATIVE
 EXTERN FUNCTION FReadStr( nHandle, nBytes ) NATIVE
 EXTERN FUNCTION FRename( cOld, cNew ) NATIVE
 EXTERN FUNCTION FSeek( nHandle, nOffset, [nOrigin] ) NATIVE
+EXTERN FUNCTION FSetDevMod( nHandle, nMode ) NATIVE
 EXTERN FUNCTION FWrite( nHandle, cBuffer, [nBytes] ) NATIVE
 EXTERN FUNCTION GetEnv( [cName] ) NATIVE
 EXTERN FUNCTION GetE( [cName] ) NATIVE
-EXTERN FUNCTION __Run( [cCommand] ) NATIVE
+EXTERN FUNCTION IsDisk( cDrive ) NATIVE
+EXTERN FUNCTION MakeDir( cDirectory ) NATIVE
 EXTERN FUNCTION MemoRead( cFile ) NATIVE
 EXTERN FUNCTION MemoWrit( cFile, cText ) NATIVE
+EXTERN FUNCTION NetName() NATIVE
+EXTERN FUNCTION __CopyFile( cSource, cTarget ) NATIVE
+EXTERN FUNCTION __Dir( [cSpec] ) NATIVE
+EXTERN FUNCTION __Run( [cCommand] ) NATIVE
 
 // The screen (docs/terminal.md)
 EXTERN FUNCTION Col() NATIVE RESERVED CHECKED RESULT INTEGER TOTAL
@@ -567,8 +578,10 @@ EXTERN FUNCTION __CallLines( [oError] ) NATIVE
 EXTERN FUNCTION __CancelKey( lHeld ) NATIVE
 EXTERN FUNCTION __CloseKey( lHeld ) NATIVE
 EXTERN FUNCTION __ConsoleWrite( lNewLine, ... ) NATIVE
+EXTERN FUNCTION __DbfHeader( cFile ) NATIVE
 EXTERN FUNCTION __DirScan( [cSpec] ) NATIVE
 EXTERN FUNCTION __Dispose( xValue ) NATIVE
+EXTERN FUNCTION __FilePlaces( cName ) NATIVE
 EXTERN FUNCTION __GcCollect( [lYoung] ) NATIVE
 EXTERN FUNCTION __GcMemory() NATIVE
 EXTERN FUNCTION __GetArray( bBase, cName, aSubscripts, [cPicture], [bValid], [bWhen] ) NATIVE
@@ -636,13 +649,13 @@ EXTERN FUNCTION __ConsoleCursor( nRow, nCol, nSize ) NATIVE
 EXTERN FUNCTION __ConsoleTitle( cTitle ) NATIVE
 EXTERN FUNCTION __ConsoleText( cText ) NATIVE
 EXTERN FUNCTION __TextRestore() NATIVE
-EXTERN FUNCTION __TextSave( [cFile], [lPrinter] ) NATIVE
+EXTERN FUNCTION __TextSave( [cFile], [lPrinter], [cExt] ) NATIVE
 EXTERN FUNCTION __Eject() NATIVE
 EXTERN FUNCTION PRow() NATIVE
 EXTERN FUNCTION PCol() NATIVE
 EXTERN FUNCTION SetPRC( nRow, nCol ) NATIVE
 EXTERN FUNCTION IsPrinter() NATIVE
-EXTERN FUNCTION __TypeFile( cFile, [lPrint], [cToFile] ) NATIVE
+EXTERN FUNCTION __TypeFile( cFile, [lPrint] ) NATIVE
 EXTERN FUNCTION __ValueLess( x, y ) NATIVE
 EXTERN FUNCTION __ValueMatches( xValue, xSearch ) NATIVE
 EXTERN FUNCTION __Wait( [xPrompt] ) NATIVE

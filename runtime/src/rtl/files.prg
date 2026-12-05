@@ -52,9 +52,48 @@ STATIC PROCEDURE Fill( aTarget, nPos, xValue )
    ENDIF
 RETURN
 
-// File( cSpec ): whether a file (hidden and system ones too, not a directory) matches cSpec.
+// File( cSpec ): whether a file (hidden and system ones too, not a directory) matches cSpec where files are looked
+// for: SET DEFAULT's directory, then SET PATH's (__FilePlaces).
 FUNCTION File( cSpec )
-RETURN ValType( cSpec ) $ "CM" .AND. ! Empty( cSpec ) .AND. Len( Directory( cSpec, "HS" ) ) > 0
+   LOCAL cPlace
+   IF ValType( cSpec ) $ "CM" .AND. ! Empty( cSpec )
+      FOR EACH cPlace IN __FilePlaces( cSpec )
+         IF Len( Directory( cPlace, "HS" ) ) > 0
+            RETURN .T.
+         ENDIF
+      NEXT
+   ENDIF
+RETURN .F.
+
+// __Dir( [cSpec] ) (DIR): without cSpec, the tables (.dbf) of SET DEFAULT's directory with their records, the date of
+// their last update and their sizes; else the files cSpec matches there (or in its own directory) with their sizes and
+// dates. Columns as Clipper's; a longer name or number widens its column.
+PROCEDURE __Dir( cSpec )
+   LOCAL cDir, aEntry, aHeader, nDot, aPlaces
+   IF ValType( cSpec ) $ "CM" .AND. ! Empty( cSpec )
+      aPlaces := __FilePlaces( cSpec ) // none for a name no file has (a NUL in it)
+      FOR EACH aEntry IN IIF( Empty( aPlaces ), {}, Directory( aPlaces[ 1 ] ) )
+         nDot := RAt( ".", aEntry[ 1 ] )
+         QOut( PadR( IIF( nDot > 0, Left( aEntry[ 1 ], nDot - 1 ), aEntry[ 1 ] ), 8 ) + " " + ;
+            PadR( IIF( nDot > 0, SubStr( aEntry[ 1 ], nDot + 1 ), "" ), 3 ) + Wide( aEntry[ 2 ], 9 ) + "  " + ;
+            DToC( aEntry[ 3 ] ) )
+      NEXT
+   ELSE
+      cDir := DefPath()
+      QOut( "Database Files    # Records    Last Update     Size" )
+      FOR EACH aEntry IN Directory( cDir + "*.dbf" )
+         aHeader := __DbfHeader( cDir + aEntry[ 1 ] )
+         QOut( PadR( aEntry[ 1 ], 12 ) + Wide( aHeader[ 1 ], 15 ) + "    " + DToC( aHeader[ 2 ] ) + ;
+            Wide( aEntry[ 2 ], 12 ) )
+      NEXT
+   ENDIF
+   QOut()
+RETURN
+
+// nValue right-aligned in nWidth columns, more when it needs them.
+STATIC FUNCTION Wide( nValue, nWidth )
+   LOCAL cText := LTrim( Str( nValue, 20 ) )
+RETURN PadL( cText, Max( nWidth, Len( cText ) ) )
 
 // MemoRead( cFile ): the file's contents without the end-of-file mark (Chr( 26 )) that ends it; "" when it cannot be
 // read (FError() tells why).

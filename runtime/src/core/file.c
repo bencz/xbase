@@ -83,6 +83,99 @@ char *xb_file_path_with_ext(const char *name, size_t len, const char *ext) {
   return joined(name, len, ext, stem < len ? 0 : strlen(ext), letter_case(name, start, len) > 0);
 }
 
+/* `*text` (`*len` bytes) without the blanks around it. */
+static void unblank(const char **text, size_t *len) {
+  while (*len && **text == ' ') {
+    ++*text;
+    --*len;
+  }
+  while (*len && (*text)[*len - 1] == ' ') --*len;
+}
+
+/* `dir` (`dirLen` bytes) and `name` joined: a separator between them unless `dir` is empty or ends with one;
+ * malloc'ed, NUL ended. */
+static char *join(const char *dir, size_t dirLen, const char *name, size_t len) {
+  size_t sep = dirLen && !xb_platform_path_separator(dir[dirLen - 1]) ? 1u : 0u;
+  char *path = malloc(dirLen + sep + len + 1);
+  if (!path) xb_gc_fatal("out of memory");
+  memcpy(path, dir, dirLen);
+  if (sep) path[dirLen] = xb_platform_dir_separator();
+  memcpy(path + dirLen + sep, name, len);
+  path[dirLen + sep + len] = '\0';
+  return path;
+}
+
+/* Directory `i` (from 0, the empty ones not counted) of SET PATH's list in `*dir` (`*len` bytes): whether there is
+ * one. */
+static int path_dir(const char *list, uint32_t i, const char **dir, size_t *len) {
+  for (;;) {
+    size_t n = strcspn(list, ",;");
+    *dir = list;
+    *len = n;
+    unblank(dir, len);
+    if (*len && i-- == 0) return 1;
+    if (!list[n]) return 0;
+    list += n + 1;
+  }
+}
+
+char *xb_file_place(xb_ctx *ctx, const char *name, size_t len, const char *ext, uint32_t i) {
+  char *file = xb_file_path_with_ext(name, len, ext ? ext : "");
+  size_t fileLen = strlen(file), start, stem;
+  xb_file_name_parts(file, fileLen, &start, &stem);
+  if (start) { /* a directory of its own */
+    if (i == 0) return file;
+    free(file);
+    return NULL;
+  }
+  const xb_settings *s = ctx->env->settings;
+  const char *dir = xb_settings_text(s, XB_SET_TEXT_DEFAULT);
+  size_t dirLen = strlen(dir);
+  if (i == 0) {
+    unblank(&dir, &dirLen);
+  } else if (!path_dir(xb_settings_text(s, XB_SET_TEXT_PATH), i - 1, &dir, &dirLen)) {
+    free(file);
+    return NULL;
+  }
+  char *path = join(dir, dirLen, file, fileLen);
+  free(file);
+  return path;
+}
+
+char *xb_file_new_path(xb_ctx *ctx, const char *name, size_t len, const char *ext) {
+  return xb_file_place(ctx, name, len, ext, 0);
+}
+
+/* Whether something is at `path`, spelled so or otherwise. */
+static int there(const char *path) {
+  xb_file_id id;
+  int32_t err;
+  return xb_platform_path_id(path, &id, &err);
+}
+
+char *xb_file_found_path(xb_ctx *ctx, const char *name, size_t len, const char *ext) {
+  char *first = xb_file_place(ctx, name, len, ext, 0), *path;
+  /* the first place is looked at only when there are others */
+  for (uint32_t i = 1; (path = xb_file_place(ctx, name, len, ext, i)) != NULL; ++i) {
+    if (i == 1 && there(first)) {
+      free(path);
+      return first;
+    }
+    if (there(path)) break;
+    free(path);
+  }
+  if (!path) return first;
+  free(first);
+  return path;
+}
+
+int xb_file_is(xb_file f, const char *path) {
+  xb_file_id open, named;
+  int32_t err = 0;
+  return xb_platform_file_id(f, &open, &err) && xb_platform_path_id(path, &named, &err) &&
+         xb_file_id_same(&open, &named);
+}
+
 int xb_file_copy_within(xb_file f, int64_t from, int64_t to, int64_t len, int32_t *err) {
   enum { CHUNK = 65536 };
   unsigned char *buf = malloc(CHUNK);

@@ -593,28 +593,33 @@ whole and in order. The rules are Clipper's, checked against CA-Clipper 5.3:
   the one `Chr(8)` Clipper writes, which a terminal shows as a step back).
 - The alternate file, the program's, while `SET ALTERNATE` is on (`Set( _SET_ALTERNATE )`) and one is open:
   `SET ALTERNATE TO <file> [ADDITIVE]` (`Set( _SET_ALTFILE, cFile, [lAdditive] )`, which returns the path of the file
-  open before, `""` for none) closes the one open and opens the file, `.txt` added to a name without an extension: made
+  open before, `""` for none) closes the one open and opens the file, `.txt` added to a name without an extension (in
+  `SET DEFAULT`'s directory when the name has none, as every file of the console: [runtime.md](runtime.md#files)): made
   anew, or with `ADDITIVE` appended to (made when it is not there). `SET ALTERNATE TO` and `CLOSE ALTERNATE` close it,
   and so does the program's end. A file that cannot be made is the error `Create error` (`EG_CREATE`, 2013, with its
   path), which may be retried, and after which none is open.
-- The file of a `TO FILE` clause (`LIST`, `DISPLAY`, `TYPE`, `TEXT TO FILE`: `__TextSave( cFile )`, closed by
-  `__TextRestore()`), made anew, `.txt` added as above: the flow's own, so tasks and threads that list at once each
-  write to their file; one opened inside another's command (a `TYPE ... TO FILE` in a function a `LIST ... TO FILE`
-  calls) takes the flow's output until it closes, then the first one takes it again; one a flow leaves open closes
-  when the flow ends. A file the console writes to (the alternate file, a `TO FILE` file) is not made anew, which would
-  empty it: that is the `Create error` too, with the sharing violation (32). When the file cannot be made the command
-  shows nothing. Clipper's `TEXT TO FILE` leaves the file empty and its `TYPE ... TO FILE` copies nothing; xbase's
-  write what the console shows.
+- The file of a `TO FILE` clause of `LIST`, `DISPLAY` and `TEXT TO FILE` (`__TextSave( cFile, , [cExt] )`, closed by
+  `__TextRestore()`), made anew, with Clipper's extension added to a name without one: `.txt` for `LIST` and `DISPLAY`,
+  `.prn` for `TEXT TO FILE` (`cExt`). It takes what the command shows, as Clipper's does whether `SET CONSOLE` is on or
+  off and beside the alternate and printer files. It is the flow's own, so tasks and threads that list at once each
+  write to their file; one opened inside another's command (a `LIST ... TO FILE` in a function another `LIST ... TO
+  FILE` calls) takes the flow's output until it closes, then the first one takes it again; one a flow leaves open
+  closes when the flow ends. A file the console writes to (the alternate file, a `TO FILE` file) is not made anew,
+  which would empty it: that is the `Create error` too, with the sharing violation (32). When the file cannot be made
+  the command shows nothing. `TYPE`'s `TO FILE` is not such a file: as in Clipper's `std.ch`, it is a `COPY FILE` of
+  the file typed after the typing (the file's bytes as they are, no extension added; its own name is `COPY FILE`'s
+  `Create error`, 5). `COPY FILE` (so this clause too) never makes anew a file the console writes to: the `Create
+  error` with the sharing violation (32), where Clipper writes over the file under the console.
 - A file takes the bytes as the program wrote them, the console's new line as the system's (`xb_platform_eol`: LF,
   CR LF on Windows), and a Ctrl-Z, the end mark of text files, when it is closed (`ADDITIVE` writes over the one that
   ends a file); `@ ... SAY` and `OutStd` never reach it. A write the file does not take is lost, as the screen's would
   be.
 
-`TYPE <file> [TO PRINTER] [TO FILE <file2>]` (`__TypeFile`) writes a new line, then the file's bytes up to its end as it
-is when opened (so typing the alternate file ends) or a Ctrl-Z, to the console; a read that fails ends the text. A file
-that cannot be opened is the error `Open error` (`EG_OPEN`, 2011), which may be retried; a `<file2>` that is the file
-typed is the `Create error` with the sharing violation (32), which would empty it. `TEXT TO FILE <file>` writes its
-lines to the console and to the file. `LIST` and `DISPLAY`: [rdd.md](rdd.md#list-and-display).
+`TYPE <file> [TO PRINTER] [TO FILE <file2>]` (`__TypeFile( cFile, lPrint )`, then `COPY FILE <file> TO <file2>`)
+writes a new line, then the file's bytes up to its end as it is when opened (so typing the alternate file ends) or a
+Ctrl-Z, to the console; a read that fails ends the text. A file that cannot be opened is the error `Open error`
+(`EG_OPEN`, 2011), which may be retried. `TEXT TO FILE <file>` writes its lines to the console and to the file, each
+after a new line, then the Ctrl-Z that ends the file. `LIST` and `DISPLAY`: [rdd.md](rdd.md#list-and-display).
 
 ## The printer
 

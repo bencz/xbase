@@ -88,6 +88,10 @@ bool Preprocessor::skipExp(const Rule &r, const Toks &in, size_t &pos, size_t en
       break;
     }
     const Token &t = in[pos];
+    if (t.kind == Tok::Semicolon) { // the end of the statement (Preprocessor::wildTakesLine)
+      if (fStop) *fStop = true;
+      break;
+    }
     if (depth) {
       if (t.kind == lbr) ++depth;
       else if (t.kind == rbr) --depth;
@@ -173,12 +177,12 @@ bool Preprocessor::matchMarker(const Rule &r, const Marker &m, const Toks &in, s
     return true;
   case MK::Extended:
     if (pos >= end || in[pos].kind == Tok::RParen || in[pos].kind == Tok::RBracket || in[pos].kind == Tok::Comma ||
-        !canStartExp(in, pos, end))
+        in[pos].kind == Tok::Semicolon || !canStartExp(in, pos, end))
       return false;
     if (in[pos].kind == Tok::LParen) return skipExp(r, in, pos, end, stop, mode, nullptr);
     do {
       ++pos;
-    } while (pos < end && !in[pos].spaceBefore && in[pos].kind != Tok::Comma);
+    } while (pos < end && !in[pos].spaceBefore && in[pos].kind != Tok::Comma && in[pos].kind != Tok::Semicolon);
     return true;
   case MK::Name:
     if (pos < end && in[pos].kind == Tok::Ident) {

@@ -1,0 +1,52 @@
+-- MakeDir and DirRemove 
+         0          5          5          3          5 
+         5          5          3          3 
+         0          3 
+        -1         -1         -1         -1 
+-- DosError 
+         0 
+         5 
+         2 
+error 21 1001 2 [fdo_none.dbf] [] Open error R D 0          2 
+error 1 1081 0 [] [+] Argument error 2          0 
+         7          7          7 
+         7      65533      65533       4464       4464          2 
+-- FSetDevMod 
+         1          1          1          1 
+-- drives and the network 
+.F. .F. .F. .F. .F. .F. .F. 
+.T. .T. C 
+-- COPY FILE 
+NIL hello 
+error 20 2012 3 [fdo_none/x.txt] [] Create error R D 0 
+error 21 2012 2 [fdo_none.txt] [] Open error R D 0          2 
+error 21 2012 3 [fdo_none/x.txt] [] Open error R D 0 
+error 20 2012 5 [fdo_src.txt] [] Create error R D 0 hello 
+error 1 2010 0 [] [__COPYFILE] Argument error 2 error 1 2010 0 [] [__COPYFILE] Argument error 2 
+         3 __COPYFILE 
+.F. 
+-- DIR 
+
+database files    # records    last update     size
+fdo_tab.dbf               2    <today>          79
+
+database files    # records    last update     size
+fdo_s.dbf                 0      /  /             6
+
+database files    # records    last update     size
+fdo_f.dbf                 7    12/31/99          33
+
+database files    # records    last update     size
+
+database files    # records    last update     size
+fdo_tab.dbf               2    <today>          79
+
+fdo_tab  dbf       79  <today>
+
+fdo_x            1235  <today>
+
+fdo_y    a          4  <today>
+
+
+fdo_x            1235  <today>
+

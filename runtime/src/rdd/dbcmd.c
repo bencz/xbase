@@ -56,7 +56,7 @@ static int open_table(xb_ctx *ctx, int newArea, const xb_rdd *rdd, const xb_str 
   } else {
     default_alias(name, &aliasText, &aliasLen);
   }
-  char *path = xb_file_path_with_ext(xb_str_data(name), name->len, rdd->ext);
+  char *path = xb_file_found_path(ctx, xb_str_data(name), name->len, rdd->ext);
   int ok = xb_area_open(ctx, ctx->env->areaCurrent, rdd, path, aliasText, aliasLen, readonly, exclusive);
   free(path);
   return ok;
@@ -356,7 +356,7 @@ void xbf_DBCREATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_error_of(ctx, XB_DBCMD, EG_ARG, 1014, "DBCREATE", NULL, 0, 0, argc, argv, 0, NULL);
     return;
   }
-  char *path = xb_file_path_with_ext(xb_str_data(name), name->len, rdd->ext);
+  char *path = xb_file_new_path(ctx, xb_str_data(name), name->len, rdd->ext);
   int created = xb_db_create(ctx, rdd, path, fields, n);
   free(path);
   free(fields);

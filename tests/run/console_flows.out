@@ -1,10 +1,13 @@
-outer.txt <eol> one  x <eol> two  x <26> 
-inner.txt <eol>IN<26> 
+outer.txt <eol> one  <eol>INx <eol> two  <eol>INx <26> 
+inner IN<26> 
 main.txt M1M2<26> 
 thread.txt T<26> 
 left.txt L<26> 
 error         20       2013         32 Create error alt.txt 
 to the alternate: .F. 
+error         20       2012         32 Create error alt.txt 
+error         20       2012         32 Create error console_flows_prn.prn 
+printer file  
 alt.txt AB<eol>AB<26> 
-error         20       2013         32 Create error inner.src 
+error         20       2012          5 Create error inner.src 
 inner.src IN 

@@ -184,6 +184,8 @@ void xb_platform_local_time(int *hour, int *minute, int *second, int *msec);
 /* Whether `c` separates the directories of a path ('/', and on Windows '\\'
  * and the ':' after a drive letter). */
 int xb_platform_path_separator(char c);
+/* The separator put between a directory and a name ('/'; '\\' on Windows). */
+char xb_platform_dir_separator(void);
 
 /* The system's end of a line of text ("\n"; "\r\n" on Windows): the lines of the text files tables are copied to. */
 const char *xb_platform_eol(void);
@@ -200,7 +202,9 @@ const char *xb_platform_eol(void);
  * seek error, 32 sharing violation, 80 file exists, 87 invalid parameter, 112
  * disk full, 206 name too long; 31, general failure, for the others). */
 typedef intptr_t xb_file;
+#define XB_FERR_PATH 3
 #define XB_FERR_ACCESS 5
+#define XB_FERR_SHARING 32
 #define XB_FERR_FAILURE 31
 #define XB_FERR_DISK_FULL 112
 
@@ -276,6 +280,10 @@ int xb_platform_locks_per_handle(void);
 typedef struct xb_file_id {
   uint64_t volume, index;
 } xb_file_id;
+
+static inline int xb_file_id_same(const xb_file_id *a, const xb_file_id *b) {
+  return a->volume == b->volume && a->index == b->index;
+}
 int xb_platform_file_id(xb_file f, xb_file_id *id, int32_t *err);
 /* The same for the file a path names, without opening it for reading or writing. */
 int xb_platform_path_id(const char *path, xb_file_id *id, int32_t *err);
@@ -408,6 +416,20 @@ void xb_platform_dir_close(xb_dir d);
 /* The current directory, malloc'ed (NULL on failure); changing it. */
 char *xb_platform_cwd(int32_t *err);
 int xb_platform_chdir(const char *path, int32_t *err);
+
+/* Makes a directory, and removes an empty one, with the codes DOS gives for them where the system's differ: a name
+ * that is there is 5 to make; a directory that is not there is 3 to remove, one with entries (or a file) 5. */
+int xb_platform_dir_make(const char *path, int32_t *err);
+int xb_platform_dir_remove(const char *path, int32_t *err);
+
+/* Drives, where the system has them (Windows; other systems have none): the current drive's letter ('A' to 'Z'), 0
+ * for none (a path of the network, or no drives); whether drive `letter` (upper case) is there. The path of a drive
+ * alone ("D:") is its current directory, which xb_platform_chdir makes the current one. */
+int xb_platform_drive(void);
+int xb_platform_drive_exists(int letter);
+
+/* The computer's name on the network (malloc'ed, UTF-8), NULL when it has none. */
+char *xb_platform_host_name(void);
 
 /* The bytes free on drive `drive` (0: the current one; on Windows 1 is A:,
  * 2 is B: and so on; elsewhere, without drives, the file system of the

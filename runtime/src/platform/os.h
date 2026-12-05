@@ -36,6 +36,8 @@ const char *xb_os_dir_next_name(xb_dir d);
 int xb_os_names_case_sensitive(const char *dir);
 char *xb_os_cwd(int32_t *err);
 int xb_os_chdir(const char *path, int32_t *err);
+int xb_os_dir_make(const char *path, int32_t *err);
+int xb_os_dir_remove(const char *path, int32_t *err);
 int xb_os_disk_free(int drive, int64_t *bytes, int32_t *err);
 int xb_os_spool_open(xb_spool *s, int32_t *err);
 int xb_os_spool_write(xb_spool s, const void *buf, size_t n, int32_t *err);

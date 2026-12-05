@@ -21,7 +21,7 @@ PROCEDURE Main()
    SET PRINTER TO
    CLOSE
    ? Shown( MemoRead( "printer_clauses.prn" ) )
-   ? Shown( MemoRead( "printer_clauses_copy.txt" ) )
+   ? Shown( MemoRead( "printer_clauses_copy" ) )
    AEval( Directory( "printer_clauses*" ), {| a | FErase( a[ 1 ] ) } )
 RETURN
 

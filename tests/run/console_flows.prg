@@ -1,9 +1,12 @@
 // The TO FILE files are each flow's own: a TYPE ... TO FILE inside a LIST ... TO FILE (in a function the list calls)
-// takes the output until it ends, then the list's file takes it again; another thread's TO FILE file, opened while the
-// main flow's is, gets that thread's output only, the main flow's its own; one a thread leaves open is closed (its
-// Ctrl-Z written) when the thread ends. A TO FILE file that is the alternate file, or the file TYPE types, is the
-// Create error (sharing violation 32) and is left as it was; TYPE of the alternate file ends at the end it had. The
-// files shown with each new line as <eol>.
+// shows the file in the list's file and copies it to its own (COPY FILE, as Clipper 5.3 does: checked against it);
+// another thread's TO FILE file, opened while the main flow's is, gets that thread's output only, the main flow's its
+// own; one a thread leaves open is closed (its Ctrl-Z written) when the thread ends. A TO FILE file that is the
+// alternate file is the Create error (sharing violation 32) and is left as it was; TYPE ... TO FILE of the file typed
+// is COPY FILE's Create error (5, as Clipper's), and a COPY FILE onto the alternate or printer file the Create error
+// with the sharing violation 32 (Clipper writes over it under the console); TYPE of the alternate file ends at the end
+// it had. The files shown
+// with each new line as <eol>.
 #define NL Chr( 10 )
 
 FIELD name
@@ -20,7 +23,7 @@ PROCEDURE Main()
    REPLACE name WITH "two"
    LIST name, Inner() OFF TO FILE outer
    Show( "outer.txt" )
-   Show( "inner.txt" )
+   Show( "inner" )
 
    __TextSave( "main" )
    t := ThreadStart( {|| __TextSave( "thread" ), chOpened:SendAsync( .T. ):Wait(), chWritten:ReceiveAsync():Wait(), ;
@@ -44,6 +47,12 @@ PROCEDURE Main()
    OutStd( "to the alternate:", __TextSave( "alt" ), NL )
    ?? "B"
    TYPE alt.txt
+   COPY FILE inner.src TO alt.txt
+   SET PRINTER TO console_flows_prn
+   COPY FILE inner.src TO console_flows_prn.prn
+   SET PRINTER TO
+   OutStd( "printer file", MemoRead( "console_flows_prn.prn" ), NL )
+   FErase( "console_flows_prn.prn" )
    SET ALTERNATE TO
    Show( "alt.txt" )
    TYPE inner.src TO FILE inner.src
@@ -51,7 +60,7 @@ PROCEDURE Main()
    ErrorBlock( b )
 RETURN
 
-// Types a file to a TO FILE file of its own, inside the list's.
+// Types a file inside the list's TO FILE file, and copies it to a file of its own.
 FUNCTION Inner()
    TYPE inner.src TO FILE inner
 RETURN "x"

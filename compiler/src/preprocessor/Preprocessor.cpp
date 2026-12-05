@@ -142,20 +142,46 @@ void Preprocessor::joinBlocks(Lexer &lex, Toks &line) {
   }
 }
 
+// The statements of a line, each from its start to the next ';', or to the end of the line when the command that
+// matches it takes the rest of the line with a wild marker (wildTakesLine): its ';' are then text of the statement
+// (Tok::Other), never split again.
 void Preprocessor::processLine(Toks &line) {
-  Toks st;
-  auto flush = [&] {
-    if (st.empty()) return;
+  for (size_t i = 0; i < line.size();) {
+    if (line[i].kind == Tok::Semicolon) {
+      ++i;
+      continue;
+    }
+    size_t end = i;
+    while (end < line.size() && line[end].kind != Tok::Semicolon) ++end;
+    if (end < line.size() && wildTakesLine(line, i)) {
+      end = line.size();
+      for (size_t k = i; k < end; ++k)
+        if (line[k].kind == Tok::Semicolon) line[k].kind = Tok::Other;
+    }
+    Toks st(std::make_move_iterator(line.begin() + (long)i), std::make_move_iterator(line.begin() + (long)end));
     Rewrite rw{kRewriteBudget}; // one set of limits per source statement
     processStatement(std::move(st), 0, rw);
-    st.clear();
-  };
-  for (Token &t : line) {
-    if (t.kind == Tok::Semicolon) flush();
-    else st.push_back(std::move(t));
+    i = end;
   }
-  flush();
   if (!pendingText_.empty()) textBlock();
+}
+
+// Whether the command that matches the statement starting at `from` takes the rest of the line, its ';' too, as
+// Clipper's does: rules are tried as applyCommand tries them, against the whole rest of the line, where a ';' ends
+// what any part of a pattern takes but a wild marker, which takes everything to the end of the line (a ';' first
+// too). The first rule that matches up to a ';' (the statement) or to the end decides.
+bool Preprocessor::wildTakesLine(const Toks &line, size_t from) const {
+  for (size_t ri = rules_.size(); ri-- > 0;) {
+    const Rule &r = rules_[ri];
+    if (!r.command || !tokEqual(line[from], r.pattern[0].tok, r.exact ? Cmp::Std : Cmp::DBase)) continue;
+    Caps caps(r.markers.size());
+    size_t pos = from;
+    overflow_ = secondValue_ = false;
+    if (!matchSeq(r, r.pattern, line, pos, line.size(), nullptr, caps)) continue;
+    if (pos == line.size()) return true;
+    if (line[pos].kind == Tok::Semicolon) return false;
+  }
+  return false;
 }
 
 bool Preprocessor::splitStatements(Toks &st, int depth, Rewrite &rw) {

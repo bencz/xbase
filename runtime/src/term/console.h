@@ -56,11 +56,12 @@ void xb_console_eject(void);
 /* PRow(), PCol(), SetPRC(): the printer's head into `*row` and `*col`, after which those that are not -1 set it. */
 void xb_console_printer_head(int32_t *row, int32_t *col);
 
-/* A TO FILE clause's file for the context's flow (__TextSave()): `name` made anew as SET ALTERNATE TO makes one (a
- * name that is the alternate file's or the flow's TO FILE file's is the error too: making it would empty it), the
+/* A TO FILE clause's file for the context's flow (__TextSave()): `name` (`ext` added when it has no extension; "":
+ * none) made anew as SET ALTERNATE TO makes one (a name that is the alternate file's or the flow's TO FILE file's is
+ * the error too: making it would empty it), the
  * flow's output going there, and no longer to the flow's TO FILE file before it, until xb_console_to_file_close(),
  * which closes it and gives the one before back. Whether it is open. */
-int xb_console_to_file_open(struct xb_ctx *ctx, const char *frame, const char *name, size_t len);
+int xb_console_to_file_open(struct xb_ctx *ctx, const char *frame, const char *name, size_t len, const char *ext);
 void xb_console_to_file_close(const void *flow);
 /* A TO PRINTER clause for the flow (__TextSave() without a file): its output goes to the printer too (once while SET
  * PRINTER is on), beside its newest TO FILE file, until xb_console_to_file_close() closes the clause (the newest of

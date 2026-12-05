@@ -1,0 +1,29 @@
+PROCEDURE Main()
+LOCAL x
+Set( 6, "cc;dd" )
+Set( 6, "cc ; dd" )
+Set( 6, "cc;dd ee" )
+__Run( "echo a;echo b" )
+__Run( 'echo "x;y" ; z' )
+__Run( "dir;w" )
+SetColor( "w/n;x" )
+dbSeek( "abc;def" )
+x := 1
+Set( 6, "q;r" )
+Set( 6, "s" )
+Set( 6, "s" )
+Set( 6, "s ;t" )
+Set( 6, 'a; "b;c"' )
+while .F.
+enddo
+IF .T.
+endif
+SetColor( "; x := 3" )
+Set( 6, "" )
+x := 5
+__Run( "; x := 6" )
+Set( 7, "a" )
+x := 7
+x := 8
+y := 9
+RETURN

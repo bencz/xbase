@@ -379,6 +379,8 @@ char **xb_platform_args(int argc, char **argv, int *count) {
 
 int xb_platform_path_separator(char c) { return c == '/' || c == '\\' || c == ':'; }
 
+char xb_platform_dir_separator(void) { return '\\'; }
+
 const char *xb_platform_eol(void) { return "\r\n"; }
 
 void xb_platform_with_registers(void (*fn)(void *), void *arg) {
@@ -807,6 +809,49 @@ int xb_os_chdir(const char *path, int32_t *err) {
   free(w);
   if (!ok) *err = common_code(code);
   return ok != 0;
+}
+
+int xb_os_dir_make(const char *path, int32_t *err) {
+  wchar_t *w = wide_path(path, err);
+  if (!w) return 0;
+  BOOL ok = CreateDirectoryW(w, NULL);
+  DWORD code = GetLastError();
+  free(w);
+  if (!ok) *err = common_code(code); /* ERROR_ALREADY_EXISTS: 5 */
+  return ok != 0;
+}
+
+int xb_os_dir_remove(const char *path, int32_t *err) {
+  wchar_t *w = wide_path(path, err);
+  if (!w) return 0;
+  BOOL ok = RemoveDirectoryW(w);
+  DWORD code = GetLastError();
+  free(w);
+  if (ok) return 1;
+  if (code == ERROR_FILE_NOT_FOUND) *err = XB_FERR_PATH;
+  else if (code == ERROR_DIR_NOT_EMPTY || code == ERROR_DIRECTORY || code == ERROR_SHARING_VIOLATION)
+    *err = XB_FERR_ACCESS; /* a file (ERROR_DIRECTORY) or a directory in use, as "." is (sharing): DOS says 5 */
+  else *err = common_code(code);
+  return 0;
+}
+
+int xb_platform_drive(void) {
+  int32_t err;
+  char *dir = xb_platform_cwd(&err);
+  int letter = dir && dir[0] && dir[1] == ':' ? (unsigned char)dir[0] : 0;
+  free(dir);
+  if (letter >= 'a' && letter <= 'z') letter -= 'a' - 'A';
+  return letter >= 'A' && letter <= 'Z' ? letter : 0;
+}
+
+int xb_platform_drive_exists(int letter) {
+  return letter >= 'A' && letter <= 'Z' && ((GetLogicalDrives() >> (unsigned)(letter - 'A')) & 1u) != 0;
+}
+
+char *xb_platform_host_name(void) {
+  wchar_t name[MAX_COMPUTERNAME_LENGTH + 1];
+  DWORD n = MAX_COMPUTERNAME_LENGTH + 1;
+  return GetComputerNameW(name, &n) && n ? utf8_of(name) : NULL;
 }
 
 int xb_os_disk_free(int drive, int64_t *bytes, int32_t *err) {

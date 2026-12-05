@@ -76,8 +76,9 @@ void xbf___STDWRITE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   write_list(ctx, handle == 1 ? stdout : stderr, 0, argc - 1, argv + 1);
 }
 
-/* __TextSave( cFile, [lPrinter] ) (TEXT TO FILE, and the TO FILE clauses of LIST, DISPLAY and TYPE): the flow's
- * console output also goes to the file cFile (.txt added when it has no extension, made anew), until __TextRestore();
+/* __TextSave( cFile, [lPrinter], [cExt] ) (TEXT TO FILE, with ".prn", and the TO FILE clauses of LIST and DISPLAY):
+ * the flow's console output also goes to the file cFile (cExt, ".txt" without it, added when it has no extension;
+ * made anew where SET DEFAULT says: core/file.h), until __TextRestore();
  * one that cannot be made (or that the console writes to) is the error EG_CREATE 2013, which may be retried
  * (term/console.h). With lPrinter (TO PRINTER) and no file, it goes to the printer. Whether it goes there. */
 void xbf___TEXTSAVE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -87,7 +88,8 @@ void xbf___TEXTSAVE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_set_logical(ret, 1);
     return;
   }
-  xb_set_logical(ret, xb_console_to_file_open(ctx, "__TEXTSAVE", name, strlen(name)));
+  const char *ext = argc > 2 && argv[2].type == XB_T_STRING ? xb_item_cstr(&argv[2]) : ".txt";
+  xb_set_logical(ret, xb_console_to_file_open(ctx, "__TEXTSAVE", name, strlen(name), ext));
 }
 
 /* __Eject() (EJECT): a form feed to the printer; PRow() and PCol() 0. */
@@ -145,41 +147,26 @@ void xbf___TEXTRESTORE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
   xb_console_to_file_close(ctx->env);
 }
 
-/* The file of __TypeFile()'s cToFile opened, unless it is the file typed (making it would empty it: the error
- * EG_CREATE 2013 with the sharing violation 32, which may be retried). */
-static int type_to_file(xb_ctx *ctx, xb_file typed, const char *name) {
-  char *path = xb_file_path_with_ext(name, strlen(name), ".txt");
-  xb_file_id typedId, destId;
-  int32_t err = 0;
-  int same = xb_platform_file_id(typed, &typedId, &err) && xb_platform_path_id(path, &destId, &err) &&
-             typedId.volume == destId.volume && typedId.index == destId.index;
-  int opened = 0;
-  for (uint16_t tries = 1; same; ++tries)
-    if (xb_error_file(ctx, "__TYPEFILE", EG_CREATE, 2013, path, 32, tries) != 2) break;
-  if (!same) opened = xb_console_to_file_open(ctx, "__TYPEFILE", name, strlen(name));
-  free(path);
-  return opened;
-}
-
-/* __TypeFile( cFile, [lPrint], [cToFile] ) (TYPE): a new line, then the file's bytes up to its end (as it was when
- * opened) or a Ctrl-Z, to the console, and also to the printer with lPrint (TO PRINTER) and to the file cToFile (made
- * as __TextSave() makes it) when one is given. A file that cannot be opened is the error EG_OPEN 2011, which may be
- * retried; a read that fails ends the text. When cToFile cannot be made, nothing is typed. */
+/* __TypeFile( cFile, [lPrint] ) (TYPE; its TO FILE clause is a COPY FILE after it, as Clipper's std.ch has it): a new
+ * line, then the bytes of file cFile (found through SET DEFAULT and SET PATH: core/file.h) up to its end (as it was
+ * when opened) or a Ctrl-Z, to the console, and also to the printer with lPrint (TO PRINTER). A file that cannot be
+ * opened is the error EG_OPEN 2011, which may be retried; a read that fails ends the text. */
 void xbf___TYPEFILE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
   const char *file = argc > 0 && argv[0].type == XB_T_STRING ? xb_item_cstr(&argv[0]) : "";
+  char *path = xb_file_found_path(ctx, file, strlen(file), NULL);
   xb_file f;
   int opened = 0;
   for (uint16_t tries = 1; !opened; ++tries) {
     int32_t err = 0;
-    opened = xb_shared_plain_open(file, FO_READ, &f, &err);
-    if (!opened && xb_error_file(ctx, "__TYPEFILE", EG_OPEN, 2011, file, err, tries) != 2) return;
+    opened = xb_shared_plain_open(path, FO_READ, &f, &err);
+    if (!opened && xb_error_file(ctx, "__TYPEFILE", EG_OPEN, 2011, path, err, tries) != 2) break;
   }
+  free(path);
+  if (!opened) return;
   int32_t err = 0;
   int64_t left = xb_platform_file_seek(f, 0, FS_END, &err); /* what is there now: not what the console adds to it */
-  int toFile = 0; /* the file of cToFile opened: the flow's newest, which closes after */
   int typed = left >= 0 && xb_platform_file_seek(f, 0, FS_SET, &err) == 0;
-  if (typed && argc > 2 && argv[2].type == XB_T_STRING) typed = toFile = type_to_file(ctx, f, xb_item_cstr(&argv[2]));
   int toPrinter = typed && argc > 1 && argv[1].type == XB_T_LOGICAL && argv[1].v.l;
   if (toPrinter) xb_console_to_printer_open(ctx->env);
   if (typed && !(xb_pending_get(ctx) & XB_PENDING_UNWIND)) {
@@ -198,6 +185,5 @@ void xbf___TYPEFILE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     if (newLine) write_text(ctx, NULL, 1, &text);
   }
   if (toPrinter) xb_console_to_file_close(ctx->env);
-  if (toFile) xb_console_to_file_close(ctx->env);
   xb_shared_plain_close(f, &err);
 }

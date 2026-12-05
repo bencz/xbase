@@ -15,6 +15,8 @@
 #define _SET_DECIMALS   3
 #define _SET_DATEFORMAT 4
 #define _SET_EPOCH      5
+#define _SET_PATH       6 /* the directories, apart by "," or ";", where a file that is not in SET DEFAULT's is found */
+#define _SET_DEFAULT    7 /* the directory where files are made, and looked for first */
 #define _SET_EXCLUSIVE  8
 #define _SET_SOFTSEEK   9
 #define _SET_UNIQUE     10

@@ -15,7 +15,8 @@ no knowledge of commands.
 The lexer delivers one logical line at a time. A UTF-8 byte order mark at the start of a file is skipped.
 
 - A `;` followed only by blanks and comments up to the newline continues the line; so does one followed by a block
-  comment that crosses a newline (the line goes on after the comment). Any other `;` separates statements.
+  comment that crosses a newline (the line goes on after the comment). Any other `;` separates statements, but where a
+  command's wild marker takes it ([Match markers](#match-markers)).
 - Blanks are spaces, tabs, carriage returns, form feeds and Ctrl-Z (the end-of-file mark of DOS editors).
 - Comments: `//` and `&&` to the end of the line; `/* ... */` (may span lines); `*` when it is the first token of a
   line; `NOTE` when it is the first token of a statement.
@@ -106,7 +107,7 @@ A rule is `#command <pattern> => <result>`; the pattern must start with a litera
 | `<x>` | One expression. |
 | `<x,...>` | A comma-separated list of expressions; empty elements are allowed. |
 | `<x: w1, w2>` | One of the listed words (each may be several tokens). `&` in the list accepts a macro (`&var`, `&var.`, `&( expr )`). An empty word, from a leading or doubled comma, always matches; a trailing comma adds none. |
-| `<*x*>` | The rest of the statement; at least one token. |
+| `<*x*>` | The rest of the line, its `;` too (`SET PATH TO a;b`, `RUN a;b`, `ENDIF; x := 1` are one statement each, as in Clipper); at least one token. |
 | `<(x)>` | An extended expression: a parenthesized expression, or a run of adjacent tokens with no blanks between them (`customer.dbf`, `&cFile`). |
 | `<!x!>` | One identifier. |
 | `[ ... ]` | An optional clause. Consecutive optional clauses match in any order and any number of times. |
@@ -116,6 +117,13 @@ them (`a b`, `x TO`), or at the token that follows the marker in the pattern. In
 follows the run of optional clauses is the stop token. A rule matches only if it uses the whole statement (a command)
 or the tokens it covers; otherwise the next rule is tried, and a statement no rule matches goes to the parser as it
 is (`? 1 abc` is a syntax error).
+
+A `;` of a line ends a statement for everything in a pattern but a wild marker, which takes the rest of the line, its
+`;` too (`Preprocessor::wildTakesLine`, as Clipper's preprocessor does): at the start of each statement the commands
+are tried against the rest of the line, and the first one that matches up to a `;` or to the end of the line decides.
+`SET PATH TO a;b` is `Set( _SET_PATH, "a;b" )`, `RUN a;b` runs `a;b`, and `ENDIF; x := 1` is `endif` alone, while
+`SET PATH TO ; x := 1` is two statements (the rule without a marker matches up to the `;`). A comment still ends the
+line, and the line a trailing `;` continues joins it after one blank (Clipper keeps two).
 
 - A marker can take several values (its optional clause matched more than once) only if every use of it in the
   result is inside an optional result clause, which repeats for each value; a second value of any other marker, from
@@ -188,8 +196,9 @@ runtime support exists and grows with the runtime; [coverage.md](coverage.md) gi
 by topic: the block endings and loops, `STORE`, `REQUEST`, `SYNCHRONIZED`, the query syntax, memory variables
 (`RELEASE`, `SAVE`, `RESTORE`, `CLEAR MEMORY`), `ASSOCIATE CLASS`, work areas, tables, copies between files and orders
 ([rdd.md](rdd.md)), commands over a scope of records, `LIST` and `DISPLAY`, the screen, `GET` and `READ`, the menus and
-the keyboard ([terminal.md](terminal.md)), `TEXT`, the console's destinations and the printer, the `SET` commands of the
-settings, `QUIT`, `RUN` and `BREAK`. Some of them:
+the keyboard ([terminal.md](terminal.md)), `TEXT`, the console's destinations and the printer, the files and directories
+(`SET DEFAULT`, `SET PATH`, `ERASE`, `DELETE FILE`, `RENAME`, `COPY FILE`, `DIR`: [runtime.md](runtime.md#files)), the
+`SET` commands of the settings, `QUIT`, `RUN` and `BREAK`. Some of them:
 
 | Command | Becomes |
 |---|---|
@@ -200,13 +209,16 @@ settings, `QUIT`, `RUN` and `BREAK`. Some of them:
 | `REQUEST <vars,...>` | `EXTERNAL <vars>` |
 | `? [<list,...>]`, `?? [<list,...>]` | `QOut( <list> )`, `QQOut( <list> )` |
 | `TEXT` ... `ENDTEXT` | `QOut( "line" )` for each line as written, then `QQOut()` ([TEXT blocks](#text-blocks)) |
-| `TEXT TO FILE <f>` ... `ENDTEXT`, `TEXT TO PRINTER` ... `ENDTEXT` | `__TextSave( <f> )` (`__TextSave( , .T. )`), then the lines through `QOut()`, then `__TextRestore()` |
+| `TEXT TO FILE <f>` ... `ENDTEXT`, `TEXT TO PRINTER` ... `ENDTEXT` | `__TextSave( <f>, , ".prn" )` (`__TextSave( , .T. )`), then the lines through `QOut()`, then `__TextRestore()` |
 | `SET DECIMALS TO [<x>]` | `Set( _SET_DECIMALS, <x> )` (0 without a value) |
 | `SET EXACT ON \| OFF \| &var`, `SET EXACT (<x>)` | `Set( _SET_EXACT, ... )` |
 | `SET DATE [TO] AMERICAN \| ANSI \| BRITISH \| FRENCH \| GERMAN \| ITALIAN \| JAPANESE \| USA` | `Set( _SET_DATEFORMAT, ... )`, the picture with `yyyy` or `yy` as `SET CENTURY` says (`_DFSET`) |
 | `SET DATE FORMAT [TO] <f>` | `Set( _SET_DATEFORMAT, <f> )` |
 | `SET CENTURY ON \| OFF \| &var`, `SET CENTURY (<x>)` | `__SetCentury( ... )` |
 | `SET EPOCH TO <y>` | `Set( _SET_EPOCH, <y> )` |
+| `SET PATH TO [<*path*>]`, `SET DEFAULT TO [<(path)>]` | `Set( _SET_PATH, <(path)> )`, `Set( _SET_DEFAULT, <(path)> )` (`""` without one) |
+| `ERASE <(f)>`, `DELETE FILE <(f)>`, `RENAME <(f)> TO <(f2)>` | `FErase( <(f)> )`, `FRename( <(f)>, <(f2)> )` |
+| `COPY FILE <(f)> TO <(f2)>`, `DIR [<(spec)>]` | `__CopyFile( <(f)>, <(f2)> )`, `__Dir( <(spec)> )` |
 | `QUIT`, `CANCEL` | `__Quit()` |
 | `BREAK [<x>]` | `__Break( <x> )` |
 | `FROM <x> IN <s> [JOIN ...] [WHERE ...] [GROUP BY ...] [ORDER BY ...] SELECT <e>` (anywhere in an expression) | the chain of `Queryable`'s methods, clause by clause ([data.md](data.md#query-syntax)) |

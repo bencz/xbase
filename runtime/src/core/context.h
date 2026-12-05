@@ -46,8 +46,16 @@ typedef struct xb_settings {
   const struct xb_rdd *rddDefault; /* the default driver (NULL: DBFNTX) */
   xb_get_settings get;
   char     eol[XB_EOL_MOST + 1]; /* SET EOL: the line end the text drivers write, NUL-terminated ("": the system's) */
-  char     date_format[];   /* SET DATE FORMAT picture, NUL-terminated */
+  /* The settings' texts, one after the other, each NUL-terminated (xb_settings_text, in the order of XB_SET_TEXT_*):
+   * the SET DATE FORMAT picture first (xb_settings_date_format), then SET DEFAULT's and SET PATH's texts as they were
+   * set. */
+  char     texts[];
 } xb_settings;
+
+enum { XB_SET_TEXT_DATE, XB_SET_TEXT_DEFAULT, XB_SET_TEXT_PATH, XB_SET_TEXTS };
+
+/* The SET DATE FORMAT picture of the settings: their first text. */
+static inline const char *xb_settings_date_format(const xb_settings *s) { return s->texts; }
 
 typedef struct xb_env {
   /* ErrorBlock(): a codeblock, NIL until ErrorSys() runs (a root of the collector) */
@@ -61,6 +69,7 @@ typedef struct xb_env {
   uint32_t  privateLen, privateCap;
   xb_settings *settings;    /* the SET values (shared: read them, change them through xb_settings_own) */
   int32_t  file_error;      /* FError(): the code of the last file function (rtl/files.c) */
+  uint16_t dos_error;       /* DosError(): the osCode of the last error raised (core/error.c) */
   /* SET LANGUAGE: the current language's texts (core/language.c), a root; NIL until used. A flow's own, as ErrorBlock()
    * is (BEGIN SEQUENCE WITH sets it each time): neither would take a copy of the settings. */
   xb_item  language;
@@ -189,6 +198,10 @@ static inline void xb_root_pop(xb_ctx *ctx, unsigned n) { ctx->rootLen -= n; }
 #endif
 
 void xb_ctx_set_date_format(xb_ctx *ctx, const char *s, size_t len);
+/* Text `which` (XB_SET_TEXT_*) of the settings; the environment's own text changed to `len` bytes of `s` (cut at a
+ * NUL). */
+const char *xb_settings_text(const xb_settings *s, int which);
+void xb_settings_text_set(xb_ctx *ctx, int which, const char *s, size_t len);
 /* The environment's settings, its own to change: a copy taken first when other environments share them. */
 xb_settings *xb_settings_own(xb_ctx *ctx);
 /* SET EOL's line end of the settings: theirs, else the system's (xb_platform_eol). */

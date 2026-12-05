@@ -1,0 +1,9 @@
+
+thread: sdf_def/ sdf_pth yyyy-mm-dd found
+task: sdf_def/ sdf_pth yyyy-mm-dd found
+async: sdf_def/ sdf_pth yyyy-mm-dd found
+task waiting: sdf_def/ sdf_pth yyyy-mm-dd found
+caller: sdf_other/  dd/mm/yyyy .F.
+database:          1 .T. .T.          0          1 SDF_NEW
+own directory: .T. .T. .F.
+dropped: .T.          0

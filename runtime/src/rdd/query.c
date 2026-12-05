@@ -21,8 +21,10 @@ void xbf___DBOPENOWN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     if (!xb_pending(ctx)) xb_fn_arg_error(ctx, ret, 0, "__DBOPENOWN", argc, argv);
     return;
   }
-  xb_set_int(ret, xb_area_open_own(ctx, xb_str_data(name), name->len, rdd, xb_db_logical_arg(argc, argv, 2),
-                                   xb_db_logical_arg(argc, argv, 3), NULL));
+  char *path = xb_file_found_path(ctx, xb_str_data(name), name->len, rdd->ext);
+  xb_set_int(ret, xb_area_open_own(ctx, path, rdd, xb_db_logical_arg(argc, argv, 2), xb_db_logical_arg(argc, argv, 3),
+                                   NULL));
+  free(path);
 }
 
 /* __dbRow( oTemplate ): the current record of the current area as a row of oTemplate's columns, which are its fields
@@ -90,8 +92,9 @@ static int erase_with(const char *base, size_t len, const char *ext, int32_t *er
   return ok;
 }
 
-/* __dbDrop( cFile, [cDriver] ): erases the table and its memo file and production order file of the driver's formats
- * (cDriver's, the default's without it); .T. when the table was there and is gone, which sets FError() to 0. */
+/* __dbDrop( cFile, [cDriver] ): erases the table (found as USE finds it: core/file.h) and its memo file and production
+ * order file of the driver's formats (cDriver's, the default's without it); .T. when the table was there and is gone,
+ * which sets FError() to 0. */
 void xbf___DBDROP(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_logical(ret, 0);
   const xb_str *name = xb_db_str_arg(argc, argv, 0);
@@ -100,7 +103,7 @@ void xbf___DBDROP(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     if (!xb_pending(ctx)) xb_fn_arg_error(ctx, ret, 0, "__DBDROP", argc, argv);
     return;
   }
-  char *table = xb_file_path_with_ext(xb_str_data(name), name->len, rdd->ext);
+  char *table = xb_file_found_path(ctx, xb_str_data(name), name->len, rdd->ext);
   size_t start, ext;
   xb_file_name_parts(table, strlen(table), &start, &ext);
   int32_t err = 0;

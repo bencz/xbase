@@ -1229,8 +1229,9 @@ subsystem, a file name or a system code) makes an `Error` object (see [Objects a
 subsystem `BASE` (one string never collected, shared by every error; the work areas' errors are `DBCMD` and the driver's
 name, [rdd.md](rdd.md#work-areas)), the subcode, the generic code (`error.ch`, shared with xBase code like `set.ch`) and
 its description (in the current language, [Languages](#languages)), the operation, severity `ES_ERROR`, `canSubstitute`,
-and in `args` the operands of an operator or the arguments of a function (NIL when there are none). Then it evaluates
-the context's error block with it (`ErrorBlock( [bNew] )` returns the block and replaces it with a codeblock argument;
+and in `args` the operands of an operator or the arguments of a function (NIL when there are none). Its `osCode` becomes
+the flow's `DosError()` (0 for an error without one, [Files](#files)). Then it evaluates the context's error block with
+it (`ErrorBlock( [bNew] )` returns the block and replaces it with a codeblock argument;
 the block and the `BREAK` value are roots of the collector). With no error block (a program's `ErrorSys()` set none) the
 error is unrecoverable: `Unrecoverable error 9002: No ERRORBLOCK() for error`. After the block:
 
@@ -1791,9 +1792,10 @@ Windows), byte-range locks (`xb_platform_file_lock`: `fcntl`, `LockFileEx`) and 
 (`xb_platform_file_id`), through the registry of shared files ([rdd.md](rdd.md#inside-the-process)); a file can be
 opened without being emptied, created when missing (`xb_platform_file_open_always`). The layer also tells a file's entry
 (`xb_platform_file_info`), lists a directory (`xb_platform_dir_open`, `_next`, `_close`: name, size, attributes, time of
-last change in local time), the current directory, the free space of a drive and an environment variable (for `GetEnv()`
-only). Paths are UTF-8 (UTF-16 on Windows) and name files as DOS names them, so that programs written for it run
-unchanged where file systems tell letter cases apart:
+last change in local time), makes and removes directories (`xb_platform_dir_make`, `_remove`), the current directory,
+the drives (`xb_platform_drive`, `_drive_exists`), the free space of a drive, the computer's name on the network
+(`xb_platform_host_name`) and an environment variable (for `GetEnv()` only). Paths are UTF-8 (UTF-16 on Windows) and
+name files as DOS names them, so that programs written for it run unchanged where file systems tell letter cases apart:
 
 - An extension the runtime adds to a name (`.dbf`, `.dbt`, `.ntx`, `.txt`, `.mem`, ...: `xb_file_path_with_ext`,
   `xb_file_path_replace_ext` in `core/file.c`) takes the name's case: upper case when its letters all are (`CLIENTS`
@@ -1812,40 +1814,96 @@ unchanged where file systems tell letter cases apart:
   case; to another file's name otherwise spelled is `5`, the name being taken. Windows never looks: its file systems
   do not tell cases apart.
 
+`SET DEFAULT` and `SET PATH` (`Set( _SET_DEFAULT )`, `Set( _SET_PATH )`: strings kept as given, in the flow's settings)
+place the files the runtime makes and opens by name, as Clipper 5.3 does, through one helper (`core/file.c`:
+`xb_file_place`, `xb_file_new_path`, `xb_file_found_path`). A name with a directory of its own (a separator in it, the
+drive's `:` on Windows) is the path itself. Another one is made in `SET DEFAULT`'s directory (the current one when it is
+empty), and an existing one is looked for there and then in each directory of `SET PATH`'s list (apart by `,` or `;`,
+empty ones skipped); when none has it, the path is the first place's, which an error then names (`Open error` of
+`sdef/clients.dbf`). The directory and the name are joined by the system's separator (`xb_platform_dir_separator`: `/`;
+`\` on Windows) unless the directory ends with one. In each place the name is found apart from letter case as above.
+
+- Made in `SET DEFAULT`'s directory: tables (`dbCreate`, `CREATE`, `COPY TO`, `SORT`, `TOTAL`, the copies'
+  targets), order files (`INDEX ON`, `ordCreate`), `.mem` files (`SAVE`), the alternate and printer files (`SET
+  ALTERNATE TO`, `SET PRINTER TO`), the files of `TO FILE` (`TEXT`, `LIST`, `DISPLAY`) and `COPY FILE`'s
+  target (so `TYPE ... TO FILE`'s too).
+- Looked for there, then in `SET PATH`'s: `USE`, `SET INDEX` and `ordListAdd` (and the order files `ordCount`
+  and `ordDestroy` name), `APPEND FROM` and the copies' sources, `RESTORE`, `TYPE`, `COPY FILE`'s source and `File()`
+  (each place's mask in turn), the tables the data layer opens and drops (`__dbOpenOwn`, `__dbDrop`; a `DbfDatabase`
+  of no directory names its tables as given, [data.md](data.md)). A table's memo and production order files are beside
+  the table, wherever it was found.
+- As given (the current directory for a name without one): the low-level functions (`FOpen`, `FCreate`, `FErase`,
+  `FRename`, so `ERASE`, `DELETE FILE` and `RENAME`), `MemoRead`, `MemoWrit`, `Directory()`, `ADir()`, `MakeDir`,
+  `DirRemove`, `DirChange`, `RUN`.
+- Better than the reference: blanks around a directory of either setting are not part of it (Clipper ends the setting
+  at its first blank, so `" data"` is the current directory there); `DIR` reads the tables of `SET DEFAULT`'s directory
+  (Clipper shows them with 0 records and no date).
+
+Drives are the system's on Windows: `DiskName()` is the current drive's letter (`""` for a network path),
+`IsDisk( cDrive )` whether the drive of the letter `cDrive` starts with is there, `DiskChange( cDrive )` makes it
+current (its own current directory, as `D:` names it). Linux, macOS and the other POSIX systems have none: `DiskName()`
+is `""`, `IsDisk()` and `DiskChange()` are `.F.` for every letter (and `DiskSpace()` counts the current directory's file
+system, whatever the drive); no drive is made up, so a program that tests a drive takes its path without one.
+
 A failure gives the code `FError()` reports: a DOS error number (2 file not found, 3 path not found, 5 access denied, 25
 seek error, ...), which Windows reports itself and the POSIX build translates `errno` values to (31, general failure,
 for those without one). A name that is missing is 2 and a directory on its way that is missing is 3, on POSIX systems as
 on Windows, where `errno` alone does not tell them apart.
+`MakeDir` and `DirRemove` give the codes DOS gives for them: making a name that is there is 5, removing a directory that
+is not there is 3, one with entries (or a file, or `.`) 5.
 `xb_platform_path_separator` tells the characters that separate directories (`/`; also `\` and `:` on Windows), and
 `xb_platform_eol` the end of a line of text (LF; CR LF on Windows: the lines of the text files tables are copied to).
 Binary fields of the file formats go through the little-endian helpers of `core/bytes.h`. `SAVE` and `RESTORE` ([Memory
 variables](#memory-variables)) use this layer too.
 
-- `include/fileio.ch` (`FO_*` modes, `FS_*` origins, `FC_*` attributes, `F_ERROR`) is included by the runtime's C as
-  well, as `set.ch` is; `include/directry.ch` names the positions of a `Directory()` entry.
+- `include/fileio.ch` (`FO_*` modes, `FS_*` origins, `FC_*` attributes, `F_ERROR`, `FD_*` device modes) is included by
+  the runtime's C as well, as `set.ch` is; `include/directry.ch` names the positions of a `Directory()` entry.
 - `rtl/files.c`: `FOpen`, `FCreate`, `FRead`, `FWrite`, `FSeek`, `FClose`, `FError`, `FErase`, `FRename`, `CurDir`,
-  `DirChange`, `DiskSpace`, `GetEnv` (and `GetE`, its older name), `__DirScan` and `__Run` (the `RUN` and `!` commands:
-  the command line through the system's shell, `sh -c` or `cmd.exe`, after the program's output is flushed, waited for;
-  `ErrorLevel()` stays). A handle is the system's handle as a number; `FOpen`, `FCreate` and `FClose` go through the
-  registry of shared files, so closing a table's file keeps the areas' locks, and neither empties a table nor keeps its
-  areas from it ([rdd.md](rdd.md#inside-the-process)). Each function stores the code of its outcome for `FError()`
-  (`xb_env.file_error`, 0 after a success); an argument of the wrong type gives the function's failure value and leaves
-  `FError()` alone, but a name that is not a string is `FOpen()`'s `BASE/2021`, and an access of 3 is 5. `FRead(
-  nHandle, @cBuffer, nBytes )` replaces the first bytes of the buffer, which keeps its length; without the buffer passed
-  by reference, or with `nBytes` below 1 or past its length, it reads nothing (a bad handle is still `FError()` 6).
-  `FWrite` writes the whole buffer for a count past its length or below 0, and writes nothing, successfully, for a count
-  of 0. A seek before the start is 25 from any origin (an unknown origin is the start) and leaves the position, which
-  `FSeek` returns. `CurDir()` gives the current drive's directory without its drive and leading separators (its argument
-  is not used); `DiskSpace( [nDrive] )` counts the drive on Windows only. `__DirScan( cSpec )` gives `{ cName, nSize,
-  dDate, cTime, cAttributes }` for each entry, of any attributes (letters in the order `RHSDA`), whose name matches the
-  mask of `cSpec` (`*` and `?`; a mask ending in `.*` also takes a name without a dot, so `*.*` takes every name, as in
-  DOS; letter case aside, for ASCII letters); a mask without wildcards names one entry, and none (a directory's name
-  with its separator) every entry of the directory. A link that leads nowhere is listed as the link itself. On POSIX
-  systems a name starting with a dot (but `.` and `..`) is hidden (`H`); on Windows the attribute is the file system's.
+  `DirChange`, `MakeDir`, `DirRemove`, `DiskSpace`, `DiskName`, `IsDisk`, `DiskChange`, `DefPath`, `NetName`,
+  `FSetDevMod`, `DosError`, `__CopyFile`, `__FilePlaces`, `GetEnv` (and `GetE`, its older name), `__DirScan` and `__Run`
+  (the `RUN` and `!` commands: the command line through the system's shell, `sh -c` or `cmd.exe`, after the program's
+  output is flushed, waited for; `ErrorLevel()` stays). A handle is the system's handle as a number; `FOpen`, `FCreate`
+  and `FClose` go through the registry of shared files, so closing a table's file keeps the areas' locks, and neither
+  empties a table nor keeps its areas from it ([rdd.md](rdd.md#inside-the-process)). Each function stores the code of
+  its outcome for `FError()` (`xb_env.file_error`, 0 after a success); an argument of the wrong type gives the
+  function's failure value and leaves `FError()` alone, but a name that is not a string is `FOpen()`'s `BASE/2021`, and
+  an access of 3 is 5. `FRead( nHandle, @cBuffer, nBytes )` replaces the first bytes of the buffer, which keeps its
+  length; without the buffer passed by reference, or with `nBytes` below 1 or past its length, it reads nothing (a bad
+  handle is still `FError()` 6). `FWrite` writes the whole buffer for a count past its length or below 0, and writes
+  nothing, successfully, for a count of 0. A seek before the start is 25 from any origin (an unknown origin is the
+  start) and leaves the position, which `FSeek` returns. `CurDir()` gives the current drive's directory without its
+  drive and leading separators (its argument is not used); `DiskSpace( [nDrive] )` counts the drive on Windows only.
+  `__DirScan( cSpec )` gives `{ cName, nSize, dDate, cTime, cAttributes }` for each entry, of any attributes (letters in
+  the order `RHSDA`), whose name matches the mask of `cSpec` (`*` and `?`; a mask ending in `.*` also takes a name
+  without a dot, so `*.*` takes every name, as in DOS; letter case aside, for ASCII letters); a mask without wildcards
+  names one entry, and none (a directory's name with its separator) every entry of the directory. A link that leads
+  nowhere is listed as the link itself. On POSIX systems a name starting with a dot (but `.` and `..`) is hidden (`H`);
+  on Windows the attribute is the file system's. `MakeDir( cDirectory )` and `DirRemove( cDirectory )` give 0, the
+  error's code, or -1 for a name that is not a string, and leave `FError()` alone, as `DirChange` does. `DefPath()` is
+  `SET DEFAULT`'s directory with a separator after it (`""` when none is set); `__FilePlaces( cName )` the paths where a
+  file of the name is looked for, the first where one is made. `NetName()` is the computer's name (`gethostname`,
+  `GetComputerNameW`), `""` without one (Clipper gives the station's name on an IBM PC Network). `FSetDevMod( nHandle,
+  nMode )` gives `FD_RAW`: the runtime reads and writes the bytes of every handle as they are on every system, so no
+  handle is ever cooked (DOS's console was) and nothing changes. `DosError( [nNewOsCode] )` is the `osCode` of the last
+  error raised (`xb_env.dos_error`, set by every error the runtime raises, 0 for one without a system code; 16 bits, so
+  -3 is 65533), changed to `nNewOsCode` when it is a number; the low-level functions' failures change `FError()` only.
+  `__CopyFile( cSource, cTarget )` (`COPY FILE`) copies the bytes to a new file, replacing one there: NIL, or `.F.`
+  after an error defaulted. A source that cannot be opened is `Open error` (`EG_OPEN` 2012), a target that cannot be
+  made `Create error` (`EG_CREATE` 2012; the source's own file, which making would empty, is 5; a file the console
+  writes to, the alternate, printer or a `TO FILE` file, is the sharing violation 32, where Clipper writes over it
+  under the console), both with the path and retried while the block returns `.T.`; names that are not strings are
+  `BASE/2010`.
 - `rtl/files.prg`: `Directory( [cSpec], [cAttributes] )` lists the files without the attributes D, H and S, and those
   whose such attributes `cAttributes` all names (`V`, the volume label, gives none); `ADir` fills its arrays from it
   (directories, hidden and system files too when the attributes' array is given; 0 without `cSpec`); `File()` is whether
-  a file, hidden or system too but not a directory, matches; `MemoRead` reads a whole file without the end mark
+  a file, hidden or system too but not a directory, matches in one of the places `SET DEFAULT` and `SET PATH` give;
+  `__Dir( [cSpec] )` (`DIR`) lists, without `cSpec`, the tables of `SET DEFAULT`'s directory (`*.dbf`) under
+  `Database Files    # Records    Last Update     Size`, each as its name (12 columns), its records (15), four blanks,
+  its date and its size (12), the count and the date read from the first bytes of the file whatever it holds
+  (`__DbfHeader`, `rdd/dbf.c`: none and the empty date for a shorter file or a date that is not one); with `cSpec`,
+  the files it matches there (or in its own directory), each as its name without the extension (8 columns), a blank,
+  the extension (3), its size (9), two blanks and its date; then an empty line. Names and numbers wider than their
+  columns widen them; the dates are `DToC()`'s. `MemoRead` reads a whole file without the end mark
   (`Chr( 26 )`) that ends it, `MemoWrit` writes the text and that mark; `FReadStr` reads and stops at the first NUL (the
   file position past all the bytes read).
 - Safer than the reference on POSIX systems, as DOS and Windows behave: a directory cannot be opened (`FOpen`) or
@@ -1888,11 +1946,12 @@ services below, which tasks are built on too ([concurrency.md](concurrency.md)).
   head compiled code reads: pending requests, `SET DECIMALS`, the chain of frames, the stack limit; the C roots, a
   `BREAK` on its way, the error blocks running, `Type()`'s trap) and caches of its own (the macro cache), and points at
   the environment of the flow it runs (`xb_env`): `ErrorBlock()`, the memory variables, the `SET` values, `FError()`,
-  the language and the codepage, the work areas and their settings. Each thread context has one environment, made with
-  it. A new flow's starts as a copy of its creator's: `xb_env_capture` makes a snapshot of it, an array that the thread
-  or task object keeps (the scalar `SET` values, `SET DECIMALS` too, as the bytes of a string; the date format;
-  `ErrorBlock()`; the language's texts; the PRIVATE bindings, pairs of a name, its number when it is permanent or else
-  its text, and its cell), and `xb_env_restore` gives a new environment its values; work areas, none. A task runs in an
+  `DosError()`, the language and the codepage, the work areas and their settings. Each thread context has one
+  environment, made with it. A new flow's starts as a copy of its creator's: `xb_env_capture` makes a snapshot of it,
+  an array that the thread or task object keeps (the scalar `SET` values, `SET DECIMALS` too, as the bytes of a string;
+  the settings' texts: the date format, `SET DEFAULT` and `SET PATH`; `ErrorBlock()`; the language's texts; the PRIVATE
+  bindings, pairs of a name, its number when it is permanent or else its text, and its cell), and `xb_env_restore` gives
+a new environment its values; work areas, none. A task runs in an
   environment of its own, made from its snapshot, that `xb_env_enter` puts in front of the thread's (the one set aside
   is `xb_env.outer`, marked by the collector too) and `xb_env_leave` closes and takes away. An asynchronous function's
   environment is its own from its call to its end: `xb_env_inherit` makes it from its caller's directly (no snapshot:

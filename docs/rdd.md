@@ -65,12 +65,13 @@ which may be retried (`Select()` gives 0).
 
 Errors carry the subsystem of what raised them (`xb_error_of` in [runtime.md](runtime.md#errors-and-pending-requests)):
 `DBCMD` for the functions, the driver's name (`DBFNTX`) for the table. A table that cannot be opened is `DBFNTX/1001`
-`Open error` with the file name and its `FError()` code (its memo file, `DBFNTX/1002` with the memo file's name), which
-may be retried (the default leaves the area free); writing a value of the wrong type to a field is `DBFNTX/1020` `Data
-type error`, a number too wide for it `DBFNTX/1021` `Data width error` (the field gets stars, as the reference writes),
-both with the value in `args` and a default that leaves the field as it is; an assignment of NIL is a wrong type, while
-`FieldPut( n, NIL )` writes nothing. `dbCreate` with a structure that is not one (field names missing or repeated), or
-one the driver cannot make, is `DBCMD/1014`.
+`Open error` with the file's path (in `SET DEFAULT`'s directory when the name has none and `SET PATH`'s do not have it
+either: [runtime.md](runtime.md#files)) and its `FError()` code (its memo file, `DBFNTX/1002` with the memo file's
+name), which may be retried (the default leaves the area free); writing a value of the wrong type to a field is
+`DBFNTX/1020` `Data type error`, a number too wide for it `DBFNTX/1021` `Data width error` (the field gets stars, as
+the reference writes), both with the value in `args` and a default that leaves the field as it is; an assignment of
+NIL is a wrong type, while `FieldPut( n, NIL )` writes nothing. `dbCreate` with a structure that is not one (field
+names missing or repeated), or one the driver cannot make, is `DBCMD/1014`.
 
 Where xbase does not follow the reference (each checked by `tests/run/rdd_checks.prg`, `rdd_select.prg`, `rdd_memo.prg`,
 `rdd_macro.prg` and `rdd_lifetime.prg`):
