@@ -1536,13 +1536,13 @@ Conventions:
   time (`xb_find_places8`: the places where its first byte and, `len - 1` further, its last byte stand, from two
   little-endian words, `xb_le64`), then `memchr` again, in the shortest haystacks too: a loop over their bytes would
   stop where the data says, which the processor cannot predict (`At( c, "0123456789ABCDEF" )` 14.5 ns a search so, 4.1
-  with `memchr`; such a loop wins only where the place repeats, as in `strings`, 2% there, where the string was just
-  written and `memchr`'s vector read waits for those stores); one byte looked for forward is `memchr` alone, decided in
-  `xb_bytes_find` ahead of the general search (`xb_find_general`), whose values kept across its calls the function it
-  becomes part of would save and restore at every search (`strings` and `url_encode` 7% fewer cycles); backward, eight
-  places at a time throughout. A longer needle is looked for with the two-way search (Crochemore and Perrin's critical
-  factorization: no needle and haystack make it quadratic), the last occurrence as the first one of the reversed
-  strings.
+  with `memchr`; such a loop wins only where the place repeats, as in `strings`, and there by 2%: `memchr`'s vector read
+  of a string just written waits for its stores, which no portable writing of the string avoids); one byte looked for
+  forward is `memchr` alone, decided in `xb_bytes_find` ahead of the general search (`xb_find_general`), whose values
+  kept across its calls the function it becomes part of would save and restore at every search (`strings` and
+  `url_encode` 7% fewer cycles); backward, eight places at a time throughout. A longer needle is looked for with the
+  two-way search (Crochemore and Perrin's critical factorization: no needle and haystack make it quadratic), the last
+  occurrence as the first one of the reversed strings.
 - `CHARACTER:Split` is one pass in C (`__Split`), `StartsWith` and `EndsWith` compare in place (`__Affix`).
 - `Stuff( c, nStart, nDelete, cInsert )`: `nStart` 0 is 1; a negative `nStart` or `nDelete` counts as past the end.
 - Trimming from the left, `Val` and `Empty` skip blanks, tabs, carriage returns and line feeds (`xb_is_blank`); trimming
@@ -1749,9 +1749,9 @@ take them (`core/codepage.c`, `xb_env.codepage`, per environment): `UTF8` (the d
 `ISO-8859-1`, `LATIN1`, in any letter case). `Set( _SET_CODEPAGE )` returns the current one's name; an unknown name
 leaves it as it is.
 
-- `Upper` and `Lower` change ASCII letters eight bytes at a time and, only when a string has bytes above 0x7F, the
-  other letters as the codepage reads them; a string never changes length: in UTF-8 a letter whose other case takes
-  another number of bytes keeps its case (`ß`, `ı`). `IsAlpha`, `IsUpper` and `IsLower` read the first character.
+- `Upper` and `Lower` change ASCII letters eight bytes at a time and, only when a string has bytes above 0x7F, the other
+  letters as the codepage reads them; a string never changes length: in UTF-8 a letter whose other case takes another
+  number of bytes keeps its case (`ß`, `ı`). `IsAlpha`, `IsUpper` and `IsLower` read the first character.
 - The data (`core/codepage_data.c`, generated: it says how) holds the Unicode 18.0 letters by class (uppercase,
   lowercase, other) and the simple case mappings that keep the UTF-8 length, as runs of code points, and for each
   single-byte codepage the code point, the upper and lower case and the class of each of its bytes. Writing a character
