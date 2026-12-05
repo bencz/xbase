@@ -251,8 +251,7 @@ std::unordered_set<const Var *> aliasReferenceParams(const Function &callee, con
         for (const Var *c : i->captures) aliased.erase(c);
       if (!i->var || !aliased.count(i->var)) continue;
       // `@` of it passes the cell the caller's variable is in, as of the reference it held
-      bool through = (i->op == Op::Load || i->op == Op::Store || i->op == Op::Barrier) && i->access == Access::MaybeRef;
-      if (!through && i->op != Op::RefVar) aliased.erase(i->var);
+      if (!throughWhatItHolds(*i) && i->op != Op::RefVar) aliased.erase(i->var);
     }
   for (const Var *v : aliased) vars[v] = asInstruction(args[v->index], Op::RefVar)->var;
   return aliased;

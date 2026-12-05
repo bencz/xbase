@@ -268,6 +268,12 @@ private:
   std::vector<Value *> operands_;
 };
 
+// A load, store or barrier of a variable that tests at run time whether it holds a cell or a reference
+// (Access::MaybeRef), and reaches its value through it then.
+inline bool throughWhatItHolds(const Instruction &i) {
+  return (i.op == Op::Load || i.op == Op::Store || i.op == Op::Barrier) && i.access == Access::MaybeRef;
+}
+
 // The value as an instruction of operation `op`; null when it is something else.
 inline const Instruction *asInstruction(const Value *v, Op op) {
   if (v->kind() != Value::Kind::Instruction) return nullptr;

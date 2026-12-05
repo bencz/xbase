@@ -35,6 +35,7 @@ FramePlan::FramePlan(const Function &f) : f_(f), cfg_(f), types_(cfg_) {
   findRegisterParams();
   placeVariables();
   number();
+  findCellAccesses();
   chooseHomes();
   pinMovedParams();
   computeLiveness();
@@ -94,6 +95,48 @@ void FramePlan::findUnwritten() {
       if (writes)
         for (const Var *c : i->captures) unwritten_.erase(c);
     }
+}
+
+// The loads, stores and barriers of a shared LOCAL that find it in its cell for sure. A LOCAL (no parameter, whose
+// caller may have passed an element by reference; no table) moves into its cell when a codeblock captures it or a
+// reference to it is made (xb_cell_of), and stays there: only a direct store puts a value in its item again (an inlined
+// body's variables, on entry and on leaving), and only a FOR EACH puts a loop's reference there. So in a function that reaches
+// the variable through nothing but loads, stores and barriers that test for the cell, an access that a capture or a
+// reference dominates needs no test (CodeGen::varTarget, writeBarrier). A capture in a block that unwinds dominates
+// only what follows it there: its handler is entered from before it too. Not in a resumable function, whose frame
+// lives between its steps.
+void FramePlan::findCellAccesses() {
+  if (isResumable(f_)) return;
+  std::unordered_map<const Var *, std::vector<const Instruction *>> makers, accesses;
+  std::unordered_set<const Var *> reachedOtherwise;
+  for (BasicBlock *b : cfg_.order())
+    for (auto &i : b->insts) {
+      if (i->var && throughWhatItHolds(*i)) accesses[i->var].push_back(i.get());
+      else if (i->var && i->op == Op::RefVar) makers[i->var].push_back(i.get());
+      else if (i->var) reachedOtherwise.insert(i->var);
+      for (const Var *c : i->captures) {
+        if (i->op == Op::MakeBlock) makers[c].push_back(i.get());
+        else reachedOtherwise.insert(c);
+      }
+    }
+  for (auto &[v, uses] : accesses) {
+    auto made = makers.find(v);
+    if (made == makers.end() || v->kind != Var::Kind::Frame || !v->shared || v->param || v->table ||
+        reachedOtherwise.count(v))
+      continue;
+    for (const Instruction *use : uses) {
+      bool inCell = std::any_of(made->second.begin(), made->second.end(), [&](const Instruction *m) {
+        return (m->parent == use->parent || !m->parent->unwind) && runsBefore(m, use);
+      });
+      if (inCell) cellAccesses_.insert(use);
+    }
+  }
+}
+
+// Whether `a` runs before `b` on every path to it: earlier in its block, or in a block that dominates b's. After
+// number().
+bool FramePlan::runsBefore(const Instruction *a, const Instruction *b) const {
+  return a->parent == b->parent ? pos_.at(a) < pos_.at(b) : cfg_.dominates(a->parent, b->parent);
 }
 
 void FramePlan::number() {
@@ -568,7 +611,7 @@ void FramePlan::placeClears() {
     if (releases(i, fn, k, e)) return true;
     for (const Instruction *r : paramReleases)
       if (r != i && releases(r, fn, k, e) &&
-          (r->parent == i->parent ? pos_.at(r) < pos_.at(i) : cfg_.dominates(r->parent, i->parent)))
+          runsBefore(r, i))
         return true;
     return false;
   };

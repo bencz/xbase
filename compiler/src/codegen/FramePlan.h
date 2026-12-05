@@ -105,6 +105,9 @@ public:
   // or null; whether every load of the variable through its reference is such.
   const xir::Instruction *eachMoveOf(const xir::Instruction *load) const;
   bool readsInPlace(const xir::Var *v) const { return directEachVars_.count(v) != 0; }
+  // A load, a store or a barrier of a shared LOCAL reached only after a codeblock captured the variable or a reference
+  // to it was made (findCellAccesses): its item holds its cell there, for sure.
+  bool inCell(const xir::Instruction *access) const { return cellAccesses_.count(access) != 0; }
 
 private:
   struct Unit {                  // what one allocation serves
@@ -130,6 +133,8 @@ private:
   bool canForward(const xir::Instruction &value, const xir::Instruction &store) const;
   void findUnwritten();
   void findEachLoads();
+  void findCellAccesses();
+  bool runsBefore(const xir::Instruction *a, const xir::Instruction *b) const;
   void computeLiveness();
   void placeEntryClears(const xir::Loop &loop, const std::unordered_set<const xir::Instruction *> &open);
   void allocate();
@@ -154,6 +159,7 @@ private:
   std::unordered_set<const xir::Var *> unwritten_; // frame variables nothing writes: a load of one is its item
   std::unordered_map<const xir::Instruction *, const xir::Instruction *> eachLoads_; // load -> its each.move
   std::unordered_set<const xir::Var *> directEachVars_; // FOR EACH variables all of whose loads are eachLoads_
+  std::unordered_set<const xir::Instruction *> cellAccesses_; // loads, stores and barriers of a variable in its cell
   // a loop's source -> the instructions that read it in place besides its own uses (the loads, their uses there)
   std::unordered_map<const xir::Value *, std::vector<const xir::Instruction *>> sourceReaders_;
   std::unordered_map<const xir::Value *, uint32_t> pos_;          // definition position

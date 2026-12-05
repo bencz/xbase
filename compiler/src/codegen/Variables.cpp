@@ -144,6 +144,11 @@ bool CodeGen::mayReferToHeap(const xir::Value *v) {
   return plan_->types().of(v) == 0 || !plan_->types().noHeap(v);
 }
 
+// Whether the instruction being lowered is an access of `v` that finds it in its cell for sure (FramePlan::inCell).
+bool CodeGen::inItsCell(const xir::Var &v) const {
+  return emitting_ && emitting_->var == &v && plan_->inCell(emitting_);
+}
+
 // Where a load (`load`) or store of the variable reaches its value (see xir::Access). `local` is the item in place,
 // where the builder is left: the variable's own item, the value of a local cell that holds no element (a cell's value
 // is at offset 0), or for a load of a FOR EACH variable its local loop reference's element in a local collection or
@@ -205,12 +210,14 @@ CodeGen::VarTarget CodeGen::varTarget(const xir::Var &v, xir::Access a, bool loa
     t.local = phi;
     return t;
   }
-  if (v.kind == xir::Var::Kind::Capture) { // a codeblock's cell, which holds a value or an element
-    Value *cell = capturedCell(v);
-    t.type = ConstantInt::get(i32_, XB_T_CELL);
-    t.ptr = cell;
+  // A cell for sure, which holds a value or an element: a codeblock's, or the one a LOCAL's item holds at this access
+  // (FramePlan::inCell: no test of the item).
+  bool captured = v.kind == xir::Var::Kind::Capture;
+  if (captured || inItsCell(v)) {
+    Value *cell = captured ? capturedCell(v) : heapItem(itemPointer(rawAddress(v), "cell"));
+    runtimeArgs(ConstantInt::get(i32_, XB_T_CELL), cell);
     BasicBlock *notShared = newBlock("cell.local"), *local = newBlock("cell.value");
-    branchLikely(isLocal(cell, false), notShared, t.shared);
+    branchLikely(isLocal(cell, !captured), notShared, t.shared);
     b_.SetInsertPoint(notShared);
     branchLikely(b_.CreateICmpNE(itemType(cell), ConstantInt::get(i32_, XB_T_REF)), local, t.shared);
     b_.SetInsertPoint(local);
@@ -494,6 +501,10 @@ void CodeGen::writeBarrier(const xir::Var &v, xir::Access a) {
   }
   if (a != xir::Access::MaybeRef) return;
   Value *item = rawAddress(v);
+  if (inItsCell(v)) {
+    cellStoreWritten(heapItem(itemPointer(item, "cell")), true);
+    return;
+  }
   BasicBlock *inCell = newBlock("cell"), *join = newBlock("join");
   if (v.kind == xir::Var::Kind::Static) { // shared storage: the runtime stored the value (xb_ref_store)
     BasicBlock *local = newBlock("static.local");

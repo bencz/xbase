@@ -1033,13 +1033,20 @@ sources references all of theirs from a table the linker must resolve (`keepRefe
   runs, read and written then through `xb_ref_load` and `xb_ref_store` with the type `XB_T_NIL`; its write barrier and
   `each.move` leave it to the runtime too); a `STATIC`, a shared or captured variable or a parameter tests its type
   inline (one unsigned comparison covers `XB_T_CELL` and `XB_T_REF`) and reaches a local cell's value in place
-  (`varTarget`: the cell's header state byte tested, `isLocal`, then its value's type). A read of a `FOR EACH` variable
-  reads in place what its local loop reference designates: an element of a local collection (`inlineRefTarget`), or the
-  reference's own item (a string's character, an enumerator's `Current`). The rest (a shared cell, a shared object,
-  another element, a store into a `FOR EACH` variable's element) goes to the runtime with the item's type and pointer:
-  `xb_ref_load` copies the value into the load's own item (or its shadow slot), `xb_ref_store` writes it and makes its
-  write barrier; they read and write the whole item under the object's counter or lock when it is shared, and raise the
-  bound error of an element gone.
+  (`varTarget`: the cell's header state byte tested, `isLocal`, then its value's type). A load, store or barrier of a
+  shared `LOCAL` that a codeblock's capture of it or a reference to it dominates finds the cell in its item for sure
+  (`FramePlan::findCellAccesses`, `inItsCell`: once in its cell a `LOCAL` leaves it only by a direct store, an inlined
+  body's on entry and on leaving, or a `FOR EACH` putting its loop's reference there, and a variable any such operation
+  reaches is left out, as are parameters, tables and resumable functions; a capture in a block that unwinds counts only
+  for what follows it there): no test of the item's type, and the store into the cell is tagged as a heap item's, so
+  LLVM keeps what the loop does not change out of it (`aeval_heval`'s `AEval` loop over a block that adds to its
+  captured counter: 124 instructions a pass to 75, 22% fewer cycles). A read of a `FOR EACH` variable reads in place
+  what its local loop reference designates: an element of a local collection (`inlineRefTarget`), or the reference's own
+  item (a string's character, an enumerator's `Current`). The rest (a shared cell, a shared object, another element, a
+  store into a `FOR EACH` variable's element) goes to the runtime with the item's type and pointer: `xb_ref_load` copies
+  the value into the load's own item (or its shadow slot), `xb_ref_store` writes it and makes its write barrier; they
+  read and write the whole item under the object's counter or lock when it is shared, and raise the bound error of an
+  element gone.
 - `block` without a `STATIC` among its captures is made in the thread's hole (`emitBlockInHole`), with the new cells it
   needs taken in the same bump: a value's cell, and a local variable's when the variable holds no cell yet (it then
   moves into it, as `xb_cell_move` does); a variable that holds its cell gives it, an enclosing block's capture its own.

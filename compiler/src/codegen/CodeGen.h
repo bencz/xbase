@@ -302,6 +302,7 @@ private:
   llvm::Value *needsRecord(llvm::Value *state);
   bool mayReferToHeap(const xir::Value *v);
   llvm::Value *isLocal(llvm::Value *obj, bool fromItem = true);
+  bool inItsCell(const xir::Var &v) const;
   VarTarget varTarget(const xir::Var &v, xir::Access a, bool load = false);
   llvm::Value *loadVar(const xir::Var &v, xir::Access a, llvm::Value *shadow, llvm::BasicBlock *unwind);
   void storeVar(const xir::Var &v, xir::Access a, llvm::Value *src, llvm::BasicBlock *unwind);
