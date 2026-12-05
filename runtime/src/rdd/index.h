@@ -21,6 +21,7 @@ typedef struct xb_index_info {
   uint32_t keyLen, keyDec;
   int unique, descend;
   int partial;                     /* built from some records only (NEXT, RECORD, REST, USECURRENT): CDX notes it */
+  int custom;                      /* its entries are the program's (ordKeyAdd(), ordKeyDel()), not kept by changes */
 } xb_index_info;
 
 /* A place among the entries: before the first whose key's first `len` bytes come at or after `key` (`past`: after
@@ -37,6 +38,7 @@ typedef struct xb_index_format {
   int tagged;         /* a file holds several orders, named: REINDEX makes the file anew with all of them */
   uint32_t keyMax;    /* the longest key */
   int tiesByRecord;   /* a bulk build orders equal keys by record number, not in the order they were collected */
+  int custom;         /* its files keep custom orders (info.custom): NTX's do not, so it makes none */
 
   /* Keys. The length and decimals of a key of value `v` (its type known); a value's key (`*used`: the bytes a SEEK
    * compares, fewer for a shorter string), 0 when its type is not the order's; a key's value again (a number with
@@ -62,6 +64,9 @@ typedef struct xb_index_format {
                const unsigned char *keys, const uint32_t *recnos, uint32_t count, uint32_t records, int readonly,
                int exclusive, xb_tag **tag, int32_t *err);
   int (*remove)(xb_bag *b, xb_tag *t, int32_t *err);
+  /* Makes the tag custom or not (info.custom) in its file, under the write lock; a format without custom orders has
+   * none. */
+  int (*set_custom)(xb_tag *t, int on, int32_t *err);
   /* The key type, once the order's key was evaluated on opening (CDX trims keys by it). */
   void (*set_type)(xb_tag *t, char type);
   /* Holds the bag's lock (shared: `write` or read) across several operations of its tags, which then take it no
@@ -74,6 +79,8 @@ typedef struct xb_index_format {
   /* Has the system write the file to the disk (COMMIT, after flush; nothing for a bag open read-only). */
   int (*sync)(xb_bag *b, int32_t *err);
   int (*close)(xb_bag *b, int32_t *err);
+  /* The file's handle (dbOrderInfo( DBOI_FILEHANDLE )). */
+  xb_file (*handle)(const xb_bag *b);
 
   /* The cursor of a tag. Each returns 1 on an entry (its record number in `recno`), 0 when there is none there (an
    * empty order, past either end), -1 after a file error (in `err`). */

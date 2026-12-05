@@ -43,6 +43,15 @@ static int *get_flag(xb_settings *s, int64_t which) {
   }
 }
 
+/* A logical database setting by its number. */
+static int *db_flag(xb_settings *s, int64_t which) {
+  switch (which) {
+  case _SET_STRICTREAD: return &s->db.strictRead;
+  case _SET_OPTIMIZE: return &s->db.optimize;
+  default: return &s->db.autoOpen;
+  }
+}
+
 /* _SET_DELIMCHARS's new value from `text`: its first two characters (in the codepage), one character twice; an empty
  * string leaves the old one. */
 static void set_delimiters(xb_ctx *ctx, const char *text, size_t len) {
@@ -224,6 +233,43 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
       xb_set_int(ret, xb_keys_mask(-1));
       if (value && xb_is_number(value)) xb_keys_mask(xb_clamp_i32(xb_num_to_i64(value))); /* negative: kept */
       break;
+    case _SET_MBLOCKSIZE: /* 1 to 65535 (FPT's 16 bits); another value leaves it (Clipper keeps any number's low 16
+                             bits, 0 too, which makes memo files no program can read) */
+      xb_set_int(ret, ctx->env->settings->db.memoBlock);
+      if (value && xb_is_number(value) && xb_num_to_i64(value) >= 1 && xb_num_to_i64(value) <= UINT16_MAX)
+        xb_settings_own(ctx)->db.memoBlock = (uint32_t)xb_num_to_i64(value);
+      break;
+    case _SET_MFILEEXT: { /* a string, its first XB_MEMO_EXT_MOST bytes; another value leaves it */
+      const char *ext = ctx->env->settings->db.memoExt;
+      xb_set_str(ret, xb_str_new(ext, strlen(ext)));
+      if (value && value->type == XB_T_STRING) {
+        size_t len = value->v.s->len < XB_MEMO_EXT_MOST ? value->v.s->len : XB_MEMO_EXT_MOST;
+        char *to = xb_settings_own(ctx)->db.memoExt;
+        memcpy(to, xb_str_data(value->v.s), len);
+        to[len] = '\0';
+      }
+      break;
+    }
+    case _SET_STRICTREAD:
+    case _SET_OPTIMIZE:
+    case _SET_AUTOPEN: {
+      int was = *db_flag(ctx->env->settings, which);
+      xb_set_logical(ret, was);
+      if (value && set_logical(value, was) != was) *db_flag(xb_settings_own(ctx), which) = !was;
+      break;
+    }
+    case _SET_AUTORDER: /* an order's position (0: none); a negative number is an error, as for _SET_DECIMALS */
+    case _SET_AUTOSHARE: {
+      int64_t *n = which == _SET_AUTORDER ? &ctx->env->settings->db.autoOrder : &ctx->env->settings->db.autoShare;
+      xb_set_int(ret, *n);
+      if (value && xb_is_number(value)) {
+        int64_t v = xb_num_to_i64(value);
+        if (v < 0 && which == _SET_AUTORDER) xb_error_in(ctx, "SET", NULL, EG_ARG, 2020, "SET", 0, argc, argv);
+        else if (which == _SET_AUTORDER) xb_settings_own(ctx)->db.autoOrder = v;
+        else xb_settings_own(ctx)->db.autoShare = v;
+      }
+      break;
+    }
     case _SET_LANGUAGE: { /* a name the runtime has no language for leaves it as it is */
       const xb_array *texts = xb_language(ctx);
       if (texts && texts->len >= LANG_ID) *ret = xb_array_items(texts)[LANG_ID - 1];

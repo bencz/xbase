@@ -159,6 +159,17 @@
 #command SET SOFTSEEK (<x>)            => Set( _SET_SOFTSEEK, <x> )
 #command SET UNIQUE <x:ON,OFF,&>       => Set( _SET_UNIQUE, <(x)> )
 #command SET UNIQUE (<x>)              => Set( _SET_UNIQUE, <x> )
+#command SET MBLOCKSIZE TO <x>         => Set( _SET_MBLOCKSIZE, <x> )
+#command SET MEMOBLOCK TO <x>          => Set( _SET_MBLOCKSIZE, <x> )
+#command SET MFILEEXT TO <x>           => Set( _SET_MFILEEXT, <x> )
+#command SET STRICTREAD <x:ON,OFF,&>   => Set( _SET_STRICTREAD, <(x)> )
+#command SET STRICTREAD (<x>)          => Set( _SET_STRICTREAD, <x> )
+#command SET OPTIMIZE <x:ON,OFF,&>     => Set( _SET_OPTIMIZE, <(x)> )
+#command SET OPTIMIZE (<x>)            => Set( _SET_OPTIMIZE, <x> )
+#command SET AUTOPEN <x:ON,OFF,&>      => Set( _SET_AUTOPEN, <(x)> )
+#command SET AUTOPEN (<x>)             => Set( _SET_AUTOPEN, <x> )
+#command SET AUTORDER TO <x>           => Set( _SET_AUTORDER, <x> )
+#command SET AUTOSHARE TO <x>          => Set( _SET_AUTOSHARE, <x> )
 #command SET RELATION TO               => dbClearRelation()
 #command SET RELATION [<add:ADDITIVE>] [TO <exp1> INTO <(alias1)> [<scp1:SCOPED>] ;
             [, [TO] <expN> INTO <(aliasN)> [<scpN:SCOPED>]]] => ;
@@ -173,15 +184,15 @@
 /* Orders (indexes). INDEX ON without TO makes tag <tag> of the production file (CDX). */
 #command INDEX ON <key> TAG <(tag)> [FOR <for>] [<all: ALL>] [WHILE <while>] [NEXT <next>] ;
             [RECORD <rec>] [<rest: REST>] [EVAL <eval>] [EVERY <every>] [<u: UNIQUE>] [<asc: ASCENDING>] ;
-            [<d: DESCENDING>] [<a: ADDITIVE>] [<cur: USECURRENT>] => ;
+            [<d: DESCENDING>] [<a: ADDITIVE>] [<cur: USECURRENT>] [<cu: CUSTOM>] [<no: NOOPTIMIZE>] => ;
          ordCondSet( <"for">, <{for}>, <.all.>, <{while}>, <{eval}>, <every>, RecNo(), <next>, <rec>, <.rest.>, ;
-                     <.d.>, , <.a.>, <.cur.> ) ;
+                     <.d.>, , <.a.>, <.cur.>, <.cu.>, <.no.> ) ;
          ; ordCreate( , <(tag)>, <"key">, <{key}>, iif( <.u.>, .T., NIL ) )
 #command INDEX ON <key> [TAG <(tag)>] TO <(file)> [FOR <for>] [<all: ALL>] [WHILE <while>] [NEXT <next>] ;
             [RECORD <rec>] [<rest: REST>] [EVAL <eval>] [EVERY <every>] [<u: UNIQUE>] [<asc: ASCENDING>] ;
-            [<d: DESCENDING>] [<a: ADDITIVE>] [<cur: USECURRENT>] => ;
+            [<d: DESCENDING>] [<a: ADDITIVE>] [<cur: USECURRENT>] [<cu: CUSTOM>] [<no: NOOPTIMIZE>] => ;
          ordCondSet( <"for">, <{for}>, <.all.>, <{while}>, <{eval}>, <every>, RecNo(), <next>, <rec>, <.rest.>, ;
-                     <.d.>, , <.a.>, <.cur.> ) ;
+                     <.d.>, , <.a.>, <.cur.>, <.cu.>, <.no.> ) ;
          ; ordCreate( <(file)>, <(tag)>, <"key">, <{key}>, iif( <.u.>, .T., NIL ) )
 #command SET INDEX TO                  => ordListClear()
 #command SET INDEX TO <(index1)> [, <(indexN)>] [<a: ADDITIVE>] => ;
@@ -204,6 +215,9 @@
 #command SET SCOPE TO <x>, <y>         => ordScope( 0, <x> ) ; ordScope( 1, <y> )
 #command SET SCOPE TO <x>              => ordScope( 0, <x> ) ; ordScope( 1, <x> )
 #command SET SCOPE TO , <y>            => ordScope( 1, <y> )
+#command SET DESCENDING ON             => ordDescend( , , .T. )
+#command SET DESCENDING OFF            => ordDescend( , , .F. )
+#command SET DESCENDING (<x>)          => ordDescend( , , <x> )
 #command CLOSE INDEXES                 => ordListClear()
 
 /* Commands over a scope of records: FOR, WHILE, NEXT, RECORD, REST, ALL (dbEval). */

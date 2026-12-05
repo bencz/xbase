@@ -40,6 +40,7 @@ struct xb_order {
   unsigned char now[XB_INDEX_KEY_MAX]; /* its key after (xb_area_cold), applied once every order's is known */
   int nowIn;
   xb_order_scope scope[2]; /* the top and the bottom of the records navigation reaches (ordScope()) */
+  int flip;                /* SET DESCENDING turned it (ordDescend()): navigation walks it the other way round */
 };
 
 /* The key of a value for order `o`: `out` gets keyLen bytes; `*used` the bytes a SEEK compares (a shorter string:
@@ -71,7 +72,8 @@ int xb_area_orders_clear(xb_ctx *ctx, xb_area *a, const xb_order_bag *keep);
 /* Adds an order to the area's list: after the others of its file, else a production file's first and another's
  * last. Its position, from 1. */
 uint32_t xb_area_add_order(xb_area *a, xb_order *o);
-/* USE: opens the table's production order file when there is one (no order controlling; an error raised). */
+/* USE: opens the table's production order file when there is one, unless SET AUTOPEN is off; SET AUTORDER's order of
+ * it controlling (none when there is no such order; an error raised). */
 void xb_area_open_production(xb_ctx *ctx, xb_area *a);
 /* The area's order named by `len` bytes of `name` (any letter case; the name an order gets from them), in the file at
  * `path` (NULL: any): its position from 1, 0 for none. */
@@ -108,6 +110,12 @@ int xb_order_record_key(xb_ctx *ctx, xb_area *a, xb_order *o, unsigned char *key
 /* A key's value: a string of the key's length, a number (with the key's width and decimals, or `dec` decimals when the
  * format keeps none), a date, a logical. */
 void xb_order_key_value(const xb_order *o, const unsigned char *key, uint16_t dec, xb_item *r);
+
+/* ordKeyAdd(), ordKeyDel(): the current record's entry of key `value` (NULL: the record's key) comes into (`add`) or
+ * leaves the order when the record meets its condition; an entry that is there already (that is not there), and a
+ * value of another type than the key's, change nothing. `*done`: always for an addition, whether an entry went for a
+ * removal. 0 after an error (raised). */
+int xb_order_key_change(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_item *value, int add, int *done);
 
 /* Marks the order's items for the collector. */
 void xb_order_mark(xb_order *o, int (*mark)(xb_item *));

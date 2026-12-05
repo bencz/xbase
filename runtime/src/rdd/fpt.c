@@ -1,21 +1,27 @@
-/* FPT memo files (FoxPro, with the FlexFile free list as Clipper's FlexFile and the reference keep it; rdd/memo.h).
+/* FPT memo files (FoxPro's, with the FlexFile free list as Clipper 5.3's DBFCDX writes it, byte for byte;
+ * rdd/memo.h).
  *
  *   the header, 1024 bytes: 0-3 the first free block (big-endian), 4-7 the block size (big-endian; FoxPro reads
  *     6-7), 8-15 a writer's signature (zero here), 0x200-0x209 "FlexFile3" and 3, then little-endian: 0x20C the byte
- *     offset of the free list's reversed page, 0x210 of its page (0: none), 0x214 a counter of changes; zeros else;
- *   a memo from the start of a block: its type (1: text) and length, big-endian, then its bytes; the byte 0xAF at the
- *     end of its last block unless the memo fills it; the rest of the block is not written;
- *   the free list's page: type 1000 and payload length 1010 (big-endian), then the payload, 0xAD where unused: the
- *     item count c as 4c + 3 (little-endian 16 bits), then per item its byte offset and byte length (little-endian);
- *     the reversed page holds the same items length first; at most FPT_ITEMS items;
+ *     offset of the free list's reversed page, 0x210 of its page (0: none), 0x214 the changes made to the file open
+ *     shared (one per list written); zeros else;
+ *   a memo from the start of a block: its type (1: text) and length, big-endian, then its bytes; the rest of its last
+ *     block zeros, the file ending where its blocks do;
+ *   the free list's page: type 1000 and payload length 1010 (big-endian), then the payload, 0xAD where never written:
+ *     the item count c as 4c + 3 (little-endian 16 bits), then per item its byte offset and byte length
+ *     (little-endian), by offset; the reversed page holds the items by size (equal sizes by offset), length first; at
+ *     most FPT_ITEMS items;
  *   a free area begins with type 1001 and its length less 8 (big-endian) when the list marks it changed.
  *
- * Every write is one operation: the old memo's blocks go back (to the end of the file, or into the list, joined with
- * the free areas beside them), then the new memo takes the smallest free area it fits (exactly: the area goes; the
- * marks of changed areas then stay with their places in the list, as the reference keeps them), or the end; the list,
- * the free areas' headers and the header are written; the file is cut when it ends sooner. A file without the
- * FlexFile mark keeps no list: what a write frees serves that write only, and no 0xAF is written. Shared, a write
- * holds the lock of byte 0 and starts from the header and list as they are on disk. */
+ * A write is Clipper's: the new memo takes the smallest free area it fits (equal sizes: the first by offset; exactly:
+ * the area goes), or the end, and is written, and the list; then the old memo's blocks go back (to the end of the
+ * file, or into the list, joined with the free areas beside them) and the list is written again, the free areas'
+ * headers and the header. A list's pages are written whole when made, and when the list was empty on the way (an area
+ * taken from or joined leaves it before what is left of it comes back); otherwise their head and items alone, the
+ * bytes after the items left as they were. Their blocks are taken before freed blocks join the list; a list that
+ * empties keeps them for the rest of the session (the header tells of none). A file without the FlexFile mark keeps no
+ * list: what a write frees is lost, but at the file's end. Shared, a write holds the lock of byte 0 and starts from the
+ * header and list as they are on disk. */
 #include "rdd/memo.h"
 
 #include "core/bytes.h"
@@ -27,22 +33,21 @@
 
 #define FPT_HEADER 1024
 #define FPT_HALF 512          /* the header part a file without the FlexFile mark keeps */
-#define FPT_BLOCK 64          /* the block size of a new file */
 #define FPT_TEXT 1
 #define FPT_PAGE 1000         /* the type of the free list's pages */
 #define FPT_FREE 1001         /* the type of a free area */
 #define FPT_PAYLOAD 1010      /* bytes of a free list page after its type and length */
 #define FPT_ITEMS 126         /* items a page holds: (FPT_PAYLOAD - 2) / 8 */
 #define FPT_ITEM_HEAD 8       /* type and length before a memo's bytes, or a page's */
-#define FPT_TRAILER 0xAF
 #define FPT_UNUSED 0xAD       /* the unused bytes of a free list page */
 #define FPT_LOCK 0            /* the byte locked while the file changes (shared) */
 #define FPT_JOINED 4096       /* a memo whose head and text fit this many bytes is written at once */
 #define FPT_FLEX 0x200        /* the FlexFile mark, then the list's page offsets and the counter */
 #define FPT_REV 0x20C
 #define FPT_DIR 0x210
-#define FPT_COUNTER 0x214
+#define FPT_COUNTER 0x214     /* the changes made to a file open shared (little-endian) */
 #define FPT_FLEX_BLOCK 0x21C  /* FlexFile's own block size (little-endian 16 bits), when the header's is 0 */
+#define FPT_FLEX_SMALL 32     /* a block size below this is FlexFile's alone (the header's 0), as Clipper writes it */
 #define FPT_SIGNATURE 8       /* a writer's signature; one there marks a free list of another kind */
 #define FPT_MAX_POS UINT32_MAX /* the list's pages hold byte offsets in 32 bits: a FlexFile file stays below 4 GB */
 
@@ -61,10 +66,15 @@ struct xb_memo {
   uint32_t bs;                         /* the block size */
   unsigned char header[FPT_HEADER];    /* as read (shared: again for each write) */
   uint32_t next;                       /* the first block past the allocated ones */
-  area items[FPT_ITEMS + 1];           /* the free list, by size (equal sizes in the order they came) */
+  area items[FPT_ITEMS + 1];           /* the free list, by size, equal sizes by offset */
   unsigned char marks[FPT_ITEMS + 1];  /* per place in the list: the area there needs its header written */
   uint32_t count;
   int changed;                         /* the list changed in this write */
+  uint32_t keptDir, keptRev;           /* the byte offsets of the list's pages, kept taken while it is empty (shared
+                                          too: other programs never take blocks no list holds) */
+  int emptied;                         /* ... and was empty on the way, as Clipper changes it (an area taken from,
+                                          or joined, leaves the list before what is left of it comes back): its
+                                          pages are written whole again */
 };
 
 static uint32_t blocks_for(const xb_memo *m, uint64_t bytes) { return (uint32_t)((bytes + m->bs - 1) / m->bs); }
@@ -84,7 +94,8 @@ static int64_t new_header(uint32_t bs, int flex, unsigned char *h) {
   uint32_t len = header_len(flex), next = (len + bs - 1) / bs;
   memset(h, 0, FPT_HEADER);
   xb_put_be32(h, next);
-  xb_put_be32(h + 4, bs);
+  if (!flex || bs >= FPT_FLEX_SMALL) xb_put_be32(h + 4, bs);
+  else xb_put_le16(h + FPT_FLEX_BLOCK, (uint16_t)bs); /* Clipper's place of a small block size */
   if (!flex) return (int64_t)next * bs;
   memcpy(h + FPT_FLEX, flex_mark, sizeof flex_mark);
   int64_t rest = (int64_t)next * bs - FPT_HEADER;
@@ -97,10 +108,10 @@ static int write_new(xb_file f, uint32_t bs, int flex, int32_t *err) {
   return xb_platform_file_write_at(f, 0, h, header_len(flex), err) && xb_platform_file_truncate(f, size, err);
 }
 
-static int fpt_create(const char *path, int32_t *err) {
+static int fpt_create(const char *path, uint32_t blockSize, int32_t *err) {
   xb_shared *s;
   if (!xb_shared_open(path, 0, 1, 1, &s, err)) return 0;
-  int ok = write_new(xb_shared_handle(s), FPT_BLOCK, 1, err);
+  int ok = write_new(xb_shared_handle(s), blockSize, 1, err);
   int32_t closeErr = 0;
   if (!xb_shared_close(s, &closeErr) && ok) {
     *err = closeErr;
@@ -109,13 +120,17 @@ static int fpt_create(const char *path, int32_t *err) {
   return ok;
 }
 
-/* Stable by size: equal sizes keep their order, the marks go with their areas. */
+/* Whether area a comes before area b by size, equal sizes by offset (the order the list's reversed page keeps and
+ * the smallest area that fits is chosen in). */
+static int smaller(area a, area b) { return a.size < b.size || (a.size == b.size && a.offset < b.offset); }
+
+/* By size, then offset; the marks go with their areas. */
 static void sort_items(xb_memo *m) {
   for (uint32_t i = 1; i < m->count; ++i) {
     area a = m->items[i];
     unsigned char mark = m->marks[i];
     uint32_t j = i;
-    for (; j > 0 && m->items[j - 1].size > a.size; --j) {
+    for (; j > 0 && smaller(a, m->items[j - 1]); --j) {
       m->items[j] = m->items[j - 1];
       m->marks[j] = m->marks[j - 1];
     }
@@ -137,7 +152,7 @@ static int load(xb_memo *m, int32_t *err) {
   if (!read_header(m, err)) return 0;
   m->next = xb_get_be32(m->header);
   m->count = 0;
-  m->changed = 0;
+  m->changed = m->emptied = 0;
   memset(m->marks, 0, sizeof m->marks);
   uint32_t dir = m->flex ? xb_get_le32(m->header + FPT_DIR) : 0;
   if (!dir) return 1;
@@ -201,6 +216,10 @@ static int fpt_close(xb_memo *m, int32_t *err) {
   return ok;
 }
 
+static uint32_t fpt_block_size(const xb_memo *m) { return m->bs; }
+
+static xb_file fpt_handle(const xb_memo *m) { return m->f; }
+
 static int fpt_read(xb_memo *m, uint32_t block, xb_item *r, int32_t *err) {
   if (!block) {
     xb_set_str(r, xb_str_empty());
@@ -241,8 +260,8 @@ static void coalesce(xb_memo *m) {
         again = m->changed = 1;
         break;
       }
-      for (uint32_t j = i + 1; j < m->count; ++j)
-        if (m->items[j].offset == a->offset + a->size && m->items[j].size) {
+      for (uint32_t j = 0; j < m->count; ++j) /* the area right after it, wherever the list has it */
+        if (j != i && m->items[j].offset == a->offset + a->size && m->items[j].size) {
           a->size += m->items[j].size;
           m->marks[i] = 1;
           m->items[j].offset = m->items[j].size = 0;
@@ -263,6 +282,10 @@ static void coalesce(xb_memo *m) {
 
 /* `k` blocks at `p` are free. */
 static void release(xb_memo *m, uint32_t p, uint32_t k) {
+  uint32_t touching = 0;
+  for (uint32_t i = 0; i < m->count; ++i)
+    touching += m->items[i].offset + m->items[i].size == p || m->items[i].offset == p + k;
+  if (m->count && touching == m->count) m->emptied = 1;
   if (p + k == m->next) {
     m->next -= k;
     coalesce(m);
@@ -300,6 +323,7 @@ static uint32_t take(xb_memo *m, uint32_t n) {
     if (a->size < n) continue;
     uint32_t at = a->offset;
     m->changed = 1;
+    if (m->count == 1) m->emptied = 1;
     if (a->size == n) {
       memmove(&m->items[i], &m->items[i + 1], (m->count - i - 1) * sizeof *m->items);
       m->marks[--m->count] = 0;
@@ -316,53 +340,78 @@ static uint32_t take(xb_memo *m, uint32_t n) {
   return at;
 }
 
-/* Writes one of the list's pages: `reversed` puts each area's length before its offset (and keeps 16 bits of its
- * block count there, as the reference does). */
-static int write_page(xb_memo *m, uint32_t pos, int reversed, int32_t *err) {
+/* Writes one of the list's pages: the areas by offset, or `reversed` by size (as the list is kept) with each area's
+ * length before its offset (and 16 bits of its block count there, as the reference keeps them). A `fresh` page is
+ * written whole, its unused bytes FPT_UNUSED; then only its head and items, the bytes after them left as they were,
+ * as Clipper writes it. */
+static int write_page(xb_memo *m, uint32_t pos, int reversed, int fresh, int32_t *err) {
   unsigned char page[FPT_ITEM_HEAD + FPT_PAYLOAD];
   memset(page, FPT_UNUSED, sizeof page);
   xb_put_be32(page, FPT_PAGE);
   xb_put_be32(page + 4, FPT_PAYLOAD);
   uint32_t n = m->count < FPT_ITEMS ? m->count : FPT_ITEMS, first = m->count - n; /* the smallest goes past them */
+  area listed[FPT_ITEMS];
+  memcpy(listed, &m->items[first], n * sizeof *listed);
+  for (uint32_t i = 1; !reversed && i < n; ++i) { /* by offset */
+    area a = listed[i];
+    uint32_t j = i;
+    for (; j > 0 && listed[j - 1].offset > a.offset; --j) listed[j] = listed[j - 1];
+    listed[j] = a;
+  }
   xb_put_le16(page + FPT_ITEM_HEAD, (uint16_t)(n << 2 | 3));
   for (uint32_t i = 0; i < n; ++i) {
-    const area *a = &m->items[first + i];
+    const area *a = &listed[i];
     unsigned char *p = page + FPT_ITEM_HEAD + 2 + 8 * i;
     uint32_t offset = a->offset * m->bs, size = (reversed ? (uint16_t)a->size : a->size) * m->bs;
     xb_put_le32(p, reversed ? size : offset);
     xb_put_le32(p + 4, reversed ? offset : size);
   }
-  return xb_platform_file_write_at(m->f, pos, page, sizeof page, err);
+  return xb_platform_file_write_at(m->f, pos, page, fresh ? sizeof page : FPT_ITEM_HEAD + 2 + 8 * (size_t)n, err);
+}
+
+/* Whether `bytes` more at the end, and the list's two pages after them, stay within the byte offsets the list's
+ * pages hold (FPT_MAX_POS). */
+static int fits(const xb_memo *m, uint64_t bytes) {
+  uint64_t pages = 2u * (uint64_t)blocks_for(m, FPT_ITEM_HEAD + FPT_PAYLOAD) * m->bs;
+  return (uint64_t)pos_of(m, m->next) + bytes + pages <= FPT_MAX_POS;
+}
+
+/* Blocks for the list's two pages (their byte offsets). */
+static void take_pages(xb_memo *m, uint32_t *dir, uint32_t *rev) {
+  uint32_t pages = blocks_for(m, FPT_ITEM_HEAD + FPT_PAYLOAD);
+  *dir = (uint32_t)pos_of(m, take(m, pages));
+  *rev = (uint32_t)pos_of(m, take(m, pages));
 }
 
 /* The end of a write: the list's pages released or made and written, the changed free areas' headers, the header;
  * the file cut when it ends sooner than it did (`before`). */
 static int finish(xb_memo *m, uint32_t before, int32_t *err) {
   unsigned char *h = m->header;
-  if (!m->flex) { /* no list kept: what this write freed and did not take is lost */
+  if (!m->flex) { /* no list kept: what this write freed is lost (but at the file's end) */
     m->count = 0;
     m->changed = 0;
     memset(m->marks, 0, sizeof m->marks);
     xb_put_be32(h, m->next);
     return xb_platform_file_write_at(m->f, 0, h, FPT_HALF, err) &&
-           (m->next >= before || xb_platform_file_truncate(m->f, pos_of(m, m->next), err));
+           (m->next == before || xb_platform_file_truncate(m->f, pos_of(m, m->next), err));
   }
-  xb_put_le32(h + FPT_COUNTER, xb_get_le32(h + FPT_COUNTER) + 1);
+  if (!m->exclusive) xb_put_le32(h + FPT_COUNTER, xb_get_le32(h + FPT_COUNTER) + 1);
   uint32_t dir = xb_get_le32(h + FPT_DIR), rev = xb_get_le32(h + FPT_REV);
-  if (!m->count && dir) { /* the pages go when they are the last blocks (measured from 1010 bytes each) */
-    uint32_t pages = blocks_for(m, FPT_PAYLOAD) * (rev ? 2u : 1u);
-    uint32_t start = (rev && rev < dir ? rev : dir) / m->bs;
-    if (start + pages == m->next) {
-      dir = rev = 0;
-      m->next -= pages;
-    }
+  if (!m->count && dir) { /* the list emptied: the header tells of no pages, their blocks stay taken (Clipper's) */
+    m->keptDir = dir;
+    m->keptRev = rev;
+    dir = rev = 0;
   }
-  if (m->count && !dir) {
-    uint32_t pages = blocks_for(m, FPT_ITEM_HEAD + FPT_PAYLOAD);
-    dir = (uint32_t)pos_of(m, take(m, pages));
-    rev = (uint32_t)pos_of(m, take(m, pages));
+  int fresh = m->count && !dir, whole = fresh || m->emptied;
+  m->emptied = 0;
+  if (fresh && m->keptDir) { /* the pages the list had before it emptied, while the file stays open */
+    dir = m->keptDir;
+    rev = m->keptRev;
+  } else if (fresh) {
+    take_pages(m, &dir, &rev);
   }
-  if (dir && m->changed && (!write_page(m, dir, 0, err) || !write_page(m, rev, 1, err))) return 0;
+  if (fresh) m->keptDir = m->keptRev = 0;
+  if (dir && m->changed && (!write_page(m, dir, 0, whole, err) || !write_page(m, rev, 1, whole, err))) return 0;
   xb_put_le32(h + FPT_REV, rev);
   xb_put_le32(h + FPT_DIR, dir);
   for (uint32_t i = 0; m->changed && i < m->count; ++i) {
@@ -380,27 +429,25 @@ static int finish(xb_memo *m, uint32_t before, int32_t *err) {
     m->count = FPT_ITEMS;
   }
   m->changed = 0;
-  xb_put_be32(h, m->next);
+  xb_put_be32(h, m->next); /* the file ends where its blocks do: cut, or its last block filled with zeros */
   return xb_platform_file_write_at(m->f, 0, h, FPT_HEADER, err) &&
-         (m->next >= before || xb_platform_file_truncate(m->f, pos_of(m, m->next), err));
+         (m->next == before || xb_platform_file_truncate(m->f, pos_of(m, m->next), err));
 }
 
 /* fpt_write with the file to itself (exclusive, or under its lock). */
 static int write_memo(xb_memo *m, uint32_t old, const char *p, size_t n, uint32_t *block, int32_t *err) {
-  uint32_t before = m->next;
+  uint32_t before = m->next, freed = 0;
   if (old >= first_block(m) && old < m->next) { /* a memo elsewhere (a damaged record) is not freed */
     unsigned char head[FPT_ITEM_HEAD];
     if (!xb_file_read_at(m->f, pos_of(m, old), head, sizeof head, err)) return 0;
     uint32_t k = blocks_for(m, (uint64_t)xb_get_be32(head + 4) + FPT_ITEM_HEAD);
-    if (xb_get_be32(head) <= FPT_TEXT && k <= m->next - old) release(m, old, k);
+    if (xb_get_be32(head) <= FPT_TEXT && k <= m->next - old) freed = k;
   }
   *block = 0;
   if (n) {
     uint64_t bytes = (uint64_t)n + FPT_ITEM_HEAD;
     uint32_t count = blocks_for(m, bytes);
-    uint64_t pages = 2u * (uint64_t)blocks_for(m, FPT_ITEM_HEAD + FPT_PAYLOAD) * m->bs;
-    if (bytes > UINT32_MAX || count > UINT32_MAX - m->next ||
-        (m->flex && (uint64_t)pos_of(m, m->next) + (uint64_t)count * m->bs + pages > FPT_MAX_POS)) {
+    if (bytes > UINT32_MAX || count > UINT32_MAX - m->next || (m->flex && !fits(m, (uint64_t)count * m->bs))) {
       *err = XB_FERR_DISK_FULL; /* past what the format addresses */
       return 0;
     }
@@ -409,20 +456,29 @@ static int write_memo(xb_memo *m, uint32_t old, const char *p, size_t n, uint32_
     xb_put_be32(head, FPT_TEXT);
     xb_put_be32(head + 4, (uint32_t)n);
     int64_t pos = pos_of(m, at);
-    static const unsigned char trailer = FPT_TRAILER;
     unsigned char joined[FPT_JOINED]; /* a short memo's head and text: one write */
     int one = n <= sizeof joined - FPT_ITEM_HEAD;
     if (one) {
       memcpy(joined, head, FPT_ITEM_HEAD);
       memcpy(joined + FPT_ITEM_HEAD, p, n);
     }
-    if ((one ? !xb_platform_file_write_at(m->f, pos, joined, FPT_ITEM_HEAD + n, err)
-             : !xb_platform_file_write_at(m->f, pos, head, sizeof head, err) ||
-                   !xb_platform_file_write_at(m->f, pos + FPT_ITEM_HEAD, p, n, err)) ||
-        (m->flex && bytes % m->bs &&
-         !xb_platform_file_write_at(m->f, pos_of(m, at + count) - 1, &trailer, 1, err)))
+    if (one ? !xb_platform_file_write_at(m->f, pos, joined, FPT_ITEM_HEAD + n, err)
+            : !xb_platform_file_write_at(m->f, pos, head, sizeof head, err) ||
+                  !xb_platform_file_write_at(m->f, pos + FPT_ITEM_HEAD, p, n, err))
       return 0;
     *block = at;
+  }
+  if (freed) { /* after the new memo took its blocks and was written, as Clipper's does */
+    if (n && !finish(m, before, err)) return 0;
+    before = m->next;
+    if (m->flex && old + freed != m->next && !xb_get_le32(m->header + FPT_DIR) && !m->keptDir) {
+      if (!fits(m, 0)) {
+        *err = XB_FERR_DISK_FULL;
+        return 0;
+      }
+      take_pages(m, &m->keptDir, &m->keptRev); /* the pages the list will need: not from the blocks freed now */
+    }
+    release(m, old, freed);
   }
   return finish(m, before, err);
 }
@@ -446,7 +502,13 @@ static int fpt_write(xb_memo *m, uint32_t old, const char *p, size_t n, uint32_t
   return ok;
 }
 
-static int fpt_zap(xb_memo *m, int32_t *err) { return write_new(m->f, m->bs, m->flex, err) && load(m, err); }
+/* ZAP makes the file a FlexFile one, as Clipper's does. */
+static int fpt_zap(xb_memo *m, int32_t *err) {
+  if (!write_new(m->f, m->bs, 1, err)) return 0;
+  m->flex = 1;
+  m->keptDir = m->keptRev = 0;
+  return load(m, err);
+}
 
 /* The header's first free block on disk (PACK keeps it past every copy, so that a failure loses nothing). */
 static int write_next(xb_memo *m, int32_t *err) {
@@ -464,6 +526,7 @@ static int fpt_pack_begin(xb_memo *m, uint32_t *from, int32_t *err) {
   *from = m->next;
   m->count = 0;
   m->changed = 0;
+  m->keptDir = m->keptRev = 0;
   if (m->flex) {
     xb_put_le32(m->header + FPT_REV, 0);
     xb_put_le32(m->header + FPT_DIR, 0);
@@ -522,6 +585,8 @@ const xb_memo_format xb_memo_fpt = {
     .create = fpt_create,
     .open = fpt_open,
     .close = fpt_close,
+    .block_size = fpt_block_size,
+    .handle = fpt_handle,
     .sync = fpt_sync,
     .read = fpt_read,
     .write = fpt_write,

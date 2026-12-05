@@ -4,6 +4,9 @@
 
 #include "core/file.h"
 
+#include "ord.ch"
+#include "set.ch"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,13 +25,6 @@ static uint32_t order_arg(const xb_area *a, uint32_t argc, const xb_item *argv, 
 
 static xb_order *order_at(xb_area *a, uint32_t n) { return n ? a->orders[n - 1] : NULL; }
 
-/* The order an argument names where 0 is none (the order to make controlling, the flags ordIsUnique() and
- * ordDescend() tell): as order_arg() otherwise. */
-static uint32_t order_or_none(const xb_area *a, uint32_t argc, const xb_item *argv) {
-  if (argc > 0 && xb_is_number(&argv[0]) && xb_num_to_i64(&argv[0]) == 0) return 0;
-  return order_arg(a, argc, argv, 0);
-}
-
 static void set_text(xb_item *ret, const char *s) { xb_set_str(ret, xb_str_new(s, strlen(s))); }
 
 /* A bag's path: its name with the driver's extension (".ntx") when it has none, where a file is made (`create`) or
@@ -37,6 +33,25 @@ static char *bag_path(xb_ctx *ctx, const xb_area *a, const xb_str *name, int cre
   const char *ext = a->rdd->index->ext;
   return create ? xb_file_new_path(ctx, xb_str_data(name), name->len, ext)
                 : xb_file_found_path(ctx, xb_str_data(name), name->len, ext);
+}
+
+/* The order arguments `k` and `bagK` name: a name in file cBag when that is given, as order_arg() otherwise. */
+static uint32_t order_in_bag(xb_ctx *ctx, const xb_area *a, uint32_t argc, const xb_item *argv, uint32_t k,
+                             uint32_t bagK) {
+  const xb_str *bag = xb_db_str_arg(argc, argv, bagK);
+  if (!a || !a->rdd->index || !bag || !bag->len || argc <= k || argv[k].type != XB_T_STRING)
+    return order_arg(a, argc, argv, k);
+  char *path = bag_path(ctx, a, bag, 0);
+  uint32_t n = xb_area_order_named(a, xb_str_data(argv[k].v.s), argv[k].v.s->len, path);
+  free(path);
+  return n;
+}
+
+/* The order [xOrder], [cBag] name where 0 is none (the order to make controlling, the flags ordIsUnique() and
+ * ordDescend() tell): as order_in_bag() otherwise. */
+static uint32_t order_or_none(xb_ctx *ctx, const xb_area *a, uint32_t argc, const xb_item *argv) {
+  if (argc > 0 && xb_is_number(&argv[0]) && xb_num_to_i64(&argv[0]) == 0) return 0;
+  return order_in_bag(ctx, a, argc, argv, 0, 1);
 }
 
 /* The area's first order of bag `path`, 0 for none. */
@@ -74,8 +89,9 @@ static int orders_free(xb_ctx *ctx, xb_area *a, const char *fn) {
 static void clear_pending(xb_area *a) { xb_order_conditions_clear(&a->pending); }
 
 /* ordCondSet( [cFor], [bFor], [lAll], [bWhile], [bEval], [nInterval], [nStart], [nNext], [nRecord], [lRest],
- * [lDescend], [lCompound], [lAdditive], [lCurrent] ): the conditions and settings of the next order made in the
- * current area (xb_order_conditions; lAll is the default, lCompound is NTX's one order per file). */
+ * [lDescend], [lCompound], [lAdditive], [lCurrent], [lCustom], [lNoOptimize] ): the conditions and settings of the
+ * next order made in the current area (xb_order_conditions; lAll is the default, lCompound is NTX's one order per
+ * file, lCustom makes an empty order whose entries are the program's in a format that keeps such orders: CDX). */
 void xbf_ORDCONDSET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_logical(ret, 0);
   xb_area *a = xb_db_used(ctx, "ORDCONDSET");
@@ -95,7 +111,15 @@ void xbf_ORDCONDSET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   c->descend = xb_db_logical_arg(argc, argv, 10);
   c->additive = xb_db_logical_arg(argc, argv, 12);
   c->current = xb_db_logical_arg(argc, argv, 13);
+  c->custom = xb_db_logical_arg(argc, argv, 14); /* lNoOptimize, the 16th, asks nothing of an order here */
   xb_set_logical(ret, 1);
+}
+
+/* _dtxCondSet( cFor, bFor ): ordCondSet( cFor, bFor ), the FOR condition of the next order made; NIL. Clipper's
+ * internal function of its first condition settings: further arguments are not taken. */
+void xbf__DTXCONDSET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xbf_ORDCONDSET(ctx, ret, argc < 2 ? argc : 2, argv);
+  xb_set_nil(ret);
 }
 
 /* ordCreate( [cBag], [cOrder], cKey, [bKey], [lUnique] ): builds the order from the records and opens it as the
@@ -188,14 +212,10 @@ void xbf_ORDDESTROY(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
       argv[0].type == XB_T_NIL)
     return;
   if (!xb_area_writable(ctx, a)) return;
-  const xb_str *bag = xb_db_str_arg(argc, argv, 1);
-  char *path = bag && bag->len ? bag_path(ctx, a, bag, 0) : NULL;
   xb_area_pin(a);
   uint32_t n = 0;
   if (xb_area_cold(ctx, a) && !a->closed) /* the order found once the change is written: its handler may close it */
-    n = path && argv[0].type == XB_T_STRING ? xb_area_order_named(a, xb_str_data(argv[0].v.s), argv[0].v.s->len, path)
-                                             : order_arg(a, argc, argv, 0);
-  free(path);
+    n = order_in_bag(ctx, a, argc, argv, 0, 1);
   if (n) {
     xb_order *o = a->orders[n - 1];
     memmove(&a->orders[n - 1], &a->orders[n], (a->norders - n) * sizeof *a->orders);
@@ -317,7 +337,7 @@ void xbf_ORDSETFOCUS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_area *a = xb_area_current(ctx);
   xb_order *before = a ? xb_area_order(a) : NULL;
   set_text(ret, before ? before->name : "");
-  if (a && argc > 0 && argv[0].type != XB_T_NIL) a->order = order_or_none(a, argc, argv);
+  if (a && argc > 0 && argv[0].type != XB_T_NIL) a->order = order_or_none(ctx, a, argc, argv);
 }
 
 /* dbSetOrder( nOrder ): as ordSetFocus() with a number. */
@@ -326,7 +346,7 @@ void xbf_DBSETORDER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (!a) return;
   xb_order *before = xb_area_order(a);
   set_text(ret, before ? before->name : "");
-  if (argc > 0 && xb_is_number(&argv[0])) a->order = order_or_none(a, argc, argv);
+  if (argc > 0 && xb_is_number(&argv[0])) a->order = order_or_none(ctx, a, argc, argv);
 }
 
 /* dbSeek( xKey, [lSoft], [lLast] ): SEEK in the controlling order (lSoft defaults to SET SOFTSEEK): Found(). */
@@ -403,14 +423,22 @@ void xbf_ORDBAGNAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 void xbf_ORDISUNIQUE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_area *a = xb_area_current(ctx);
-  xb_order *o = a ? order_at(a, order_or_none(a, argc, argv)) : NULL;
+  xb_order *o = a ? order_at(a, order_or_none(ctx, a, argc, argv)) : NULL;
   xb_set_logical(ret, o && o->info.unique);
 }
 
+/* Whether the order is walked descending: as its file says, unless SET DESCENDING turned it. */
+static int descending(const xb_order *o) { return (o->info.descend != 0) != (o->flip != 0); }
+
+/* Walks the order descending (`on`) or ascending, whatever its file says, until it closes. */
+static void set_descending(xb_order *o, int on) { o->flip = (on != 0) != (o->info.descend != 0); }
+
+/* ordDescend( [xOrder], [cBag], [lDescend] ): whether the order is descending; lDescend (SET DESCENDING) turns it. */
 void xbf_ORDDESCEND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_area *a = xb_area_current(ctx);
-  xb_order *o = a ? order_at(a, order_or_none(a, argc, argv)) : NULL;
-  xb_set_logical(ret, o && o->info.descend);
+  xb_order *o = a ? order_at(a, order_or_none(ctx, a, argc, argv)) : NULL;
+  xb_set_logical(ret, o && descending(o));
+  if (o && argc > 2 && argv[2].type == XB_T_LOGICAL) set_descending(o, argv[2].v.l);
 }
 
 /* ordBagExt(), IndexExt(): the extension of the order files of the current area's driver (none open: the default
@@ -456,11 +484,8 @@ void xbf_ORDSCOPE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 /* ordKeyCount( [xOrder] ): the order's entries in its scope (the filter and SET DELETED do not count); with no
  * order, LastRec(). */
-void xbf_ORDKEYCOUNT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+static void key_count(xb_ctx *ctx, xb_area *a, xb_order *o, xb_item *ret) {
   xb_set_int(ret, 0);
-  xb_area *a = scope_area(ctx, "ORDKEYCOUNT");
-  if (!a) return;
-  xb_order *o = order_at(a, order_arg(a, argc, argv, 0));
   uint64_t n = a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH);
   xb_area_pin(a);
   int ok = !o || (xb_area_cold(ctx, a) && !a->closed && xb_order_count(ctx, a, o, &n));
@@ -468,18 +493,27 @@ void xbf_ORDKEYCOUNT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (ok) xb_set_int(ret, (int64_t)n);
 }
 
+void xbf_ORDKEYCOUNT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_int(ret, 0);
+  xb_area *a = scope_area(ctx, "ORDKEYCOUNT");
+  if (a) key_count(ctx, a, order_at(a, order_arg(a, argc, argv, 0)), ret);
+}
+
 /* ordKeyNo( [xOrder] ): the current record's position among the order's entries in its scope, 0 when it has none
  * there; with no order, RecNo(). */
-void xbf_ORDKEYNO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+static void key_no(xb_ctx *ctx, xb_area *a, xb_order *o, xb_item *ret) {
   xb_set_int(ret, 0);
-  xb_area *a = xb_db_record(ctx, "ORDKEYNO");
-  if (!a) return;
-  xb_order *o = order_at(a, order_arg(a, argc, argv, 0));
   uint64_t n = a->recno;
   xb_area_pin(a);
   int ok = !o || (xb_area_cold(ctx, a) && !a->closed && xb_order_position(ctx, a, o, &n));
   xb_area_unpin(a);
   if (ok) xb_set_int(ret, (int64_t)n);
+}
+
+void xbf_ORDKEYNO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_int(ret, 0);
+  xb_area *a = xb_db_record(ctx, "ORDKEYNO");
+  if (a) key_no(ctx, a, order_at(a, order_arg(a, argc, argv, 0)), ret);
 }
 
 /* ordKeyGoto( nKeyNo ): to the record of the controlling order's entry nKeyNo in its scope (past the last: the end),
@@ -505,11 +539,7 @@ void xbf_ORDKEYGOTO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 /* ordKeyVal(): the current record's key in the controlling order (a number with the key's width and decimals), NIL
  * when it has no entry or there is no order. */
-void xbf_ORDKEYVAL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(argc);
-  XB_UNUSED(argv);
-  xb_area *a = xb_db_record(ctx, "ORDKEYVAL");
-  xb_order *o = a ? xb_area_order(a) : NULL;
+static void key_val(xb_ctx *ctx, xb_area *a, xb_order *o, xb_item *ret) {
   if (!o || a->eof) return;
   unsigned char key[XB_INDEX_KEY_MAX];
   int in = 0;
@@ -519,17 +549,169 @@ void xbf_ORDKEYVAL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (ok && in) xb_order_key_value(o, key, xb_decimals(ctx), ret);
 }
 
+void xbf_ORDKEYVAL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_area *a = xb_db_record(ctx, "ORDKEYVAL");
+  if (a) key_val(ctx, a, xb_area_order(a), ret);
+}
+
 /* ordSkipUnique( [nDirection] ): to the next key's first record (nDirection below 0: the previous key's last) in the
  * controlling order (xb_order_skip_unique); with no order, SKIP nDirection. .T. but after an error. */
-void xbf_ORDSKIPUNIQUE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  xb_set_logical(ret, 0);
-  xb_area *a = xb_db_record(ctx, "ORDSKIPUNIQUE");
-  if (!a) return;
-  int64_t n = argc > 0 && xb_is_number(&argv[0]) ? xb_num_to_i64(&argv[0]) : 1;
-  xb_order *o = xb_area_order(a);
+static void skip_unique(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_item *direction, xb_item *ret) {
+  int64_t n = direction && xb_is_number(direction) ? xb_num_to_i64(direction) : 1;
   xb_area_pin(a);
   int ok = o ? xb_area_cold(ctx, a) && !a->closed && xb_order_skip_unique(ctx, a, o, n < 0 ? -1 : 1)
              : xb_area_skip(ctx, a, n);
   xb_area_unpin(a);
   xb_set_logical(ret, ok);
+}
+
+void xbf_ORDSKIPUNIQUE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_logical(ret, 0);
+  xb_area *a = xb_db_record(ctx, "ORDSKIPUNIQUE");
+  if (a) skip_unique(ctx, a, xb_area_order(a), argc > 0 ? &argv[0] : NULL, ret);
+}
+
+/* ordKeyAdd( [xOrder], [cBag], [xKey] ), ordKeyDel(): the current record's entry of key xKey (NIL or none: its key)
+ * comes into or leaves a custom order (none named: the controlling one) when the record meets the order's condition
+ * (xb_order_key_change); .F. at the end, with no such order, for a removal of an entry that is not there, and after an
+ * error. An order that is not custom is the driver's 1052 Argument error. */
+static void key_change(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_item *key, const char *fn, int add,
+                       xb_item *ret) {
+  xb_set_logical(ret, 0);
+  if (!o || a->eof) return;
+  if (!o->info.custom) {
+    xb_error_of(ctx, a->rdd->name, EG_ARG, 1052, fn, NULL, 0, 0, 0, NULL, 0, NULL);
+    return;
+  }
+  int done = 0;
+  xb_area_pin(a);
+  int ok = xb_order_key_change(ctx, a, o, key && key->type != XB_T_NIL ? key : NULL, add, &done);
+  xb_area_unpin(a);
+  xb_set_logical(ret, ok && done);
+}
+
+static void key_change_of(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, const char *fn, int add) {
+  xb_set_logical(ret, 0);
+  xb_area *a = xb_db_record(ctx, fn);
+  if (a)
+    key_change(ctx, a, order_at(a, order_in_bag(ctx, a, argc, argv, 0, 1)), argc > 2 ? &argv[2] : NULL, fn, add, ret);
+}
+
+void xbf_ORDKEYADD(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  key_change_of(ctx, ret, argc, argv, "ORDKEYADD", 1);
+}
+
+void xbf_ORDKEYDEL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  key_change_of(ctx, ret, argc, argv, "ORDKEYDEL", 0);
+}
+
+void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv);
+
+/* A setting of Set() for dbOrderInfo(): its value into `ret`, the new one set when given. */
+static void setting(xb_ctx *ctx, int which, const xb_item *v, xb_item *ret) {
+  xb_item args[2];
+  xb_set_int(&args[0], which);
+  if (v) args[1] = *v;
+  xbf_SET(ctx, ret, v ? 2 : 1, args);
+}
+
+/* dbOrderInfo( nInfo, [cBag], [xOrder], [xNew] ): what ord.ch's DBOI_ codes tell of the order (none named: the
+ * controlling one), xNew changing what a code says it changes; a code of none, NIL. With no order: the empty value of
+ * the code's type, but the bag's extension, the orders open, and the positions and counts of the record order
+ * (RecNo(), LastRec()), as the order functions give them. */
+void xbf_DBORDERINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  if (argc < 1 || !xb_is_number(&argv[0])) {
+    xb_error_of(ctx, XB_DBCMD, EG_ARG, 1033, "DBORDERINFO", NULL, 0, 0, argc, argv, 0, NULL);
+    return;
+  }
+  xb_area *a = xb_db_record(ctx, "DBORDERINFO");
+  if (!a) return;
+  uint32_t n = order_in_bag(ctx, a, argc, argv, 2, 1);
+  xb_order *o = order_at(a, n);
+  const xb_item *v = argc > 3 && argv[3].type != XB_T_NIL ? &argv[3] : NULL;
+  int64_t info = xb_num_to_i64(&argv[0]);
+  switch (info) {
+  case DBOI_CONDITION: set_text(ret, o ? o->info.cond : ""); break;
+  case DBOI_EXPRESSION: set_text(ret, o ? o->info.key : ""); break;
+  case DBOI_POSITION:
+  case DBOI_KEYNORAW: key_no(ctx, a, o, ret); break;
+  case DBOI_RECNO: xb_set_int(ret, a->recno); break;
+  case DBOI_NAME: set_text(ret, o ? o->name : ""); break;
+  case DBOI_NUMBER: xb_set_int(ret, n); break;
+  case DBOI_BAGNAME: {
+    size_t start = 0, ext = 0;
+    if (o) xb_file_name_parts(o->bag->path, strlen(o->bag->path), &start, &ext);
+    xb_set_str(ret, o ? xb_str_new(o->bag->path + start, ext - start) : xb_str_empty());
+    break;
+  }
+  case DBOI_BAGEXT: set_text(ret, a->rdd->index ? a->rdd->index->ext : ""); break;
+  case DBOI_ORDERCOUNT: xbf_ORDCOUNT(ctx, ret, argc > 1 ? 1 : 0, &argv[1]); break;
+  case DBOI_FILEHANDLE:
+    if (o) xb_set_int(ret, (int64_t)o->format->handle(o->bag->bag));
+    break;
+  case DBOI_ISCOND: xb_set_logical(ret, o && o->info.cond[0]); break;
+  case DBOI_ISDESC:
+    xb_set_logical(ret, o && descending(o));
+    if (o && v && v->type == XB_T_LOGICAL) set_descending(o, v->v.l);
+    break;
+  case DBOI_UNIQUE: xb_set_logical(ret, o && o->info.unique); break;
+  case DBOI_FULLPATH: set_text(ret, o ? o->bag->path : ""); break;
+  case DBOI_KEYTYPE: xb_set_str(ret, o ? xb_str_new(&o->info.type, 1) : xb_str_empty()); break;
+  case DBOI_KEYSIZE: xb_set_int(ret, o ? o->info.keyLen : 0); break;
+  case DBOI_KEYDEC: xb_set_int(ret, o ? o->info.keyDec : 0); break;
+  case DBOI_KEYCOUNT:
+  case DBOI_KEYCOUNTRAW: key_count(ctx, a, o, ret); break;
+  case DBOI_SETCODEBLOCK:
+    if (o) *ret = o->key;
+    break;
+  case DBOI_HPLOCKING: xb_set_logical(ret, 0); break;
+  case DBOI_KEYADD:
+  case DBOI_KEYDELETE:
+    key_change(ctx, a, o, v, "DBORDERINFO", info == DBOI_KEYADD, ret);
+    break;
+  case DBOI_KEYVAL: key_val(ctx, a, o, ret); break;
+  case DBOI_SCOPETOP:
+  case DBOI_SCOPEBOTTOM:
+  case DBOI_SCOPETOPCLEAR:
+  case DBOI_SCOPEBOTTOMCLEAR: {
+    int bound = info == DBOI_SCOPETOP || info == DBOI_SCOPETOPCLEAR ? TOPSCOPE : BOTTOMSCOPE;
+    int clear = info == DBOI_SCOPETOPCLEAR || info == DBOI_SCOPEBOTTOMCLEAR;
+    if (!o || !xb_area_settle_scoped(ctx, a) || xb_area_current(ctx) != a) break;
+    xb_item nil;
+    xb_set_nil(&nil);
+    if (clear) xb_set_logical(ret, 1);
+    else *ret = o->scope[bound].value;
+    xb_area_pin(a); /* a codeblock may close the area */
+    if (clear || v) xb_order_set_scope(ctx, a, o, bound, clear ? &nil : v);
+    xb_area_unpin(a);
+    break;
+  }
+  case DBOI_CUSTOM: /* written into the file; a change of the record not written yet moves its entries first */
+    xb_set_logical(ret, o && o->info.custom);
+    if (o && v && v->type == XB_T_LOGICAL && o->format->custom && (v->v.l != 0) != o->info.custom &&
+        xb_area_writable(ctx, a)) {
+      int32_t err = 0;
+      xb_area_pin(a);
+      int ok = xb_area_cold(ctx, a) && !a->closed;
+      if (ok && !o->format->set_custom(o->tag, v->v.l, &err))
+        xb_error_of(ctx, a->rdd->name, EG_WRITE, 1011, "", o->bag->path, err, 0, 0, NULL, 0, NULL);
+      else if (ok) o->info.custom = v->v.l != 0;
+      xb_area_unpin(a);
+    }
+    break;
+  case DBOI_SKIPUNIQUE:
+    if (o) skip_unique(ctx, a, o, v, ret);
+    else xb_set_logical(ret, 0);
+    break;
+  case DBOI_KEYSINCLUDED: xb_set_int(ret, a->keysIncluded); break;
+  case DBOI_OPTLEVEL: xb_set_int(ret, 0); break;
+  case DBOI_STRICTREAD: setting(ctx, _SET_STRICTREAD, v, ret); break;
+  case DBOI_OPTIMIZE: setting(ctx, _SET_OPTIMIZE, v, ret); break;
+  case DBOI_AUTOOPEN: setting(ctx, _SET_AUTOPEN, v, ret); break;
+  case DBOI_AUTOORDER: setting(ctx, _SET_AUTORDER, v, ret); break;
+  case DBOI_AUTOSHARE: setting(ctx, _SET_AUTOSHARE, v, ret); break;
+  default: break; /* DBOI_LOCKOFFSET and the codes of none */
+  }
 }

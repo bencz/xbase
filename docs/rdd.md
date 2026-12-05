@@ -3,8 +3,9 @@
 The work areas and the database drivers (RDDs, Clipper's replaceable database drivers): tables, memos, indexes, locking,
 and the commands and functions over them. Done: work areas, the driver interface and the drivers' registry (drivers
 written in C or in xBase), `DBF` tables with `DBT` and `FPT` memos, `NTX` and `CDX` orders (indexes), relations,
-copies to and from tables and text files, `LIST` and `DISPLAY`, sharing and locks, the compiler's field references and
-the commands over them. The rest of this document marked *(planned)* is the plan the work follows.
+copies to and from tables and text files, `LIST` and `DISPLAY`, sharing and locks, the information functions and the
+database settings, the compiler's field references and the commands over them. The rest of this document marked
+*(planned)* is the plan the work follows.
 
 Goals: Clipper's behavior, and files that Clipper programs and the reference read and write at the same time as xbase
 programs (the same bytes on disk, the same locks), on every platform and byte order; drivers that can be added without
@@ -158,7 +159,8 @@ the orders after it; an error of the file is raised once the lock is let go, so 
 closing the area included).
 
 - `INDEX ON <key> TO <file> [FOR <cond>] [ALL] [WHILE <cond>] [NEXT <n>] [RECORD <n>] [REST] [EVAL <block>]
-  [EVERY <n>] [UNIQUE] [DESCENDING] [ADDITIVE] [USECURRENT]` (`ordCondSet()` then `ordCreate()`; Clipper's
+  [EVERY <n>] [UNIQUE] [DESCENDING] [ADDITIVE] [USECURRENT] [CUSTOM] [NOOPTIMIZE]` (`ordCondSet()` then `ordCreate()`;
+  `NOOPTIMIZE` asks nothing here, `CUSTOM` below; Clipper's
   `dbCreateIndex()` too) evaluates the key of the records it takes (the condition's only), builds the file and opens it
   as the controlling order; then the first record. The other orders stay open while it is built and close after it
   unless `ADDITIVE`. Which records (`collect` in `order.c`): with no scope clause, or `ALL`, every record, deleted and
@@ -176,8 +178,10 @@ closing the area included).
   to 256 bytes for NTX, 240 for CDX; an empty one is `DBFNTX/1021` `Data width error`), a number's `Str()` length and
   decimals, 8 for a date, 1 for a logical; another type is `DBFNTX/1026` `Data type error`. `UNIQUE` (default `SET
   UNIQUE`) keeps the first record of each key. `ordCondSet( [cFor], [bFor], [lAll], [bWhile], [bEval], [nEvery],
-  [nStart], [nNext], [nRecord], [lRest], [lDescend], [lCompound], [lAdditive], [lCurrent] )` keeps these settings
-  (`xb_order_conditions`) for the next order made in the area; `lCompound` is NTX's one order per file.
+  [nStart], [nNext], [nRecord], [lRest], [lDescend], [lCompound], [lAdditive], [lCurrent], [lCustom], [lNoOptimize]
+  )` keeps these settings (`xb_order_conditions`) for the next order made in the area; `lCompound` is NTX's one order
+  per file. `_dtxCondSet( cFor, bFor )`, Clipper's internal function of its first condition settings, is `ordCondSet(
+  cFor, bFor )` giving `NIL` (its other arguments are not taken).
 - Files of tags (CDX): `INDEX ON <key> TAG <name> [TO <file>]` (`ordCreate( [cFile], cTag, ... )`) adds tag
   `<name>` to the file, replacing a tag of that name (its order closed, the new one in its place in the list); without
   `TO` the file is the table's production file, its name with `.cdx` in its directory. `INDEX ON <key> TO <file>`
@@ -188,7 +192,10 @@ closing the area included).
   `INDEX ON` without `ADDITIVE` keep its orders open. An order added to a file the area has open comes after that
   file's other orders. `ordDestroy( xOrder, [cFile] )` and `DELETE TAG <name> [IN <file>] [, ...]` take a tag out of
   its file and close its order; a file left without tags (an NTX file always) is erased, and the production file's
-  erasure clears the header's flag. `ordCount( [cFile] )` counts the area's orders (in the file). `REINDEX` makes
+  erasure clears the header's flag. `SET AUTOPEN OFF` (`Set( _SET_AUTOPEN )`) keeps `USE` from opening the production
+  file, and `SET AUTORDER TO <n>` (`_SET_AUTORDER`, 0 by default) makes its order n controlling when `USE` opens it,
+  then its first record (none when the file has no order n). `ordCount( [cFile] )` counts the area's orders (in the
+  file). `REINDEX` makes
   each CDX file anew with its tags in their order (the first one makes the file, the others are added), each as it
   was described (its conditions, the partial flag cleared); when one fails, the orders after it in its file close
   with it (the file holds them no more; the reference keeps them open on tags its file no longer has). A tag is
@@ -240,6 +247,31 @@ closing the area included).
   order that is not there gives the empty value. An order named 0 is the controlling one for `ordName()`, `ordKey()`,
   `ordFor()`, `ordBagName()` and `IndexKey()`, none for `ordIsUnique()`, `ordDescend()` and `ordSetFocus()`, as in the
   reference.
+- Custom orders: `INDEX ON ... CUSTOM` (`ordCondSet()`'s `lCustom`) makes an empty order whose entries are the
+  program's. `ordKeyAdd( [xOrder], [cBag], [xKey] )` adds the current record's entry of key `xKey` (its key by default)
+  and `ordKeyDel()` removes it, each when the record meets the order's condition (its scope does not matter):
+  `ordKeyAdd()` gives `.T.` also when that changes nothing (the entry is there already, a key of another type than the
+  order's), `ordKeyDel()` `.F.` when there is no such entry, as Clipper's; both `.F.` at the end of the table and with
+  no such order; an order that is not custom is the driver's `1052` `Argument error`. An entry already there is not
+  added twice (Clipper's DBFCDX sometimes adds it again). No change of a record moves its entries; `REINDEX`, `PACK`
+  and `ZAP` build it from the records as any other order, and it stays custom: CDX notes it in the tag's options (bit
+  `0x04`, as Clipper's DBFCDX), so it is custom when the file opens again; `dbOrderInfo( DBOI_CUSTOM, , xOrder,
+  lCustom )` makes an order of a CDX file custom or not, written into the tag's header at once (the record's change
+  not yet written moves its entries first). NTX files keep no custom order (`xb_index_format.custom`): `CUSTOM` makes
+  an ordinary one there, as Clipper's NTX driver does.
+- `SET DESCENDING ON | OFF | (<lDescend>)` (`ordDescend( [xOrder], [cBag], lDescend )`, `dbOrderInfo( DBOI_ISDESC,
+  ... )`, the controlling order or the one named) walks the order descending or ascending, whatever its file says,
+  until it closes; the file does not change. What walks, seeks, counts and bounds the order sees it turned (`flip` in
+  `order.c`: first and last, next and previous swapped, a bound the same key on the other side of its matches), so
+  that it behaves as an order built the other way does (`tests/run/rdd_descending.prg` checks both formats against
+  orders built `DESCENDING`); `ordDescend()` tells how it walks now. Clipper's NTX driver turns no order; xbase turns
+  NTX's as CDX's. A scope of a descending order, built or turned, takes both its bounds, the top one first, as
+  Clipper 5.3's DBFCDX does: keys `A` to `J` with `ordScope( 0, "G" )` and `ordScope( 1, "C" )` give `G`, `F`, `E`,
+  `D`, `C`, and with `"C"` and `"G"` none. Clipper's DBFNTX keeps no scope (`ordScope()` changes nothing there);
+  xbase's NTX orders take scopes as CDX ones do.
+- Clipper keeps `INDEX ON ... CUSTOM` and `NOOPTIMIZE`, the `SET SCOPE` commands and `SET DESCENDING` as rules of its
+  `ord.ch`. Here they are `std.ch`'s, there for every program, and `ord.ch` holds only its constants, so a program that
+  includes it, as Clipper's programs do, gets every rule once (`tests/pp/ord_ch.prg`).
 - Keys (`xb_order_value_key`), as Clipper's NTX makes them: a string's bytes (blanks after it, or cut); a number's
   `Str( n, len, dec )` with blanks and the sign as `0` and, when negative, each digit d as `0x5C - d` (negative numbers
   first, larger ones first); a date's `DToS()` (blanks for the empty date); `T` or `F`. Keys compare as bytes, a
@@ -328,8 +360,20 @@ A driver tells its tables' extension (`ext`, `dbTableExt( [cDriver] )`'s: the cu
 with no table open, or the named one, xbase's), its memo format (`memo`, rdd/memo.h), its order files' format (`index`,
 rdd/index.h, whose `ext` is `ordBagExt()`'s) and its lock scheme (`lockScheme`). A table's memo format comes from its
 version byte, whatever driver opens it (`0x83` DBT, `0xF5` FPT; a table of plain fields, `0x03`, its driver's), so
-either driver reads and writes the other's tables. `DBFNTX()`, `DBFCDX()`, `SDF()` and `DELIM()` are functions only so
-that `REQUEST DBFCDX` links as in Clipper programs.
+either driver reads and writes the other's tables. `DBFNTX()`, `DBFCDX()`, `_DBF()`, `SDF()` and `DELIM()` are
+functions only so that `REQUEST DBFCDX` links as in Clipper programs; `RDDSYS()`, Clipper's module that sets the
+default driver when a program starts (a program's `ANNOUNCE RDDSYS` replaces it there), does nothing either.
+
+`RddSetDefault( [cDriver] )` and `dbSetDriver( [cDriver] )` give the default driver's name before the call and make
+the named one the default; a name of no driver (or `""`) is `DBCMD/1015` `Argument error`, which changes nothing, and
+a value that is not a string is not looked at. `rddList( [nType] )` gives the drivers' names in the registry's order
+(`rddsys.ch`: `RDT_FULL` those that open tables, `RDT_TRANSFER` the text files' of the copies, `SDF` and `DELIM`; 0 or
+none: all; another number: none). Clipper's lists the drivers the program linked, `DBF` among them; here every driver
+is always there. `Dbf()` is `Alias()`, Clipper's compatibility function. Clipper's `rddRegister()` is the hook its
+driver libraries call as they start (from a program, with any name, its internal error 9001 or 9002): drivers
+register here with `xb_rdd_register()` and `DatabaseDriver:Register()` ([Drivers written in
+xBase](#drivers-written-in-xbase)). Clipper 5.3's own drivers are `DBFNTX`, `DBFCDX` (with `_DBFCDX`), `DBFNDX`,
+`DBFMDX`, `DBFMEMO` and `DBFBLOB`; the last four, and the `DBV` files of `DBFBLOB` and `DBFMEMO`, are not here.
 
 The drivers are found by name in the registry the terminal's drivers have too (`core/registry.c`, any letter case, under
 a lock): the runtime's (`DBF`, `DBFNTX`, `DBFCDX`, `SDF`, `DELIM`), then those registered with `xb_rdd_register( rdd,
@@ -524,28 +568,40 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   renumbered, the older memos cut. ZAP leaves the header only, its first free block 1. The memo file is the table's name
   with `.dbt` in the name's case (`DATA.DBT` beside `DATA.DBF`), found in any letter case as every file. A table with
   memo fields and a version byte of another memo format (dBASE IV, ...) is `DBFNTX/1012` `Corruption detected`.
-- **FPT** (`fpt.c`, FoxPro memos as the reference writes them, with the free list of Clipper's FlexFile): a 1024-byte
-  header (the first free block and the block size, 64 for new files, big-endian; the FlexFile mark at `0x200`, then,
-  little-endian, the byte offsets of the free list's two pages and a counter of changes). A memo starts a block: its
-  type (1: text; others, such as arrays, read as `NIL`) and length, big-endian, then its bytes, and `0xAF` in the last
-  byte of its last block unless it fills it. Each write is one operation: the old memo's blocks are freed (back to the
-  end of the file, or into the free list joined with their neighbours), the new memo takes the smallest free area it
-  fits, or the end (its type, length and bytes in one write when they fit 4096 bytes); then the free list's pages (1018
-  bytes each, made when the list first has an area, dropped when it empties at the end of the file; at most 126 areas,
-  the smallest dropped past that), the changed free areas' headers (type 1001) and the header are written, and the file
-  is cut when it ends sooner. A memo field is 10 characters (the block number in digits) or, when asked for exactly 4,
-  the number in 4 bytes (little-endian; a blank record holds zeros there). PACK copies the memos kept, each at the next
-  block, without `0xAF`, and gives the file a fresh header; ZAP leaves a fresh header. Bytes 8-15 hold a writer's
-  signature, which the reference fills with its name; xbase leaves them zero. A file without the FlexFile mark
-  (FoxPro's, its header 512 bytes) keeps no list: what a write frees serves that write only; PACK and ZAP keep it so.
-  PACK goes in the steps of DBT's, its first free block on disk past every copy at each step, so that a failure leaves
-  the copies where no new memo goes. Where xbase does better than the reference: a memo whose length goes past the file
-  is a Read error (the reference raises Corruption detected, or runs out of memory for a large length); a record's memo
-  block that is not a memo of the file (in the header, past its end, a free area, a length past the end) is not freed
-  when the field is written again, where the reference frees it, so that a damaged record never hands live blocks to a
-  new memo; areas of the free list that are not areas of the file are left out of it; a FlexFile file does not grow past
-  4 GB, which its list's 32-bit offsets reach. The memo interface (`memo.h`: create, open, read, write, zap, PACK's
-  steps) is the same for DBT and FPT.
+- **FPT** (`fpt.c`, FoxPro memos with the free list of Clipper's FlexFile, byte for byte as Clipper 5.3's DBFCDX
+  writes them): a 1024-byte header (the first free block and the block size, big-endian; a new file's block size is
+  `SET MBLOCKSIZE`'s, 64 by default, and one below 32 stands as FlexFile's, little-endian at `0x21C`, the header's 0, as
+  Clipper writes it; the FlexFile mark at `0x200`, then, little-endian, the byte offsets of the free list's two pages
+  and the count of the lists written while the file was open shared). A memo starts a block: its type (1: text; others,
+  such as arrays, read as `NIL`) and length, big-endian, then its bytes, zeros to the end of its last block (the file
+  ends where its blocks do). A write as Clipper's: the new memo takes the smallest free area it fits (equal sizes: the
+  first by offset), or the end, and is written (its type, length and bytes in one write when they fit 4096 bytes) with
+  the list; then the old memo's blocks are freed (back to the end of the file, or into the list joined with their
+  neighbours) and the list written again; then the changed free areas' headers (type 1001) and the header. The list's
+  two pages (1018 bytes each; the areas by offset, and by size in the reversed one; at most 126 areas, the smallest
+  dropped past that) are made when the list first has an area, their blocks taken before the freed ones join it, and
+  written whole then and when the list was empty on the way (an area taken from or joined leaves it before what is
+  left comes back); else their head and items alone, the bytes after them left as they were. A list that empties keeps
+  its pages' blocks for the session, the header telling of none (a file opened again leaves them unused, as Clipper
+  does). The file is the table's name with `.fpt`, or with the extension `SET MFILEEXT` gives ([Settings](#settings)).
+  A memo field is 10 characters (the block number in digits) or, when asked for exactly 4, the number in 4 bytes
+  (little-endian; a blank record holds zeros there; Clipper's DBFCDX makes 10). PACK copies the memos kept, each at the
+  next block, and gives the file a fresh header (Clipper's PACK leaves the memo file as it is, the memos of the records
+  removed lost in it); ZAP leaves a fresh FlexFile header, also in a file without the mark, as Clipper's does. Bytes
+  8-15 hold a writer's signature, zero here as in Clipper's. A file without the FlexFile mark (FoxPro's, its header 512
+  bytes) keeps no list: what a write frees is lost, but at the file's end; PACK keeps it so. PACK goes in the steps of
+  DBT's, its first free block on disk past every copy at each step, so that a failure leaves the copies where no new
+  memo goes. `tests/run/rdd_fpt.prg` and `rdd_fpt_bytes.prg` check the bytes against Clipper's files of the same
+  operations (new files of block sizes from 1 to 8192, appends, memos made shorter, longer, emptied, the list emptied
+  and filled again, hundreds of random changes, exclusive and shared). Not yet the same bytes: when the list empties
+  in a write whose old memo then goes back to the file's end, Clipper moves the list's pages (they stay where they were
+  here); either reads the other's file. Where xbase does better than the reference: a memo whose length goes past the
+  file is a Read error (the reference raises Corruption detected, or runs out of memory for a large length); a
+  record's memo block that is not a memo of the file (in the header, past its end, a free area, a length past the end)
+  is not freed when the field is written again, where the reference frees it, so that a damaged record never hands live
+  blocks to a new memo; areas of the free list that are not areas of the file are left out of it; a FlexFile file does
+  not grow past 4 GB, which its list's 32-bit offsets reach. The memo interface (`memo.h`: create, open, read, write,
+  zap, PACK's steps) is the same for DBT and FPT.
 - **NTX** (`ntx.c`): 1024-byte pages. Page 0 is the header: a signature (6, 7 with a condition), a counter of
   changes, the root's and the first free page's offsets, an entry's size (the key's and 8), the key's length and
   decimals, the entries a page holds (`floor(1022 / (entry + 2)) - 1`, made even) and half of that, the key's text,
@@ -570,8 +626,8 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
     only page.
   - The counter of changes goes up once each time pages are written; the reference counts its changes otherwise
     (shared access reads the counter: [The file protocol](#the-file-protocol)).
-- **CDX** (`cdx.c`, FoxPro's compound index as the reference writes it): 512-byte pages, every pointer a byte offset.
-  A tag has a 1024-byte header (its root's offset, the key's length, its options: unique, partial, FOR condition,
+- **CDX** (`cdx.c`, FoxPro's compound index as the reference writes it): 512-byte pages, every pointer a byte offset. A
+  tag has a 1024-byte header (its root's offset, the key's length, its options: unique, partial, custom, FOR condition,
   compact and compound always; `DESCENDING`; the key's and the condition's texts); the header at offset 0 is the
   directory's, a tag whose keys are the other tags' names (10 bytes, blanks after) and whose record numbers are their
   headers' offsets; it alone holds the `RCHB` mark, the free list's head (offset 4, little-endian) and a change counter
@@ -605,6 +661,87 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
 Every format is checked against the reference's files: what one writes, the other reads, and after the same operations
 the files are the same bytes (but the date of the last update). `tests/run/rdd_format.prg`, `rdd_memo_format.prg`,
 `rdd_index_format.prg` and `rdd_cdx_format.prg` keep files the reference wrote and check both ways.
+
+## Information functions
+
+`rdd/info.c` and `ordcmd.c`, with Clipper's codes in `dbinfo.ch` and `ord.ch` (C reads the same files). Each works on
+the current area (an aliased expression for another); with no table open it is `DBCMD/2001` (but `AFields()`: 0), and a
+code that is not a number (or `dbFieldInfo()` without a field number, `dbRecordInfo()` with a record that is not one) is
+`DBCMD/1034` (`dbInfo`), `1031` (`dbFieldInfo`), `1032` (`dbRecordInfo`) or `1033` (`dbOrderInfo`) `Argument error`. A
+code of none gives `NIL`.
+
+- `dbInfo( nInfo, [xNew] )` (`DBI_`): whether the table is a `DBF` file and records can be written (`.T.` for the `DBF`
+  driver's tables, `.F.` for another's), `Header()`, `LUpdate()`, `RecSize()`, `dbRLockList()`, the table's extension,
+  its path as opened, whether the file lock is held, the relations from the area, the table's file handle, `Bof()`,
+  `Eof()`, `dbFilter()`, `Found()`, `FCount()`, the record locks held, whether the current record's bytes are read
+  (navigation leaves them unread), `Alias()`, whether the table is shared, its memo file's extension, handle and block
+  size (no memo file: `NIL`), the runtime's version (`DBI_DB_VERSION`, `DBI_RDD_VERSION`: `"0.1.0"`, with `xNew` 1
+  the driver's name in parentheses after it). What only a `DBF` table has (path, handles, buffer, memo file) is `NIL`
+  for a table of another driver. `xNew` changes nothing (none of Clipper's drivers takes it either).
+- `dbRecordInfo( nInfo, [nRecord], [xNew] )` (`DBRI_`): of the record (the current one by default) its deleted mark
+  (another record's read from the table, the current record's change written first, the area staying where it is;
+  none past the last: `.F.`), whether the area may change it (an exclusive table, the file lock or the record's lock),
+  the record's length, its number, whether the current record has changes not yet written.
+- `dbFieldInfo( nInfo, nField, [xNew] )` (`DBS_` of `dbstruct.ch`: the field's name, type, length and decimals; `NIL`
+  for a field of none) and, for a memo field, `DBS_BLOB_LEN` (its length), `DBS_BLOB_TYPE` (`"C"`) and `DBS_BLOB_GET`
+  (its bytes from `xNew[ 1 ]`, `xNew[ 2 ]` of them: `BLOBGet()`); another code is the driver's `Operation not
+  supported`.
+- `AFields( [aNames], [aTypes], [aLengths], [aDecimals] )` fills the arrays given (others are left out) with the
+  fields' attributes, as many as the table has and the shortest array holds, and gives that count (no table: 0).
+- `dbOrderInfo( nInfo, [cBag], [xOrder], [xNew] )` (`DBOI_`, the order named, in file `cBag` when given, else the
+  controlling one): its condition, key expression, `ordKeyNo()` (also `DBOI_KEYNORAW`), `RecNo()`, its name, position,
+  file name without directories and extension, `ordBagExt()`, `ordCount( cBag )`, the file's handle, whether it has a
+  condition, is descending (`xNew` turns it: [Orders](#orders)) and unique, the file's path as opened, the key's type,
+  length and decimals, `ordKeyCount()` (also `DBOI_KEYCOUNTRAW`), the key's codeblock, `ordKeyVal()`, its scope's top
+  and bottom (`xNew` sets them; `DBOI_SCOPETOPCLEAR` and `DBOI_SCOPEBOTTOMCLEAR` clear them and give `.T.`), whether
+  it is custom (`xNew` changes it), `ordSkipUnique( xNew )`, `ordKeyAdd()` and `ordKeyDel()` with `xNew` as the key,
+  the keys an order being made has taken so far (`DBOI_KEYSINCLUDED`, from its `EVAL` block; 0 otherwise),
+  `DBOI_HPLOCKING` `.F.`, `DBOI_OPTLEVEL` 0, and the settings `Set()` keeps for `DBOI_STRICTREAD` to `DBOI_AUTOSHARE`
+  (`xNew` sets them). With no order: the empty value of the code's type, but the extension, `ordCount()`, and the
+  record order's position and count (`RecNo()`, `LastRec()`).
+- `dbFileGet( nField, cFile, nMode )` writes the value of a character or memo field into the file (found, and
+  `dbFilePut()`'s too, as `SET DEFAULT` and `SET PATH` say: [runtime.md](runtime.md#files)), made anew
+  (`FILEGET_OVERWRITE`) or added at its end (`FILEGET_APPEND`; made when there is none); an empty value writes nothing
+  (`.T.`). `dbFilePut( nField, cFile )` makes the file's bytes the field's value as an assignment writes it (a
+  character field takes what it holds; the errors of a field's write), `.F.` at the end of the table. A field of none,
+  and for `dbFileGet()` one that is no text, is the driver's `1020` `Data type error`; a file that cannot be made or
+  opened is the driver's `Create error` or `Open error` (subcode 0, as Clipper's), which may be retried or defaulted
+  (`.F.`); `nMode` and `cFile` are required (`DBCMD/1042`, `1041`). `blob.ch` makes `BLOBExport()` and `BLOBImport()`
+  of them (`BLOBExport()` without a mode is `DBCMD/1042`, as Clipper's) and `BLOBGet()` of `dbFieldInfo()`.
+
+Where xbase does not follow the reference (Clipper 5.3, `tests/run/rdd_info.prg`, `rdd_order_info.prg`): the NTX
+driver answers every `dbOrderInfo()` code as the CDX one does (Clipper's gives `NIL` past `DBOI_UNIQUE`); codes that
+Clipper's DBFCDX answers wrongly (`DBOI_RECNO` `.F.`, `DBOI_KEYTYPE` a number, `DBOI_KEYDEC` `.F.`, `DBOI_SETCODEBLOCK`
+no block, the settings `.F.` whatever they are, codes of none `.F.`) give what they name; `DBI_FULLPATH` gives the
+path (Clipper's DBFNTX `NIL`); `DBRI_LOCKED` is `.T.` under the file lock, and `DBRI_DELETED` and `DBRI_UPDATED` of the
+current record named by its number tell its changes not yet written (Clipper's reads the table for them, and gives the
+current record's `DBRI_UPDATED` for any); extensions are in lower case and the versions, handles and paths are the
+runtime's. `dbFileGet()`'s `FILEGET_APPEND` appends (Clipper's fails and leaves the file empty), it writes a character
+field's value (Clipper's ends the program with an internal error, as with DBFNTX's tables), and `dbFilePut()` keeps a
+`Chr( 0 )` in a character field (Clipper's cuts the value there). The memo files' objects by pointer and the root of a
+FlexFile file (`DBI_BLOB_*`, `DBS_BLOB_POINTER`, `DBS_BLOB_OFFSET`: `BLOBDirect*()`, `BLOBRoot*()`) give `NIL`, as
+Clipper's DBFNTX does (Clipper's DBFCDX takes `BLOBRootPut()` and refuses `BLOBGet()`). Custom orders walk their
+entries in key order, a record's every entry in its place, and `ordKeyDel()` removes only the entry of the key it is
+given (Clipper's DBFCDX walks a record with several entries out of order and removes another entry of the record when
+the key is not there).
+
+## Settings
+
+The database settings (`xb_db_settings`, an environment's as every `SET`; `Set( _SET_MBLOCKSIZE )` to `Set(
+_SET_AUTOSHARE )`, [runtime.md](runtime.md#functions)), checked against Clipper 5.3:
+
+- `SET MBLOCKSIZE TO <n>`, `SET MEMOBLOCK TO <n>` (64): the block size of the `FPT` files `dbCreate()` makes, 1 to
+  65535 (Clipper keeps any number's low 16 bits, 0 too, which makes a file no program reads); `DBT` files keep their
+  512 bytes, as Clipper's do. Either program reads the other's files of any block size.
+- `SET MFILEEXT TO <c>` (`""`: the format's): the extension of the `FPT` files `dbCreate()` makes and `USE` opens
+  (`".MMO"`), added in the name's letter case; `DBT` files keep `.dbt`, as Clipper's DBFNTX does. A table opened
+  without the setting it was made with finds no memo file (`Open error`, 1002).
+- `SET AUTOPEN`, `SET AUTORDER` ([Orders](#orders)): whether `USE` opens the production order file, and which of its
+  orders it makes controlling.
+- `SET STRICTREAD`, `SET OPTIMIZE` (on), `SET AUTOSHARE TO <n>`: kept for `Set()` and `dbOrderInfo()` alone. Orders are
+  always built from the records as the driver reads them, there is no optimizer of filters to turn on, and the sharing
+  of a table is the program's (`SET EXCLUSIVE`, `USE ... SHARED`) on every system.
+- `SET DESCENDING` ([Orders](#orders)) turns the controlling order.
 
 ## Performance
 
@@ -857,3 +994,7 @@ Queries (LINQ) over tables and work areas, an alias as an object (`cli:Where( ..
 7. Done: queries, the common data layer, the drivers' registry and drivers written in C or in xBase
    ([data.md](data.md#order-of-the-work), steps 1-4). Next, in the order of data.md: `USE QUERY`, `USE ... DATABASE`,
    `SET DATABASE`, then the SQL engines.
+8. Done: Clipper 5.3's information functions, custom orders, `SET DESCENDING` and database settings ([Information
+   functions](#information-functions), [Settings](#settings)). *(Planned)*: Clipper 5.3's `DBFMEMO` and `DBFBLOB`
+   drivers (`DBV` files) and the memo files' objects by pointer (`BLOBDirect*()`, `BLOBRoot*()`), `DBFNDX` and
+   `DBFMDX`.

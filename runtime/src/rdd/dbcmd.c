@@ -6,6 +6,8 @@
 #include "core/file.h"
 #include "rdd/order.h"
 
+#include "rddsys.ch"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -679,14 +681,17 @@ void xbf_DBUNLOCKALL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 /* dbRLockList(): the record locks the area holds, in the order they were taken (none for an exclusive table, or
  * under the file lock). */
+void xb_db_lock_list(xb_item *r, const xb_area *a) {
+  uint32_t n = a ? a->nlocks : 0;
+  xb_array *list = xb_array_alloc(n);
+  xb_set_array(r, list);
+  for (uint32_t k = 0; k < n; ++k) xb_set_int(&xb_array_items(list)[k], a->locks[k]);
+}
+
 void xbf_DBRLOCKLIST(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
-  const xb_area *a = xb_area_current(ctx);
-  uint32_t n = a ? a->nlocks : 0;
-  xb_array *list = xb_array_alloc(n);
-  xb_set_array(ret, list);
-  for (uint32_t k = 0; k < n; ++k) xb_set_int(&xb_array_items(list)[k], a->locks[k]);
+  xb_db_lock_list(ret, xb_area_current(ctx));
 }
 
 /* NetErr( [lNew] ): whether the last USE or APPEND failed for another user's lock; lNew sets it. */
@@ -695,13 +700,63 @@ void xbf_NETERR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (argc > 0 && argv[0].type == XB_T_LOGICAL) ctx->env->netErr = argv[0].v.l != 0;
 }
 
-/* RddSetDefault( [cDriver] ): the default driver's name before the call; an unknown name changes nothing. */
-void xbf_RDDSETDEFAULT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+/* RddSetDefault( [cDriver] ), dbSetDriver( [cDriver] ): the default driver's name before the call; a string names
+ * the new default, and one that names no driver (or none) is DBCMD/1015, which changes nothing; another value is
+ * not looked at. */
+static void set_default(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, const char *fn) {
   const xb_rdd *now = xb_rdd_default(ctx);
   xb_set_str(ret, xb_str_new(now->name, strlen(now->name)));
   const xb_str *name = xb_db_str_arg(argc, argv, 0);
-  const xb_rdd *chosen = name && name->len ? xb_rdd_find(xb_str_data(name), name->len) : NULL;
+  if (!name) return;
+  const xb_rdd *chosen = xb_rdd_find(xb_str_data(name), name->len);
   if (chosen) xb_settings_own(ctx)->rddDefault = chosen;
+  else xb_error_of(ctx, XB_DBCMD, EG_ARG, 1015, fn, NULL, 0, 0, argc, argv, 0, NULL);
+}
+
+void xbf_RDDSETDEFAULT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  set_default(ctx, ret, argc, argv, "RDDSETDEFAULT");
+}
+
+void xbf_DBSETDRIVER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  set_default(ctx, ret, argc, argv, "DBSETDRIVER");
+}
+
+/* rddList( [nType] ): the names of the drivers (rddsys.ch: RDT_FULL those that open tables, RDT_TRANSFER the text
+ * files' of the copies, SDF and DELIM; 0 or none: all), in the registry's order. */
+void xbf_RDDLIST(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  int64_t type = xb_num_arg(argc, argv, 0, 0);
+  size_t n = xb_rdd_list(NULL, 0);
+  xb_registered *list = NULL;
+  while (n) { /* drivers may register meanwhile */
+    list = realloc(list, n * sizeof *list);
+    if (!list) xb_gc_fatal("out of memory");
+    size_t now = xb_rdd_list(list, n);
+    if (now <= n) {
+      n = now;
+      break;
+    }
+    n = now;
+  }
+  size_t m = 0;
+  for (size_t k = 0; k < n; ++k) {
+    const xb_rdd *rdd = list[k].driver;
+    if (type == 0 || (type == RDT_FULL && !rdd->text) || (type == RDT_TRANSFER && rdd->text)) list[m++] = list[k];
+  }
+  xb_array *names = xb_array_alloc(m);
+  xb_set_array(ret, names);
+  for (size_t k = 0; k < m; ++k) {
+    xb_set_str(&xb_array_items(names)[k], xb_str_new(list[k].name, strlen(list[k].name)));
+    xb_gc_write_item(names, k);
+  }
+  free(list);
+}
+
+/* Dbf(): Alias(), as Clipper's compatibility function. */
+void xbf_DBF(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xbf_ALIAS(ctx, ret, 0, NULL);
 }
 
 void xbf_RDDNAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -711,8 +766,8 @@ void xbf_RDDNAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (a) xb_set_str(ret, xb_str_new(a->rdd->name, strlen(a->rdd->name)));
 }
 
-/* DBFNTX(), DBFCDX(), SDF(), DELIM(): the drivers' names as functions, which REQUEST links in as Clipper's programs
- * do; they do nothing (every driver is always there). */
+/* DBFNTX(), DBFCDX(), _DBF(), SDF(), DELIM(): the drivers' names as functions, which REQUEST links in as Clipper's
+ * programs do; they do nothing (every driver is always there). */
 void xbf_DBFNTX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
   XB_UNUSED(ret);
@@ -721,6 +776,10 @@ void xbf_DBFNTX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 }
 
 void xbf_DBFCDX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
+void xbf__DBF(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
+/* RDDSYS(): Clipper's module that sets the default driver when a program starts; a program's ANNOUNCE RDDSYS with an
+ * INIT procedure of its own takes its place there, and here it does nothing. */
+void xbf_RDDSYS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 void xbf_SDF(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 void xbf_DELIM(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 

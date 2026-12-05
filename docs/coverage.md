@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 307 of 557 done. Commands (`std.ch` families): 127 of 157 done.
+Functions: 322 of 557 done. Commands (`std.ch` families): 136 of 157 done.
 
 ## Statements (grammar)
 
@@ -34,17 +34,17 @@ ALTERNATE**, **CLOSE DATABASES**, **CLOSE FORMAT**, **CLOSE INDEXES**, *CLOSE PR
 **FIND**, **GO**, **GOTO**, **INDEX ON**, **INPUT**, **JOIN**, **KEYBOARD**, *LABEL FORM*, **LIST**, **LOCATE**,
 **MENU**, **NEXT**, **PACK**, **QUIT**, **READ**, **READ SAVE**, **RECALL**, **REINDEX**, **RELEASE**, **RELEASE ALL**,
 **RENAME**, **REPLACE**, *REPORT FORM*, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**,
-**SAVE SCREEN**, **SAVE TO**, **SEEK**, **SELECT**, **SET ALTERNATE**, *SET AUTOPEN*, *SET AUTORDER*, *SET AUTOSHARE*,
-**SET BELL**, **SET CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET CONFIRM**,
-**SET CONSOLE**, **SET CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME*, **SET DECIMALS**, **SET DEFAULT**, **SET DELETED**,
-**SET DELIMITERS**, *SET DESCENDING*, **SET DEVICE**, *SET DIRCASE* (Harbour's), *SET DIRSEPARATOR* (Harbour's),
-*SET ECHO*, **SET EOL**, **SET EPOCH**, **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, *SET
-FILECASE* (Harbour's), **SET FILTER**, **SET
-FIXED**, **SET FORMAT**, **SET FUNCTION**, *SET HARDCOMMIT*, *SET HEADING*, **SET INDEX**, **SET INTENSITY**, **SET
-KEY**, **SET LANGUAGE** (an xbase command), **SET MARGIN**, *SET MBLOCKSIZE*, *SET MEMOBLOCK*, *SET MENU*, **SET
-MESSAGE**, *SET MFILEEXT*, *SET OPTIMIZE*, **SET ORDER**, **SET PATH**, **SET PRINTER**, *SET PROCEDURE*, **SET
+**SAVE SCREEN**, **SAVE TO**, **SEEK**, **SELECT**, **SET ALTERNATE**, **SET AUTOPEN**, **SET AUTORDER**, **SET
+AUTOSHARE**, **SET BELL**, **SET CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET
+CONFIRM**, **SET CONSOLE**, **SET CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME* (Harbour's), **SET DECIMALS**, **SET
+DEFAULT**, **SET DELETED**, **SET DELIMITERS**, **SET DESCENDING**, **SET DEVICE**, *SET DIRCASE* (Harbour's), *SET
+DIRSEPARATOR* (Harbour's), *SET ECHO*, **SET EOL**, **SET EPOCH**, **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**,
+**SET EXCLUSIVE**, *SET FILECASE* (Harbour's), **SET FILTER**, **SET FIXED**, **SET FORMAT**, **SET FUNCTION**, *SET
+HARDCOMMIT* (Harbour's), *SET HEADING*, **SET INDEX**, **SET INTENSITY**, **SET
+KEY**, **SET LANGUAGE** (an xbase command), **SET MARGIN**, **SET MBLOCKSIZE**, **SET MEMOBLOCK**, *SET MENU*, **SET
+MESSAGE**, **SET MFILEEXT**, **SET OPTIMIZE**, **SET ORDER**, **SET PATH**, **SET PRINTER**, *SET PROCEDURE*, **SET
 RELATION**, *SET SAFETY*, **SET SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**,
-*SET STATUS*, *SET STEP*, *SET STRICTREAD*, **SET TALK**, *SET TIME*, **SET TYPEAHEAD**, **SET UNIQUE**, *SET
+*SET STATUS*, *SET STEP*, **SET STRICTREAD**, **SET TALK**, *SET TIME*, **SET TYPEAHEAD**, **SET UNIQUE**, *SET
 VIDEOMODE*, **SET WRAP**, **SKIP**, **SORT**, **STORE**, **SUM**, **TEXT**, *TEXTBLOCK*, **TOTAL**, **TYPE**,
 **UNLOCK**, **UPDATE**, **USE**, **WAIT**, **ZAP**; xbase's own: **SET WINDOW**
 ([terminal.md](terminal.md#settings-without-a-clipper-form)), **SYNCHRONIZED**, **AWAIT SYNCHRONIZED**
@@ -55,31 +55,34 @@ constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDA
 (provided), `set.ch` (partial), `error.ch` (provided: the severities and generic codes), `fileio.ch`, `directry.ch` and
 `dbstruct.ch` (provided), `box.ch` and `setcurs.ch` (provided), `getexit.ch` (provided), `color.ch`, `memoedit.ch`
 (provided), `achoice.ch`, `dbedit.ch`, `tbrowse.ch` (provided), `button.ch` (partial: the codes of `hitTest()`),
-`ord.ch`, `assert.ch` (provided: `ASSERT`, nothing with `NDEBUG`), `simpleio.ch` (provided: `?`, `??` through
-`OutStd()`, `ACCEPT` from the standard input), `blob.ch`; xbase's own `terminal.ch` (provided: what a terminal driver
-uses, [terminal.md](terminal.md#drivers-written-in-xbase)).
+`ord.ch` (provided: `ordScope()`'s bounds and `dbOrderInfo()`'s codes; its commands are `std.ch`'s), `dbinfo.ch` and
+`rddsys.ch` (provided), `assert.ch` (provided: `ASSERT`, nothing with `NDEBUG`), `simpleio.ch` (provided: `?`, `??`
+through `OutStd()`, `ACCEPT` from the standard input), `blob.ch` (provided: `BLOBGet()`, `BLOBExport()`,
+`BLOBImport()`; the others give `NIL`, [rdd.md](rdd.md#information-functions)); xbase's own `terminal.ch` (provided:
+what a terminal driver uses, [terminal.md](terminal.md#drivers-written-in-xbase)).
 
 ## Functions
 
-### Databases (RDD core) (93 of 118 done)
+### Databases (RDD core) (108 of 118 done)
 
-*AFields*, **Alias**, **Bof**, **dbAppend**, **dbClearFilter** (**dbClearFil**, the name Clipper documents),
+**AFields**, **Alias**, **Bof**, **dbAppend**, **dbClearFilter** (**dbClearFil**, the name Clipper documents),
 **dbClearIndex** (**dbClearInd**, the name Clipper documents), **dbClearRelation** (**dbClearRel**, the name Clipper
 documents), **dbCloseAll**, **dbCloseArea**, **dbCommit**, **dbCommitAll**, **dbCreate**, **dbCreateIndex**
-(**dbCreateInd**, the name Clipper documents), **dbDelete**, **dbEval**, *Dbf*, *DBFBLOB*, *DBFDBT*, *dbFieldInfo*,
-*dbFileGet*, *dbFilePut*, **dbFilter**, *DBFSMT*, **dbGoBottom**, **dbGoto**, **dbGoTop**, *dbInfo*, *dbOrderInfo*,
-**dbRecall**, *dbRecordInfo*, **dbReindex**, **dbRelation**, **dbRLock**, **dbRLockList**, **dbRSelect**, **dbRUnlock**,
-**dbSeek**, **dbSelectArea** (**dbSelectAr**, the name Clipper documents), *dbSetDriver*, **dbSetFilter**,
-**dbSetIndex**, **dbSetOrder**, **dbSetRelation** (**dbSetRelat**, the name Clipper documents), **dbSkip**,
-**dbStruct**, **dbTableExt**, **dbUnlock**, **dbUnlockAll**, **dbUseArea**, **Deleted**, **Delim**, **Eof**, **FCount**,
-**FieldGet**, **FieldName**, **FieldPos**, **FieldPut**, **FLock**, **Found**, **Header**, **IndexExt**, **IndexKey**,
-**IndexOrd**, **LastRec**, **Lock**, **LUpdate**, **NetErr**, *ordBagClear*, **ordBagExt**, **ordBagName**,
-**ordCondSet** (its first 14 arguments), **ordCount**, **ordCreate**, *ordCustom*, **ordDescend**, **ordDestroy**,
-*ordFindRec*, **ordFor**, **ordIsUnique**, **ordKey**, *ordKeyAdd*, **ordKeyCount**, *ordKeyDel*, **ordKeyGoto**,
-**ordKeyNo**, *ordKeyRelPos*, **ordKeyVal**, **ordListAdd**, **ordListClear**, **ordListRebuild**, **ordName**,
-**ordNumber**, **ordScope**, **ordSetFocus**, **ordSetRelation**, *ordSkipRaw*, **ordSkipUnique**, *ordWildSeek*,
-*rddList*, **rddName**, *rddRegister*, **rddSetDefault**, *RDDSYS*, **RecCount**, **RecNo**, **RecSize**, **RLock**,
-**SDF**, **Select**, **Used**, *_DBF*, *_dtxCondSet*
+(**dbCreateInd**, the name Clipper documents), **dbDelete**, **dbEval**, **Dbf**, *DBFBLOB*, *DBFDBT* (Harbour's),
+**dbFieldInfo**, **dbFileGet**, **dbFilePut**, **dbFilter**, *DBFSMT* (Harbour's), **dbGoBottom**, **dbGoto**,
+**dbGoTop**, **dbInfo**, **dbOrderInfo**, **dbRecall**, **dbRecordInfo**, **dbReindex**, **dbRelation**, **dbRLock**,
+**dbRLockList**, **dbRSelect**, **dbRUnlock**, **dbSeek**, **dbSelectArea** (**dbSelectAr**, the name Clipper
+documents), **dbSetDriver**, **dbSetFilter**, **dbSetIndex**, **dbSetOrder**, **dbSetRelation** (**dbSetRelat**, the
+name Clipper documents), **dbSkip**, **dbStruct**, **dbTableExt**, **dbUnlock**, **dbUnlockAll**, **dbUseArea**,
+**Deleted**, **Delim**, **Eof**, **FCount**, **FieldGet**, **FieldName**, **FieldPos**, **FieldPut**, **FLock**,
+**Found**, **Header**, **IndexExt**, **IndexKey**, **IndexOrd**, **LastRec**, **Lock**, **LUpdate**, **NetErr**,
+*ordBagClear* (Harbour's), **ordBagExt**, **ordBagName**, **ordCondSet**, **ordCount**, **ordCreate**, *ordCustom*
+(Harbour's), **ordDescend**, **ordDestroy**, *ordFindRec* (Harbour's), **ordFor**, **ordIsUnique**, **ordKey**,
+**ordKeyAdd**, **ordKeyCount**, **ordKeyDel**, **ordKeyGoto**, **ordKeyNo**, *ordKeyRelPos* (Harbour's), **ordKeyVal**,
+**ordListAdd**, **ordListClear**, **ordListRebuild**, **ordName**, **ordNumber**, **ordScope**, **ordSetFocus**,
+**ordSetRelation**, *ordSkipRaw* (Harbour's), **ordSkipUnique**, *ordWildSeek* (Harbour's), **rddList**, **rddName**,
+*rddRegister*, **rddSetDefault**, **RDDSYS**, **RecCount**, **RecNo**, **RecSize**, **RLock**, **SDF**, **Select**,
+**Used**, **_DBF**, **_dtxCondSet**
 
 ### Databases (SIx/HiPer-SEEK extensions) (0 of 115 done)
 

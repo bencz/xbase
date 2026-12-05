@@ -10,11 +10,15 @@ typedef struct xb_memo xb_memo;
 typedef struct xb_memo_format {
   const char *ext;        /* ".dbt", ".fpt" */
   unsigned char version;  /* the version byte of a table with memo fields in this format */
-  /* Creates an empty memo file (emptying one of the name nobody uses). */
-  int (*create)(const char *path, int32_t *err);
+  /* Creates an empty memo file (emptying one of the name nobody uses), of blocks of `blockSize` bytes where the format
+   * lets the program choose (FPT; SET MBLOCKSIZE). */
+  int (*create)(const char *path, uint32_t blockSize, int32_t *err);
   /* Opens it, `exclusive` or shared (the format's lock taken when it changes). */
   int (*open)(const char *path, int readonly, int exclusive, xb_memo **out, int32_t *err);
   int (*close)(xb_memo *m, int32_t *err);
+  /* The file's block size and handle (dbInfo()). */
+  uint32_t (*block_size)(const xb_memo *m);
+  xb_file (*handle)(const xb_memo *m);
   /* Has the system write the file to the disk (COMMIT; the memo of a table open for writing). */
   int (*sync)(xb_memo *m, int32_t *err);
   /* The memo that starts at `block` as a string in `r` (another kind of value the format holds: NIL). */

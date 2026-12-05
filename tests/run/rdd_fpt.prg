@@ -1,10 +1,12 @@
-// FPT memos (DBFCDX) against the reference's bytes: after each step the file's length and a checksum of its bytes
-// (the writer's signature, bytes 8-15, left out) and the memos read back are the reference's. Memos added, grown and
-// shrunk at the end, rewritten in the middle (the old blocks freed, the smallest free area that fits taken), emptied;
-// a memo field 4 bytes wide; PACK; more free areas than the list's page holds; ZAP; two areas writing memos of one
-// shared table; an FPT table opened by DBFNTX and a DBT table by DBFCDX (the memo format comes from the table's
-// version byte); a file without the FlexFile mark; memos around the length written at once. The files start with
-// "rdd_fpt", deleted at the end.
+// FPT memos (DBFCDX) against Clipper 5.3's bytes: after each step the file's length and a checksum of its bytes (the
+// writer's signature, bytes 8-15, left out) and the memos read back are those of Clipper's run of this program. Memos
+// added, grown and shrunk at the end, rewritten in the middle (the new memo placed first, in the smallest free area
+// that fits, then the old blocks freed), emptied; a memo field 4 bytes wide; PACK; more free areas than the list's page
+// holds; ZAP; two areas writing memos of one shared table; an FPT table opened by DBFNTX and a DBT table by DBFCDX (the
+// memo format comes from the table's version byte); a file without the FlexFile mark; memos around the length written
+// at once. xbase's own (docs/rdd.md): the 4-byte field (Clipper's is 10 bytes), PACK, which gives the memos kept the
+// start of the file (Clipper's leaves the file as it is), and with it the steps up to ZAP, and DBFNTX reading the FPT
+// table (Clipper's reads no memo there). The files start with "rdd_fpt", deleted at the end.
 REQUEST DBFCDX
 FIELD M, M4
 PROCEDURE Main()
@@ -125,8 +127,8 @@ STATIC PROCEDURE Joined()
    FErase( "rdd_fpt_j.fpt" )
 RETURN
 
-// A file without the FlexFile mark (FoxPro's): no free list kept, no 0xAF; PACK and ZAP keep it so, its header
-// 512 bytes.
+// A file without the FlexFile mark (FoxPro's): no free list kept, the blocks freed lost; PACK keeps it so, its header
+// 512 bytes; ZAP makes it a FlexFile file, as Clipper's does.
 STATIC PROCEDURE Plain()
    LOCAL i, h
    dbCreate( "rdd_fpt_p", { { "M", "M", 10, 0 } } )

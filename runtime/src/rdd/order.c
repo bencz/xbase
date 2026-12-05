@@ -314,6 +314,7 @@ static int collect_record(xb_ctx *ctx, xb_area *a, xb_order *o, collected *c) {
   }
   memcpy(c->keys + (size_t)c->n * o->info.keyLen, key, o->info.keyLen);
   c->recnos[c->n++] = a->recno;
+  a->keysIncluded = c->n;
   return 1;
 }
 
@@ -350,6 +351,7 @@ static int collect(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditio
   else if (cond->current) ok = xb_area_edge_raw(ctx, a, 1) >= 0;
   else ok = xb_area_goto(ctx, a, 1); /* the blank record when there is none: it gives the key's type */
   if (!ok || a->closed || (!o->info.type && !key_shape(ctx, a, o))) return 0; /* a rebuild keeps the file's shape */
+  if (o->info.custom && cond->custom) return 1; /* a custom order is made empty (REINDEX fills it as any other) */
   uint32_t taken = 1; /* in record order, the records go on from the last taken, wherever the blocks move */
   for (int64_t step = cond->every; !a->eof;) {
     if (a->recno > last) { /* appended by the blocks while the build ran: not taken */
@@ -383,6 +385,7 @@ static int build(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions
   o->info.partial = cond->next > 0 || cond->record > 0 || cond->rest || cond->current;
   xb_area_pin(a);
   int ok = collect(ctx, a, o, cond, &c) && !a->closed;
+  a->keysIncluded = 0;
   int32_t err = 0;
   int written = ok ? write_sorted(ctx, a, o, &c, fresh, &err) : 1;
   if (written < 0) xb_area_memory_error(ctx, "ORDCREATE");
@@ -467,6 +470,7 @@ xb_order *xb_order_create(xb_ctx *ctx, xb_area *a, const char *path, const char 
   memcpy(o->info.key, xb_str_data(keyText), n);
   o->info.unique = unique;
   o->info.descend = a->pending.descend;
+  o->info.custom = a->pending.custom && o->format->custom;
   if (a->pending.cond.type == XB_T_BLOCK) {
     o->cond = a->pending.cond;
     const xb_str *t = a->pending.condText.type == XB_T_STRING ? a->pending.condText.v.s : NULL;
@@ -680,7 +684,9 @@ int xb_area_production_open(const xb_area *a) {
 void xb_area_open_production(xb_ctx *ctx, xb_area *a) {
   xb_file_id id;
   int32_t err = 0;
-  if (!a->production || !xb_platform_path_id(a->production, &id, &err)) return;
+  const xb_db_settings *db = &ctx->env->settings->db;
+  if (!db->autoOpen || !a->production || !xb_platform_path_id(a->production, &id, &err)) return;
+  int64_t focus = db->autoOrder;
   xb_order **list = NULL;
   uint32_t n = xb_order_open(ctx, a, a->production, &list);
   for (uint32_t i = 0; i < n; ++i) {
@@ -688,6 +694,81 @@ void xb_area_open_production(xb_ctx *ctx, xb_area *a) {
     else xb_area_add_order(a, list[i]);
   }
   free(list);
+  if (!a->closed && focus >= 1 && focus <= a->norders) a->order = (uint32_t)focus;
+}
+
+/* The cursor's operations (rdd/index.h) in the order navigation walks: the file's, or the other way round while SET
+ * DESCENDING turned the order (`flip`). Turned, a bound is the same key on the other side of its matches. */
+static int cur_edge(xb_order *o, int dir, uint32_t *recno, int32_t *err) {
+  return (dir > 0) != o->flip ? o->format->first(o->tag, recno, err) : o->format->last(o->tag, recno, err);
+}
+
+static int cur_step(xb_order *o, int dir, uint32_t *recno, int32_t *err) {
+  return (dir > 0) != o->flip ? o->format->next(o->tag, recno, err) : o->format->prev(o->tag, recno, err);
+}
+
+static int cur_seek(xb_order *o, const unsigned char *key, size_t len, int last, uint32_t *recno, int32_t *err) {
+  return o->format->seek(o->tag, key, len, last != o->flip, recno, err);
+}
+
+/* Turned: the entry, else the file's entry before where it would be. */
+static int cur_find(xb_order *o, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err) {
+  int r = o->format->find(o->tag, key, recno, found, err);
+  if (!o->flip || r < 0) return r;
+  const unsigned char *k = r > 0 ? o->format->key(o->tag) : NULL;
+  if (k && *found == recno && memcmp(k, key, o->info.keyLen) == 0) return 1;
+  return r > 0 ? o->format->prev(o->tag, found, err) : o->format->last(o->tag, found, err);
+}
+
+static const xb_index_bound *turned(const xb_index_bound *b, xb_index_bound *t) {
+  if (!b) return NULL;
+  *t = *b;
+  t->past = !b->past;
+  return t;
+}
+
+static int cur_count(xb_order *o, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n, int32_t *err) {
+  xb_index_bound l, h;
+  return o->flip ? o->format->count(o->tag, turned(hi, &l), turned(lo, &h), n, err)
+                 : o->format->count(o->tag, lo, hi, n, err);
+}
+
+/* Lets go of the bag's read hold taken for two operations that must see the file as one (shared: another program
+ * may change it between them); `r` the result so far, which an error of the let go makes `bad`. */
+static int let_go(xb_order *o, int r, int bad, int32_t *err) {
+  int32_t letGo = 0;
+  if (o->format->let_go(o->bag->bag, &letGo) || r == bad) return r;
+  *err = letGo;
+  return bad;
+}
+
+/* Turned: the file's entries after the cursor's and before the bound's place. */
+static int cur_count_before(xb_order *o, const xb_index_bound *lo, uint64_t *n, int32_t *err) {
+  if (!o->flip) return o->format->count_before(o->tag, lo, n, err);
+  uint64_t before, upTo;
+  xb_index_bound h;
+  if (!o->format->hold(o->bag->bag, 0, err)) return 0;
+  int ok = o->format->count_before(o->tag, NULL, &before, err) &&
+           o->format->count(o->tag, NULL, turned(lo, &h), &upTo, err);
+  if (ok) *n = upTo > before ? upTo - before - 1 : 0;
+  return let_go(o, ok, 0, err);
+}
+
+/* Turned: the k-th from the bound's place back. */
+static int cur_select(xb_order *o, const xb_index_bound *lo, uint64_t k, uint32_t *recno, int32_t *err) {
+  if (!o->flip) return o->format->select(o->tag, lo, k, recno, err);
+  uint64_t n;
+  xb_index_bound h;
+  if (!o->format->hold(o->bag->bag, 0, err)) return -1;
+  int r = o->format->count(o->tag, NULL, turned(lo, &h), &n, err) ? 0 : -1;
+  if (r == 0 && k < n) r = o->format->select(o->tag, NULL, n - 1 - k, recno, err);
+  return let_go(o, r, -1, err);
+}
+
+/* Keys compared in the order navigation walks. */
+static int cur_compare(const xb_order *o, const unsigned char *a, const unsigned char *b, size_t len) {
+  int c = o->format->compare(&o->info, a, b, len);
+  return o->flip ? -c : c;
 }
 
 /* Puts the cursor on the current record's entry, or on the first after where it would be (its record in `found`):
@@ -703,7 +784,7 @@ static int sync(xb_ctx *ctx, xb_area *a, xb_order *o, uint32_t *found) {
   const unsigned char *k = at ? o->format->key(o->tag) : NULL; /* shared: another program may have changed the key */
   if (k && memcmp(k, key, o->info.keyLen) == 0) return 1;
   int32_t err = 0;
-  int r = o->format->find(o->tag, key, a->recno, found, &err);
+  int r = cur_find(o, key, a->recno, found, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   return r;
 }
@@ -713,8 +794,8 @@ static int sync(xb_ctx *ctx, xb_area *a, xb_order *o, uint32_t *found) {
 static int scope_place(xb_order *o) {
   const unsigned char *k = o->format->key(o->tag);
   if (!k) return 0;
-  if (o->scope[0].set && o->format->compare(&o->info, k, o->scope[0].key, o->scope[0].used) < 0) return -1;
-  if (o->scope[1].set && o->format->compare(&o->info, k, o->scope[1].key, o->scope[1].used) > 0) return 1;
+  if (o->scope[0].set && cur_compare(o, k, o->scope[0].key, o->scope[0].used) < 0) return -1;
+  if (o->scope[1].set && cur_compare(o, k, o->scope[1].key, o->scope[1].used) > 0) return 1;
   return 0;
 }
 
@@ -766,9 +847,7 @@ static const xb_index_bound *scope_bound(const xb_order_scope *sc, int past, xb_
 static int edge(xb_ctx *ctx, xb_area *a, xb_order *o, int dir, uint32_t *recno) {
   int32_t err = 0;
   const xb_order_scope *sc = &o->scope[dir > 0 ? 0 : 1];
-  int r = sc->set ? o->format->seek(o->tag, sc->key, sc->used, dir < 0, recno, &err)
-          : dir > 0 ? o->format->first(o->tag, recno, &err)
-                    : o->format->last(o->tag, recno, &err);
+  int r = sc->set ? cur_seek(o, sc->key, sc->used, dir < 0, recno, &err) : cur_edge(o, dir, recno, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   return r > 0 && scope_place(o) ? 0 : r;
 }
@@ -796,7 +875,7 @@ int xb_order_step(xb_ctx *ctx, xb_area *a, xb_order *o, int dir, uint32_t *recno
     *recno = found;
     return in_scope(ctx, a, o, dir, recno);
   }
-  r = dir > 0 ? o->format->next(o->tag, recno, &err) : o->format->prev(o->tag, recno, &err);
+  r = cur_step(o, dir, recno, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   return r > 0 ? in_scope(ctx, a, o, dir, recno) : r;
 }
@@ -815,7 +894,7 @@ int xb_order_seek(xb_ctx *ctx, xb_area *a, xb_order *o, const unsigned char *key
   *match = 0;
   if (!refresh_scope(ctx, a, o)) return -1;
   int32_t err = 0;
-  int r = o->format->seek(o->tag, key, used, last, recno, &err);
+  int r = cur_seek(o, key, used, last, recno, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   int place = r > 0 ? scope_place(o) : 0;
   if (place) return place < 0 ? edge(ctx, a, o, 1, recno) : 0; /* before the scope: its first entry; past it: none */
@@ -840,7 +919,7 @@ int xb_order_count(xb_ctx *ctx, xb_area *a, xb_order *o, uint64_t *n) {
   if (!refresh_scope(ctx, a, o)) return 0;
   xb_index_bound top, bottom;
   int32_t err = 0;
-  if (o->format->count(o->tag, scope_bound(&o->scope[0], 0, &top), scope_bound(&o->scope[1], 1, &bottom), n, &err))
+  if (cur_count(o, scope_bound(&o->scope[0], 0, &top), scope_bound(&o->scope[1], 1, &bottom), n, &err))
     return 1;
   order_error(ctx, a, o, EG_READ, 1010, err);
   return 0;
@@ -855,7 +934,7 @@ int xb_order_position(xb_ctx *ctx, xb_area *a, xb_order *o, uint64_t *n) {
   if (r <= 0 || found != a->recno || scope_place(o)) return r >= 0; /* no entry, or outside the scope */
   xb_index_bound top;
   int32_t err = 0;
-  if (!o->format->count_before(o->tag, scope_bound(&o->scope[0], 0, &top), n, &err)) {
+  if (!cur_count_before(o, scope_bound(&o->scope[0], 0, &top), n, &err)) {
     order_error(ctx, a, o, EG_READ, 1010, err);
     return 0;
   }
@@ -869,7 +948,7 @@ int xb_order_nth(xb_ctx *ctx, xb_area *a, xb_order *o, uint64_t n, uint32_t *rec
   if (!refresh_scope(ctx, a, o)) return 0;
   xb_index_bound top;
   int32_t err = 0;
-  int r = o->format->select(o->tag, scope_bound(&o->scope[0], 0, &top), n - 1, recno, &err);
+  int r = cur_select(o, scope_bound(&o->scope[0], 0, &top), n - 1, recno, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   if (r <= 0 || scope_place(o)) *recno = 0; /* past the scope's bottom */
   return r >= 0;
@@ -886,7 +965,7 @@ int xb_order_skip_unique(xb_ctx *ctx, xb_area *a, xb_order *o, int dir) {
     const unsigned char *k = o->format->key(o->tag);
     if (k) memcpy(key, k, o->info.keyLen);
     while (k) {
-      r = dir > 0 ? o->format->next(o->tag, &recno, &err) : o->format->prev(o->tag, &recno, &err);
+      r = cur_step(o, dir, &recno, &err);
       if (r > 0 && scope_place(o)) r = 0;
       k = r > 0 ? o->format->key(o->tag) : NULL;
       if (k && memcmp(k, key, o->info.keyLen) != 0) break;
@@ -912,12 +991,46 @@ int xb_order_skip_unique(xb_ctx *ctx, xb_area *a, xb_order *o, int dir) {
   return 1;
 }
 
+int xb_order_key_change(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_item *value, int add, int *done) {
+  unsigned char key[XB_INDEX_KEY_MAX];
+  int in = 0;
+  size_t used;
+  *done = add;
+  if (!record_key(ctx, a, o, key, &in) || a->closed) return 0;
+  if (!in || (value && !xb_order_value_key(o, value, key, &used))) return 1;
+  int32_t err = 0, letGo = 0;
+  uint32_t found = 0;
+  if (!o->format->hold(o->bag->bag, 1, &err)) {
+    order_error(ctx, a, o, EG_WRITE, 1011, err);
+    return 0;
+  }
+  int r = o->format->find(o->tag, key, a->recno, &found, &err);
+  const unsigned char *k = r > 0 ? o->format->key(o->tag) : NULL;
+  int there = k && found == a->recno && memcmp(k, key, o->info.keyLen) == 0;
+  if (!add) *done = there;
+  int ok = r >= 0 && (there == add || o->format->replace(o->tag, add ? NULL : key, add ? key : NULL, a->recno, &err));
+  if (!o->format->let_go(o->bag->bag, &letGo) && ok) {
+    err = letGo;
+    ok = 0;
+  }
+  if (!ok) order_error(ctx, a, o, EG_WRITE, 1011, err);
+  return ok;
+}
+
 int xb_order_record_key(xb_ctx *ctx, xb_area *a, xb_order *o, unsigned char *key, int *in) {
   return record_key(ctx, a, o, key, in);
 }
 
 void xb_order_key_value(const xb_order *o, const unsigned char *key, uint16_t dec, xb_item *r) {
   o->format->key_value(&o->info, key, dec, r);
+}
+
+/* The key a change of the record gives it in order `o`, as record_key(); a custom order's entries are the program's:
+ * none moves. */
+static int kept_key(xb_ctx *ctx, xb_area *a, xb_order *o, unsigned char *out, int *in) {
+  if (!o->info.custom) return record_key(ctx, a, o, out, in);
+  *in = 0;
+  return 1;
 }
 
 /* The orders' entries for a record that changes: the keys before (`fresh`: a new record, which has none), then,
@@ -929,7 +1042,7 @@ int xb_area_hot(xb_ctx *ctx, xb_area *a, int fresh) {
   for (uint32_t k = 0; ok && k < a->norders && !a->closed; ++k) {
     xb_order *o = a->orders[k];
     o->oldIn = 0;
-    if (!fresh) ok = record_key(ctx, a, o, o->old, &o->oldIn);
+    if (!fresh) ok = kept_key(ctx, a, o, o->old, &o->oldIn);
   }
   ok = ok && !a->closed;
   if (ok) {
@@ -978,8 +1091,8 @@ int xb_area_cold(xb_ctx *ctx, xb_area *a) {
   if (a->hotRecno != a->recno) return 1; /* the record of the change is not current: nothing to compare */
   xb_area_pin(a);
   uint32_t evaluated = 0; /* the orders whose new key is known: their entries move even when a later key failed */
-  while (evaluated < a->norders && !a->closed && record_key(ctx, a, a->orders[evaluated], a->orders[evaluated]->now,
-                                                            &a->orders[evaluated]->nowIn))
+  while (evaluated < a->norders && !a->closed && kept_key(ctx, a, a->orders[evaluated], a->orders[evaluated]->now,
+                                                          &a->orders[evaluated]->nowIn))
     ++evaluated;
   int ok = evaluated == a->norders;
   for (uint32_t k = 0; !a->closed && k < evaluated; ++k) {

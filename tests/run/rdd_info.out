@@ -1,0 +1,103 @@
+
+defaults         64  .F. .T. .T.          0          0
+mblocksize        128
+memoblock         32         32         32         64
+mfileext .MMO .MMO .MMO          0
+logicals .T. .F. .F. .F.
+logicals .F. .T. .T. .T.
+numbers          2          2          7          0
+error BASE       2020          1 Argument error SET           0
+autorder          2          0
+default DBFNTX DBFNTX
+set DBFNTX DBFCDX DBFCDX DBFNTX DBFNTX
+error DBCMD       1015          1 Argument error DBSETDRIVER           0
+error DBCMD       1015          1 Argument error DBSETDRIVER           0
+error DBCMD       1015          1 Argument error RDDSETDEFAULT           0
+kept DBFNTX
+full .T. .T.
+full only .T. .T.
+transfer only .T.
+of none          0
+dbf .T.
+error DBCMD       2001         35 Workarea not in use DBINFO           0
+dbf INFO
+dbinfo          1 .T.
+dbinfo          2 .T.
+dbinfo          3        130
+dbinfo          4 D
+dbinfo          7         26
+dbinfo          8          0
+dbinfo          9 .DBF
+dbinfo         10 .DBF
+dbinfo         20 .F.
+dbinfo         22          0
+dbinfo         23 .T.
+dbinfo         26 .F.
+dbinfo         27 .F.
+dbinfo         28 
+dbinfo         29 .F.
+dbinfo         30          3
+dbinfo         31          0
+dbinfo         32 .F.
+dbinfo         33 INFO
+dbinfo         36 .F.
+dbinfo         37 .DBT
+dbinfo         38 .T.
+dbinfo         39        512
+versions C C
+valid buffer .T.
+moved .F. .F. .F.
+end .T.
+filter AGE > 1
+error DBCMD       1034          1 Argument error DBINFO           0
+error DBCMD       1034          1 Argument error DBINFO           0
+of none NIL NIL
+blobs NIL NIL NIL
+record .F. .F.         26          2 .F.
+locked .T. .F.          1          1 .T.
+updated .T. .F.
+deleted .T. .F. .T.          2
+file lock .T.          0 .T.
+records          7 .F. .F. NIL NIL
+error DBCMD       1032          1 Argument error DBRECORDINFO           0
+error DBCMD       1032          1 Argument error DBRECORDINFO           0
+field          0 NIL NIL NIL NIL
+field          1 NAME C         10          0
+field          2 AGE N          5          1
+field          3 NOTE M         10          0
+field          4 NIL NIL NIL NIL
+error DBCMD       1031          1 Argument error DBFIELDINFO           0
+error DBCMD       1031          1 Argument error DBFIELDINFO           0
+error DBFNTX          0         30 Operation not supported DBFIELDINFO           0
+blob          6 C a memo memo me  NIL
+pointer NIL NIL
+no table          0          0
+afields          3 NAME AGE NOTE         10          5         10 NIL          1          4
+shortest          2 C N
+none          3          3          0
+empty .T. .F.
+put .T.         13          6
+get .T.         13
+append .T.         26
+error DBCMD       1042          1 Argument error DBFILEGET           0
+export .T.         13
+import .T.          8 Hello
+error DBFCDX       1020         33 Data type error DBFILEGET           0
+error DBFCDX       1020         33 Data type error DBFILEGET           0
+error DBCMD       1042          1 Argument error DBFILEGET           0
+error DBCMD       1042          1 Argument error DBFILEGET           0
+error DBCMD       1041          1 Argument error DBFILEPUT           0
+error DBFCDX          0         21 Open error  rddi_none.txt          2
+error DBFCDX       1020         33 Data type error N           0
+at the end .F. .T. .F.
+fpt         32 defgh
+header          0         32       1088
+dbt        512
+made .T. .F. .T.
+mmo .MMO in mmo
+error DBFCDX       1002         21 Open error  rddi5.fpt          2
+without .F.
+autopen          2          0          1
+off          0          0
+autorder          2          1          3 NM
+past          0          1

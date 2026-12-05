@@ -304,6 +304,7 @@ EXTERN FUNCTION TaskYield() NATIVE CHECKED
 EXTERN FUNCTION ThreadStart( bWork, ... ) NATIVE CHECKED
 
 // Databases (work areas)
+EXTERN FUNCTION AFields( [aNames], [aTypes], [aLengths], [aDecimals] ) NATIVE
 EXTERN FUNCTION Alias( [nArea] ) NATIVE
 EXTERN FUNCTION Bof() NATIVE RESERVED CHECKED
 EXTERN FUNCTION dbAppend( [lReleaseLocks] ) NATIVE
@@ -324,13 +325,20 @@ EXTERN FUNCTION dbCreateIndex( cFile, cKey, [bKey], [lUnique] ) NATIVE
 EXTERN FUNCTION dbCreateInd( cFile, cKey, [bKey], [lUnique] ) NATIVE
 EXTERN FUNCTION dbDelete() NATIVE
 EXTERN FUNCTION dbEval( bBlock, [bFor], [bWhile], [nNext], [nRecord], [lRest] ) NATIVE
+EXTERN FUNCTION Dbf() NATIVE
 EXTERN FUNCTION DBFCDX() NATIVE
+EXTERN FUNCTION dbFieldInfo( nInfo, nField, [xNew] ) NATIVE
+EXTERN FUNCTION dbFileGet( nField, cFile, nMode ) NATIVE
+EXTERN FUNCTION dbFilePut( nField, cFile ) NATIVE
 EXTERN FUNCTION DBFNTX() NATIVE
 EXTERN FUNCTION dbFilter() NATIVE
 EXTERN FUNCTION dbGoBottom() NATIVE
 EXTERN FUNCTION dbGoTo( nRecord ) NATIVE
 EXTERN FUNCTION dbGoTop() NATIVE
+EXTERN FUNCTION dbInfo( nInfo, [xNew] ) NATIVE
+EXTERN FUNCTION dbOrderInfo( nInfo, [cBag], [xOrder], [xNew] ) NATIVE
 EXTERN FUNCTION dbRecall() NATIVE
+EXTERN FUNCTION dbRecordInfo( nInfo, [nRecord], [xNew] ) NATIVE
 EXTERN FUNCTION dbReindex() NATIVE
 EXTERN FUNCTION dbRelation( [nRelation] ) NATIVE
 EXTERN FUNCTION dbRLock( [nRecord] ) NATIVE
@@ -340,6 +348,7 @@ EXTERN FUNCTION dbRUnlock( [nRecord] ) NATIVE
 EXTERN FUNCTION dbSeek( xKey, [lSoftSeek], [lLast] ) NATIVE
 EXTERN FUNCTION dbSelectArea( xArea ) NATIVE
 EXTERN FUNCTION dbSelectAr( xArea ) NATIVE
+EXTERN FUNCTION dbSetDriver( [cDriver] ) NATIVE
 EXTERN FUNCTION dbSetFilter( bCondition, [cCondition] ) NATIVE
 EXTERN FUNCTION dbSetIndex( cFile ) NATIVE
 EXTERN FUNCTION dbSetOrder( nOrder ) NATIVE
@@ -375,15 +384,17 @@ EXTERN FUNCTION NetErr( [lNewError] ) NATIVE
 EXTERN FUNCTION ordBagExt() NATIVE
 EXTERN FUNCTION ordBagName( [xOrder] ) NATIVE
 EXTERN FUNCTION ordCondSet( [cFor], [bFor], [lAll], [bWhile], [bEval], [nInterval], [nStart], [nNext], [nRecord], ;
-   [lRest], [lDescend], [lCompound], [lAdditive], [lCurrent] ) NATIVE
+   [lRest], [lDescend], [lCompound], [lAdditive], [lCurrent], [lCustom], [lNoOptimize] ) NATIVE
 EXTERN FUNCTION ordCount( [cBag] ) NATIVE
 EXTERN FUNCTION ordCreate( [cBag], [cOrder], [cKey], [bKey], [lUnique] ) NATIVE
-EXTERN FUNCTION ordDescend( [xOrder] ) NATIVE
+EXTERN FUNCTION ordDescend( [xOrder], [cBag], [lDescend] ) NATIVE
 EXTERN FUNCTION ordDestroy( xOrder, [cBag] ) NATIVE
 EXTERN FUNCTION ordFor( [xOrder] ) NATIVE
 EXTERN FUNCTION ordIsUnique( [xOrder] ) NATIVE
 EXTERN FUNCTION ordKey( [xOrder] ) NATIVE
+EXTERN FUNCTION ordKeyAdd( [xOrder], [cBag], [xKey] ) NATIVE
 EXTERN FUNCTION ordKeyCount( [xOrder] ) NATIVE
+EXTERN FUNCTION ordKeyDel( [xOrder], [cBag], [xKey] ) NATIVE
 EXTERN FUNCTION ordKeyGoto( nKeyNo ) NATIVE
 EXTERN FUNCTION ordKeyNo( [xOrder] ) NATIVE
 EXTERN FUNCTION ordKeyVal() NATIVE
@@ -396,8 +407,10 @@ EXTERN FUNCTION ordScope( nScope, [xValue] ) NATIVE
 EXTERN FUNCTION ordSetRelation( xArea, bKey, [cKey] ) NATIVE
 EXTERN FUNCTION ordSetFocus( [xOrder] ) NATIVE
 EXTERN FUNCTION ordSkipUnique( [nDirection] ) NATIVE
+EXTERN FUNCTION rddList( [nType] ) NATIVE
 EXTERN FUNCTION RddName() NATIVE
 EXTERN FUNCTION RddSetDefault( [cDriver] ) NATIVE
+EXTERN FUNCTION RDDSYS() NATIVE
 EXTERN FUNCTION RecCount() NATIVE RESERVED CHECKED ABBREV 4
 EXTERN FUNCTION RecNo() NATIVE RESERVED CHECKED ABBREV 4
 EXTERN FUNCTION RecSize() NATIVE
@@ -407,6 +420,8 @@ EXTERN FUNCTION Select( [xAlias] ) NATIVE RESERVED CHECKED ABBREV 4
 EXTERN FUNCTION Used() NATIVE
 EXTERN FUNCTION __AbstractMethod( cMember ) NATIVE
 EXTERN FUNCTION __AreaEval( xArea, bBlock ) NATIVE
+EXTERN FUNCTION _DBF() NATIVE
+EXTERN FUNCTION _dtxCondSet( [cFor], [bFor] ) NATIVE
 EXTERN FUNCTION __dbApp( cFile, [aFields], [bFor], [bWhile], [nNext], [nRecord], [lRest], [cDriver], [nConnection], ;
    [cCodePage], [xDelimiter] ) NATIVE
 EXTERN FUNCTION __dbContinue() NATIVE

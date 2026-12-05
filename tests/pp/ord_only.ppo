@@ -1,0 +1,1 @@
+x := dbFieldInfo( 1, 1 ) + dbFieldInfo( 4, 1 )

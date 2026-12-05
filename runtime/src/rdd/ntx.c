@@ -1335,6 +1335,8 @@ static int ntx_close(xb_bag *b, int32_t *err) {
   return ok;
 }
 
+static xb_file ntx_handle(const xb_bag *b) { return b->tag->f; }
+
 /* Keys as Clipper's NTX orders make them: a string's bytes (padded with blanks or cut to the key's length), a
  * number's Str( n, len, dec ) with its blanks and sign as '0' and, for a negative number, each digit d as
  * NUMBER_FLIP - d (so that negative numbers come first, the largest first), a date's DToS() (blanks for the empty
@@ -1425,6 +1427,7 @@ const xb_index_format xb_index_ntx = {
     .tagged = 0,
     .keyMax = XB_INDEX_KEY_MAX,
     .tiesByRecord = 0,
+    .custom = 0,
     .key_shape = ntx_key_shape,
     .value_key = ntx_value_key,
     .key_value = ntx_key_value,
@@ -1441,6 +1444,7 @@ const xb_index_format xb_index_ntx = {
     .flush = ntx_flush,
     .sync = ntx_sync,
     .close = ntx_close,
+    .handle = ntx_handle,
     .first = ntx_first,
     .last = ntx_last,
     .next = ntx_next,

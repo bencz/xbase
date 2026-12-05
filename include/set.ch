@@ -43,6 +43,13 @@
 #define _SET_MESSAGE    36
 #define _SET_MCENTER    37
 #define _SET_EVENTMASK  39
+#define _SET_MBLOCKSIZE 41 /* the database settings, from _SET_MBLOCKSIZE to _SET_AUTOSHARE (docs/rdd.md#settings) */
+#define _SET_MFILEEXT   42
+#define _SET_STRICTREAD 43
+#define _SET_OPTIMIZE   44
+#define _SET_AUTOPEN    45
+#define _SET_AUTORDER   46
+#define _SET_AUTOSHARE  47
 
 #define _SET_LANGUAGE   200 /* the language of the runtime's texts: "EN" (the default), "PT", "ES" */
 #define _SET_CODEPAGE   201 /* how the text functions read strings: "UTF8" (the default), "CP437", "CP850", "CP1252",

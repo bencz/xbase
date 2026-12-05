@@ -6,6 +6,8 @@
 
 #include "xbrt_int.h"
 
+#include "core/registry.h"
+
 #define XB_AREA_MAX 65535      /* work areas are numbered 1 to this */
 #define XB_DBCMD "DBCMD"       /* the subsystem of the database functions' errors */
 
@@ -32,12 +34,12 @@ typedef struct xb_relation {
 #define XB_FOX_HIGH_FILE 0x07FFFFFFu
 
 /* ordCondSet()'s settings for the next order made in an area: the condition (block and text), WHILE, the EVAL block
- * and its interval (roots), the record to start at, NEXT, RECORD (0: none), REST, DESCENDING, ADDITIVE and
- * USECURRENT. */
+ * and its interval (roots), the record to start at, NEXT, RECORD (0: none), REST, DESCENDING, ADDITIVE, USECURRENT
+ * and CUSTOM. */
 typedef struct xb_order_conditions {
   xb_item cond, condText, whileBlock, evalBlock;
   int64_t every, start, next, record;
-  int rest, descend, additive, current;
+  int rest, descend, additive, current, custom;
 } xb_order_conditions;
 
 struct xb_area {
@@ -69,6 +71,7 @@ struct xb_area {
   uint32_t hotRecno;
   xb_order_conditions pending; /* ordCondSet()'s, for the next order made */
   uint32_t keying;          /* key or condition blocks running: the orders may not change meanwhile */
+  uint32_t keysIncluded;    /* the keys the order being made has taken so far (DBOI_KEYSINCLUDED), 0 otherwise */
   char *production;         /* a tagged order format's: the table's production order file, named as the table and
                                opened with it (malloc'ed); NULL for none */
   xb_relation **relations;  /* the relations from this area, in the order they were set (each malloc'ed) */
@@ -83,9 +86,11 @@ struct xb_area {
                                counted once, as under the file lock */
 };
 
-/* The drivers by name ("DBF", "DBFNTX"); NULL for an unknown one. The default (RddSetDefault()). */
+/* The drivers by name ("DBF", "DBFNTX"); NULL for an unknown one. The default (RddSetDefault()). The names and
+ * drivers in the registry's order (core/registry.h): the first `cap` into `out`, how many there are. */
 const xb_rdd *xb_rdd_find(const char *name, size_t len);
 const xb_rdd *xb_rdd_default(xb_ctx *ctx);
+size_t xb_rdd_list(xb_registered *out, size_t cap);
 
 /* The work area numbered `n` (1-based), NULL when none is open there; the current one. */
 xb_area *xb_area_at(xb_ctx *ctx, uint32_t n);
@@ -144,6 +149,8 @@ void xb_area_unpin(xb_area *a);
  * is exclusive, as PACK, ZAP and REINDEX need ("Exclusive required", DBFNTX/1023). */
 int xb_area_writable(xb_ctx *ctx, xb_area *a);
 int xb_area_record_writable(xb_ctx *ctx, xb_area *a);
+/* Whether the area may change record `recno`: an exclusive table, the file lock, or the record's lock held. */
+int xb_area_has_lock(const xb_area *a, uint32_t recno);
 int xb_area_exclusive(xb_ctx *ctx, xb_area *a);
 
 /* Locks of a shared table (docs/rdd.md; an exclusive one's cost nothing and are always had): record `recno`'s (0: the
@@ -269,6 +276,9 @@ const xb_rdd *xb_db_driver_arg(xb_ctx *ctx, uint32_t argc, const xb_item *argv, 
  * Creates the file with the driver, the Create error (1004) raised and retried as the error block asks: 1, or 0. */
 int xb_db_struct(const xb_item *spec, xb_field_info **fields, uint32_t *count);
 int xb_db_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count);
+/* The record locks area `a` holds (NULL: none), in the order they were taken, as dbRLockList() gives them into `r`,
+ * which the caller roots. */
+void xb_db_lock_list(xb_item *r, const xb_area *a);
 /* Fields as dbStruct() gives them ({ cName, cType, nLength, nDecimals } each) into `r`, which the caller roots. */
 void xb_db_struct_list(xb_item *r, const xb_field_info *fields, uint32_t count);
 /* The scope of a command (FOR, WHILE, NEXT, RECORD, REST: the arguments from `k`): `visit` for each record of it
@@ -294,6 +304,20 @@ static inline int xb_field_true(char c) { return c == 'T' || c == 't' || c == 'Y
 /* Whether `n` bytes are a number's text with `dec` decimals: an optional minus, digits, and with decimals a dot and
  * that many digits (what a number field stores, its leading blanks aside). */
 int xb_field_number_text(const char *s, size_t n, uint32_t dec);
+
+/* What dbInfo() tells of a table of the DBF driver (rdd/dbf.c): its path as opened, its file's handle, whether the
+ * current record's bytes are read and whether they changed since, the extension of its memo file (or of one its
+ * driver would make), and when it has one, that file's handle and block size. 0 for a table of another driver. */
+typedef struct xb_dbf_facts {
+  const char *path;
+  xb_file handle;
+  int loaded, dirty;
+  const char *memoExt;
+  int hasMemo;
+  xb_file memoHandle;
+  uint32_t memoBlock;
+} xb_dbf_facts;
+int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f);
 
 /* The DBF driver (rdd/dbf.c), and the names it serves. */
 extern const xb_rdd xb_rdd_dbf;    /* DBFNTX: DBT memos, NTX orders */

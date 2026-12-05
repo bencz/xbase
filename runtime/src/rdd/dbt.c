@@ -95,7 +95,8 @@ static int write_next(xb_memo *m, int32_t *err) {
   return xb_platform_file_write_at(m->f, 0, word, sizeof word, err);
 }
 
-static int dbt_create(const char *path, int32_t *err) {
+static int dbt_create(const char *path, uint32_t blockSize, int32_t *err) {
+  XB_UNUSED(blockSize); /* always DBT_BLOCK */
   unsigned char header[DBT_BLOCK] = {0};
   xb_put_le32(header, 1);
   xb_shared *s;
@@ -143,6 +144,13 @@ static int dbt_close(xb_memo *m, int32_t *err) {
   free(m);
   return ok;
 }
+
+static uint32_t dbt_block_size(const xb_memo *m) {
+  XB_UNUSED(m);
+  return DBT_BLOCK;
+}
+
+static xb_file dbt_handle(const xb_memo *m) { return m->f; }
 
 /* The text of the memo at `block` (the bytes before its first end mark, or before the end of the file), in `*text`
  * (malloc'd: not the collector's, so that no collection can move or free it while files are read and written), read
@@ -329,6 +337,8 @@ const xb_memo_format xb_memo_dbt = {
     .create = dbt_create,
     .open = dbt_open,
     .close = dbt_close,
+    .block_size = dbt_block_size,
+    .handle = dbt_handle,
     .sync = dbt_sync,
     .read = dbt_read,
     .write = dbt_write,

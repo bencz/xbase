@@ -32,6 +32,22 @@ typedef struct xb_get_settings {
 /* The bytes of the longest line end SET EOL takes (a longer one is cut). */
 #define XB_EOL_MOST 15
 
+/* The bytes of the longest memo file extension SET MFILEEXT takes (a longer one is cut); the block size of new FPT
+ * memo files until SET MBLOCKSIZE sets another (Clipper's). */
+#define XB_MEMO_EXT_MOST 31
+#define XB_MEMO_BLOCK_DEFAULT 64
+
+/* The database settings (Set( _SET_MBLOCKSIZE ) to Set( _SET_AUTOSHARE ), set.ch; docs/rdd.md#settings): the block
+ * size of new FPT memo files, their extension (NUL-terminated; "": the format's), whether USE opens the production
+ * order file and which of its orders it makes controlling (0: none); STRICTREAD, OPTIMIZE and AUTOSHARE are kept for
+ * Set() alone. */
+typedef struct xb_db_settings {
+  uint32_t memoBlock;
+  char memoExt[XB_MEMO_EXT_MOST + 1];
+  int strictRead, optimize, autoOpen;
+  int64_t autoOrder, autoShare;
+} xb_db_settings;
+
 typedef struct xb_settings {
   uint32_t refs;            /* the environments using it (atomic: they may end on other threads) */
   int      set_exact;
@@ -45,6 +61,7 @@ typedef struct xb_settings {
   int      set_unique;     /* SET UNIQUE: orders made keep one entry per key */
   const struct xb_rdd *rddDefault; /* the default driver (NULL: DBFNTX) */
   xb_get_settings get;
+  xb_db_settings db;
   char     eol[XB_EOL_MOST + 1]; /* SET EOL: the line end the text drivers write, NUL-terminated ("": the system's) */
   /* The settings' texts, one after the other, each NUL-terminated (xb_settings_text, in the order of XB_SET_TEXT_*):
    * the SET DATE FORMAT picture first (xb_settings_date_format), then SET DEFAULT's and SET PATH's texts as they were

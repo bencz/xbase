@@ -32,5 +32,7 @@ int xb_registry_add(xb_registry *r, const char *name, const void *driver, int as
 const void *xb_registry_find(xb_registry *r, const char *name, size_t len);
 /* The default's driver, NULL when none was registered. */
 const void *xb_registry_preferred(xb_registry *r);
+/* The drivers in the registry's order: the first `cap` into `out`; how many there are. */
+size_t xb_registry_list(xb_registry *r, xb_registered *out, size_t cap);
 
 #endif

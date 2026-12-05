@@ -1570,8 +1570,11 @@ Conventions:
   start), `_SET_INSERT`, `_SET_EXIT`, `_SET_INTENSITY` (`.T.`), `_SET_SCOREBOARD` (`.T.`), `_SET_DELIMITERS`,
   `_SET_WRAP` and `_SET_MCENTER` take a logical or `ON`/`OFF`; `_SET_DELIMCHARS` (`"::"`) the first two characters of a
   string (in the codepage; one character twice; an empty string changes nothing; the reference returns the new value,
-  xbase the one before as every setting does); `_SET_MESSAGE` (0) a number from 0, cut to an integer. Other values
-  change nothing.
+  xbase the one before as every setting does); `_SET_MESSAGE` (0) a number from 0, cut to an integer. The database
+  settings (`xb_db_settings`, [rdd.md](rdd.md#settings)): `_SET_MBLOCKSIZE` (64) a number from 1 to 65535,
+  `_SET_MFILEEXT` (`""`) a string (its first 31 bytes), `_SET_STRICTREAD`, `_SET_OPTIMIZE` (`.T.`) and `_SET_AUTOPEN`
+  (`.T.`) a logical or `ON`/`OFF`, `_SET_AUTORDER` (0) a number of 0 or more (a negative one is error 2020) and
+  `_SET_AUTOSHARE` (0) any number. Other values change nothing.
 - `__GcCollect( [lYoung] )`, `__GcMemory()`: see [Garbage collector](#garbage-collector). `__MemNamesInUse( [lLetGo] )`:
   see [Memory variables](#memory-variables). `__dbPageCache( [nBudget] )`: see [rdd.md](rdd.md#performance).
 - `AScan( a, xSearch, [nStart], [nCount] )` returns the position of the first element of the range equal to `xSearch`

@@ -58,6 +58,8 @@ static xb_settings *settings_new(const xb_settings *from, const char *const text
     s->epoch = 1900;
     s->get.escape = s->get.intensity = s->get.scoreboard = 1; /* Clipper's: the others off, no message row */
     memcpy(s->get.delimchars, "::", 3);
+    s->db.memoBlock = XB_MEMO_BLOCK_DEFAULT; /* the database's: OPTIMIZE and AUTOPEN on, the others off or 0 */
+    s->db.optimize = s->db.autoOpen = 1;
     memcpy(s->eol, initialEol, sizeof initialEol);
   }
   s->refs = 1;
@@ -157,6 +159,7 @@ typedef struct env_sets {
   const struct xb_codepage *codepage;
   const struct xb_rdd *rddDefault;
   xb_get_settings get;
+  xb_db_settings db;
   char eol[XB_EOL_MOST + 1];
 } env_sets;
 
@@ -169,7 +172,7 @@ void xb_env_capture(xb_ctx *ctx, xb_item *r) {
   xb_set_array(r, a);
   env_sets sets = {ctx->set_decimals, st->epoch,       st->set_exact,    st->set_fixed, st->century,
                    st->set_deleted,  st->set_shared,  st->set_softseek, st->set_unique, st->codepage,
-                   st->rddDefault, st->get, {0}};
+                   st->rddDefault, st->get, st->db, {0}};
   memcpy(sets.eol, st->eol, sizeof sets.eol);
   xb_set_str(&xb_array_items(a)[SNAP_SETS], xb_str_new((const char *)&sets, sizeof sets));
   xb_gc_write(a);
@@ -218,6 +221,7 @@ static void restore_settings(xb_ctx *ctx, xb_env *env, const xb_item *snapshot) 
   st->codepage = sets.codepage;
   st->rddDefault = sets.rddDefault;
   st->get = sets.get;
+  st->db = sets.db;
   memcpy(st->eol, sets.eol, sizeof st->eol);
 }
 

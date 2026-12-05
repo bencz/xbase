@@ -202,6 +202,7 @@ const char *xb_platform_eol(void);
  * seek error, 32 sharing violation, 80 file exists, 87 invalid parameter, 112
  * disk full, 206 name too long; 31, general failure, for the others). */
 typedef intptr_t xb_file;
+#define XB_FERR_NOT_FOUND 2
 #define XB_FERR_PATH 3
 #define XB_FERR_ACCESS 5
 #define XB_FERR_SHARING 32

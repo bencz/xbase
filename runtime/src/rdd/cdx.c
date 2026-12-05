@@ -71,6 +71,7 @@
 #define CDX_TEXT_MAX 512
 #define CDX_SIGN 0x80             /* the sign bit of a number's first byte */
 #define CDX_OPT_PARTIAL 0x02
+#define CDX_OPT_CUSTOM 0x04
 #define CDX_TEXT_ROOM 510         /* the key's and the FOR condition's texts together */
 #define CDX_DEPTH 64              /* the most levels a tree is followed down */
 #define CDX_BALANCE 3             /* the pages a balancing works on around the one that changed */
@@ -802,6 +803,7 @@ static int read_tag(xb_bag *b, xb_tag *t, uint32_t header, int32_t *err) {
   if (forLen > 1) header_text(h, forPos, forLen - 1, t->info.cond);
   t->info.keyLen = t->keyLen;
   t->info.unique = (t->options & CDX_OPT_UNIQUE) != 0;
+  t->info.custom = (t->options & CDX_OPT_CUSTOM) != 0;
   t->info.descend = xb_get_le16(h + CDX_DESCEND) != 0;
   t->fill = ' ';
   return 1;
@@ -994,6 +996,8 @@ static int cdx_close(xb_bag *b, int32_t *err) {
   bag_free(b);
   return ok;
 }
+
+static xb_file cdx_handle(const xb_bag *b) { return b->f; }
 
 /* The cursor's operations, each under the file's read lock. */
 static int cdx_first(xb_tag *t, uint32_t *recno, int32_t *err) {
@@ -1970,6 +1974,14 @@ static int cdx_replace(xb_tag *t, const unsigned char *old, const unsigned char 
   return finish(b, ok, err);
 }
 
+static int cdx_set_custom(xb_tag *t, int on, int32_t *err) {
+  xb_bag *b = t->bag;
+  if (!begin(b, XB_LOCK_WRITE, err)) return 0;
+  t->options = (unsigned char)(on ? t->options | CDX_OPT_CUSTOM : t->options & ~CDX_OPT_CUSTOM);
+  t->info.custom = on != 0;
+  return finish(b, write_header(b, t, err), err);
+}
+
 /* The directory's key of a tag: its name padded with blanks. */
 static void name_key(const xb_tag *t, unsigned char *k) {
   size_t n = strlen(t->name);
@@ -2073,7 +2085,8 @@ static int add_tag(xb_bag *b, const char *name, const xb_index_info *info, const
   t->keyLen = info->keyLen;
   t->info = *info;
   t->options = (unsigned char)(CDX_OPT_COMPOUND | CDX_OPT_COMPACT | (info->unique ? CDX_OPT_UNIQUE : 0) |
-                               (info->cond[0] ? CDX_OPT_FOR : 0) | (info->partial ? CDX_OPT_PARTIAL : 0));
+                               (info->cond[0] ? CDX_OPT_FOR : 0) | (info->partial ? CDX_OPT_PARTIAL : 0) |
+                               (info->custom ? CDX_OPT_CUSTOM : 0));
   cdx_set_type(t, info->type);
   unsigned char k[CDX_NAME];
   name_key(t, k);
@@ -2223,6 +2236,7 @@ const xb_index_format xb_index_cdx = {
     .tagged = 1,
     .keyMax = CDX_KEY_MAX,
     .tiesByRecord = 1,
+    .custom = 1,
     .key_shape = cdx_key_shape,
     .value_key = cdx_value_key,
     .key_value = cdx_key_value,
@@ -2233,12 +2247,14 @@ const xb_index_format xb_index_cdx = {
     .tag_at = cdx_tag_at,
     .build = cdx_build,
     .remove = cdx_remove,
+    .set_custom = cdx_set_custom,
     .set_type = cdx_set_type,
     .hold = cdx_hold,
     .let_go = cdx_let_go,
     .flush = cdx_flush,
     .sync = cdx_sync,
     .close = cdx_close,
+    .handle = cdx_handle,
     .first = cdx_first,
     .last = cdx_last,
     .next = cdx_next,

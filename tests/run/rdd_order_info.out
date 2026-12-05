@@ -1,0 +1,109 @@
+
+error DBCMD       2001         35 Workarea not in use
+DBFCDX
+info          1 N > 2
+info          2 NAME
+info          3          4
+info          4          3
+info          5 NM
+info          6          1
+info          7 rddo1
+info          8 .CDX
+info          9          2
+info         10 .T.
+info         11 .T.
+info         12 .F.
+info         13 .F.
+info         20 .CDX
+info         24 C
+info         25         10
+info         26          5
+info         27 C         
+info         28          0
+info         29 .F.
+error DBFCDX       1052          1 Argument error
+error DBFCDX       1052          1 Argument error
+info         38 C         
+info         45 .F.
+info         50          0
+info         51          4
+info         52          5
+info         53          0
+info         60 .F.
+info         61 .T.
+info         62 .T.
+info         63          0
+info         64          0
+named NN N N          8          0 .T.          2          6 
+scope NIL NIL C          2 .T. .T. NIL          5
+skip unique          6 .T.          5 .T.          6
+settings .F. .T.          0 .T.
+no order           6          6          0  .F.          2
+error DBCMD       1033          1 Argument error
+error DBCMD       1033          1 Argument error
+error DBCMD       2001         35 Workarea not in use
+DBFNTX
+info          1 N > 2
+info          2 NAME
+info          3          4
+info          4          3
+info          5 RDDO1N
+info          6          1
+info          7 rddo1n
+info          8 .NTX
+info          9          2
+info         10 .T.
+info         11 .T.
+info         12 .F.
+info         13 .F.
+info         20 .NTX
+info         24 C
+info         25         10
+info         26          5
+info         27 C         
+info         28          0
+info         29 .F.
+error DBFNTX       1052          1 Argument error
+error DBFNTX       1052          1 Argument error
+info         38 C         
+info         45 .F.
+info         50          0
+info         51          4
+info         52          5
+info         53          0
+info         60 .F.
+info         61 .T.
+info         62 .T.
+info         63          0
+info         64          0
+named RDDO1A N N          5          1 .T.          2          6 
+scope NIL NIL C          2 .T. .T. NIL          5
+skip unique          6 .T.          5 .T.          6
+settings .F. .T.          0 .T.
+no order           6          6          0  .F.          2
+error DBCMD       1033          1 Argument error
+error DBCMD       1033          1 Argument error
+custom          0 .T. .F.
+for .T.          0
+add .T. .T.          1
+value .T. .T. .T.          3 5 4 5 
+del .T. .F.          2 5 4 
+kept          2 5 4 
+by name .T.          3 .T.          4 .T.          3
+error DBFCDX       1052          1 Argument error
+error DBFCDX       1052          1 Argument error
+of none .F. .F.
+at the end .F. .F.
+no order .F.
+turned .F. .T. .T. .F.
+reindex          4 .T. 6 5 4 3 
+opened again          4 .T.
+made custom .F. .T.
+custom when opened .T.          6 6 5 4 3 2 1 
+made standard .T. .F.
+standard when opened .F.          6
+ntx          6 .F. .F. .F.
+error DBFNTX       1052          1 Argument error
+dtx NIL
+for N > 5          3
+included          3          1          3          5          0

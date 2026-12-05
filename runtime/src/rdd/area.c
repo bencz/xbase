@@ -30,6 +30,8 @@ int xb_rdd_register(const xb_rdd *rdd, int asDefault, int keep) {
 
 const xb_rdd *xb_rdd_find(const char *name, size_t len) { return xb_registry_find(&drivers, name, len); }
 
+size_t xb_rdd_list(xb_registered *out, size_t cap) { return xb_registry_list(&drivers, out, cap); }
+
 const xb_rdd *xb_rdd_default(xb_ctx *ctx) {
   const xb_rdd *rdd = ctx->env->settings->rddDefault;
   if (!rdd) rdd = xb_registry_preferred(&drivers);
@@ -231,9 +233,11 @@ static void lock_set_remove(xb_area *a, uint32_t recno) {
   a->lockSet[i] = 0;
 }
 
+int xb_area_has_lock(const xb_area *a, uint32_t recno) { return !a->shared || a->flocked || lock_held(a, recno); }
+
 int xb_area_record_writable(xb_ctx *ctx, xb_area *a) {
   if (!xb_area_writable(ctx, a)) return 0;
-  if (!a->shared || a->flocked || lock_held(a, a->recno)) return 1;
+  if (xb_area_has_lock(a, a->recno)) return 1;
   xb_area_error(ctx, a, EG_UNLOCKED, 1022, "", 0);
   return 0;
 }

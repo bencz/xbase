@@ -48,6 +48,7 @@
 typedef struct dbf {
   xb_shared *s;
   xb_file f;               /* s's handle */
+  char *path;              /* as opened (malloc'ed) */
   int shared;              /* opened shared: the count and records are read again, the header written on append */
   int readonly;            /* shared READONLY: it writes nothing, its locks are had without the OS */
   uint32_t count;          /* records */
@@ -61,6 +62,7 @@ typedef struct dbf {
   int hasMemo;             /* the table has memo fields, and `memo` is open */
   const xb_memo_format *memoFormat;
   xb_memo *memo;
+  char memoExt[XB_MEMO_EXT_MOST + 1]; /* the extension its memo file was opened with */
   unsigned char *ahead;    /* records read ahead: aheadCount of them from aheadFirst */
   uint32_t aheadFirst, aheadCount, lastRead;
   unsigned char *behind;   /* exclusive: the last records, written at the end and not to the file yet (behindCount
@@ -119,11 +121,28 @@ static int field_readable(char type, uint32_t len) {
          (type != 'M' || len == DBF_MEMO_LEN || len == DBF_MEMO_BINARY);
 }
 
-/* Opens the memo file of the table at `path`: the format's extension (".dbt") in the name's case (core/file.h), found
- * in another letter case too, as every file. Its name in `*tried` (malloc'ed) when it fails. */
-static int open_memo(dbf *d, const char *path, int readonly, int32_t *err, char **tried) {
+/* The extension of a table's memo file: the format's (".dbt"), or for FPT files the one SET MFILEEXT gives. */
+static const char *memo_ext(xb_ctx *ctx, const xb_memo_format *mf) {
+  const char *chosen = ctx->env->settings->db.memoExt;
+  return mf == &xb_memo_fpt && chosen[0] ? chosen : mf->ext;
+}
+
+/* The path of the memo file of the table at `path` (malloc'ed): its extension (memo_ext, in lower case as the
+ * formats' are) in the name's case (core/file.h). */
+static char *memo_path(xb_ctx *ctx, const char *path, const xb_memo_format *mf) {
+  char ext[XB_MEMO_EXT_MOST + 1];
+  const char *chosen = memo_ext(ctx, mf);
+  size_t n = 0;
+  for (; chosen[n] && n < XB_MEMO_EXT_MOST; ++n) ext[n] = xb_ascii_lower(chosen[n]);
+  ext[n] = '\0';
+  return xb_file_path_replace_ext(path, ext);
+}
+
+/* Opens the memo file of the table at `path` (memo_path), found in another letter case too, as every file. Its name
+ * in `*tried` (malloc'ed) when it fails. */
+static int open_memo(xb_ctx *ctx, dbf *d, const char *path, int readonly, int32_t *err, char **tried) {
   const xb_memo_format *mf = d->memoFormat;
-  *tried = xb_file_path_replace_ext(path, mf->ext);
+  *tried = memo_path(ctx, path, mf);
   return mf->open(*tried, readonly, !d->shared, &d->memo, err);
 }
 
@@ -162,7 +181,6 @@ int xb_dbf_check(xb_ctx *ctx, const xb_rdd *rdd, xb_field_info *fields, uint32_t
 
 static int dbf_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count,
                       int32_t *err) {
-  XB_UNUSED(ctx);
   size_t headerLen = DBF_HEADER + (size_t)count * DBF_FIELD + 2;
   unsigned char *h = calloc(headerLen + 1, 1);
   if (!h) xb_gc_fatal("out of memory");
@@ -198,15 +216,14 @@ static int dbf_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb
   }
   free(h);
   if (ok && memo) {
-    char *memoPath = xb_file_path_replace_ext(path, rdd->memo->ext);
-    ok = rdd->memo->create(memoPath, err);
+    char *memoPath = memo_path(ctx, path, rdd->memo);
+    ok = rdd->memo->create(memoPath, ctx->env->settings->db.memoBlock, err);
     free(memoPath);
   }
   return ok;
 }
 
 static int dbf_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int exclusive, xb_open_failure *why) {
-  XB_UNUSED(ctx);
   int32_t *err = &why->oscode;
   dbf *d = calloc(1, sizeof *d);
   if (!d) xb_gc_fatal("out of memory");
@@ -251,13 +268,15 @@ static int dbf_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int
   }
   if (has_memo(fields, n)) {
     char *memoPath;
-    if (!open_memo(d, path, readonly, err, &memoPath)) {
+    if (!open_memo(ctx, d, path, readonly, err, &memoPath)) {
       why->subcode = 1002;
       why->file = memoPath;
       goto fail;
     }
     free(memoPath);
     d->hasMemo = 1;
+    const char *ext = memo_ext(ctx, d->memoFormat); /* at most XB_MEMO_EXT_MOST bytes; d is calloc'ed */
+    memcpy(d->memoExt, ext, strlen(ext));
   }
   d->record = malloc(d->recordLen + 1u);
   if (!d->record) xb_gc_fatal("out of memory");
@@ -267,6 +286,9 @@ static int dbf_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int
   blank(a, d);
   d->recno = d->count + 1;
   d->loaded = 1;
+  d->path = malloc(strlen(path) + 1);
+  if (!d->path) xb_gc_fatal("out of memory");
+  strcpy(d->path, path);
   free(h);
   a->state = d;
   return 1;
@@ -421,6 +443,7 @@ static int dbf_close(xb_ctx *ctx, xb_area *a, int32_t *err) {
     ok = 0;
   }
   free(d->record);
+  free(d->path);
   free(d->ahead);
   free(d->behind);
   if (d->page) {
@@ -879,6 +902,21 @@ static int dbf_set_production(xb_ctx *ctx, xb_area *a, int on, int32_t *err) {
     ok = 0;
   }
   return ok;
+}
+
+int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f) {
+  if (a->rdd->open != dbf_open) return 0;
+  const dbf *d = a->state;
+  const xb_memo_format *mf = d->hasMemo ? d->memoFormat : a->rdd->memo;
+  f->path = d->path;
+  f->handle = d->f;
+  f->loaded = d->loaded;
+  f->dirty = d->dirty;
+  f->memoExt = d->hasMemo ? d->memoExt : memo_ext(ctx, mf);
+  f->hasMemo = d->hasMemo;
+  f->memoHandle = d->hasMemo ? mf->handle(d->memo) : 0;
+  f->memoBlock = d->hasMemo ? mf->block_size(d->memo) : 0;
+  return 1;
 }
 
 const xb_rdd xb_rdd_dbf = {

@@ -1,0 +1,8 @@
+ordCondSet(,, .F.,,,, RecNo(),,, .F., .F., , .F., .F., .T., .T. )
+ordCreate( , "nm", "NAME", {|| NAME }, iif( .F., .T., NIL ) )
+ordDescend( , , .T. )
+ordDescend( , , lDesc )
+ordScope( 0, "A" )
+ordScope( 1, "B" )
+x := dbOrderInfo( 45, , 0 ) + 1 + 37
+y := dbFieldInfo( 201, 2, { 3, } )
