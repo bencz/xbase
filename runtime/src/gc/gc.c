@@ -2317,7 +2317,7 @@ static size_t refs_estimate(const xb_gc_hdr *h) {
 /* Whether a full collection is due, `sinceFull` bytes allocated since the last one, at `now`: the old generation grew
  * past its threshold, the allocation since the last full collection past its limit, enough finalizable objects were
  * promoted, or the full collection's period passed with a young budget's allocation. Under the lock. */
-static int full_due(size_t sinceFull, int64_t now) {
+static int full_due(uint64_t sinceFull, int64_t now) {
   size_t allocLimit = heap.liveBytes > XB_GC_MIN_FULL ? heap.liveBytes : XB_GC_MIN_FULL;
   size_t finalizable =
       heap.finalizableOldLen / 2 > XB_GC_FULL_FINALIZABLE ? heap.finalizableOldLen / 2 : XB_GC_FULL_FINALIZABLE;
