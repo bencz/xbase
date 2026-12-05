@@ -27,6 +27,14 @@ $Build = (Resolve-Path $Build).Path
 $Out = Join-Path $Build "compare"
 $RunDir = Join-Path $Out "run"
 $Exe = if ($IsWindows) { ".exe" } else { "" }
+# On Linux the programs run with address randomization off (setarch -R): where their code and data land otherwise
+# moves some programs' times by up to 12% from one run to the next.
+$NoRand = @()
+if ($IsLinux -and (Get-Command setarch -ErrorAction SilentlyContinue)) {
+  $arch = (uname -m)
+  setarch $arch -R true 2>$null
+  if ($LASTEXITCODE -eq 0) { $NoRand = @("setarch", $arch, "-R") }
+}
 $Wanted = @($Langs | ForEach-Object { $_ -split "," } | Where-Object { $_ })
 
 $All = "xbase", "harbour", "c", "rust", "csharp", "java", "go", "node", "pypy", "python"
@@ -193,6 +201,7 @@ function CommandOf([string]$l, [string]$b) {
 
 # The best time of $runs runs of a command, or WRONG, fail or timeout.
 function Measure-Bench([string[]]$cmd, [int]$runs) {
+  $cmd = $NoRand + $cmd
   $best = $null
   $outFile = Join-Path $Out "run.txt"
   for ($k = 0; $k -lt $runs; $k++) {

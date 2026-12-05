@@ -18,6 +18,10 @@ if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
   exit 2
 fi
 TIMEOUT=$(command -v timeout || command -v gtimeout) || { echo "compare.sh needs GNU timeout" >&2; exit 2; }
+# On Linux the programs run with address randomization off (setarch -R): where their code and data land otherwise
+# moves some programs' times by up to 12% from one run to the next.
+NORAND=()
+if [ "$(uname -s)" = Linux ] && setarch "$(uname -m)" -R true 2>/dev/null; then NORAND=(setarch "$(uname -m)" -R); fi
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 RUNS=3
@@ -173,7 +177,8 @@ measure() {
   local cmd=$1 runs=$2 best= rc line
   for _ in $(seq 1 "$runs"); do
     # shellcheck disable=SC2086 # the command's words are split on purpose
-    (cd "$OUT/run" && ulimit -v 16000000 && "$TIMEOUT" "$LIMIT" $cmd >"$OUT/run.txt" 2>/dev/null)
+    (cd "$OUT/run" && ulimit -v 16000000 &&
+      ${NORAND[@]+"${NORAND[@]}"} "$TIMEOUT" "$LIMIT" $cmd >"$OUT/run.txt" 2>/dev/null)
     rc=$?
     [ $rc -eq 124 ] && { echo timeout; return; }
     line=$(tail -1 "$OUT/run.txt")

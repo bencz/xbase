@@ -238,4 +238,5 @@ threads; `bench/compat.ch` gives `ElapsedMs()` from `Date()` and `Seconds()` for
 -C opt-level=2`, C# in Release, Python with `-B` (no compiled files beside the sources). The programs run in
 `<build>/compare/run`, under a memory limit (`compare.sh`: 16 GB of address space; C# with a 4 GB heap, whose collector
 would otherwise reserve 8 GB of addresses, as its build does under the limit `compare.sh` may itself run under) and the
-time limit (`-t`/`-Limit`). The README shows its table.
+time limit (`-t`/`-Limit`); on Linux with address randomization off (`setarch -R`), since where a program's code and
+data land otherwise moves some times by up to 12% from one run to the next. The README shows its table.
