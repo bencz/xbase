@@ -24,6 +24,11 @@ int64_t xb_file_read_up_to_at(xb_file f, int64_t pos, void *buf, size_t n, int32
  * ranges do not overlap. */
 int xb_file_copy_within(xb_file f, int64_t from, int64_t to, int64_t len, int32_t *err);
 
+/* PACK's move of a memo file's copies (rdd/memo.h pack_move): the bytes from block `from` (of `size` bytes) to the
+ * end of the file go down to block `first` when they fit before themselves; `*shift` the blocks they moved (0: they
+ * stay). */
+int xb_file_move_tail(xb_file f, uint32_t size, uint32_t first, uint32_t from, uint32_t *shift, int32_t *err);
+
 /* Where the last component of `len` bytes of `name` starts (`*start`) and where its extension, the part from its last
  * '.', starts (`*ext`; `len` when it has none). */
 void xb_file_name_parts(const char *name, size_t len, size_t *start, size_t *ext);
@@ -31,6 +36,10 @@ void xb_file_name_parts(const char *name, size_t len, size_t *start, size_t *ext
 /* `len` bytes of `name` with `ext` (".dbf") added when its last component has no extension: malloc'ed, NUL ended.
  * The extension takes the name's case, as DOS programs name files: upper case when the name's letters all are
  * (CLIENTS gives CLIENTS.DBF), else as given (clients.dbf, Clients.dbf). */
+/* The last component of `path` without its extension, its first `max` bytes, into `out` (max + 1 bytes), NUL ended:
+ * the table's name a memo or index file keeps. */
+void xb_file_stem(const char *path, char *out, size_t max);
+
 char *xb_file_path_with_ext(const char *name, size_t len, const char *ext);
 
 /* `path` with its last component's extension (if any) replaced by `ext` (".dbt"): malloc'ed, NUL ended. The extension

@@ -1018,6 +1018,7 @@ const xb_index_format xb_index_ndx = {
     .tiesByRecord = 0,
     .custom = 0,
     .dbase3 = 1,
+    .types = "CND",
     .key_shape = xb_index_double_key_shape,
     .value_key = xb_index_double_value_key,
     .key_value = xb_index_double_key_value,

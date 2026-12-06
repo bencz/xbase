@@ -310,14 +310,7 @@ static int dbt_pack_copy(xb_memo *m, uint32_t block, uint32_t *copy, int32_t *er
 
 /* The copies move down to block 1 when they fit before themselves; else they stay where they are. */
 static int dbt_pack_move(xb_memo *m, uint32_t from, uint32_t *shift, int32_t *err) {
-  *shift = 0;
-  int64_t src = block_pos(from), end = xb_platform_file_seek(m->f, 0, FS_END, err);
-  if (end < 0) return 0;
-  int64_t len = end > src ? end - src : 0;
-  if (from <= 1 || len > src - DBT_BLOCK) return 1;
-  if (!xb_file_copy_within(m->f, src, DBT_BLOCK, len, err)) return 0;
-  *shift = from - 1;
-  return 1;
+  return xb_file_move_tail(m->f, DBT_BLOCK, 1, from, shift, err);
 }
 
 static int dbt_pack_end(xb_memo *m, uint32_t from, uint32_t shift, int32_t *err) {

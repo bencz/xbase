@@ -1,0 +1,11 @@
+
+tag count DBFMDX/1003 Open error
+tree link DBFMDX/1003 Open error
+key count DBFMDX/1010 Read error
+loop ok DBFMDX/1010 Read error
+chain loop ok ok 101 900 103 700 105 4804
+chain far ok ok 101 900 103 104 105 3980
+memo length DBFMDX/1010 Read error
+write over it ok ok 300 102 103 104 105 3380
+no mark DBFMDX/1010 Read error
+long key DBFMDX/1004 Create error

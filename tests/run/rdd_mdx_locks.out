@@ -1,0 +1,7 @@
+
+file lock .T.
+record lock .F.
+append .T.          2
+record lock .T.
+append .F.          3       3
+file lock .F.

@@ -549,15 +549,7 @@ static int fpt_pack_copy(xb_memo *m, uint32_t block, uint32_t *copy, int32_t *er
 }
 
 static int fpt_pack_move(xb_memo *m, uint32_t from, uint32_t *shift, int32_t *err) {
-  *shift = 0;
-  uint32_t first = first_block(m);
-  int64_t src = pos_of(m, from), end = xb_platform_file_seek(m->f, 0, FS_END, err);
-  if (end < 0) return 0;
-  int64_t len = end > src ? end - src : 0;
-  if (from <= first || len > src - pos_of(m, first)) return 1; /* no room before them: they stay */
-  if (!xb_file_copy_within(m->f, src, pos_of(m, first), len, err)) return 0;
-  *shift = from - first;
-  return 1;
+  return xb_file_move_tail(m->f, m->bs, first_block(m), from, shift, err);
 }
 
 /* A fresh header, its first free block after the copies; the file cut after them. */

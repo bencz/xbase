@@ -6,7 +6,7 @@ dbt size:       2137
 ERR DBFNTX         21       1002 Open error [rdd_memo_damage.dbt]         31
 short dbt: .F.
 ERR DBFNTX         32       1012 Corruption detected [rdd_memo_damage.dbf]          0
-dbase iv: .F.
+unknown memos: .F.
 upper case: .T.
 kept: M M C C C
 ERR DBFCDX         23       1010 Read error []         31

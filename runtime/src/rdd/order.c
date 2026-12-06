@@ -19,19 +19,20 @@ static char type_of(const xb_item *v) {
   }
 }
 
-/* The type of an order's key of value `v`: 0 for a value no key of its format has (NDX keeps no logical). */
+/* The type of an order's key of value `v`: 0 for a value no key of its format has (NDX and MDX keep no logical). */
 static char key_type(const xb_order *o, const xb_item *v) {
   char t = type_of(v);
-  return t == 'L' && o->format->dbase3 ? 0 : t;
+  return t && o->format->types && !strchr(o->format->types, t) ? 0 : t;
 }
 
 int xb_order_value_key(const xb_order *o, const xb_item *v, unsigned char *out, size_t *used) {
   return o->format->value_key(&o->info, v, out, used);
 }
 
-/* A key of a type an order cannot have. */
-static void key_type_error(xb_ctx *ctx, xb_area *a) {
-  xb_error_of(ctx, a->rdd->name, EG_DATATYPE, 1026, "", NULL, 0, 0, 0, NULL, 0, NULL);
+/* A key of a type order `o` cannot have, its format's subcode. */
+static void key_type_error(xb_ctx *ctx, xb_area *a, const xb_order *o) {
+  int32_t subcode = o->format->typeError ? o->format->typeError : 1026;
+  xb_error_of(ctx, a->rdd->name, EG_DATATYPE, subcode, "", NULL, 0, 0, 0, NULL, 0, NULL);
 }
 
 /* xb_area_eval of a key, condition or scope block: while it runs, the area's orders may not change (`keying`;
@@ -64,7 +65,7 @@ static int record_key(xb_ctx *ctx, xb_area *a, xb_order *o, unsigned char *out, 
     ok = eval_in(ctx, a, &o->key, &r) && !a->closed;
     size_t used;
     if (ok && !xb_order_value_key(o, &r, out, &used)) {
-      key_type_error(ctx, a);
+      key_type_error(ctx, a, o);
       ok = 0;
     }
   }
@@ -191,9 +192,8 @@ static int sorts_before(const sorting *a, const sorting *b, const sorting_by *by
   if (a->prefix != b->prefix) return a->prefix < b->prefix;
   uint32_t len = by->info->keyLen;
   const collected *c = by->c;
-  if (len > 8) {
-    int d = by->format->compare(by->info, c->keys + (size_t)a->at * len + 8, c->keys + (size_t)b->at * len + 8,
-                                len - 8);
+  if (len > 8) { /* the whole keys, through the format (MDX's numbers compare by value, not by their bytes) */
+    int d = by->format->compare(by->info, c->keys + (size_t)a->at * len, c->keys + (size_t)b->at * len, len);
     if (d) return d < 0;
   }
   return by->format->tiesByRecord ? c->recnos[a->at] < c->recnos[b->at] : a->at < b->at;
@@ -300,7 +300,7 @@ static int key_shape(xb_ctx *ctx, xb_area *a, xb_order *o) {
   xb_gc_root_push(ctx, &v);
   int ok = eval_in(ctx, a, &o->key, &v) && !a->closed;
   o->info.type = ok ? key_type(o, &v) : 0;
-  if (ok && !o->info.type) key_type_error(ctx, a);
+  if (ok && !o->info.type) key_type_error(ctx, a, o);
   if (o->info.type) o->format->key_shape(&v, o->info.type, &o->info.keyLen, &o->info.keyDec);
   if (o->info.type == 'C' && o->info.keyLen > o->format->keyMax) o->info.keyLen = o->format->keyMax;
   xb_gc_root_pop(ctx, 1);
@@ -504,6 +504,7 @@ xb_order *xb_order_create(xb_ctx *ctx, xb_area *a, const char *path, const char 
   size_t n = keyText->len < XB_INDEX_KEY_MAX ? keyText->len : XB_INDEX_KEY_MAX;
   memcpy(o->info.key, xb_str_data(keyText), n);
   o->info.unique = unique;
+  o->info.production = bag->production;
   o->info.descend = a->pending.descend;
   o->info.custom = a->pending.custom && o->format->custom;
   if (a->pending.cond.type == XB_T_BLOCK) {
@@ -720,8 +721,9 @@ void xb_area_open_production(xb_ctx *ctx, xb_area *a) {
   xb_file_id id;
   int32_t err = 0;
   const xb_db_settings *db = &ctx->env->settings->db;
-  if (!db->autoOpen || !a->production || !xb_platform_path_id(a->production, &id, &err)) return;
-  int64_t focus = db->autoOrder;
+  int always = a->rdd->index && a->rdd->index->alwaysOpens;
+  if ((!db->autoOpen && !always) || !a->production || !xb_platform_path_id(a->production, &id, &err)) return;
+  int64_t focus = always ? 0 : db->autoOrder;
   xb_order **list = NULL;
   uint32_t n = xb_order_open(ctx, a, a->production, &list);
   for (uint32_t i = 0; i < n; ++i) {
@@ -751,7 +753,7 @@ static int cur_find(xb_order *o, const unsigned char *key, uint32_t recno, uint3
   int r = o->format->find(o->tag, key, recno, found, err);
   if (!o->flip || r < 0) return r;
   const unsigned char *k = r > 0 ? o->format->key(o->tag) : NULL;
-  if (k && *found == recno && memcmp(k, key, o->info.keyLen) == 0) return 1;
+  if (k && *found == recno && o->format->compare(&o->info, k, key, o->info.keyLen) == 0) return 1;
   return r > 0 ? o->format->prev(o->tag, found, err) : o->format->last(o->tag, found, err);
 }
 
@@ -817,7 +819,7 @@ static int sync(xb_ctx *ctx, xb_area *a, xb_order *o, uint32_t *found) {
   int in;
   if (!record_key(ctx, a, o, key, &in)) return -1;
   const unsigned char *k = at ? o->format->key(o->tag) : NULL; /* shared: another program may have changed the key */
-  if (k && memcmp(k, key, o->info.keyLen) == 0) return 1;
+  if (k && o->format->compare(&o->info, k, key, o->info.keyLen) == 0) return 1;
   int32_t err = 0;
   int r = cur_find(o, key, a->recno, found, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
@@ -937,9 +939,11 @@ int xb_order_seek(xb_ctx *ctx, xb_area *a, xb_order *o, const unsigned char *key
   return r;
 }
 
+/* Keys are equal by their format's comparison: MDX keeps a number's digits as the value had them (7 and 7.00 are
+ * the same key in other bytes). */
 int xb_order_cursor_matches(xb_order *o, const unsigned char *key, size_t used) {
   const unsigned char *k = o->format->key(o->tag);
-  return k && memcmp(k, key, used) == 0;
+  return k && o->format->compare(&o->info, k, key, used) == 0;
 }
 
 void xb_order_mark(xb_order *o, int (*mark)(xb_item *)) {
@@ -1003,7 +1007,7 @@ int xb_order_skip_unique(xb_ctx *ctx, xb_area *a, xb_order *o, int dir) {
       r = cur_step(o, dir, &recno, &err);
       if (r > 0 && scope_place(o)) r = 0;
       k = r > 0 ? o->format->key(o->tag) : NULL;
-      if (k && memcmp(k, key, o->info.keyLen) != 0) break;
+      if (k && o->format->compare(&o->info, k, key, o->info.keyLen) != 0) break;
     }
     if (r > 0 && !k) { /* the page under the cursor could not be read */
       r = -1;
@@ -1041,7 +1045,7 @@ int xb_order_key_change(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_item *val
   }
   int r = o->format->find(o->tag, key, a->recno, &found, &err);
   const unsigned char *k = r > 0 ? o->format->key(o->tag) : NULL;
-  int there = k && found == a->recno && memcmp(k, key, o->info.keyLen) == 0;
+  int there = k && found == a->recno && o->format->compare(&o->info, k, key, o->info.keyLen) == 0;
   if (!add) *done = there;
   int ok = r >= 0 && (there == add || o->format->replace(o->tag, add ? NULL : key, add ? key : NULL, a->recno, &err));
   if (!o->format->let_go(o->bag->bag, &letGo) && ok) {
@@ -1090,7 +1094,7 @@ int xb_area_hot(xb_ctx *ctx, xb_area *a, int fresh) {
 
 /* Whether order `o`'s entry for the record changed (its key, or whether it has one). */
 static int entry_changed(const xb_order *o) {
-  return o->oldIn != o->nowIn || (o->nowIn && memcmp(o->old, o->now, o->info.keyLen) != 0);
+  return o->oldIn != o->nowIn || (o->nowIn && o->format->compare(&o->info, o->old, o->now, o->info.keyLen) != 0);
 }
 
 /* The orders of bag `b`, from the k-th of the area on: their entries move, under one hold of the bag's lock. */

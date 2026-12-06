@@ -49,6 +49,13 @@ void xb_file_name_parts(const char *name, size_t len, size_t *start, size_t *ext
     }
 }
 
+void xb_file_stem(const char *path, char *out, size_t max) {
+  size_t start, ext, n = 0;
+  xb_file_name_parts(path, strlen(path), &start, &ext);
+  for (; n < max && start + n < ext; ++n) out[n] = path[start + n];
+  out[n] = '\0';
+}
+
 /* The case of the letters from `start` to `end` of `name`: 1 all upper case, 0 any lower case, -1 no letter. */
 static int letter_case(const char *name, size_t start, size_t end) {
   int letters = 0;
@@ -188,4 +195,15 @@ int xb_file_copy_within(xb_file f, int64_t from, int64_t to, int64_t len, int32_
   }
   free(buf);
   return ok;
+}
+
+int xb_file_move_tail(xb_file f, uint32_t size, uint32_t first, uint32_t from, uint32_t *shift, int32_t *err) {
+  *shift = 0;
+  int64_t src = (int64_t)from * size, to = (int64_t)first * size, end = xb_platform_file_seek(f, 0, FS_END, err);
+  if (end < 0) return 0;
+  int64_t len = end > src ? end - src : 0;
+  if (from <= first || len > src - to) return 1; /* nothing before them, or no room: they stay */
+  if (!xb_file_copy_within(f, src, to, len, err)) return 0;
+  *shift = from - first;
+  return 1;
 }

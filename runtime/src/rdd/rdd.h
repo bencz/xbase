@@ -28,11 +28,19 @@ typedef struct xb_relation {
  * lock, an index's read and write lock and a memo file's lock. FoxPro's, which a driver written in C may choose
  * (XB_LOCKS_FOXPRO), places a table's locks from XB_FOX_LOCK by the records' offsets; while the table's production
  * order file is open, below XB_FOX_HIGH_LOCK: record n's is the byte XB_FOX_HIGH_LOCK - n, the file lock the
- * XB_FOX_HIGH_FILE bytes before XB_FOX_HIGH_LOCK, which is the append lock. */
+ * XB_FOX_HIGH_FILE bytes before XB_FOX_HIGH_LOCK, which is the append lock.
+ * dBASE IV's (DBFMDX): record n's lock is the byte XB_DBASE_LOCK - n, taken while XB_DBASE_LOCK is held; the file lock
+ * XB_DBASE_LOCK and the byte after it, the append lock that byte; XB_DBASE_LOCK itself is the header's lock, and an MDX
+ * or DBT file's. */
 #define XB_DB_LOCK 1000000000u
 #define XB_FOX_LOCK 0x40000000u
 #define XB_FOX_HIGH_LOCK 0x7FFFFFFEu
 #define XB_FOX_HIGH_FILE 0x07FFFFFFu
+#define XB_DBASE_LOCK 0x3FFFFFFEu
+#define XB_DBASE_APPEND (XB_DBASE_LOCK + 1u) /* the byte after it: the append lock */
+#define XB_DBASE_FILE 2u                     /* the file lock's bytes, from XB_DBASE_LOCK */
+#define XB_DBASE_TRIES 22                    /* tries at the header's lock of a record or file lock, back to back
+                                                (Clipper's DBFMDX, seen in its system calls) */
 
 /* ordCondSet()'s settings for the next order made in an area: the condition (block and text), WHILE, the EVAL block
  * and its interval (roots), the record to start at, NEXT, RECORD (0: none), REST, DESCENDING, ADDITIVE, USECURRENT
@@ -331,6 +339,7 @@ int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f);
 extern const xb_rdd xb_rdd_dbf;    /* DBFNTX: DBT memos, NTX orders */
 extern const xb_rdd xb_rdd_dbfndx; /* DBFNDX: DBT memos, NDX orders */
 extern const xb_rdd xb_rdd_dbfcdx; /* DBFCDX: FPT memos, CDX orders */
+extern const xb_rdd xb_rdd_dbfmdx; /* DBFMDX: dBASE IV's DBT memos, MDX orders */
 extern const xb_rdd xb_rdd_sdf;    /* SDF and DELIM text files (rdd/text.c) */
 extern const xb_rdd xb_rdd_delim;
 

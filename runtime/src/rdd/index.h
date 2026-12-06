@@ -1,8 +1,8 @@
 /* Order files of the DBF drivers: NTX (Clipper's, one order per file; rdd/ntx.c), NDX (dBASE III's, one order per
- * file; rdd/ndx.c) and CDX (FoxPro's, orders as the tags of one file; rdd/cdx.c), one interface. A file is a bag;
- * each order in it a tag, which keeps a cursor on one entry that navigation moves without searching again. Every
- * operation works in the order's own order (a descending order's first entry is its greatest key), whatever the file
- * stores. */
+ * file; rdd/ndx.c), CDX (FoxPro's, orders as the tags of one file; rdd/cdx.c) and MDX (dBASE IV's, tags too;
+ * rdd/mdx.c), one interface. A file is a bag; each order in it a tag, which keeps a cursor on one entry that navigation
+ * moves without searching again. Every operation works in the order's own order (a descending order's first entry is
+ * its greatest key), whatever the file stores. */
 #ifndef XB_INDEX_H
 #define XB_INDEX_H
 
@@ -25,6 +25,7 @@ typedef struct xb_index_info {
   int unique, descend;
   int partial;                     /* built from some records only (NEXT, RECORD, REST, USECURRENT): CDX notes it */
   int custom;                      /* its entries are the program's (ordKeyAdd(), ordKeyDel()), not kept by changes */
+  int production;                  /* in the table's production file: MDX notes it in the file's header */
 } xb_index_info;
 
 /* A place among the entries: before the first whose key's first `len` bytes come at or after `key` (`past`: after
@@ -47,6 +48,10 @@ typedef struct xb_index_format {
    * key's is the driver's Data type error (1020); a build gets its entries in the order they were collected and adds
    * them one by one, as Clipper's DBFNDX makes the file. */
   int dbase3;
+  const char *types;  /* the key types its orders take (NULL: C N D L) */
+  int32_t typeError;  /* the subcode of a key of another type (0: 1026) */
+  int alwaysOpens;    /* the production file opens with the table whatever SET AUTOPEN, none of its orders controlling
+                         whatever SET AUTORDER (Clipper's DBFMDX) */
 
   /* Keys. The length and decimals of a key of value `v` (its type known); a value's key (`*used`: the bytes a SEEK
    * compares, fewer for a shorter string), 0 when its type is not the order's; a key's value again (a number with
@@ -119,6 +124,7 @@ typedef struct xb_index_format {
 extern const xb_index_format xb_index_ntx;
 extern const xb_index_format xb_index_ndx;
 extern const xb_index_format xb_index_cdx;
+extern const xb_index_format xb_index_mdx;
 
 /* A number's key in CDX files and NDX keys in memory: its double, big-endian, the sign bit set for one not below zero
  * (minus zero is zero), every bit turned for a negative one, so that bytes compare as the numbers do. */

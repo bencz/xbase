@@ -1,7 +1,8 @@
 /* The DBF table (dBASE III, as Clipper writes it), with its memos in a DBT file (rdd/dbt.c). Every binary field is
  * little-endian (core/bytes.h):
  *
- *   header, 32 bytes: 0 version (0x03, 0x83 with memo fields), 1-3 the date of the last update (year - 1900, month,
+ *   header, 32 bytes: 0 version (0x03, 0x83 with memo fields; with another memo format, that format's: 0xF5 FPT, 0x8B
+ *     dBASE IV's DBT), 1-3 the date of the last update (year - 1900, month,
  *     day), 4-7 the record count, 8-9 the header's length, 10-11 the record's length, 29 the codepage byte, the rest
  *     zero;
  *   a 32-byte descriptor per field: 0-10 the name (NUL-padded), 11 the type, 16 the length, 17 the decimals (a
@@ -147,9 +148,10 @@ static int open_memo(xb_ctx *ctx, dbf *d, const char *path, int readonly, int32_
 }
 
 /* The format of a table's memos by its version byte: a table of plain fields has its driver's; NULL for one of
- * another format (dBASE IV, ...). */
+ * a format not here. */
 static const xb_memo_format *memo_format_of(const xb_rdd *rdd, unsigned char version) {
   if (version == xb_memo_dbt.version) return &xb_memo_dbt;
+  if (version == xb_memo_dbt4.version) return &xb_memo_dbt4;
   if (version == xb_memo_fpt.version) return &xb_memo_fpt;
   return version == DBF_VERSION ? rdd->memo : NULL;
 }
@@ -262,7 +264,7 @@ static int dbf_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int
   if (offset > d->recordLen) goto corrupt;
   d->memoFormat = memo_format_of(a->rdd, d->header[0]);
   if (has_memo(fields, n) && !d->memoFormat) {
-    why->gencode = EG_CORRUPTION; /* memos of another format (dBASE IV, ...) */
+    why->gencode = EG_CORRUPTION; /* memos of a format not here */
     why->subcode = 1012;
     goto fail;
   }
@@ -545,6 +547,11 @@ static int dbf_load(xb_ctx *ctx, xb_area *a, int32_t *err) {
 
 /* The bytes of record `recno`'s lock (0: the file lock's) and of the append lock, by the driver's scheme. */
 static void lock_range(const xb_area *a, const dbf *d, uint32_t recno, int high, uint64_t *pos, uint64_t *len) {
+  if (a->rdd->lockScheme == XB_LOCKS_DBASE) {
+    *pos = !recno ? XB_DBASE_LOCK : recno < XB_DBASE_LOCK ? XB_DBASE_LOCK - recno : 0u;
+    *len = recno ? 1 : XB_DBASE_FILE;
+    return;
+  }
   if (a->rdd->lockScheme == XB_LOCKS_FOXPRO && high) {
     *pos = (uint64_t)XB_FOX_HIGH_LOCK - (recno ? recno : XB_FOX_HIGH_FILE);
     *len = recno ? 1 : XB_FOX_HIGH_FILE;
@@ -560,14 +567,42 @@ static void lock_range(const xb_area *a, const dbf *d, uint32_t recno, int high,
 }
 
 static uint64_t append_lock(const xb_area *a) {
+  if (a->rdd->lockScheme == XB_LOCKS_DBASE) return XB_DBASE_APPEND;
   if (a->rdd->lockScheme != XB_LOCKS_FOXPRO) return XB_DB_LOCK;
   return xb_area_production_open(a) ? XB_FOX_HIGH_LOCK : XB_FOX_LOCK;
 }
 
-/* Shared: under the append lock, the record written at once after the last one in the file now, locked (unless the
+/* dBASE IV's header lock (`len` bytes from XB_DBASE_LOCK: 1, or the file lock's), not waiting but tried a few times:
+ * another program holds it a moment to take its own locks (Clipper's DBFMDX, seen in its system calls). */
+static int dbase_header(dbf *d, uint64_t len, int32_t *err) {
+  int had = 0;
+  for (int tries = 0; !had && tries < XB_DBASE_TRIES; ++tries)
+    had = xb_shared_lock(d->s, XB_DBASE_LOCK, len, XB_LOCK_WRITE, 0, err);
+  return had;
+}
+
+/* Takes (`on`) or releases the locks that guard the header's writes: the append lock (waiting), or dBASE IV's append
+ * lock (not waiting: another program's file lock holds it, and Clipper's DBFMDX then reports NetErr()) and header lock
+ * after it. dBASE IV's file lock holds both: nothing to take or release under it. */
+static int header_locks(const xb_area *a, dbf *d, int on, int32_t *err) {
+  int dbase = a->rdd->lockScheme == XB_LOCKS_DBASE;
+  if (dbase && a->flocked) return 1;
+  if (!on) {
+    int32_t ignored = 0;
+    int ok = !dbase || xb_shared_unlock(d->s, XB_DBASE_LOCK, 1, err);
+    return xb_shared_unlock(d->s, append_lock(a), 1, ok ? err : &ignored) && ok;
+  }
+  if (!xb_shared_lock(d->s, append_lock(a), 1, XB_LOCK_WRITE, !dbase, err)) return 0;
+  if (!dbase || dbase_header(d, 1, err)) return 1;
+  int32_t ignored;
+  xb_shared_unlock(d->s, append_lock(a), 1, &ignored);
+  return 0;
+}
+
+/* Shared: under the header's locks, the record written at once after the last one in the file now, locked (unless the
  * file is), and the header with the new count. */
 static int append_shared(xb_area *a, dbf *d, int32_t *err) {
-  if (!xb_shared_lock(d->s, append_lock(a), 1, XB_LOCK_WRITE, 1, err)) return 0;
+  if (!header_locks(a, d, 1, err)) return 0;
   int ok = count_again(d, err);
   uint32_t recno = d->count + 1;
   int locked = !a->flocked;
@@ -590,7 +625,7 @@ static int append_shared(xb_area *a, dbf *d, int32_t *err) {
     if (!ok && locked) xb_shared_unlock(d->s, pos, len, &ignored);
   }
   int32_t unlockErr = 0;
-  if (!xb_shared_unlock(d->s, append_lock(a), 1, &unlockErr) && ok) {
+  if (!header_locks(a, d, 0, &unlockErr) && ok) {
     *err = unlockErr;
     ok = 0;
   }
@@ -620,6 +655,26 @@ static void dbf_refresh(xb_ctx *ctx, xb_area *a) {
   if (d->shared && !d->dirty && d->recno <= d->count) d->loaded = 0;
 }
 
+/* dBASE IV's lock of record `recno` (0: the file's), not waiting: a record's taken while the header's lock is (which
+ * another program's file lock holds); the file's had when no record's is (their bytes taken and let go). */
+static int dbase_lock(xb_area *a, dbf *d, uint32_t recno, int32_t *err) {
+  uint64_t pos, len;
+  lock_range(a, d, recno, 0, &pos, &len);
+  if (!dbase_header(d, recno ? 1 : len, err)) return 0;
+  int32_t ignored = 0;
+  if (recno) {
+    int ok = xb_shared_lock(d->s, pos, len, XB_LOCK_WRITE, 0, err);
+    return xb_shared_unlock(d->s, XB_DBASE_LOCK, 1, ok ? err : &ignored) && ok;
+  }
+  int ok = count_again(d, err);
+  uint32_t n = d->count < XB_DBASE_LOCK ? d->count : XB_DBASE_LOCK;
+  if (ok && n)
+    ok = xb_shared_lock(d->s, XB_DBASE_LOCK - n, n, XB_LOCK_WRITE, 0, err) &&
+         xb_shared_unlock(d->s, XB_DBASE_LOCK - n, n, err);
+  if (!ok) xb_shared_unlock(d->s, pos, len, &ignored);
+  return ok;
+}
+
 /* Record `recno`'s lock (0: the file's), taken (`on`) or released; held by nobody else: 1, else 0 with 33. A lock
  * had on the current record (or the file) makes it read again: what was read before may be another program's past.
  * Records read ahead are dropped when the file lock comes or goes. */
@@ -631,6 +686,11 @@ static int dbf_lock(xb_ctx *ctx, xb_area *a, uint32_t recno, int on, int32_t *er
   int high = xb_area_production_open(a);
   lock_range(a, d, recno, high, &pos, &len);
   if (!recno) d->aheadCount = 0;
+  if (on && a->rdd->lockScheme == XB_LOCKS_DBASE) {
+    int ok = dbase_lock(a, d, recno, err);
+    if (ok && (!recno || recno == d->recno) && d->recno <= d->count) d->loaded = 0;
+    return ok;
+  }
   if (!on) { /* FoxPro's: the production file may have opened or closed since the lock was taken; a range not held is
                 nothing to release */
     int ok = xb_shared_unlock(d->s, pos, len, err);
@@ -894,10 +954,10 @@ static int dbf_set_production(xb_ctx *ctx, xb_area *a, int on, int32_t *err) {
   if (flags == d->header[DBF_FLAGS] || d->readonly || a->readonly) return 1;
   d->header[DBF_FLAGS] = flags;
   if (!d->shared) return write_header(d, err);
-  if (!xb_shared_lock(d->s, append_lock(a), 1, XB_LOCK_WRITE, 1, err)) return 0; /* the header's lock */
+  if (!header_locks(a, d, 1, err)) return 0;
   int ok = xb_platform_file_write_at(d->f, DBF_FLAGS, &flags, 1, err);
   int32_t unlockErr = 0;
-  if (!xb_shared_unlock(d->s, append_lock(a), 1, &unlockErr) && ok) {
+  if (!header_locks(a, d, 0, &unlockErr) && ok) {
     *err = unlockErr;
     ok = 0;
   }
@@ -955,3 +1015,4 @@ int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f) {
 const xb_rdd xb_rdd_dbf = DBF_DRIVER("DBFNTX", &xb_memo_dbt, &xb_index_ntx, XB_LOCKS_CLIPPER);
 const xb_rdd xb_rdd_dbfndx = DBF_DRIVER("DBFNDX", &xb_memo_dbt, &xb_index_ndx, XB_LOCKS_CLIPPER);
 const xb_rdd xb_rdd_dbfcdx = DBF_DRIVER("DBFCDX", &xb_memo_fpt, &xb_index_cdx, XB_LOCKS_CLIPPER);
+const xb_rdd xb_rdd_dbfmdx = DBF_DRIVER("DBFMDX", &xb_memo_dbt4, &xb_index_mdx, XB_LOCKS_DBASE);

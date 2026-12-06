@@ -1,5 +1,6 @@
-/* Memo files of the DBF driver's M fields: DBT (dBASE III, Clipper; rdd/dbt.c) and FPT (FoxPro; rdd/fpt.c), one
- * interface. A memo is found by the number of its first block, kept in the record (0: none). */
+/* Memo files of the DBF driver's M fields: DBT (dBASE III and Clipper, rdd/dbt.c; dBASE IV, rdd/dbt4.c) and FPT
+ * (FoxPro, rdd/fpt.c), one interface. A memo is found by the number of its first block, kept in the record (0:
+ * none). */
 #ifndef XB_MEMO_H
 #define XB_MEMO_H
 
@@ -39,6 +40,7 @@ typedef struct xb_memo_format {
 } xb_memo_format;
 
 extern const xb_memo_format xb_memo_dbt;
+extern const xb_memo_format xb_memo_dbt4; /* dBASE IV's DBT (DBFMDX) */
 extern const xb_memo_format xb_memo_fpt;
 
 #endif

@@ -31,7 +31,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 79u
+#define XB_ABI_VERSION 80u
 
 /* xbase's version: the project's (the top CMakeLists.txt reads it here), __XBASE__'s and Version()'s. */
 #define XB_VERSION_MAJOR 0
@@ -2075,7 +2075,7 @@ void xb_term_whole_screen(void);
 typedef struct xb_area xb_area;
 #define XB_FIELD_NAME_SIZE 11 /* 10 characters and a NUL */
 #define XB_LASTREC_FRESH UINT32_MAX /* xb_rdd.lastrec: the count read again whatever is known */
-enum { XB_LOCKS_CLIPPER, XB_LOCKS_FOXPRO };
+enum { XB_LOCKS_CLIPPER, XB_LOCKS_FOXPRO, XB_LOCKS_DBASE };
 
 typedef struct xb_field_info {
   char name[XB_FIELD_NAME_SIZE]; /* upper case */
@@ -2110,7 +2110,7 @@ typedef struct xb_rdd {
   int delimited;                     /* DELIM's: fields separated, character ones delimited */
   const struct xb_memo_format *memo; /* the memos of the tables it creates (rdd/memo.h); NULL: none in files */
   const struct xb_index_format *index; /* their format (rdd/index.h); NULL: no order of the program's */
-  int lockScheme;                    /* XB_LOCKS_CLIPPER, XB_LOCKS_FOXPRO */
+  int lockScheme;                    /* XB_LOCKS_CLIPPER, XB_LOCKS_FOXPRO, XB_LOCKS_DBASE */
   /* Whether the driver can make a table of these fields (types, lengths, decimals, sizes), completing them as it
    * stores them (the length of a date, ...); the caller has checked the names. */
   int (*check)(xb_ctx *ctx, const struct xb_rdd *rdd, xb_field_info *fields, uint32_t count);

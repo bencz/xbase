@@ -19,6 +19,7 @@ static void seed(xb_registry *r) {
   xb_registry_seed(r, xb_rdd_dbf.name, &xb_rdd_dbf);
   xb_registry_seed(r, xb_rdd_dbfndx.name, &xb_rdd_dbfndx);
   xb_registry_seed(r, xb_rdd_dbfcdx.name, &xb_rdd_dbfcdx);
+  xb_registry_seed(r, xb_rdd_dbfmdx.name, &xb_rdd_dbfmdx);
   xb_registry_seed(r, xb_rdd_sdf.name, &xb_rdd_sdf);
   xb_registry_seed(r, xb_rdd_delim.name, &xb_rdd_delim);
 }
