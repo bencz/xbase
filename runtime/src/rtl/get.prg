@@ -1,6 +1,7 @@
 // The Get class and GetNew() (docs/terminal.md#get-and-read): a GET's editing buffer, laid out by its PICTURE, the
 // cursor's moves over its editable positions, and the text it gives its variable back. Clipper's rules, checked
 // against CA-Clipper 5.3. The buffer is a list of characters (UTF-8 characters whole), so `pos` counts characters.
+#include "color.ch"
 #include "getexit.ch"
 #include "set.ch"
 
@@ -97,8 +98,8 @@ METHOD New( nRow, nCol, bBlock, cName, cPicture, cColorSpec ) CLASS Get
    ::name := IIf( cName == NIL, "", cName )
    ::picture := cPicture
    IF cColorSpec == NIL
-      cColorSpec := __ColorPair( 5 ) + "," + __ColorPair( 2 ) + "," + __ColorPair( 1 ) + "," + ;
-         StrTran( __ColorPair( 1 ), "/", "+/", 1, 1 )
+      cColorSpec := __ColorPair( CLR_UNSELECTED ) + "," + __ColorPair( CLR_ENHANCED ) + "," + ;
+         __ColorPair( CLR_STANDARD ) + "," + StrTran( __ColorPair( CLR_STANDARD ), "/", "+/", 1, 1 )
    ENDIF
    ::colorSpec := cColorSpec
 RETURN Self
@@ -312,7 +313,7 @@ RETURN Self
 METHOD Colors( lSelected ) CLASS Get
    LOCAL aPairs
    IF ! Set( _SET_INTENSITY )
-      RETURN __ColorPair( 1 )
+      RETURN __ColorPair( CLR_STANDARD )
    ENDIF
    aPairs := __Split( IIf( ValType( ::colorSpec ) $ "CM", ::colorSpec, SetColor() ), "," )
 RETURN IIf( lSelected .AND. Len( aPairs ) > 1, aPairs[ 2 ], aPairs[ 1 ] )

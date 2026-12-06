@@ -1,0 +1,11 @@
+go top       7 .T. .F.   0 
+skip -1       5 .F. .F.  50 
+skip 0       5 .F. .F.  50 
+skip       7 .T. .F.   0 
+no such record       3 .T. .F.   0 
+record 2       2 .F. .F.   0 
+parent at end       3 .T. .F.   0 
+go 5       3 .T. .T. 
+ordered       4 .F. .F.  40 
+ordered, parent at end       7 .T. .T.   0 
+ordered, hidden end       7 .T. .F.   0 

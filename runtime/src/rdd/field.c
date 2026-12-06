@@ -164,7 +164,7 @@ void xb_field_set(xb_ctx *ctx, const xb_item *area, const char *alias, const cha
                   const xb_item *v) {
   xb_area *a;
   uint32_t field;
-  if (find(ctx, area, alias, name, cache, &a, &field) && !a->eof) xb_area_field_put(ctx, a, field, v);
+  if (find(ctx, area, alias, name, cache, &a, &field)) xb_area_field_put(ctx, a, field, v);
 }
 
 int xb_field_try(xb_ctx *ctx, xb_item *r, const char *name, xb_field_cache *cache) {

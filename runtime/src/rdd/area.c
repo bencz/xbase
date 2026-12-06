@@ -356,6 +356,7 @@ int xb_area_append(xb_ctx *ctx, xb_area *a, int release) {
   if (ok) {
     a->recno = recno;
     a->bof = a->eof = 0;
+    xb_area_left(a);
     if (a->shared && !a->flocked) add_lock(a, recno);
     xb_area_hot(ctx, a, 1); /* a new record: its keys go in when it is written */
   }
@@ -374,6 +375,7 @@ void xb_order_conditions_clear(xb_order_conditions *c) {
 void xb_area_pin(xb_area *a) { ++a->pins; }
 
 static void area_free(xb_area *a) {
+  free(a->endValues);
   for (uint32_t k = 0; k < a->nrelations; ++k) free(a->relations[k]);
   free(a->relations);
   free(a->alias);
@@ -391,6 +393,8 @@ void xb_area_unpin(xb_area *a) {
 static void close_table(xb_ctx *ctx, xb_area *a) {
   int32_t err = 0;
   int ok = a->rdd->close(ctx, a, &err);
+  free(a->endValues);
+  a->endValues = NULL;
   a->nfields = 0;
   a->closed = 1;
   if (!ok) xb_area_error(ctx, a, EG_CLOSE, 1012, "", err);
@@ -552,6 +556,7 @@ void xb_areas_mark(xb_env *env, int (*mark)(xb_item *)) {
     mark(&a->filter_text);
     mark(&a->locate);
     mark(&a->object);
+    for (uint32_t i = 0; a->endValues && i < a->nfields; ++i) mark(&a->endValues[i]);
     if (!a->closed && a->rdd->mark) a->rdd->mark(a, mark);
     xb_order_conditions *c = &a->pending;
     mark(&c->cond);
@@ -564,6 +569,12 @@ void xb_areas_mark(xb_env *env, int (*mark)(xb_item *)) {
       mark(&a->relations[i]->text);
     }
   }
+}
+
+void xb_area_left(xb_area *a) {
+  a->endHidden = 0;
+  free(a->endValues); /* made again by the next assignment at the end: a move costs nothing without one */
+  a->endValues = NULL;
 }
 
 /* Makes `recno` the current record, raw: the blank record after the last outside 1 .. lastrec. A record that cannot
@@ -581,6 +592,7 @@ static int go_raw(xb_ctx *ctx, xb_area *a, uint32_t recno) {
   int ok = a->rdd->go(ctx, a, recno, &err);
   a->recno = ok ? recno : last + 1;
   a->eof = a->recno > last;
+  xb_area_left(a);
   if (a->nrelations) xb_area_sync_children(ctx, a);
   if (!ok) xb_area_error(ctx, a, EG_READ, 1010, "", err);
   return ok;
@@ -691,13 +703,21 @@ int xb_area_bottom(xb_ctx *ctx, xb_area *a) {
   return ok;
 }
 
+/* None shows before the record a backward move started from: BOF, on the first record that shows; with none, at the
+ * end with Eof() false. */
+static int at_bof(xb_ctx *ctx, xb_area *a) {
+  if (!go_end(ctx, a, 1)) return 0;
+  a->bof = 1;
+  a->endHidden = a->eof;
+  return 1;
+}
+
 int xb_area_arrive(xb_ctx *ctx, xb_area *a, uint32_t recno, int dir) {
   xb_area_pin(a);
   int r = xb_area_drop_pending(ctx, a) && !a->closed && go_raw(ctx, a, recno) ? seek_visible(ctx, a, dir) : -1;
   int ok = r >= 0;
-  if (r == 0 && dir < 0 && recno) { /* none shows before it: BOF, on the first record that shows */
-    ok = go_end(ctx, a, 1);
-    a->bof = 1;
+  if (r == 0 && dir < 0 && recno) {
+    ok = at_bof(ctx, a);
   } else if (ok) {
     a->bof = a->eof;
   }
@@ -708,11 +728,20 @@ int xb_area_arrive(xb_ctx *ctx, xb_area *a, uint32_t recno, int dir) {
 /* xb_area_skip with `a` pinned. */
 static int skip(xb_ctx *ctx, xb_area *a, int64_t n) {
   if (!xb_area_settle(ctx, a) || a->closed) return 0;
-  if (n == 0) return go_raw(ctx, a, a->recno);
+  if (n == 0) { /* the end a backward skip left keeps its Eof() */
+    int hidden = a->endHidden;
+    uint32_t at = a->recno;
+    if (!go_raw(ctx, a, at)) return 0;
+    a->endHidden = hidden && a->eof && a->recno == at;
+    return 1;
+  }
   if (!xb_area_cold(ctx, a) || a->closed) return 0; /* the record's entries before the order is read */
   uint32_t recno;
   if (n > 0) {
+    int hidden = a->endHidden;
     a->bof = 0;
+    xb_area_left(a);
+    if (hidden && a->nrelations) xb_area_sync_children(ctx, a); /* Eof() true now: the children go to their end */
     for (; n > 0 && !a->eof; --n) {
       int r = step(ctx, a, 1, &recno);
       if (arrive(ctx, a, r, recno) < 0) return 0;
@@ -725,12 +754,8 @@ static int skip(xb_ctx *ctx, xb_area *a, int64_t n) {
     r = arrive(ctx, a, r, recno);
     if (r > 0) r = seek_visible(ctx, a, -1);
     if (r < 0) return 0;
-    if (r == 0) { /* none before: BOF, on the first record that shows */
-      if (!go_end(ctx, a, 1)) return 0;
-      a->bof = 1;
-      return 1;
-    }
-    a->eof = 0;
+    if (r == 0) return at_bof(ctx, a);
+    a->bof = a->eof = 0;
   }
   return 1;
 }
@@ -792,12 +817,17 @@ int xb_area_load(xb_ctx *ctx, xb_area *a) {
   if (a->rdd->load(ctx, a, &err)) return 1;
   a->recno = a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH) + 1; /* the driver is on the blank record after the last */
   a->bof = a->eof = 1;
+  xb_area_left(a);
   xb_area_error(ctx, a, EG_READ, 1010, "", err);
   return 0;
 }
 
 int xb_area_field_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r) {
   int32_t err = 0;
+  if (a->eof && a->endValues && a->endValues[field].type != XB_T_NIL) {
+    *r = a->endValues[field];
+    return 1;
+  }
   if (a->rdd->get(ctx, a, field, r, &err)) return 1;
   xb_set_nil(r);
   xb_area_error(ctx, a, EG_READ, 1010, "", err);
@@ -811,7 +841,47 @@ static int put_refused(xb_ctx *ctx, const xb_area *a, uint32_t field, const xb_i
                      NULL, 0, XB_ERR_DEFAULT, 1, v, 0, NULL) == 1;
 }
 
+/* Whether field `field` takes `v` (XB_PUT_*), as a record stores it: with `stored`, the value it then holds (a number
+ * too wide: the stars; a memo: the string). */
+static int field_stored(const xb_area *a, uint32_t field, const xb_item *v, xb_item *stored) {
+  const xb_field_info *fi = &a->fields[field];
+  char *scratch = malloc(fi->len ? fi->len : 1);
+  if (!scratch) xb_gc_fatal("out of memory");
+  int r = xb_field_store(fi, scratch, v);
+  if (stored && r != XB_PUT_TYPE) {
+    *stored = *v;
+    if (fi->type == 'M') stored->width = XB_STR_MEMO;
+    else xb_field_decode(fi, scratch, stored);
+  }
+  free(scratch);
+  return r;
+}
+
+/* A field assigned at the end (`a` pinned): the value, as the field stores it, kept in the area until it moves (as
+ * Clipper keeps it in its record buffer); the file is not written. */
+static int end_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
+  xb_item stored;
+  xb_set_nil(&stored);
+  int r = field_stored(a, field, v, &stored);
+  if (r == XB_PUT_TYPE) return put_refused(ctx, a, field, v, r);
+  if (r != XB_PUT_OK && !put_refused(ctx, a, field, v, r)) return 0;
+  if (a->closed) return 0; /* the error's handler closed it */
+  if (!a->endValues) {
+    a->endValues = malloc(a->nfields * sizeof *a->endValues);
+    if (!a->endValues) xb_gc_fatal("out of memory");
+    for (uint32_t i = 0; i < a->nfields; ++i) xb_set_nil(&a->endValues[i]);
+  }
+  a->endValues[field] = stored;
+  return 1;
+}
+
 int xb_area_field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
+  if (a->eof) { /* the lock as for a record: the end's number */
+    xb_area_pin(a);
+    int ok = xb_area_record_writable(ctx, a) && end_put(ctx, a, field, v);
+    xb_area_unpin(a);
+    return ok;
+  }
   if (!xb_area_record_writable(ctx, a) || !xb_area_hot(ctx, a, 0) || a->closed) return 0;
   int32_t err = 0;
   int r = a->rdd->put(ctx, a, field, v, &err);
@@ -824,10 +894,6 @@ int xb_area_field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v)
 }
 
 int xb_area_field_check(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
-  const xb_field_info *fi = &a->fields[field];
-  char *scratch = malloc(fi->len ? fi->len : 1);
-  if (!scratch) xb_gc_fatal("out of memory");
-  int r = xb_field_store(fi, scratch, v);
-  free(scratch);
+  int r = field_stored(a, field, v, NULL);
   return r == XB_PUT_OK || put_refused(ctx, a, field, v, r);
 }

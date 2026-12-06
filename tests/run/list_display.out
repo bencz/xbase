@@ -1,4 +1,4 @@
-recno          2 .F. 
+recno       2 .F. 
 l1.txt <eol>      1  ab              3.0 <eol>      2  cd             -4.0 <eol>      3 *ef              0.0 <eol> ab     <eol> cd     <eol>*ef     <eol>      4           0.0   /  /   .F.  <eol>      1  ab     01/02/03 .T. memo <eol>      2  cd       /  /   .F.  <eol>      3 *ef       /  /   .F.  <eol>      1  ab     <eol>      1  ab       1.5 <eol>      2  cd      -2.0 <eol>      3 *ef       0.0 <eol>      1  ab     <26> 
 l2.txt <eol>      1  ab       1.5 <eol>      2  cd      -2.0 <eol>      3 *ef       0.0 <26> 
 a1.txt <eol>one<eol>two|after<eol>one<eol>two<eol>line one<eol>  two XV<26> 

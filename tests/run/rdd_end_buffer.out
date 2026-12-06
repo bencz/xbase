@@ -1,0 +1,32 @@
+replace       4 .T.   5 [abcde] [memo] 19030102 .T. 
+fieldput          7   7 
+skip 0       4 .T.   0 [     ] []          .F. 
+go 99       4 .T.   0 [     ] []          .F. 
+bottom skip       4 .T.   0 [     ] []          .F. 
+skip -1 skip       4 .T.   0 [     ] []          .F. 
+skip at eof       4 .T.   0 [     ] []          .F. 
+append       4 .F.   0 [     ] []          .F. 
+deleted .F. 
+decimals   5 
+lastrec          4 
+reopened          4 
+      1  10 n1    
+      2  20 n2    
+      3  30 n3    
+      4   0       
+end   0       
+hidden end  77 .F. 
+go top   0 
+copied          0 
+sorted          0 
+totaled          0 
+error DBFNTX       1022 Lock required 
+unlocked   0 
+error DBFNTX       1022 Lock required 
+record 1 locked   0 
+rlock at end .T. 
+after rlock   7 
+flock .T. 
+after flock   8 
+delete at end .F.          4 
+closed by the handler .F. 

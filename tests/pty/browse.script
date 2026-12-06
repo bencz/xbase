@@ -1,0 +1,78 @@
+# Browse(): the keys typed one at a time, the screen after each (tests/pty/browse.prg).
+size 25 80
+expect Record
+screen
+keys \e[B
+settle
+keys \e[B
+settle
+keys \e[C
+settle
+screen
+keys \r
+settle
+screen
+keys 7
+settle
+screen
+keys \r
+settle
+keys \e[D
+settle
+keys \e[3~
+settle
+screen
+keys \e[B
+settle
+keys z
+settle
+screen
+keys q
+settle
+keys \r
+settle
+screen
+keys \e[A
+settle
+keys \e[6~
+settle
+keys \e[B
+settle
+screen
+keys \e[B
+settle
+keys n
+settle
+keys e
+settle
+keys w
+settle
+screen
+keys \r
+settle
+keys \e[B
+settle
+screen
+keys \e[A
+settle
+screen
+keys \e[5;5~
+settle
+keys \e
+settle
+screen
+keys z
+settle
+screen
+keys \xc3\xa9
+settle
+screen
+keys \r
+settle
+keys \e[A
+settle
+keys \e
+settle
+screen
+keys z
+end

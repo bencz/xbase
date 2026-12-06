@@ -438,6 +438,8 @@ EXTERN FUNCTION __dbLocate( [bFor], [bWhile], [nNext], [nRecord], [lRest] ) NATI
 EXTERN FUNCTION __dbPack() NATIVE
 EXTERN FUNCTION __dbPageCache( [nBudget] ) NATIVE
 EXTERN FUNCTION __dbSDF( lExport, cFile, [aFields], [bFor], [bWhile], [nNext], [nRecord], [lRest], [cCodePage] ) NATIVE
+EXTERN FUNCTION __dbShown() NATIVE
+EXTERN FUNCTION __dbSkipRows( nRows, [bShown], [lPastEnd], [bLast] ) NATIVE
 EXTERN FUNCTION __dbSort( cFile, [aKeys], [bFor], [bWhile], [nNext], [nRecord], [lRest], [cDriver] ) NATIVE
 EXTERN FUNCTION __dbSortTo( cFile, [cDriver], [aKeys], [bFor], [bWhile], [nNext], [nRecord], [lRest] ) NATIVE
 EXTERN FUNCTION __dbTotal( cFile, [xKey], [aFields], [bFor], [bWhile], [nNext], [nRecord], [lRest], [cDriver] ) NATIVE
@@ -495,20 +497,31 @@ EXTERN FUNCTION DispCount() NATIVE RESULT INTEGER TOTAL
 EXTERN FUNCTION DispEnd() NATIVE
 EXTERN FUNCTION DispOut( xValue, [cColor] ) NATIVE
 EXTERN FUNCTION DispOutAt( nRow, nCol, xValue, [cColor] ) NATIVE
+EXTERN FUNCTION GetClrBack( cColor ) NATIVE
+EXTERN FUNCTION GetClrFore( cColor ) NATIVE
+EXTERN FUNCTION GetClrPair( cColor, nPair ) NATIVE
+EXTERN FUNCTION GetPairLen( cColor, nPair ) NATIVE
+EXTERN FUNCTION GetPairPos( cColor, nPair ) NATIVE
 EXTERN FUNCTION IsColor() NATIVE RESULT LOGICAL TOTAL
+EXTERN FUNCTION IsDefColor() NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION MaxCol() NATIVE RESULT INTEGER TOTAL
 EXTERN FUNCTION MaxRow() NATIVE RESULT INTEGER TOTAL
+EXTERN FUNCTION NoSnow( [lOn] ) NATIVE
 EXTERN FUNCTION RestScreen( [nTop], [nLeft], [nBottom], [nRight], [cScreen] ) NATIVE
 EXTERN FUNCTION Row() NATIVE RESERVED CHECKED RESULT INTEGER TOTAL
 EXTERN FUNCTION SaveScreen( [nTop], [nLeft], [nBottom], [nRight] ) NATIVE
 EXTERN FUNCTION Scroll( [nTop], [nLeft], [nBottom], [nRight], [nVertical], [nHorizontal] ) NATIVE
 EXTERN FUNCTION SetBlink( [lBlink] ) NATIVE RESULT LOGICAL TOTAL
+EXTERN FUNCTION SetClrPair( cColor, nPair, cPair ) NATIVE
 EXTERN FUNCTION SetColor( [cColors] ) NATIVE RESULT STRING TOTAL
 EXTERN FUNCTION SetCursor( [nShape] ) NATIVE RESULT INTEGER TOTAL
 EXTERN FUNCTION SetMode( [nRows], [nCols] ) NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION SetPos( nRow, nCol ) NATIVE RESERVED CHECKED ABBREV 4
+EXTERN FUNCTION SetPosBS() NATIVE
 EXTERN FUNCTION WindowResizable( [lOn] ) NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION WindowTitle( [cTitle] ) NATIVE RESULT STRING TOTAL
+EXTERN FUNCTION _GetNumCol( cColor ) NATIVE
+EXTERN FUNCTION _IsGraphic() NATIVE
 
 // GET and READ (docs/terminal.md#get-and-read); Get() is the class of GET's objects
 EXTERN FUNCTION Get() NATIVE
@@ -524,33 +537,59 @@ EXTERN FUNCTION ReadExit( [lExit] ) NATIVE
 EXTERN FUNCTION ReadFormat( [bFormat] ) NATIVE
 EXTERN FUNCTION ReadInsert( [lInsert] ) NATIVE
 EXTERN FUNCTION ReadKill( [lKill] ) NATIVE
+EXTERN FUNCTION ReadKey() NATIVE
 EXTERN FUNCTION ReadModal( aGetList, [nPos] ) NATIVE
 EXTERN FUNCTION ReadUpdated( [lUpdated] ) NATIVE
 EXTERN FUNCTION ReadVar() NATIVE
 EXTERN FUNCTION Updated() NATIVE
 
-// Dialogs, menus, browses and the editor (docs/terminal.md#alert, #prompt-and-menu-to, #tbrowse, #memoedit);
-// TBrowse() and TBColumn() are the classes of the browses' objects
+// Dialogs, menus, browses and the editor (docs/terminal.md#alert, #achoice, #prompt-and-menu-to, #tbrowse, #dbedit,
+// #browse, #memoedit); TBrowse() and TBColumn() are the classes of the browses' objects
+EXTERN FUNCTION AChoice( nTop, nLeft, nBottom, nRight, acItems, [xSelectable], [cUserFunction], [nInitial], ;
+                         [nWindowRow] ) NATIVE
 EXTERN FUNCTION Alert( xMessage, [aOptions], [cColor] ) NATIVE
 EXTERN FUNCTION __AtPrompt( nRow, nCol, xPrompt, [xMessage] ) NATIVE
 EXTERN FUNCTION __MenuTo( bVar, cName ) NATIVE
 EXTERN FUNCTION __MenuVar( [cName] ) NATIVE
+EXTERN FUNCTION Browse( [nTop], [nLeft], [nBottom], [nRight] ) NATIVE
+EXTERN FUNCTION dbEdit( [nTop], [nLeft], [nBottom], [nRight], [acColumns], [cUserFunction], [xPictures], ;
+                        [xHeadings], [xHeadSeps], [xColSeps], [xFootSeps], [xFootings] ) NATIVE
 EXTERN FUNCTION MemoEdit( [cString], [nTop], [nLeft], [nBottom], [nRight], [lEditMode], [xUserFunction], ;
                           [nLineLength], [nTabSize], [nTextBufferRow], [nTextBufferColumn], [nWindowRow], ;
                           [nWindowColumn] ) NATIVE
+EXTERN FUNCTION TApplyKey( nKey, oBrowse ) NATIVE
+EXTERN FUNCTION TBAddCol( aInfo, aColumn ) NATIVE
+EXTERN FUNCTION TBBBlock( aInfo, [bBottom] ) NATIVE
+EXTERN FUNCTION TBClose( aInfo ) NATIVE
 EXTERN FUNCTION TBColumn() NATIVE
 EXTERN FUNCTION TBColumnNew( [cHeading], [bBlock] ) NATIVE
+EXTERN FUNCTION TBCreate( xOwner, [nTop], [nLeft], [nBottom], [nRight], [cColorSpec], [cBorder], [lAppend], ;
+                          [lUpdate] ) NATIVE
+EXTERN FUNCTION TBDelCol( aInfo, nPos ) NATIVE
+EXTERN FUNCTION TBDisplay( aInfo, [lAgain] ) NATIVE
+EXTERN FUNCTION TBEditCell( oBrowse, nKey ) NATIVE
+EXTERN FUNCTION TBFBlock( aInfo, [bFilter] ) NATIVE
+EXTERN FUNCTION TBGoBot( aInfo ) NATIVE
+EXTERN FUNCTION TBGoTop( aInfo ) NATIVE
+EXTERN FUNCTION TBInsCol( aInfo, aColumn, nPos ) NATIVE
+EXTERN FUNCTION TBModal( oBrowse ) NATIVE
 EXTERN FUNCTION TBMouse( oBrowse, nRow, nCol ) NATIVE
 EXTERN FUNCTION TBrowse() NATIVE
 EXTERN FUNCTION TBrowseDB( [nTop], [nLeft], [nBottom], [nRight] ) NATIVE
 EXTERN FUNCTION TBrowseNew( [nTop], [nLeft], [nBottom], [nRight] ) NATIVE
+EXTERN FUNCTION TBSBlock( aInfo, [bSeek] ) NATIVE
+EXTERN FUNCTION TBSkip( aInfo, nRows ) NATIVE
 
 // The keyboard (docs/terminal.md#keys-and-events)
+EXTERN FUNCTION FKLabel( nFunction ) NATIVE
+EXTERN FUNCTION FKMax() NATIVE
 EXTERN FUNCTION Inkey( [nSeconds], [nMask] ) NATIVE RESERVED CHECKED
 EXTERN FUNCTION LastKey() NATIVE RESULT INTEGER TOTAL
 EXTERN FUNCTION NextKey( [nMask] ) NATIVE
 EXTERN FUNCTION SetCancel( [lCancel] ) NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION SetKey( nKey, [bAction] ) NATIVE
+EXTERN FUNCTION SetTypeahead( [nSize] ) NATIVE
+EXTERN FUNCTION Tone( nFrequency, [nDuration] ) NATIVE
 
 // The base class of a terminal driver written in xBase, and the terminal it may use
 // (docs/terminal.md#drivers-written-in-xbase)
@@ -621,6 +660,7 @@ EXTERN FUNCTION __ScreenChanged( [lWhole], [aFrame] ) NATIVE
 EXTERN FUNCTION __ScreenDump() NATIVE
 EXTERN FUNCTION __ScreenCells( cText ) NATIVE
 EXTERN FUNCTION __ScreenLeft( cText, nCells ) NATIVE RESULT STRING
+EXTERN FUNCTION __ScreenPad( cText, nCells ) NATIVE RESULT STRING
 EXTERN FUNCTION __Scoreboard( cText, [nCol], [lMove] ) NATIVE
 EXTERN FUNCTION __ScreenKeep() NATIVE
 EXTERN FUNCTION __SetFormat( [bFormat] ) NATIVE
@@ -675,7 +715,8 @@ EXTERN FUNCTION __TypeFile( cFile, [lPrint] ) NATIVE
 EXTERN FUNCTION __ValueLess( x, y ) NATIVE
 EXTERN FUNCTION __ValueMatches( xValue, xSearch ) NATIVE
 EXTERN FUNCTION __Wait( [xPrompt] ) NATIVE
-EXTERN FUNCTION __WaitStateKey( nLevel, [bAfter] ) NATIVE
+EXTERN FUNCTION __UserFunction( xName, nArgs ) NATIVE
+EXTERN FUNCTION __WaitStateKey( xCaller, [cVar], [bAfter], [lOnce] ) NATIVE
 EXTERN FUNCTION __SetCentury( [lOn] ) NATIVE
 EXTERN FUNCTION __StdWrite( nHandle, ... ) NATIVE
 EXTERN FUNCTION __TaskFail( [xValue], [cCalls] ) NATIVE

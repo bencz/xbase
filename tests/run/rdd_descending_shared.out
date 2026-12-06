@@ -1,27 +1,27 @@
 
 DBFNTX .T. .F.
 as made same 3 10 8 5 1 7 6 2 9 4 
-skip after tb moved its key          2 C   
+skip after tb moved its key       2 C   
 key changed same 3 10 8 1 7 6 5 2 9 4 
 appended same 12 3 10 8 1 7 11 6 5 2 9 4 
 two more same 12 10 8 9 1 7 11 6 5 2 3 4 
 scoped same 9 1 7 11 6 5 2 
 scoped, changed same 9 1 7 11 5 6 2 
 soft seek past the scope .T. .F.
-soft seek before the scope          9 N    .F.
-soft seek in the scope          5 E    .F.
+soft seek before the scope       9 N    .F.
+soft seek in the scope       5 E    .F.
 before the top .T. N   
 past the bottom .T.
 DBFCDX .T. .F.
 as made same 3 10 8 5 1 7 6 2 9 4 
-skip after tb moved its key          2 C   
+skip after tb moved its key       2 C   
 key changed same 3 10 8 1 7 6 5 2 9 4 
 appended same 12 3 10 8 1 7 11 6 5 2 9 4 
 two more same 12 10 8 9 1 7 11 6 5 2 3 4 
 scoped same 9 1 7 11 6 5 2 
 scoped, changed same 9 1 7 11 5 6 2 
 soft seek past the scope .T. .F.
-soft seek before the scope          9 N    .F.
-soft seek in the scope          5 E    .F.
+soft seek before the scope       9 N    .F.
+soft seek in the scope       5 E    .F.
 before the top .T. N   
 past the bottom .T.

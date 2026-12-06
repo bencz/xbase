@@ -13,9 +13,9 @@ cleared:          2          0
 set index:          3          3 AMT RDD_CDX_OT
 descending:          3          3 AMT NAME BIG 
 walk: BIG 8 7 6 5 4 3 2 1 9 
-seek: .T.          7          2
-soft seek: .F.          3          6
-key goto:          6          3          9
+seek: .T.       7          2
+soft seek: .F.       3          6
+key goto:       6          3          9
 scope:          4
 crossed:          0
 reindex:          3          3

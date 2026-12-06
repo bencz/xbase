@@ -1,0 +1,53 @@
+# Browse() leaving the adding of a record (tests/pty/browse_adding.prg).
+size 25 80
+expect Record
+screen
+keys \e[B
+settle
+keys \e[B
+settle
+keys \e[B
+settle
+keys \e[B
+settle
+screen
+keys \e[A
+settle
+screen
+keys \e[B
+settle
+keys \e[C
+settle
+keys 5
+settle
+keys 5
+settle
+keys \r
+settle
+screen
+keys \e[A
+settle
+screen
+keys \e[6~
+settle
+keys \e[B
+settle
+keys \e[C
+settle
+keys 5
+settle
+keys 0
+settle
+keys 0
+settle
+keys \r
+settle
+screen
+keys \e[A
+settle
+screen
+keys \e
+settle
+screen
+keys z
+end

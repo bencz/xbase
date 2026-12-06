@@ -397,6 +397,13 @@ size_t xb_screen_colors(const char *spec, size_t len, char *was) {
   return n;
 }
 
+int xb_screen_colors_default(void) {
+  lock();
+  int same = memcmp(screen.colors, kDefaultColors, sizeof kDefaultColors) == 0;
+  unlock();
+  return same;
+}
+
 unsigned xb_screen_color(void) {
   lock();
   unsigned attr = selected_attr();

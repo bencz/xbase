@@ -133,10 +133,10 @@ target_link_libraries(xbrt PUBLIC ${XB_RUNTIME_SYSTEM_LIBS})
 
 # The runtime's functions written in xBase, compiled by the xbc of this build as modules of the runtime
 # (xbc --runtime) for XB_TARGET (top-level CMakeLists.txt).
-set(XB_RUNTIME_PRG src/rtl/alert.prg src/rtl/arrays.prg src/rtl/collections.prg src/rtl/console.prg
-    src/rtl/database.prg src/rtl/dates.prg src/rtl/errorsys.prg src/rtl/expressions.prg src/rtl/files.prg
-    src/rtl/get.prg src/rtl/getsys.prg src/rtl/keyboard.prg src/rtl/languages.prg src/rtl/memoedit.prg src/rtl/menu.prg
-    src/rtl/queries.prg src/rtl/screen.prg src/rtl/tbrowse.prg src/rtl/terminal.prg src/rtl/time.prg
+set(XB_RUNTIME_PRG src/rtl/achoice.prg src/rtl/alert.prg src/rtl/arrays.prg src/rtl/browse.prg src/rtl/collections.prg
+    src/rtl/console.prg src/rtl/database.prg src/rtl/dates.prg src/rtl/errorsys.prg src/rtl/expressions.prg
+    src/rtl/files.prg src/rtl/get.prg src/rtl/getsys.prg src/rtl/keyboard.prg src/rtl/languages.prg src/rtl/memoedit.prg
+    src/rtl/menu.prg src/rtl/queries.prg src/rtl/screen.prg src/rtl/tbrowse.prg src/rtl/terminal.prg src/rtl/time.prg
     src/rdd/drivers.prg src/rdd/list.prg src/rdd/tables.prg src/rdd/transfer.prg)
 foreach(prg ${XB_RUNTIME_PRG})
   get_filename_component(stem ${prg} NAME_WE)

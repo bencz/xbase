@@ -176,7 +176,7 @@ void xbf_EOF(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
   const xb_area *a = xb_area_record(ctx);
-  xb_set_logical(ret, !a || a->eof);
+  xb_set_logical(ret, !a || xb_area_eof_shown(a));
 }
 
 void xbf_FOUND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -186,11 +186,14 @@ void xbf_FOUND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_logical(ret, a && a->found);
 }
 
+/* RecNo()'s display width: Clipper's record number shows in 7 columns (LastRec() and the others in the default 10). */
+#define RECNO_WIDTH 7
+
 void xbf_RECNO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
   const xb_area *a = xb_area_record(ctx);
-  xb_set_int(ret, a ? a->recno : 0);
+  xb_put(ret, xb_header_word(XB_T_INT, RECNO_WIDTH, 0), (uint64_t)(a ? a->recno : 0));
 }
 
 static void lastrec(xb_ctx *ctx, xb_item *ret) {
@@ -231,7 +234,7 @@ void xbf_FIELDGET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 void xbf_FIELDPUT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_area *a = xb_area_record(ctx);
   int64_t f = field_arg(a, argc, argv, 0);
-  if (f < 0 || argc < 2 || argv[1].type == XB_T_NIL || a->eof) return;
+  if (f < 0 || argc < 2 || argv[1].type == XB_T_NIL) return;
   if (xb_area_field_put(ctx, a, (uint32_t)f, &argv[1])) *ret = argv[1];
 }
 
@@ -382,7 +385,7 @@ void xbf_DBAPPEND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 static void mark_deleted(xb_ctx *ctx, const char *fn, int deleted) {
   xb_area *a = xb_db_record(ctx, fn);
-  if (a && xb_area_record_writable(ctx, a) && !a->eof && xb_area_hot(ctx, a, 0) && !a->closed && xb_area_load(ctx, a) &&
+  if (a && !a->eof && xb_area_record_writable(ctx, a) && xb_area_hot(ctx, a, 0) && !a->closed && xb_area_load(ctx, a) &&
       !a->closed)
     a->rdd->set_deleted(ctx, a, deleted);
 }
@@ -406,6 +409,21 @@ void xbf_DELETED(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_logical(ret, a && xb_area_load(ctx, a) && xb_area_current(ctx) == a && a->rdd->deleted(ctx, a));
 }
 
+/* __dbShown(): whether the current record is one the navigation stops on: a record (not the blank one after the last)
+ * that SET DELETED and the filter let show. */
+void xbf___DBSHOWN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_area *a = xb_area_record(ctx);
+  int shown = 0;
+  if (a && !a->eof) {
+    xb_area_pin(a);
+    shown = xb_area_visible(ctx, a) > 0 && !a->closed;
+    xb_area_unpin(a);
+  }
+  xb_set_logical(ret, shown);
+}
+
 /* __dbPack(), __dbZap(): the deleted records, or all of them, go; then the first record. */
 static void shrink(xb_ctx *ctx, const char *fn, int all) {
   xb_area *a = xb_db_record(ctx, fn);
@@ -418,6 +436,7 @@ static void shrink(xb_ctx *ctx, const char *fn, int all) {
   if (!(all ? a->rdd->zap(ctx, a, &err) : a->rdd->pack(ctx, a, &err))) {
     a->recno = a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH) + 1; /* where the driver is left */
     a->bof = a->eof = 1;
+    xb_area_left(a);
     xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
     return;
   }
@@ -544,7 +563,7 @@ int xb_db_scope(xb_ctx *ctx, xb_area *a, uint32_t argc, const xb_item *argv, uin
     return t ? visit(ctx, a, arg) >= 0 && !a->closed : 1;
   }
   if (!hasWhile && !hasNext && !rest && !xb_area_top(ctx, a)) return 0;
-  for (int64_t done = 0; !a->eof && (!hasNext || done < next);) {
+  for (int64_t done = 0; !xb_area_eof_shown(a) && (!hasNext || done < next);) { /* the hidden end is visited */
     if (hasWhile) {
       int w = test(ctx, whileBlock);
       if (w <= 0 || a->closed) return w == 0 && !a->closed;

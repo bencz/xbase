@@ -1,0 +1,40 @@
+
+go top       4 .T. .T.          3
+go top, skip 0       4 .T. .T.          3
+go bottom       4 .T. .T.          3
+skip       4 .T. .F.          3
+skip -1       4 .F. .T.          3
+skip 0       4 .F. .T.          3
+skip -1 again       4 .F. .T.          3
+skip 1       4 .T. .F.          3
+skip -3       4 .F. .T.          3
+go 2, skip -1       4 .F. .T.          3
+go 2, skip 0       2 .F. .F.          3
+go 99, skip 0       4 .T. .T.          3
+go 99, skip -1       4 .F. .T.          3
+go 99       4 .T. .T.          3
+replace       4 .F. .T.          3
+qty  77 .F. .T.
+qty after go top   0
+locate rest       4 .T. .F.          3
+found .F.
+count rest          1
+after count       4 .T. .F.          3
+count while          1
+count next          1
+count all          0
+loop 1       4 .T. .F.          3
+skip -1, go bottom       4 .T. .T.          3
+one shows, skip -1       2 .F. .T.          3
+no filter, go 99, skip -1       3 .F. .F.          3
+all deleted, skip -1       4 .F. .T.          3
+index go top       4 .T. .T.          3
+index skip -1       4 .F. .T.          3
+index skip 0       4 .F. .T.          3
+index skip 1       4 .T. .F.          3
+index seek 2       4 .T. .F.          3
+index seek, skip -1       4 .F. .T.          3
+empty go top       1 .T. .T.          0
+empty skip -1       1 .F. .T.          0
+empty skip 0       1 .F. .T.          0
+empty skip       1 .T. .F.          0

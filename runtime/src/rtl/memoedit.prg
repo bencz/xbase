@@ -1,6 +1,7 @@
 // MemoEdit() (docs/terminal.md#memoedit): a text edited, or browsed, in a window of the screen, as Clipper's, checked
 // against CA-Clipper 5.3. The text is a list of lines, each one ended by a hard return (CR LF) or a soft one (the
 // byte 141 and LF), which word wrap puts where a line passes the line length.
+#include "color.ch"
 #include "inkey.ch"
 #include "language.ch"
 #include "memoedit.ch"
@@ -61,9 +62,7 @@ FUNCTION MemoEdit( cString, nTop, nLeft, nBottom, nRight, lEditMode, xUser, nLin
    e[ ED_WRAP ] := .T.
    e[ ED_SCROLL ] := !e[ ED_EDIT ]
    e[ ED_CHANGED ] := .F.
-   IF ValType( xUser ) $ "CM" .AND. !Empty( xUser )
-      e[ ED_UDF ] := &( "{| n, r, c | " + AllTrim( xUser ) + "( n, r, c ) }" )
-   ENDIF
+   e[ ED_UDF ] := __UserFunction( xUser, 3 )
    e[ ED_LINES ] := Loaded( cString, e[ ED_LENGTH ], e[ ED_TAB ], .T. )
    e[ ED_ROW ] := Max( 1, Min( IIf( ValType( nTextRow ) == "N", Int( nTextRow ), 1 ), Len( e[ ED_LINES ] ) ) )
    e[ ED_COL ] := Max( 0, IIf( ValType( nTextCol ) == "N", Int( nTextCol ), 0 ) )
@@ -581,13 +580,14 @@ RETURN
 
 // The lines in the window, in the standard color; the cursor at its place.
 STATIC PROCEDURE Show( e )
-   LOCAL aWindow := e[ ED_WINDOW ], nCols := aWindow[ 4 ] - aWindow[ 2 ] + 1, cStandard := __ColorPair( 1 ), cLine, r
+   LOCAL aWindow := e[ ED_WINDOW ], nCols := aWindow[ 4 ] - aWindow[ 2 ] + 1, cStandard := __ColorPair( CLR_STANDARD )
+   LOCAL cLine, r
    DispBegin()
    FOR r := aWindow[ 1 ] TO aWindow[ 3 ]
       cLine := IIf( e[ ED_TOP ] + r - aWindow[ 1 ] <= Len( e[ ED_LINES ] ), ;
                     e[ ED_LINES ][ e[ ED_TOP ] + r - aWindow[ 1 ] ][ LINE_TEXT ], "" )
-      cLine := __ScreenLeft( CharSubStr( Expanded( cLine, e[ ED_TAB ] ), e[ ED_LEFT ] + 1 ), nCols )
-      DispOutAt( r, aWindow[ 2 ], cLine + Space( nCols - __ScreenCells( cLine ) ), cStandard )
+      DispOutAt( r, aWindow[ 2 ], ;
+                 __ScreenPad( CharSubStr( Expanded( cLine, e[ ED_TAB ] ), e[ ED_LEFT ] + 1 ), nCols ), cStandard )
    NEXT
    DispEnd()
    SetPos( aWindow[ 1 ] + e[ ED_ROW ] - e[ ED_TOP ], aWindow[ 2 ] + e[ ED_COL ] - e[ ED_LEFT ] )

@@ -41,11 +41,12 @@ STATIC FUNCTION KeyBlock( nKey )
    ENDIF
 RETURN NIL
 
-// __WaitStateKey( nLevel, [bAfter] ): the next key of a wait state, Inkey( 0 )'s; a key that has a block (SetKey())
-// runs it with the name and the line of the wait state's caller (nLevel levels above this function's caller) and
-// ReadVar(), then bAfter (the wait state takes what the block changed), and the wait goes on. LastKey() is the key
-// either way.
-FUNCTION __WaitStateKey( nLevel, bAfter )
+// __WaitStateKey( xCaller, [cVar], [bAfter], [lOnce] ): the next key of a wait state, Inkey( 0 )'s; a key that has a
+// block (SetKey()) runs it with the name and the line of the wait state's caller (xCaller levels above this function's
+// caller, or an array of the name and the line) and cVar (the variable the wait state assigns, "" by default), then
+// bAfter (the wait state takes what the block changed), and the wait goes on; with lOnce, 0 comes back after the block
+// instead (the wait state shows itself again before it waits). LastKey() is the key either way.
+FUNCTION __WaitStateKey( xCaller, cVar, bAfter, lOnce )
    LOCAL nKey, bAction
 
    DO WHILE .T.
@@ -54,12 +55,31 @@ FUNCTION __WaitStateKey( nLevel, bAfter )
       IF bAction == NIL
          RETURN nKey
       ENDIF
-      Eval( bAction, ProcName( nLevel + 1 ), ProcLine( nLevel + 1 ), ReadVar() )
+      IF ValType( xCaller ) == "A"
+         Eval( bAction, xCaller[ 1 ], xCaller[ 2 ], IIf( cVar == NIL, "", cVar ) )
+      ELSE
+         Eval( bAction, ProcName( xCaller + 1 ), ProcLine( xCaller + 1 ), IIf( cVar == NIL, "", cVar ) )
+      ENDIF
       IF bAfter != NIL
          Eval( bAfter )
       ENDIF
+      IF lOnce == .T.
+         RETURN 0
+      ENDIF
    ENDDO
 RETURN 0
+
+// __UserFunction( xName, nArgs ): the block through which a wait state (AChoice(), dbEdit(), MemoEdit()) calls its user
+// function, a function's name, with nArgs arguments; NIL when xName is no name.
+FUNCTION __UserFunction( xName, nArgs )
+   LOCAL cArgs := "", i
+   IF !( ValType( xName ) $ "CM" ) .OR. Empty( xName )
+      RETURN NIL
+   ENDIF
+   FOR i := 1 TO nArgs
+      cArgs += IIf( i == 1, "x", ", x" ) + LTrim( Str( i ) )
+   NEXT
+RETURN &( "{|" + cArgs + "| " + AllTrim( xName ) + "( " + cArgs + " ) }" )
 
 // __KeyText( nKey ): the character a key types, with the bytes that follow it in the queue when it starts a UTF-8
 // character (SET CODEPAGE UTF8): "" for a key that types none (a control character's, a code past 255, a function
@@ -150,4 +170,25 @@ FUNCTION __SetFunction( nFunction, cText )
       nKey := IIf( Int( nFunction ) == 1, K_F1, 1 - Int( nFunction ) )
       SetKey( nKey, IIf( ValType( cText ) $ "CM", {|| __Keyboard( cText ) }, NIL ) )
    ENDIF
+RETURN NIL
+
+// FKLabel( nFunction ): the name of function key nFunction, "F" and its number (1 to 40), as dBASE's; "" for another
+// value.
+FUNCTION FKLabel( nFunction )
+RETURN IIf( ValType( nFunction ) == "N" .AND. nFunction > 0 .AND. nFunction <= FKMax(), ;
+            "F" + LTrim( Str( nFunction ) ), "" )
+
+// FKMax(): the number of function keys FKLabel() names, 40, as dBASE's.
+FUNCTION FKMax()
+RETURN 40
+
+// SetTypeahead( [nSize] ): Set( _SET_TYPEAHEAD ) before the call; then nSize, when given, sets it.
+FUNCTION SetTypeahead( nSize )
+RETURN IIf( PCount() > 0, Set( _SET_TYPEAHEAD, nSize ), Set( _SET_TYPEAHEAD ) )
+
+// Tone( nFrequency, [nDuration] ): the program waits nDuration ticks of 1/18.2 seconds (at least one), as long as
+// Clipper's tone sounds; no sound is made (a terminal has no tone of a frequency).
+FUNCTION Tone( nFrequency, nDuration )
+   LOCAL nTicks := IIf( ValType( nDuration ) == "N" .AND. nDuration > 1, nDuration, 1 )
+   TaskDelay( Int( nTicks * 1000 / 18.2 ) ):Wait()
 RETURN NIL

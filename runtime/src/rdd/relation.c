@@ -46,12 +46,17 @@ static void remove_at(xb_ctx *ctx, xb_area *parent, uint32_t k) {
   free(rel);
 }
 
-/* Moves `a` where `parent`'s relation `id` puts it: the end when the parent is at its end; else a SEEK of the
- * expression's value (no soft seek) in the controlling order, within a scope of that value for a scoped relation;
- * without an order, the record of that number, Found() telling whether there is one. Nothing when the expression
- * removed the relation. */
+/* Moves `a` where `parent`'s relation `id` puts it: the end when the parent is at its end (Eof(); not the end a
+ * backward skip left with Eof() false); else a SEEK of the expression's value (no soft seek) in the controlling
+ * order, within a scope of that value for a scoped relation; without an order, the record of that number, Found()
+ * telling whether there is one. Nothing when the expression removed the relation. A child without an order that a
+ * relation sends to its end has Bof() false, unlike a GO there (one with an order has both, as after a GO). */
 static int follow(xb_ctx *ctx, xb_area *a, xb_area *parent, uint64_t id) {
-  if (parent->eof) return xb_area_goto(ctx, a, 0);
+  if (xb_area_eof_shown(parent)) {
+    int ok = xb_area_goto(ctx, a, 0);
+    if (!xb_area_order(a)) a->bof = 0;
+    return ok;
+  }
   xb_item v;
   xb_set_nil(&v);
   xb_gc_root_push(ctx, &v);
@@ -65,6 +70,7 @@ static int follow(xb_ctx *ctx, xb_area *a, xb_area *parent, uint64_t id) {
     if (!o) {
       ok = xb_area_goto(ctx, a, record_of(&v));
       a->found = ok && !a->eof;
+      a->bof = 0;
     } else {
       if (scoped) ok = xb_order_set_scope(ctx, a, o, 0, &v) && !a->closed && xb_order_set_scope(ctx, a, o, 1, &v);
       ok = ok && !a->closed && xb_area_seek(ctx, a, &v, 0, 0);

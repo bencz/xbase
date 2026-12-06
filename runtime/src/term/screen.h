@@ -121,6 +121,8 @@ void xb_screen_console_end(void);
  * none counts), the unselected pair following the enhanced one given without it, an empty string giving the defaults
  * (W/N,N/W,N/N,N/N,N/W), and the standard pair the selected one. */
 size_t xb_screen_colors(const char *spec, size_t len, char *was);
+/* Whether the five pairs are the defaults (IsDefColor()). */
+int xb_screen_colors_default(void);
 /* The selected pair's attribute (ColorSelect()): what the output writes in and what clears and scrolls blank with. */
 unsigned xb_screen_color(void);
 /* The attribute a color argument (a COLOR clause, DevOut()'s color) writes in, as the colors would be set to it for

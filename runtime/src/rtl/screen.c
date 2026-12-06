@@ -185,6 +185,14 @@ void xbf_ISCOLOR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_logical(ret, 1);
 }
 
+/* IsDefColor(): whether SetColor() gives the default pairs (W/N,N/W,N/N,N/N,N/W). */
+void xbf_ISDEFCOLOR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_set_logical(ret, xb_screen_colors_default());
+}
+
 /* SetMode( [nRows], [nCols] ): .T. when the screen takes that size (the cells that fit kept; a size not given, the
  * one it has), else .F. */
 void xbf_SETMODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {

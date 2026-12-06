@@ -1,5 +1,6 @@
 // @ ... PROMPT and MENU TO (docs/terminal.md#prompt-and-menu-to): a menu of prompts on the screen, one of which is
 // chosen, as Clipper's, checked against CA-Clipper 5.3.
+#include "color.ch"
 #include "inkey.ch"
 #include "set.ch"
 
@@ -16,7 +17,7 @@ STATIC s_aPrompts := {}
 // after it, and kept for the next MENU TO with its message.
 FUNCTION __AtPrompt( nRow, nCol, xPrompt, xMessage )
    LOCAL cPrompt := IIf( ValType( xPrompt ) $ "CM", xPrompt, Transform( xPrompt, "" ) )
-   DispOutAt( nRow, nCol, cPrompt, __ColorPair( 1 ) )
+   DispOutAt( nRow, nCol, cPrompt, __ColorPair( CLR_STANDARD ) )
    AAdd( s_aPrompts, { nRow, nCol, cPrompt, IIf( ValType( xMessage ) $ "CM", xMessage, NIL ) } )
 RETURN .F.
 
@@ -27,12 +28,13 @@ RETURN .F.
 // before or after (round with SET WRAP ON), Home and End to the first and the last; Enter, PgUp and PgDn choose the one
 // shown, a key that types the first character of a prompt (past its blanks, in any case) chooses the first such prompt,
 // Esc gives 0. A wait state: the variable holds the selected prompt's number while SET KEY blocks run, given its name
-// (ReadVar() is it too, and stays after the menu), and the prompt it names after a block is selected (one out of range
-// brought within them); a block may show a menu of its own. The prompt chosen stays shown in the enhanced color, its
-// message too; the cursor ends at the start of the screen's last row but one. Its number; 0 when no prompt was given.
+// (ReadVar() is it too, and stays after the menu when it was "" before), and the prompt it names after a block is
+// selected (one out of range brought within them); a block may show a menu of its own. The prompt chosen stays shown in
+// the enhanced color, its message too; the cursor ends at the start of the screen's last row but one. Its number; 0
+// when no prompt was given.
 FUNCTION __MenuTo( bVar, cName )
    LOCAL aPrompts := s_aPrompts, nChoice, nAt, nKey, nCursor, cOuter, cText, lBright, aMessage := { "", 0, 0 }, i
-   LOCAL bFollow
+   LOCAL bFollow, lOuter
 
    s_aPrompts := {}
    IF Empty( aPrompts )
@@ -44,6 +46,7 @@ FUNCTION __MenuTo( bVar, cName )
    IF lBright
       SetCursor( 0 )
    ENDIF
+   lOuter := !( ReadVar() == "" )
    cOuter := __MenuVar( Upper( cName ) )
    Highlight( aPrompts[ nAt ], lBright, aMessage )
    // After a SET KEY block: the prompt the variable names now (the block may have changed it).
@@ -52,7 +55,7 @@ FUNCTION __MenuTo( bVar, cName )
    DO WHILE nChoice == NIL
       VarAssign( bVar, nAt )
       SetPos( aPrompts[ nAt ][ PROMPT_ROW ], aPrompts[ nAt ][ PROMPT_COL ] )
-      nKey := __WaitStateKey( 1, bFollow )
+      nKey := __WaitStateKey( 1, Upper( cName ), bFollow )
       i := nAt
       DO CASE
       CASE nKey == K_UP .OR. nKey == K_LEFT
@@ -80,7 +83,7 @@ FUNCTION __MenuTo( bVar, cName )
       ENDCASE
       nAt := Choose( aPrompts, nAt, i, lBright, aMessage )
    ENDDO
-   IF cOuter != NIL
+   IF lOuter
       __MenuVar( cOuter )
    ENDIF
    SetCursor( nCursor )
@@ -91,7 +94,7 @@ RETURN nChoice
 STATIC FUNCTION Choose( aPrompts, nFrom, nTo, lBright, aMessage )
    IF nTo != nFrom
       DispOutAt( aPrompts[ nFrom ][ PROMPT_ROW ], aPrompts[ nFrom ][ PROMPT_COL ], aPrompts[ nFrom ][ PROMPT_TEXT ], ;
-                 __ColorPair( 1 ) )
+                 __ColorPair( CLR_STANDARD ) )
       Highlight( aPrompts[ nTo ], lBright, aMessage )
    ENDIF
 RETURN nTo
@@ -124,18 +127,18 @@ RETURN
 STATIC PROCEDURE Highlight( aPrompt, lBright, aMessage )
    LOCAL nRow := Set( _SET_MESSAGE ), cMessage := aPrompt[ PROMPT_MESSAGE ], nCol
    DispOutAt( aPrompt[ PROMPT_ROW ], aPrompt[ PROMPT_COL ], aPrompt[ PROMPT_TEXT ], ;
-              __ColorPair( IIf( lBright, 2, 1 ) ) )
+              __ColorPair( IIf( lBright, CLR_ENHANCED, CLR_STANDARD ) ) )
    IF nRow <= 0
       RETURN
    ENDIF
    IF !( aMessage[ 1 ] == "" )
-      DispOutAt( aMessage[ 2 ], aMessage[ 3 ], Space( __ScreenCells( aMessage[ 1 ] ) ), __ColorPair( 1 ) )
+      DispOutAt( aMessage[ 2 ], aMessage[ 3 ], Space( __ScreenCells( aMessage[ 1 ] ) ), __ColorPair( CLR_STANDARD ) )
       aMessage[ 1 ] := ""
    ENDIF
    IF cMessage != NIL
       nCol := IIf( Set( _SET_MCENTER ), Max( 0, Int( ( MaxCol() - __ScreenCells( cMessage ) ) / 2 ) ), 0 )
       cMessage := __ScreenLeft( cMessage, MaxCol() + 1 - nCol )
-      DispOutAt( nRow, nCol, cMessage, __ColorPair( 1 ) )
+      DispOutAt( nRow, nCol, cMessage, __ColorPair( CLR_STANDARD ) )
       aMessage[ 1 ] := cMessage
       aMessage[ 2 ] := nRow
       aMessage[ 3 ] := nCol

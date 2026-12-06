@@ -36,7 +36,7 @@ info         63          0
 info         64          0
 named NN N N          8          0 .T.          2          6 
 scope NIL NIL C          2 .T. .T. NIL          5
-skip unique          6 .T.          5 .T.          6
+skip unique       6 .T.       5 .T.       6
 settings .F. .T.          0 .T.
 no order           6          6          0  .F.          2
 error DBCMD       1033          1 Argument error
@@ -78,7 +78,7 @@ info         63          0
 info         64          0
 named RDDO1A N N          5          1 .T.          2          6 
 scope NIL NIL C          2 .T. .T. NIL          5
-skip unique          6 .T.          5 .T.          6
+skip unique       6 .T.       5 .T.       6
 settings .F. .T.          0 .T.
 no order           6          6          0  .F.          2
 error DBCMD       1033          1 Argument error

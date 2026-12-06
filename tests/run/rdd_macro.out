@@ -1,5 +1,5 @@
 
-compiled: abc  abc  abc  abc           1          3
+compiled: abc  abc  abc  abc        1          3
 assigned: xyz 
 compound:    11
 TQ->( RecNo(), Select() ) =>          1 area          3

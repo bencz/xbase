@@ -56,7 +56,7 @@ blobs NIL NIL NIL
 record .F. .F.         26          2 .F.
 locked .T. .F.          1          1 .T.
 updated .T. .F.
-deleted .T. .F. .T.          2
+deleted .T. .F. .T.       2
 file lock .T.          0 .T.
 records          7 .F. .F. NIL NIL
 error DBCMD       1032          1 Argument error DBRECORDINFO           0
@@ -97,7 +97,7 @@ made .T. .F. .T.
 mmo .MMO in mmo
 error DBFCDX       1002         21 Open error  rddi5.fpt          2
 without .F.
-autopen          2          0          1
+autopen          2          0       1
 off          0          0
-autorder          2          1          3 NM
-past          0          1
+autorder          2          1       3 NM
+past          0       1

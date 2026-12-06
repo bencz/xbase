@@ -1,0 +1,76 @@
+key INNER         37 [] [CVAR] 
+browse .T. 
+key INNER         38 [] [CVAR] 
+dbedit .T. 
+key INNER         40 [] [CVAR] 
+achoice          0 
+key INNER         44 [NMENU] [NMENU] 
+menu          1 CVAR 
+key INNER         47 [] [CVAR] 
+memoedit 
+key INNER         50 [] [CVAR] 
+wait 
+key INNER         53 [] [CVAR] 
+accept a 
+read done abc 
+key MAIN         24 [NMENU] [NMENU] 
+menu          1 NMENU 
+key MAIN         27 [] [NMENU] 
+screen 25 x 80, cursor 2, 2
+ 0|
+ 1| one
+ 2| tx                           NAME
+ 3|Pr                   inue...y════════════════════════════════
+ 4|a
+ 5|
+ 6|
+ 7|
+ 8|
+ 9|
+10|          abc
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 1|07*1 70*3 07*76
+10|07*10 70*3 07*67
+screen 25 x 80, cursor 2, 2
+ 0|
+ 1| one
+ 2| tx                           NAME
+ 3|Pr                   inue...y════════════════════════════════
+ 4|a
+ 5|
+ 6|
+ 7|
+ 8|
+ 9|
+10|          abc
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 1|07*1 70*3 07*76
+10|07*10 70*3 07*67

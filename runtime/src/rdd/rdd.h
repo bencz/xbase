@@ -52,6 +52,9 @@ struct xb_area {
   uint32_t nfields;
   uint32_t recno;
   int bof, eof, found;
+  int endHidden;            /* a backward skip found no record that shows: at the end, but Eof() false */
+  xb_item *endValues;       /* the fields assigned at the end (the blank record), by field (NIL: none), never written;
+                               malloc'ed on the first one, freed when the area moves */
   int readonly;             /* opened READONLY: writes are "Write not allowed" */
   int shared;               /* opened shared: writes need the record's or the file's lock */
   uint32_t *locks;          /* shared: the records this area locked, in the order it locked them (malloc'ed) */
@@ -208,6 +211,8 @@ int xb_area_visible(xb_ctx *ctx, xb_area *a);
 int xb_area_load(xb_ctx *ctx, xb_area *a);
 /* Reading a field (a memo that cannot be read: DBFNTX/1010, NIL); writing one, with the errors raised (READONLY, a
  * wrong type, a number too wide, a memo that cannot be written). */
+/* The area leaves its record: the end's hidden state and the values assigned at the end go. */
+void xb_area_left(xb_area *a);
 int xb_area_field_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r);
 
 /* The field `name` (upper case) of the current work area into `r`, as xb_mv_field reads an undeclared name: 0 when the
@@ -300,6 +305,8 @@ void xb_areas_mark(xb_env *env, int (*mark)(xb_item *));
 /* The structures a DBF table can have (completing the lengths of dates, logicals and memos), which text files share:
  * the DBF driver's check. */
 int xb_dbf_check(xb_ctx *ctx, const xb_rdd *rdd, xb_field_info *fields, uint32_t count);
+/* Eof() and dbInfo( DBI_EOF ). */
+static inline int xb_area_eof_shown(const xb_area *a) { return a->eof && !a->endHidden; }
 /* Whether a byte is a true logical's in a table or a text file: T, t, Y or y. */
 static inline int xb_field_true(char c) { return c == 'T' || c == 't' || c == 'Y' || c == 'y'; }
 /* Whether `n` bytes are a number's text with `dec` decimals: an optional minus, digits, and with decimals a dot and

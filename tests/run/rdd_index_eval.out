@@ -1,6 +1,6 @@
 
 reindex eval changing keys:          1          5          5
-first:          2 z 
+first:       2 z 
 reindex eval navigating:          1          5          5
 ERR DBCMD         30       1050 Operation not supported [ORDLISTADD]
 orders after a failed rebuild:          0 RDD_IEV_N 

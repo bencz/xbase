@@ -60,14 +60,18 @@ standard input, output and error) and follows the script, one command a line (`#
 The emulator knows what the VT driver may send and every terminal it serves has (cursor addressing and moves, erasing,
 lines deleted and inserted, `CSI G`, `SGR`, the private modes it sets, DECSCUSR, xterm's title and title stack; not
 `CSI S` and `CSI T`, which the Linux console lacks), a line feed's scroll at the bottom and the wrap at the right edge
-(for line mode), and the width of characters as the C library's `wcwidth()` gives it in a UTF-8 locale. The tests:
+(for line mode), and the width of characters as the C library's `wcwidth()` gives it in a UTF-8 locale; it also keeps a
+scrolling region (DECSTBM, `CSI <top>;<bottom> r`: a line feed on its last row, and lines deleted and inserted, move
+only its rows), which other full-screen programs send. The tests:
 `vt_keys` (colors, characters, the cursor, the title, every kind of key), `vt_lines` (line mode), `vt_early` (keys typed
 before the program reads one), `vt_erase` (Backspace as BS), `vt_resize`, `vt_scroll` (whole-screen scrolls, held
 updates), `vt_mouse` (also drags with the typeahead full or 0), `vt_streams` (`OutStd()`, `OutErr()` and an error's
 report on the screen), `vt_held` (the standard error's text while updates are held), `vt_error` and `vt_error_answers`
 (the default error handler's question with `Alert()`, its answers, in the language's words), `vt_signals`, `vt_run`,
 `vt_run_threads` (another thread's key read and title while `RUN`'s command has the terminal), `vt_background` (a
-program started outside the foreground), and `dosui` (the sample, used with the arrows, F2, resizes).
+program started outside the foreground), `browse` (`Browse()` with keys typed one at a time), `browse_adding`
+(`Browse()` leaving the adding of a record), `browse_hidden` (`Browse()` with every record hidden), and `dosui` (the
+sample, used with the arrows, F2, resizes).
 Job control in a shell (Ctrl+Z, then `kill %1`, which continues a stopped job in the background) is checked by hand
 under `bash` in a pseudo-terminal.
 

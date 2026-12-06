@@ -3,7 +3,7 @@
 k: 2a 5a 1b 4b 6b 3c 7c 8d
 unique fwd: 2 1 3 8
 unique back: 8 7 6 5
-at bof:          2 .T.
+at bof:       2 .T.
 keyval n:  -0.50  -0.50 N
 keyval d: 20240103 D
 keyval out: NIL          0
@@ -45,12 +45,12 @@ eval while: 7c 8d
 -- usecurrent
 keys:    1         10
 scoped count:          5
-top:          3 .F.
+top:       3 .F.
 uc count:          5
 scoped 1:          1
 uc2 count:          1
-empty scope:          0          1
-uc3 count:          0         11
+empty scope:          0       1
+uc3 count:          0      11
 -- ties
 usecurrent: A6 A4 A2 B7 B5 B3 B1
 descending: B7 B5 B3 B1 A6 A4 A2

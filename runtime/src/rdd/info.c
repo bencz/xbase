@@ -66,7 +66,7 @@ void xbf_DBINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     if (dbf) xb_set_int(ret, (int64_t)f.handle);
     break;
   case DBI_BOF: xb_set_logical(ret, a->bof); break;
-  case DBI_EOF: xb_set_logical(ret, a->eof); break;
+  case DBI_EOF: xb_set_logical(ret, xb_area_eof_shown(a)); break;
   case DBI_DBFILTER: *ret = a->filter_text; break;
   case DBI_FOUND: xb_set_logical(ret, a->found); break;
   case DBI_FCOUNT: xb_set_int(ret, a->nfields); break;

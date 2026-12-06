@@ -1,6 +1,7 @@
 // The GET system (docs/terminal.md#get-and-read): READ's full-screen editing of a list of Get objects (ReadModal()),
 // the standard reader and its keys, the WHEN and VALID clauses, SET KEY inside a READ, the scoreboard, @ ... GET's
 // creation of Get objects, and the functions over them. Clipper's rules, checked against CA-Clipper 5.3.
+#include "color.ch"
 #include "getexit.ch"
 #include "inkey.ch"
 #include "language.ch"
@@ -331,6 +332,35 @@ RETURN cWas
 FUNCTION Updated()
 RETURN s_lUpdated
 
+// ReadKey(): dBASE's code of the key that ended the last READ, from LastKey(): Up 4, Down 5, PgUp 6, PgDn 7, Esc 12,
+// Ctrl+W 14, Enter or a character typed past the end 15, Ctrl+PgUp 34, Ctrl+PgDn 35, another key 0; 256 more when
+// Updated() (but for another key).
+FUNCTION ReadKey()
+   LOCAL nKey := LastKey(), nCode
+   DO CASE
+   CASE nKey == K_UP
+      nCode := 4
+   CASE nKey == K_DOWN
+      nCode := 5
+   CASE nKey == K_PGUP
+      nCode := 6
+   CASE nKey == K_PGDN
+      nCode := 7
+   CASE nKey == K_ESC
+      nCode := 12
+   CASE nKey == K_CTRL_W
+      nCode := 14
+   CASE nKey == K_CTRL_PGUP
+      nCode := 34
+   CASE nKey == K_CTRL_PGDN
+      nCode := 35
+   CASE nKey == K_ENTER .OR. nKey >= K_SPACE
+      nCode := 15
+   OTHERWISE
+      RETURN 0
+   ENDCASE
+RETURN nCode + IIf( s_lUpdated, 256, 0 )
+
 // ReadUpdated( [lUpdated] ), ReadKill( [lKill] ): Updated()'s flag, and whether the READ that runs is to end (CLEAR
 // GETS sets it), before the call; then lUpdated, lKill.
 FUNCTION ReadUpdated( lUpdated )
@@ -395,7 +425,7 @@ STATIC FUNCTION MakeGet( bBlock, cName, aSubscripts, cPicture, bValid, bWhen )
 
    IF Set( _SET_DELIMITERS )
       cDelimiters := Set( _SET_DELIMCHARS )
-      DispOutAt( nRow, nCol, CharLeft( cDelimiters, 1 ), __ColorPair( 1 ) )
+      DispOutAt( nRow, nCol, CharLeft( cDelimiters, 1 ), __ColorPair( CLR_STANDARD ) )
       nCol := Col()
    ENDIF
    oGet := GetNew( nRow, nCol, bBlock, cName, cPicture )
@@ -406,7 +436,7 @@ STATIC FUNCTION MakeGet( bBlock, cName, aSubscripts, cPicture, bValid, bWhen )
    IF cDelimiters != NIL
       oGet:display()
       nWidth := Col() - nCol
-      DispOutAt( nRow, nCol + nWidth, CharSubStr( cDelimiters, 2, 1 ), __ColorPair( 1 ) )
+      DispOutAt( nRow, nCol + nWidth, CharSubStr( cDelimiters, 2, 1 ), __ColorPair( CLR_STANDARD ) )
    ENDIF
 RETURN oGet
 

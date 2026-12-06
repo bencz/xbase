@@ -3,12 +3,12 @@
 The screen, the keyboard and the mouse: everything a full-screen program uses (`@ SAY`, `CLS`, `Inkey`, `SaveScreen`,
 `SetColor`, `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`). The screen model, the keyboard's queue and the
 decoding of a terminal's keys, the mouse, the console's destinations, the Stream driver, the registry of drivers
-written in C or in xBase, `GET` and `READ`, `Alert`, `@ PROMPT` and `MENU TO`, `TBrowse`, `MemoEdit`, and the screen's,
-the keyboard's, the mouse's and the console's functions exist in the runtime (`runtime/src/term/`,
-`runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c`, `keyboard.prg`, `mouse.c`, `console.c`, `console.prg`,
-`terminal.c`, `terminal.prg`, `get.prg`, `getsys.prg`, `alert.prg`, `menu.prg`, `tbrowse.prg` and `memoedit.prg`), the
-VT, Console and Dump drivers in the `gt` library (`libs/gt/`, in xBase); the rest is the plan the work follows, each
-part marked planned until it is done.
+written in C or in xBase, `GET` and `READ`, `Alert`, `AChoice`, `@ PROMPT` and `MENU TO`, `TBrowse`, `dbEdit`,
+`Browse`, `MemoEdit`, and the screen's, the keyboard's, the mouse's and the console's functions exist in the runtime
+(`runtime/src/term/`, `runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c`, `keyboard.prg`, `mouse.c`, `console.c`,
+`console.prg`, `terminal.c`, `terminal.prg`, `get.prg`, `getsys.prg`, `alert.prg`, `achoice.prg`, `menu.prg`,
+`tbrowse.prg`, `browse.prg` and `memoedit.prg`), the VT, Console and Dump drivers in the `gt` library (`libs/gt/`, in
+xBase); the rest is the plan the work follows, each part marked planned until it is done.
 
 Goals: Clipper's behavior on every platform; programs that adapt to the size of the terminal or window while they run
 (`MaxRow()` and `MaxCol()` follow it, and a resize reaches the program as an event); exact text and colors in any
@@ -44,10 +44,10 @@ terminal in use today; output that tests can check; no library a program must ca
    function may be absent. A device's new size comes through `xb_term_resized`. Drivers are found by name in a registry
    a library adds to, in C or in xBase ([Drivers written in C](#drivers-written-in-c), [Drivers written in
    xBase](#drivers-written-in-xbase)).
-4. **The library in xBase** (`runtime/src/rtl/*.prg`): the `GET` class and `READ`, `Alert`, `@ PROMPT` and `MENU TO`
-   (done: [GET and READ](#get-and-read), [Alert](#alert), [PROMPT and MENU TO](#prompt-and-menu-to)), `TBrowse` and
-   `TBColumn` ([TBrowse](#tbrowse)), `MemoEdit` ([MemoEdit](#memoedit)); planned: `AChoice`, `dbEdit`: written over
-   layers 1 and 2.
+4. **The library in xBase** (`runtime/src/rtl/*.prg`): the `GET` class and `READ` ([GET and READ](#get-and-read)),
+   `Alert` ([Alert](#alert)), `AChoice` ([AChoice](#achoice)), `@ PROMPT` and `MENU TO` ([PROMPT and MENU
+   TO](#prompt-and-menu-to)), `TBrowse` and `TBColumn` ([TBrowse](#tbrowse)), `dbEdit` ([dbEdit](#dbedit)), `Browse`
+   ([Browse](#browse)), `MemoEdit` ([MemoEdit](#memoedit)): written over layers 1 and 2.
 
 ## Drivers
 
@@ -419,7 +419,15 @@ modes, its cursor and its title are given back when the program ends (also throu
   the string is empty), the standard pair selected after it. `SET COLOR TO <spec>` and `SET COLOUR TO` take the text as
   written (a `&` macro in it substituted when the program runs); `SET COLOR TO` alone gives the defaults.
 - `SetBlink( [lBlink] )` tells (and sets) whether `*` blinks or brightens the background: the attribute stays the
-  same (the VT driver shows it so). `IsColor()` is `.T.`.
+  same (the VT driver shows it so). `IsColor()` is `.T.`; `IsDefColor()` tells whether the pairs are the defaults.
+  `color.ch` names the pairs' numbers for `ColorSelect()` (`CLR_STANDARD` ... `CLR_UNSELECTED`).
+- Clipper 5.3's helpers over a color string's text (`rtl/screen.prg`), which take it as written, blanks included:
+  `GetPairPos( cColor, nPair )` and `GetPairLen()` give where pair `nPair` (the text between commas, from 1; 0 counts
+  as 1) starts and how long it is (0 when there is no such pair), `GetClrPair()` gives it (`""`), `SetClrPair( cColor,
+  nPair, cPair )` gives `cColor` with `cPair` in its place (`""` when there is no such pair), `GetClrFore()` and
+  `GetClrBack()` the text before and after the first `/` (`""` without one); `_GetNumCol( cColor )` gives the number of
+  the first pair's foreground when it is written as one of the names `B`, `G`, `BG`, `R`, `RB`, `GR`, `W`, `N+`, `B+`,
+  `G+`, `BG+`, `R+`, `RB+`, `GR+`, `W+` (in any case, nothing else in it), else 0.
 
 ## Frames and saved screens
 
@@ -447,7 +455,9 @@ modes, its cursor and its title are given back when the program ends (also throu
   a variable; `SAVE SCREEN` keeps the screen and the cursor in one place of the program's, which `RESTORE SCREEN`
   brings back once.
 - `SetCursor( [nShape] )` gives the cursor's shape (`setcurs.ch`: 0 none, 1 normal, 2 insert, 3 and 4 special) and
-  sets it (any other number: normal); `SET CURSOR ON|OFF` sets normal or none.
+  sets it (any other number: normal); `SET CURSOR ON|OFF` sets normal or none. `SetPosBS()` moves the cursor a column
+  to the right (past the edge too). `_IsGraphic()` is `.F.` (no graphic video mode); `NoSnow( [lOn] )` gives its
+  setting before the call and sets it with a logical, which changes nothing else (no screen has a CGA adapter's snow).
 - `DevOutPict( xValue, cPicture, [cColor] )` shows `Transform( xValue, cPicture )` as `DevOut` does; `@ ... SAY ...
   PICTURE` uses it, its `PICTURE` and `COLOR` clauses in any order.
 
@@ -507,6 +517,10 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
   (a number below 50 brought up to it, one above 4096 down, as Clipper keeps them); setting it drops the keys waiting.
   With 0 a byte is read only when a key is asked for (with room for the events one byte can make). The device's bytes
   past the buffer wait in the system's (an event that finds it full, a resize, a mouse's, is lost).
+  `SetTypeahead( [nSize] )` is `Set( _SET_TYPEAHEAD, [nSize] )` (Clipper's keeps a number above 4096 as given).
+- `FKLabel( nFunction )` gives dBASE's name of a function key, `"F"` and its number for 1 to 40 (`""` for another
+  value; Clipper's fails for one that is no number), `FKMax()` 40. `Tone( nFrequency, [nDuration] )` makes the
+  program wait `nDuration` ticks of 1/18.2 seconds (at least one), as long as Clipper's tone lasts, and makes no sound.
 - `Inkey( [nSeconds], [nMask] )` takes the next event and keeps it for `LastKey()`, waiting up to `nSeconds` (in
   fractions too) for one; 0 or a negative number waits until one comes, no number not at all; it returns 0 when none
   came, or when a `QUIT` (another thread's) came first. `NextKey( [nMask] )` gives the next event without taking it
@@ -517,15 +531,17 @@ the others (cursor and function keys, Alt and Ctrl with letters) Clipper's numbe
   the events another's would take); the `KEYBOARD`'s keys count whatever the mask. One thread at a time reads the
   device, for 50 ms at most, while the others wait on the queue: a `KEYBOARD` wakes those at once, and the reader sees
   it when its read ends. A `QUIT` ends every wait, the reader's at the end of its read.
-- The wait states (`WAIT`, `ACCEPT`, `INPUT`, `MemoEdit`, and `READ` through `GetApplyKey()`; planned: `AChoice`,
-  `dbEdit`) run the block of a key that has one: `WAIT`, `ACCEPT`, `INPUT`, `MENU TO` and `MemoEdit` through
-  `__WaitStateKey()`, with the name and the line of the wait state's caller (`ProcName()`, `ProcLine()`) and `ReadVar()`
-  (the active `GET`'s variable in a `READ`, the menu's in a `MENU TO`), and the wait goes on; `Inkey()` runs none.
-  `SetKey( nKey, [bAction] )` returns the key's block before the call and sets the block or `NIL` given (another value
-  changes nothing); `SET KEY <n> TO <proc>` sets a block that calls the procedure, `SET KEY <n> TO` takes it away. While
-  the program never set F1's, F1 runs a function `Help()` the program has, as in Clipper. `SET FUNCTION <n> TO <c>` (1
-  to 10 the keys F1 to F10, 11 to 20 with Shift, 21 to 30 with Ctrl, 31 to 40 with Alt) sets a block that puts `<c>` in
-  the queue as `KEYBOARD` does.
+- The wait states (`WAIT`, `ACCEPT`, `INPUT`, `MemoEdit`, `AChoice`, `READ` through `GetApplyKey()`, and `dbEdit` and
+  `Browse` for a key that comes while they wait: [dbEdit](#dbedit)) run the block of a key that has one: `WAIT`,
+  `ACCEPT`, `INPUT`, `MENU TO`, `AChoice`, `MemoEdit`, `dbEdit` and `Browse` through `__WaitStateKey()`, with the name
+  and the line of the wait state's caller (`ProcName()`, `ProcLine()`) and the variable the wait state assigns (the
+  menu's in a `MENU TO`, `""` for the others, even within a `READ`; a `READ` gives `ReadVar()`, the active `GET`'s), and
+  the wait goes on (`dbEdit` and `Browse` show themselves again first, as `__WaitStateKey()` comes back with 0 once the
+  block ran when its lOnce is true); `Inkey()` runs none. `SetKey( nKey, [bAction] )` returns the key's block before the
+  call and sets the block or `NIL` given (another value changes nothing); `SET KEY <n> TO <proc>` sets a block that
+  calls the procedure, `SET KEY <n> TO` takes it away. While the program never set F1's, F1 runs a function `Help()` the
+  program has, as in Clipper. `SET FUNCTION <n> TO <c>` (1 to 10 the keys F1 to F10, 11 to 20 with Shift, 21 to 30 with
+  Ctrl, 31 to 40 with Alt) sets a block that puts `<c>` in the queue as `KEYBOARD` does.
 - `SetCancel( [lCancel] )` (`Set( _SET_CANCEL )`, the program's): while it is `.T.` (at the start) the device's Alt+C
   ends the program when the program comes to it in the queue (`Inkey()`, `NextKey()`, a wait state, a mask that passes
   over it), unless `SetKey()` gave Alt+C a block: the line `Cancelled at: NAME (line)` after a blank one on the
@@ -702,7 +718,9 @@ checked against CA-Clipper 5.3, key by key (`tests/run/get_*.prg`).
 - After `READ` the cursor stands at the start of the screen's last row but one, as Clipper leaves it. `ReadVar()` is the
   active Get's name in upper case with its subscripts (`AARR[2][1]`) (after the `READ`, what it was before it),
   `GetActive()` the active Get; `ReadKill()`, `ReadUpdated()`, `ReadExit()` (`Set( _SET_EXIT )`) and `ReadInsert()`
-  (`Set( _SET_INSERT )`) as Clipper's.
+  (`Set( _SET_INSERT )`) as Clipper's. `ReadKey()` gives dBASE's code of the key that ended it, from `LastKey()`: Up 4,
+  Down 5, PgUp 6, PgDn 7, Esc 12, Ctrl+W 14, Enter or a character typed past the end 15, Ctrl+PgUp 34, Ctrl+PgDn 35
+  (256 more when `Updated()`), another key 0.
 - Planned: the GUI GETs (`CHECKBOX`, `LISTBOX`, `PUSHBUTTON`, `RADIOGROUP`, `TBROWSE`) and `CAPTION`, `READ`'s `MENU`
   and `MSG` clauses and the messages they show, the quick Home and End (pressed twice in a row).
 
@@ -720,10 +738,10 @@ screen (`tests/run/alert.prg`).
   blank on the left, the options' row with it on the right, one row under a blank row after the lines; the box is
   centered on the screen, with the odd row below and the odd column on the right. On a screen narrower than 60 columns
   the inside is at most `MaxCol() - 1` columns, and the lines are cut at one less.
-- The options are `aOptions`'s strings (other elements are left out), by default `Ok`. The first one is selected.
-  Enter or Space chooses the selected one; Left and Shift+Tab, Right and Tab select the one before or after (round); a
-  key that types an option's first character, in any case, chooses the first such option; Esc gives 0. The result is
-  the option's position in `aOptions`. A message that is no string, or is empty, shows nothing and gives NIL.
+- The options are `aOptions`'s strings (other elements are left out), by default `Ok`. The first one is selected. Enter
+  or Space chooses the selected one; Left and Shift+Tab, Right and Tab select the one before or after (round); a key
+  that types an option's first character, in any case, chooses the first such option; Esc gives 0. The result is the
+  option's position in `aOptions`. A message that is no string, or is empty, shows nothing and gives NIL.
 - The box shows in `W+/R`, the selected option in `W+/B`; with `cColor`, the box in its first pair and the selected
   option in that pair turned over (`__ColorInverse()`: the background's color as the foreground, the foreground's,
   not bright, as the background), as Clipper does (its second pair is not used).
@@ -741,6 +759,51 @@ screen (`tests/run/alert.prg`).
   (`__TermCanAsk()`: the driver's input is a terminal's keys, as the VT and Console drivers' is, and has not ended,
   outside the driver's own `Input()`), one flow at a time
   ([runtime.md](runtime.md#errors-and-pending-requests)).
+
+## AChoice
+
+`AChoice( nTop, nLeft, nBottom, nRight, acItems, [xSelectable], [cUserFunction], [nInitial], [nWindowRow] )`
+(`rtl/achoice.prg`, in xBase; `achoice.ch`) shows a menu of an array's strings in a window and gives the position of
+the one chosen, as Clipper's does; each rule below was checked against CA-Clipper 5.3, screen by screen
+(`tests/run/achoice.prg`, `achoice_udf.prg`).
+
+- The items are `acItems`' strings up to the first that is empty or no string; with none, the window's first row is
+  blanked and the result is 0. Each shows on a row of the window, cut or blanked to its width (screen columns,
+  `__ScreenPad()`); the rows past the last item keep what they showed. An item can be chosen unless `xSelectable` says
+  otherwise: an array's element `.F.`, or a string whose macro gives `.F.` (an empty string, and an element past the
+  array's end, can be chosen); a logical for all of them. Those that can be chosen show in the standard color, the
+  others in the unselected one, the current item in the enhanced one. The cursor is hidden while the menu runs and
+  stands at the start of the current item's row; its shape comes back after it.
+- The first current item is `nInitial` when it can be chosen, on the window's row `nWindowRow` (from 0; the first when
+  it is no row of the window), as near it as leaves no blank row at the bottom; past the last item that can be chosen,
+  that one, the window as near its first row as that allows; else (none given, 0, an item that cannot be chosen) the
+  first that can be, the window from the first item when that shows it, else with it on the last row.
+- The keys move among the items that can be chosen, the window moving as little as shows the current one: Up, Down;
+  Home and Ctrl+PgUp, End and Ctrl+PgDn to the first and the last; Ctrl+Home and Ctrl+End to the first and the last in
+  the window; PgUp and PgDn move the window by its rows less one (as far as the items allow) and the current item with
+  it, an item that cannot be chosen giving the next that can in the same direction with the window moving along, else
+  the one before with the window as it is; when the window cannot move, to its first (last) row's item that can be
+  chosen. A move past the last item that can be chosen brings the items after it into the window (the current one then
+  on its first row, as far as they allow), past the first those before it (the current one on its last row); when the
+  window shows them already and the item is the only one, the other way. A key that types a character goes to the next
+  item round whose first character is it, in any case. Enter gives the current item's position; Esc, Left and Right
+  give 0. The current item is shown again in its own color at the end, the cursor after it.
+- With a user function (a function's name), the keys other than Up, Down, PgUp, PgDn, Ctrl+Home, Ctrl+End, Ctrl+PgUp and
+  Ctrl+PgDn go to it (`AC_EXCEPT`), as do a move past the first or the last item that can be chosen (`AC_HITTOP`,
+  `AC_HITBOTTOM`, after the window moved) and, when no key waits after a move or an `AC_GOTO`, the idle state
+  (`AC_IDLE`; not at the start, not after `AC_CONT` or `AC_REDRAW`). It is called with the mode, the current item and
+  its row in the window (from 0), the item not highlighted and the cursor at its row's start, and gives back what to do:
+  `AC_ABORT` (0, also anything that is no number) gives 0, `AC_SELECT` the current item, `AC_GOTO` goes to the next item
+  the last key types, `AC_REDRAW` counts the items again (an array the function changed, shrunk or grown: the current
+  item brought within them; one that cannot be chosen now gives the next that can, else the one before, the window
+  moving as little as it shows it) and shows the window again (its rows past the items blank), another number goes
+  on; the current item is highlighted again. With no item that can be chosen, at the start or after `AC_REDRAW`, the
+  items are shown in the unselected color, the function is called once with `AC_NOITEM` (the current item and its
+  row, the cursor after the last item shown) and the result is 0. A menu the function ends otherwise leaves the
+  cursor at the current row's start; without a function, a menu with no item that can be chosen shows them all in the
+  unselected color and gives 0 at once.
+- It is a wait state: a `SET KEY` block runs with the name and the line of `AChoice()`'s caller and `""` (the window is
+  not shown again after it).
 
 ## PROMPT and MENU TO
 
@@ -766,14 +829,15 @@ screen (`tests/run/alert.prg`).
   within the prompts (Clipper takes 0, and Enter then gives 0) and another value keeps the selected one (Clipper's
   fails). A block may make a menu of its own (its prompts are apart from the outer menu's, which goes on after it).
 - After it, the prompt chosen stays in the enhanced color and its message stays; the cursor stands at the start of the
-  screen's last row but one, as after `READ`. `ReadVar()` gives back the name it gave before the menu, or keeps the
-  menu's when it gave none, as Clipper's does.
+  screen's last row but one, as after `READ`. `ReadVar()` gives back the name it gave before the menu (an active
+  `GET`'s within a `READ`), or keeps the menu's when it gave `""`, as Clipper's does.
 
 ## TBrowse
 
 `TBrowse` and `TBColumn` (`rtl/tbrowse.prg`, in xBase: the classes, `TBrowseNew()`, `TBrowseDB()`, `TBColumnNew()`,
 `TBMouse()`; `tbrowse.ch`, and `button.ch`'s codes of `hitTest()`) browse table-oriented data as Clipper's do; each
-rule below was checked against CA-Clipper 5.3, screen by screen and value by value (`tests/run/tbrowse.prg`).
+rule below was checked against CA-Clipper 5.3, screen by screen and value by value (`tests/run/tbrowse.prg`,
+`tbrowse_rules.prg`, and `tbfuncs.prg` for the functions over a browse).
 
 - A browse's rows come from its blocks: `goTopBlock` and `goBottomBlock` move the data source to its first and last
   row, `skipBlock` by the rows it is given and gives the rows it moved. `TBrowseNew()`'s do nothing; `TBrowseDB()`'s are
@@ -786,34 +850,41 @@ rule below was checked against CA-Clipper 5.3, screen by screen and value by val
   lines and its value's text when it was added (or at `configure()`). The columns shown stand in the middle of the
   browse; with `freeze`, the frozen ones from its left edge and the others, after the separator of the first, in the
   middle of the room left. A column's separator (its `colSep`, else the browse's, `" "` by default) stands on its left,
-  on the data rows only. A separator row is filled with the last character of the browse's separator (of the
-  column's, under a column that has one), and each column's separator string is written from the column separator on
-  its left (`headSep := "═╤═"` with `colSep := "│"` gives `═╤═` from the `│`).
+  on the data rows only. On a separator row each column shown has the part from its column separator (the first column
+  from the left edge) up to the next column's (the last one to the right edge), filled with the last character of its
+  separator (its own `headSep` or `footSep`, else the browse's; blank with neither), the separator's string written
+  from the column separator (`headSep := "═╤═"` with `colSep := "│"` gives `═╤═` from the `│`).
 - A cell shows its value's text (by the column's `picture`, else as `?` shows it: a logical `T` or `F`, NIL nothing),
   cut to the column's width (from the left: a number's leading blanks first); a number on the right of the column, a
   logical in the middle, the others on the left; the rest of the cell, and rows past the data (their separators
   shown), blank.
 - Colors: `colorSpec` (`SetColor()` when the browse is made); the margins, the separators and the blanks in its first
-  pair; a heading in its column's `defColor[3]` pair (the first when there is none: `defColor` is `{ 1, 2 }`), a
-  footing in `defColor[4]`, a cell's text in the first of the two pairs `colorBlock` gives for its value (it gives none
-  by default: `defColor`), or `colorRect()` gave its cell; the current cell in the second.
+  pair; a heading in its column's `defColor[3]` pair (the first when there is none: `defColor` is `{ 1, 2 }`), a footing
+  in `defColor[4]`, a cell's text in the first of the two pairs `colorBlock` gives for its value (it gives none by
+  default: `defColor`), or `colorRect()` gave its cell (until `refreshAll()`, or `refreshCurrent()` on its row:
+  `colorRect()` shows the cells of the rows shown in it at once, the browse as stable as it was); the current cell in
+  the second.
 - `stabilize()` does a step and gives `.T.` once the browse is stable: every row shown, the data source at the cursor's
-  row, the current cell highlighted (`autoLite`) and the cursor at the start of its text; `forceStable()` runs them
-  all. The moves asked add up until then: within the rows that hold data the cursor moves; past them the rows scroll
-  by as many as asked, but no further than the data beyond the edge, the cursor's row kept; when there is none, the
-  cursor goes to the last (first) row that holds data, and when it is there already, `hitBottom` (`hitTop`) is set
-  (any other move, or a refresh, clears them). `pageDown()` and `pageUp()` ask `rowCount` rows; `goTop()` and
-  `goBottom()` move the data source and put the cursor on the first row, or the last that holds data.
-- `refreshAll()` takes the data source to the top row at once (the rows from the record there; the cursor's row
-  brought within the data), `refreshCurrent()` the cursor's row, `invalidate()` shows everything again with no data
+  row, the current cell highlighted (`autoLite`) and the cursor at the start of its text (where a call on a stable
+  browse puts it back); `forceStable()` runs them all (on a stable browse it does nothing). The moves asked add up until
+  then: within the rows that hold data the cursor moves; past them the rows scroll by as many as asked, but no further
+  than the data beyond the edge, the cursor's row kept; when there is none, the cursor goes to the last (first) row that
+  holds data, and when it is there already, `hitBottom` (`hitTop`) is set (any other move method, even one that moves
+  nothing, `deHilite()`, `refreshAll()`, `refreshCurrent()` and `invalidate()` clear them; assigning `rowPos` or
+  `colPos` and `hilite()` keep them). `pageDown()` and `pageUp()` ask `rowCount` rows; `goTop()` and `goBottom()` move
+  the data source and put the cursor on the first row, or the last that holds data.
+- `refreshAll()` takes the data source to the top row at once (the rows from the record there; the cursor keeps its
+  row, also when fewer records come before the data source than rows above it, and is brought within the data),
+  `refreshCurrent()` the cursor's row, `invalidate()` shows everything again with no data
   fetched; `rowPos` and `colPos` move the cursor; `left()`, `right()`, `home()`, `end()`, `panLeft()`, `panRight()`,
   `panHome()`, `panEnd()` move among the columns, bringing the cursor's column into view.
 - `addColumn()`, `insColumn()`, `delColumn()`, `setColumn()`, `getColumn()`, `colWidth()` (0 for a column it does not
-  have), `colCount`, `leftVisible` and `rightVisible` (0 when every column is frozen), `hilite()`, `deHilite()`;
-  `setKey()` and `applyKey()` (the keys' blocks of Clipper's table, Esc `TBR_EXIT`, a left click `TBMouse()`, 0 the
-  block of the keys with none; `TBR_EXCEPTION` for a key with no block), `hitTest()` (the border's parts, a heading, a
-  separator row, a footing, a column separator, a cell: `mRowPos` and `mColPos`), `setStyle()` (a dictionary of
-  logicals: `.F.` for the five predefined styles of a browse, the three of a column; NIL past it, up to 4096).
+  have), `colCount`, `leftVisible` and `rightVisible` (when every column is frozen: the column after the last, and the
+  last), `hilite()`, `deHilite()`; `setKey()` and `applyKey()` (`TApplyKey( nKey, oBrowse )` too; the keys' blocks of
+  Clipper's table, Esc `TBR_EXIT`, a left click `TBMouse()`, 0 the block of the keys with none; `TBR_EXCEPTION` for a
+  key with no block), `hitTest()` (the border's parts, a heading, a separator row, a footing, a column separator, a
+  cell: `mRowPos` and `mColPos`), `setStyle()` (a dictionary of logicals: `.F.` for the five predefined styles of a
+  browse, the three of a column; NIL past it, up to 4096).
 - A rectangle too small for all its parts keeps a data row, then, as the rows left allow, the heading separator, the
   footing separator, the headings' first lines and the footings, as Clipper's. `freeze` takes as many columns as there
   are at most, and only when they fit the browse (else it keeps its value). `setKey( nKey, bBlock )` gives the block
@@ -823,8 +894,97 @@ rule below was checked against CA-Clipper 5.3, screen by screen and value by val
   goes there (Clipper's keeps the number and moves nothing); `hitTest()` gives `HTNOWHERE` in the blank margins around
   the columns (Clipper's `HTCELL`); when the data grew under the browse, the rows past its old end are fetched again
   before the cursor moves down (Clipper's leaves the cursor where it was).
-- Planned: `@ ... GET ... TBROWSE`, and Clipper 5.3's functions over a browse (`TBApplyKey`, `TBCreate`, `TBModal`,
-  ...).
+- Clipper 5.3's functions over a browse (`rtl/browse.prg`; `browsys.ch` names the elements of their arrays), as
+  Clipper's: `TBCreate( xOwner, nTop, nLeft, nBottom, nRight, [cColorSpec], [cBorder], [lAppend], [lUpdate] )` makes a
+  browse of a table (`xOwner` its alias) or of an array, which highlights nothing of its own, with `"─"` under its
+  headings and `"│"` between its columns, and keeps the screen under it for `TBClose()` (`TBR_SAVESCREEN`, Clipper's
+  string: the four corners as characters, then the screen); with `lUpdate` a key with no block of its own edits the cell
+  (`TBEditCell()`: a record added in the browse's table, never for an array; `TBEditCell()` called by the program adds
+  it in the work area selected). `TBAddCol()` and `TBInsCol()` add a column from an array of its settings (`TBC_*`;
+  `NIL` keeps the column's own; a table's field, read and written, or the array's row); `TBDelCol()`, `TBDisplay()`
+  (shown again and stable), `TBSBlock()`, `TBFBlock()`, `TBBBlock()` (the blocks that go to the first row, filter the
+  records, go to the last row), `TBGoTop()`, `TBGoBot()`, `TBSkip()` (the filter's records, the one past the end while
+  rows are added), `TBModal( oBrowse )` (the keys given to the browse until `TBR_EXIT`, rows added at the last row of a
+  browse that may add them; the key that ended it) and `TBEditCell( oBrowse, nKey )` (a `GET` of the current cell, given
+  the character typed first; Enter, given first, ends it at once as in Clipper's). Where Clipper's fail, xbase's work:
+  `TBInsCol()` inserts the column at its position (Clipper's adds it at the end), a browse of an array starts at its
+  first row and `TBSkip()` gives the rows skipped (Clipper's has no row and gives `NIL`, so that its browse of an array
+  fails); `TBAddCol()` and `TBInsCol()` take a column's array of any length (Clipper's fails when it has no
+  `TBC_HEADING` element).
+- `TBrowseDB()`'s skip, `Browse()`'s and `TBSkip()`'s are `__dbSkipRows( nRows, [bShown], [lPastEnd], [bLast] )`: the
+  work area's records skipped one at a time, each a row when the navigation shows it (`__dbShown()`, the record is not
+  the blank one after the last, `SET DELETED` and the filter let it show) and `bShown` (`TBFBlock()`'s) does too; a
+  record `bShown` hides ends the rows as the table's end does; with `lPastEnd` (a browse adding records) the record
+  past the end is one more row, and from there `bLast` goes to the last row first. It stops short at an end, undoing
+  the step that found no row, and gives the records skipped.
+- Planned: `@ ... GET ... TBROWSE`, its reader and keys (`TBReader()`, `TBApplyKey()`), with the GUI GETs.
+
+## dbEdit
+
+`dbEdit( [nTop], [nLeft], [nBottom], [nRight], [acColumns], [cUserFunction], [xPictures], [xHeadings], [xHeadSeps],
+[xColSeps], [xFootSeps], [xFootings] )` (`rtl/browse.prg`, in xBase; `dbedit.ch`) browses the work area's records
+with a `TBrowseDB()`, as Clipper's does; each rule below was checked against CA-Clipper 5.3, screen by screen and call
+by call (`tests/run/dbedit.prg`).
+
+- The window is the rectangle given (the screen's edge for a corner that is no number, out of the screen or before the
+  other; for a top or left corner past the screen Clipper's fails, `TBROWSE/1001`); the browse starts at the current
+  record (the last one from the end of the table). The columns are `acColumns`' expressions up to the first that is
+  empty or no string (every field without an array), headed by the expression
+  (`alias->field` on two lines) or the heading given; with a picture, a cell is the text the picture makes (so it stands
+  on the left); a memo's cells are `  <Memo>  `. An array of headings, pictures, separators or footings gives them
+  column by column (an element that is no string gives none), a string to every column; the separators are by default
+  `═╤═` under the headings, ` │ ` between the columns, none above the footings. The current cell is highlighted while
+  `dbEdit()` waits for a key; the cursor is hidden meanwhile. The result is `.T.` (`.F.` with no table in use, where
+  Clipper's fails, or when no column is valid).
+- The keys of `TBrowse`'s table move (Up, Down, Left, Right, Home, End, PgUp, PgDn, Ctrl+Left, Ctrl+Right, Ctrl+Home,
+  Ctrl+End, Ctrl+PgUp, Ctrl+PgDn, a left click); without a user function Enter and Esc end it and other keys do nothing.
+  With one, every other key goes to it (`DE_EXCEPT`), and it is called once no key waits after anything else (at the
+  start too), in the mode the browse is in: `DE_EMPTY` (no record under the cursor: an empty table, or every record
+  hidden), `DE_HITBOTTOM`, `DE_HITTOP`, else `DE_IDLE`. It is given the mode and the current column, the browse stable,
+  the cursor in the cell and the table off its end (on the record before; with every record hidden the table stays at
+  its end, `Eof()` false), and gives back `DE_ABORT` (the end, the table where the function left it), `DE_CONT` (also
+  a value that is no number), or `DE_REFRESH`; after `DE_REFRESH`, or when it moved the record, the rows are read again
+  from the record (from the next one shown when `SET DELETED` or the filter hides it or the table is at its end, or the
+  last one), the cursor on it, and the function is called idle again before `dbEdit()` waits; else the current row is
+  read again.
+- Keys typed ahead are taken while the browse is shown, a row at a time, and go to the moves or the user function
+  without `SET KEY`; a key that comes while `dbEdit()` waits runs its `SET KEY` block (with the name and the line of
+  `dbEdit()`'s caller and `""`), after which the function is called idle again, unless the last call was for a
+  key.
+- `dbEdit()`, `Browse()` and `TBModal()` are one driver in `rtl/browse.prg` run over a session (an array of `S_*`
+  elements): the browse, and the blocks that make each what it is: the key taken while the browse is shown (`dbEdit()`
+  looks at the keyboard before each step, `Browse()` and `TBModal()` after it), what is done before a key is waited for
+  (`dbEdit()`'s idle call, `Browse()`'s adding row and status, `TBModal()`'s start of the adding), how the key is
+  waited for, and a table of what each key does. `dbEdit()` and `Browse()` wait through `__WaitStateKey()` with `lOnce`
+  true: after a `SET KEY` block it gives 0 instead of waiting on, and the session starts over (the browse shown again,
+  `dbEdit()`'s function called idle) before the next wait; the block gets the name and the line of the call of
+  `dbEdit()` or `Browse()`, taken when it starts. `TBModal()` waits with `Inkey( 0 )`. The user functions of
+  `dbEdit()`, `AChoice()` and `MemoEdit()` are called through the block `__UserFunction( cName, nArgs )` makes of the
+  function's name (`NIL` for no name).
+
+## Browse
+
+`Browse( [nTop], [nLeft], [nBottom], [nRight] )` (`rtl/browse.prg`, in xBase) shows and edits the work area's records
+in a frame, as Clipper's does (checked against CA-Clipper 5.3, screen by screen: `tests/pty/browse.prg`,
+`browse_adding.prg`, `browse_hidden.prg`, the keys typed one at a time).
+
+- Without the four corners the window is rows 1 to `MaxRow()` of the screen. The frame is `╒═╕│╛═╘│`, with `╞` and `╡`
+  on its fourth row; its second row is the status: `Record` and the record's number of the table's count, `<bof>`
+  after a move past the first record, `<Deleted>`; `<none>` for an empty table, `<new>` with no record under the
+  cursor (the record being added, or every record hidden: `RecNo()` past `LastRec()`, whatever `Eof()` says). The
+  browse inside has a column for each field, headed by its name, `" ═"` under the headings, from the current record (the
+  first after the end of the table). The screen under the window comes back at the end; the result is `.T.` (`.F.` with
+  no table in use).
+- The keys of `TBrowse`'s table move; Enter edits the cell with a `GET` of a copy of its value (insert mode with Ins,
+  the scoreboard off, Up and Down leaving it), assigned when it changed (a record the controlling order's `FOR`
+  condition no longer holds for sends the table to its first record), after which Enter or a character typed past its
+  end goes right, PgDn and PgUp down and up (nothing while adding); a character starts the edit with itself; Del deletes
+  the record, or recalls it (with no record under the cursor Del does nothing and Enter is a Down); a click or a double
+  click moves to the cell; Esc ends it. A move down from the last record (an empty table at the start) adds a new one,
+  its row in the enhanced color, written once a cell is assigned; Up, PgUp, Ctrl+PgUp and Ctrl+PgDn leave the adding
+  (the rows read again in the order's sequence, the cursor on the record; one the filter hides is not passed over as
+  `dbEdit()` does, and the cursor goes up to the first row), Ins changes the insert mode and the cursor meanwhile. A
+  key that comes while it waits runs its `SET KEY` block.
 
 ## MemoEdit
 
@@ -915,9 +1075,9 @@ with SIGTTOU held off, so no change of them ever stops the program.
    resizes, `SetCancel()`; the drivers' registry, their interface in C and in xBase (with what a window's needs), and
    the VT and Dump drivers in xBase in the `gt` library every program links.
 4. Done: the Console driver, in `gt`.
-5. Done: `GET`/`READ` ([GET and READ](#get-and-read)), `Alert` ([Alert](#alert)), `@ PROMPT` and `MENU TO`
+5. Done: `GET`/`READ` ([GET and READ](#get-and-read)), `Alert` ([Alert](#alert)), `AChoice` ([AChoice](#achoice)),
+   `dbEdit` ([dbEdit](#dbedit)), `Browse` ([Browse](#browse)), `@ PROMPT` and `MENU TO`
    ([PROMPT and MENU TO](#prompt-and-menu-to)), `TBrowse` ([TBrowse](#tbrowse)), `MemoEdit` ([MemoEdit](#memoedit)).
-   Planned: `AChoice`, `dbEdit`, in xBase.
 6. Planned: the Window driver and the native GUI as libraries (the libraries' mechanism is done:
    [projects.md](projects.md)).
 

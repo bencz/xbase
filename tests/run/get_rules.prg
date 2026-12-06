@@ -1,8 +1,8 @@
 // READ's rules found by the review, checked against CA-Clipper 5.3: a RANGE that failed fails again on a second
 // Enter; a minus sign before a zero integer part ("-.5", "-0.5"); a date under SET DATE ANSI; CLEAR ALL keeps the
-// PUBLIC GetList. xbase's own, where Clipper's hangs: an @E date under SET DATE ANSI; a GET with no editable position
-// whose VALID fails reads keys (Esc leaves it); a VALID that returns no logical lets the GET be left; a SET KEY block
-// run from an ACCEPT in a VALID is given ReadVar().
+// PUBLIC GetList; a SET KEY block run from an ACCEPT in a VALID is given "" for the variable, as in any ACCEPT. xbase's
+// own, where Clipper's hangs: an @E date under SET DATE ANSI; a GET with no editable position whose VALID fails reads
+// keys (Esc leaves it); a VALID that returns no logical lets the GET be left.
 #define NL Chr( 10 )
 
 PROCEDURE Main()

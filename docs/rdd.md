@@ -20,23 +20,30 @@ touching the rest (SQL engines later), each as a library when it needs one.
   sees on top of a driver's raw records: records that are deleted (under `SET DELETED`, `Set( _SET_DELETED )`) or that
   the filter rejects are skipped; `BOF` and `EOF`; going to a record that is not there (0, past the last) leaves the
   blank record after the last current with both `Bof()` and `Eof()` true; a record that cannot be read leaves it there
-  too. The order of navigation is the controlling order's when there is one ([Orders](#orders)), the record order
-  otherwise. Any move, and `dbAppend`, makes `Found()` false. The filter, its text and the last `LOCATE`'s condition are
-  roots of the collector (`xb_areas_mark`). Every table is written and closed when the program ends (`xb_program_run`),
-  whatever ended it; an area is free before the error of a close that failed is raised.
+  too. A backward `SKIP` with no record before that shows ends on the first record that shows, with `Bof()` true; with
+  none at all (an empty table, or every record hidden) it ends on that blank record with `Bof()` true and `Eof()` false,
+  which `SKIP 0` keeps and any other move ends (a scope walk visits that record). The order of
+  navigation is the controlling order's when there is one ([Orders](#orders)), the record order otherwise. Any move, and
+  `dbAppend`, makes `Found()` false. The filter, its text and the last `LOCATE`'s condition are roots of the collector
+  (`xb_areas_mark`). Every table is written and closed when the program ends (`xb_program_run`), whatever ended it; an
+  area is free before the error of a close that failed is raised.
 - Code that runs blocks over an area (navigation through a filter, the scope walk, `LOCATE`, `CONTINUE`, `dbEval`)
   pins it (`xb_area_pin`): a block that closes the area, or closes it and opens another table there, ends the command
   where it is, and the area's memory lives until the command lets go of it.
 - `dbcmd.c`: the database functions ([coverage.md](coverage.md) lists them), and `__dbPack`, `__dbZap`, `__dbLocate`,
-  `__dbContinue`, which the commands use. On an area with no table, the functions that only tell something give a
-  neutral value (`RecNo()` 0, `Eof()` and `Bof()` `.T.`, `FieldGet()` NIL, `Alias()` `""`, `FieldPut()` nothing); those
-  that move or change are `DBCMD/2001` `Workarea not in use` (generic code `EG_NOTABLE`). `FieldLen()`, `FieldDec()`
-  and `FieldType()` take the field's number or name and give 0, 0 and `""` for none.
-  `dbEval( bBlock, [bFor], [bWhile], [nNext], [nRecord], [lRest] )` and the commands with a scope (`DELETE`, `RECALL`,
-  `REPLACE`, `LOCATE`, `COUNT`, `SUM`, `AVERAGE`) share one scope walk: from the top, unless `WHILE`, `NEXT n` or
-  `REST` start it at the current record or `RECORD n` names the one record; `WHILE` stops at the first record that
-  fails it, `NEXT n` on the last record it took (none for `n` below 1). `AVERAGE` counts the records in the memory
-  variable `__Avg`, as Clipper's does (no record: the averages are 0, the zero divisor's default).
+  `__dbContinue`, which the commands use, and `__dbShown()` (whether the current record is one the navigation stops on:
+  not the blank one after the last, and let show by `SET DELETED` and the filter; the browses use it). On an area with
+  no table, the functions that only tell something give a neutral value (`RecNo()` 0, `Eof()` and `Bof()` `.T.`,
+  `FieldGet()` NIL, `Alias()` `""`, `FieldPut()` nothing); those that move or change are `DBCMD/2001` `Workarea not in
+  use` (generic code `EG_NOTABLE`). `FieldLen()`, `FieldDec()` and `FieldType()` take the field's number or name and
+  give 0, 0 and `""` for none. `dbEval( bBlock, [bFor], [bWhile], [nNext], [nRecord], [lRest] )` and the commands with a
+  scope (`DELETE`, `RECALL`, `REPLACE`, `LOCATE`, `COUNT`, `SUM`, `AVERAGE`) share one scope walk: from the top, unless
+  `WHILE`, `NEXT n` or `REST` start it at the current record or `RECORD n` names the one record; `WHILE` stops at the
+  first record that fails it, `NEXT n` on the last record it took (none for `n` below 1); a walk that starts at the
+  end a backward skip left with `Eof()` false visits that blank record, as Clipper's does, except that `COPY TO`,
+  `SORT` and `TOTAL` copy nothing from it (Clipper's copies it, with values assigned there: a blank record never
+  reaches a file in xbase). `AVERAGE` counts the records
+  in the memory variable `__Avg`, as Clipper's does (no record: the averages are 0, the zero divisor's default).
 - A table opened `READONLY` takes no write: `FieldPut`, assignments to fields, `dbDelete`, `dbRecall`, `dbAppend`,
   `__dbPack` and `__dbZap` are `DBFNTX/1025` `Write not allowed` (generic code `EG_READONLY`), and nothing changes.
 - `field.c`: the field references of compiled code (below) and `__AreaEval( xArea, bBlock )`, which evaluates
@@ -121,7 +128,7 @@ The compiler resolves names; the runtime finds fields by name when the code runs
   current and gives the last one's value: the compiler makes it `__AreaEval( alias, {|| expr, ... } )`.
 - `FieldBlock( cName )` (`field.c`) gives a block that reads field `cName` (any letter case) of the area current when
   it runs and, called with a value that is not NIL, assigns it and gives it: `xb_field_get`/`xb_field_set` with the
-  block's own cache, so a field the area does not have is `BASE/1003`, and one written at the end is ignored, as above.
+  block's own cache, so a field the area does not have is `BASE/1003`, and one written at the end is kept as above.
   `FieldWBlock( cName, nArea )` does the same in area `nArea`, whatever area is current. Neither looks at the field
   when it makes the block (Clipper's rule: any name gives one); a name that is not a string, or an area that is not a
   number, gives NIL.
@@ -130,7 +137,11 @@ The compiler resolves names; the runtime finds fields by name when the code runs
 - An undeclared name (no `LOCAL`, `STATIC`, parameter, `MEMVAR` or `FIELD`) is read as a field of the current work
   area when it has one, else as a memory variable (Clipper's rule); assigning it assigns the memory variable.
 - A reference that finds no field is `BASE/1003` `Variable does not exist` (the field's name), one whose alias names no
-  area `BASE/1002` (the alias); both may be retried. A field written while the area is at its end (`Eof()`) is ignored.
+  area `BASE/1002` (the alias); both may be retried. A field written while the area is at its end (the blank record
+  after the last) is kept in the area (`xb_area.endValues`, as the field stores it, its errors and a shared table's
+  lock as for a record: `RLock()` there or `FLock()`) and read back until the area moves, as Clipper keeps it in its
+  record buffer; it never reaches the file (Clipper's writes it under a lock in a shared table). `DELETE` there marks
+  nothing and asks for no lock.
   Compiled code calls `xb_field_get`, `xb_field_set` and `xb_mv_field` ([runtime.md](runtime.md#work-areas)), each
   reference with a cache of its own (`xb_field_cache`, one 64-bit word): the work area it found the field in, by number,
   and the field's position, which a table opened later (each one has a different `generation`) makes it look up again.
@@ -314,10 +325,13 @@ set (`xb_area.relations`, `xb_relation`: the child's number, the block and its t
 `dbRelation( [n] )` gives relation n's text and `dbRSelect( [n] )` its child's number (0 or no `n`: the first; `""` and
 0 for none).
 
-- Where the child goes: at the parent's end, to its own end; else the expression is evaluated with the parent current
-  and its value sought in the child's controlling order, without soft seek (deleted and filtered records skipped,
-  `Found()` telling), within a scope of that value (both bounds) for a scoped relation; a child without an order goes
-  to the record of that number (`Found()` whether it is there; a value that is not a number: the end).
+- Where the child goes: at the parent's end (`Eof()`; not the end a backward skip left with `Eof()` false, from which
+  a forward skip then sends the child to its end), to its own end (`Bof()` false for a child without an order, as for
+  a record number it has not; with an order both are true, as after a `GO` there); else the expression is evaluated
+  with the parent current and its value sought in the child's controlling order, without soft seek (deleted and
+  filtered records skipped, `Found()` telling), within a scope of that value (both bounds) for a scoped relation; a
+  child without an order goes to the record of that number (`Found()` whether it is there; a value that is not a
+  number: the end).
 - The child moves lazily, as Clipper's drivers move it: a change of the parent's record (each step of a navigation
   included) only marks the child's move pending (`xb_area.relPending`, `relParent`), and its children's; the child
   makes it (`xb_area_settle`, the parent's own pending move first) before anything reads or changes its record: its

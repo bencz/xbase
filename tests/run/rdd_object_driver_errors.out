@@ -10,7 +10,7 @@ mine 1
 replacing 1
 -- GoTo fails
       1010 Read error
-.T.          3 [                    ]
+.T.       3 [                    ]
 .F. second 1
 -- Fields fails
       1081 Argument error

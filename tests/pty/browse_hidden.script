@@ -1,0 +1,24 @@
+# Browse() over a table whose every record is hidden (tests/pty/browse_hidden.prg).
+size 25 80
+expect Record
+screen
+keys \e[3~
+settle
+screen
+keys \r
+settle
+screen
+keys x
+settle
+screen
+keys \r
+settle
+screen
+keys \e[A
+settle
+screen
+keys \e
+settle
+screen
+keys z
+end

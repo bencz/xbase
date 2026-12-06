@@ -6,7 +6,7 @@ date E 20200201
 after clear all A 
 no editable position         27 
 valid not logical Zb 
-set key in accept: C 
+set key in accept:  
 screen 25 x 80, cursor 23, 0
  0|
  1|

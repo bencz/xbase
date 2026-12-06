@@ -58,6 +58,7 @@ typedef struct cell {
 
 static struct {
   int rows, cols, row, col, pendingWrap;
+  int top, bottom;                             /* the scrolling region's rows (DECSTBM), from 0, both in it */
   cell *cells;
   int fg, bg, blink;                           /* the SGR in effect */
   int wrap, cursorOn, shape, paste, mouse[4];  /* the modes: ?7, ?25, DECSCUSR, ?2004, ?1000 ?1002 ?1003 ?1006 */
@@ -98,28 +99,28 @@ static void resize_term(int rows, int cols) {
   term.cells = cells;
   term.rows = rows;
   term.cols = cols;
+  term.top = 0;
+  term.bottom = rows - 1;
   if (term.row >= rows) term.row = rows - 1;
   if (term.col >= cols) term.col = cols - 1;
   term.pendingWrap = 0;
 }
 
-static void scroll_up(int n) {
-  if (n > term.rows) n = term.rows;
-  memmove(term.cells, at(n, 0), (size_t)(term.rows - n) * (size_t)term.cols * sizeof(cell));
-  for (int r = term.rows - n; r < term.rows; ++r)
+/* The rows from top to bottom (both kept) moved up by n (down by -n), the rows left blank. */
+static void scroll_rows(int top, int bottom, int n) {
+  int height = bottom - top + 1, count = n < 0 ? -n : n;
+  if (count > height) count = height;
+  size_t moved = (size_t)(height - count) * (size_t)term.cols * sizeof(cell);
+  if (n > 0) memmove(at(top, 0), at(top + count, 0), moved);
+  else memmove(at(top + count, 0), at(top, 0), moved);
+  for (int r = n > 0 ? bottom - count + 1 : top; r < (n > 0 ? bottom + 1 : top + count); ++r)
     for (int c = 0; c < term.cols; ++c) *at(r, c) = blank();
 }
 
-static void scroll_down(int n) {
-  if (n > term.rows) n = term.rows;
-  memmove(at(n, 0), term.cells, (size_t)(term.rows - n) * (size_t)term.cols * sizeof(cell));
-  for (int r = 0; r < n; ++r)
-    for (int c = 0; c < term.cols; ++c) *at(r, c) = blank();
-}
-
+/* A line feed: at the scrolling region's last row the region scrolls. */
 static void line_feed(void) {
-  if (term.row + 1 < term.rows) ++term.row;
-  else scroll_up(1);
+  if (term.row == term.bottom) scroll_rows(term.top, term.bottom, 1);
+  else if (term.row + 1 < term.rows) ++term.row;
 }
 
 static void put_char(uint32_t ch) {
@@ -267,17 +268,20 @@ static void csi(void) {
     break;
   }
   case 'm': sgr(p, n); break;
-  case 'M': /* lines deleted at the cursor's row: the rows below it move up */
-  case 'L': { /* lines inserted there: the rows from it move down */
-    int saved = term.rows;
-    cell *keep = term.cells;
-    term.rows -= term.row;
-    term.cells = at(term.row, 0);
-    if (final == 'M') scroll_up(a);
-    else scroll_down(a);
-    term.cells = keep;
-    term.rows = saved;
+  case 'M': /* lines deleted at the cursor's row: the region's rows below it move up */
+  case 'L': /* lines inserted there: the region's rows from it move down */
+    if (term.row >= term.top && term.row <= term.bottom) scroll_rows(term.row, term.bottom, final == 'M' ? a : -a);
     term.col = 0;
+    break;
+  case 'r': { /* the scrolling region (DECSTBM): its first and last rows, from 1; the cursor home */
+    int first = n > 0 && p[0] > 0 ? p[0] : 1, last = n > 1 && p[1] > 0 ? p[1] : term.rows;
+    if (last > term.rows) last = term.rows;
+    if (first < last) {
+      term.top = first - 1;
+      term.bottom = last - 1;
+      term.row = 0;
+      term.col = 0;
+    }
     break;
   }
   case 't': /* window operations: the title's stack */

@@ -6,7 +6,7 @@ xa rlock 1: .T.
 xb sees before unlock: NIL [          ]
 xb sees after unlock: [one       ]        600
 xb lastrec:          2
-xa append:          3          3          3 .F.
+xa append:       3          3          3 .F.
 xb rlock 3: .F.          3
 exclusive while shared: .T. .F. 
 exclusive alone: .F. .T. .T.          0
@@ -17,7 +17,7 @@ list:          0
 rlock 2: .T. .T.          2          2          1
 rlock again: .T.          1
 after runlock 2:          0
-eof rlock:          3 .T.          1
+eof rlock:       3 .T.          1
 rlock 99: .T.          2
 flock: .T.          0 .T. .T.          0
 --replace with flock
@@ -26,13 +26,13 @@ flock: .T.          0 .T. .T.          0
 ERR DBFNTX         37       1023 Exclusive required [] .F.
 ERR DBFNTX         37       1023 Exclusive required [] .F.
 --append
-append:          3          1 .F.
+append:       3          1 .F.
 --close
 ib seek before unlock: .F.
-ib seek after unlock: .T.         10         50         50
-ib top: 0001         43
-ib skip after other append: 0005         15
-ib top now: 0000         51         51         51
+ib seek after unlock: .T.      10         50         50
+ib top: 0001      43
+ib skip after other append: 0005      15
+ib top now: 0000      51         51         51
 reindex shared:
 ERR DBFNTX         37       1023 Exclusive required [] .F.
 xa reads: o1  p1 
@@ -41,19 +41,19 @@ after the file lock went: new
 dbRLock(): .T.          1 .T.          1 .T. .T.          3
 openings while another area keeps it open:       3001
 readonly shared: .T. .T.          0
-skip after the key moved:         11 .T.
-skip back after the key moved:         10
+skip after the key moved:      11 .T.
+skip back after the key moved:      10
 ordKeyNo after the key moved:          9
 read before the key moved: A07
-skip from a record read before:         11 .T.
-ya last:          3 r3           3
-ya skip:          4 r4  .F.
-ya skip:          5 r5  .F.
-ya past:          6 .T.          5
-ya back from the end:          6 r6  .F.
-ya goto 7:          7 r7  .F.
-ya bottom:          8 r8 
-ya all: r1 r2 r3 r4 r5 r6 r7 r8           9          8          8
+skip from a record read before:      11 .T.
+ya last:       3 r3           3
+ya skip:       4 r4  .F.
+ya skip:       5 r5  .F.
+ya past:       6 .T.          5
+ya back from the end:       6 r6  .F.
+ya goto 7:       7 r7  .F.
+ya bottom:       8 r8 
+ya all: r1 r2 r3 r4 r5 r6 r7 r8        9          8          8
 za locks:       3000       3000          1       3000 .T.       3000
 zb refused:         30          0 .F.
 za after unlocking the even ones:       1500          1          3       2999

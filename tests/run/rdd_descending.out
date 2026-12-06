@@ -15,9 +15,9 @@ bottom only same  5 3/1 10/2 8/3 5/4 1/5 1 10
 empty scope same  0 11EB 11EB 11EB  0 
 skip unique same 10 3 3B 
 change same Q    3 
-after a change          5          1
-turned back          4 .F.
-opened again .F.          4
+after a change       5          1
+turned back       4 .F.
+opened again .F.       4
 DBFCDX .F. .T.
 turn .F. .T. .T.
 top to bottom same 3 10 8 5 1 7 6 2 9 4 
@@ -34,9 +34,9 @@ bottom only same  5 3/1 10/2 8/3 5/4 1/5 1 10
 empty scope same  0 11EB 11EB 11EB  0 
 skip unique same 10 3 3B 
 change same Q    3 
-after a change          5          1
-turned back          4 .F.
-opened again .F.          4
+after a change       5          1
+turned back       4 .F.
+opened again .F.       4
 last, descending Clark   
 first, ascending Al       .F. .T.
 turned by number .T. .F.

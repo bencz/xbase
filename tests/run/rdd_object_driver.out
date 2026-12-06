@@ -1,11 +1,11 @@
 
 ARRAYS PEOPLE          4          0 .T. .T. D
-         4          4 P4          40 01/04/00 .T. P1 P2 P3 P4
-.T.          5
-.T.          2
+         4       4 P4          40 01/04/00 .T. P1 P2 P3 P4
+.T.       5
+.T.       2
          3         80
-.T.          3 P3        
-         2 P2        
+.T.       3 P3        
+      2 P2        
 ERR ARRAYS       1020 Data type error [AGE]
 failed  10
 ERR ARRAYS       1021 Data width error [AGE]

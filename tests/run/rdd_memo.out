@@ -3,17 +3,17 @@ files: .T. .T.       1024
 struct: NOTE M         10          0         98         15
 blank: [] M M          0
 written:       3076
-         1 a             5 hello
-         2 b           600 xxxxx
-         3 c             1 a
-         4 d             0 
+      1 a             5 hello
+      2 b           600 xxxxx
+      3 c             1 a
+      4 d             0 
 rewritten: hi       3076
 emptied: []       3076
 types: M M C C C U
 packed:          3       1026
-         1 a             5 first
-         2 c             1 a
-         3 d             0 
+      1 a             5 first
+      2 c             1 a
+      3 d             0 
 reopened: after reopening       1552
 ERR DBFNTX         33       1020 Data type error []          0 .T. .F.
 zapped:          0        512
