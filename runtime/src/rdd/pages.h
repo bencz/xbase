@@ -1,8 +1,8 @@
-/* The pages of a file kept in memory, for the drivers (rdd/ntx.c and rdd/cdx.c: an index file's pages; rdd/dbf.c: a
- * table's records, by pages of whole records): slots, made as pages come up to a maximum, found by the page's key (an
- * offset, or a number) through a hash table, and kept in the order of their last use, so the slot a new page takes
- * is a free one, else a new one, else the one used longest ago that the driver can give up. The driver keeps each
- * slot's page (its bytes, whether it changed) by the slot's number, from 1.
+/* The pages of a file kept in memory, for the drivers (rdd/ifile.c: an index file's pages, for every index format;
+ * rdd/dbf.c: a table's records, by pages of whole records): slots, made as pages come up to a maximum, found by the
+ * page's key (an offset, or a number) through a hash table, and kept in the order of their last use, so the slot a new
+ * page takes is a free one, else a new one, else the one used longest ago that the driver can give up. The driver
+ * keeps each slot's page (its bytes, whether it changed) by the slot's number, from 1.
  *
  * The memory of every cache's pages counts in one total for the process: past its driver's minimum, a cache makes a
  * slot only while that total stays within a budget (XB_PAGES_BUDGET, changed by __dbPageCache()), else it reuses its

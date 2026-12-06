@@ -23,11 +23,12 @@ typedef struct xb_relation {
   int scoped;
 } xb_relation;
 
-/* Clipper's file protocol of shared tables and NTX indexes (docs/rdd.md): record n's lock is the byte XB_DB_LOCK + n,
- * the file lock the XB_DB_LOCK bytes after XB_DB_LOCK, and XB_DB_LOCK itself a table's append lock and an index's
- * read and write lock. FoxPro's (DBFCDX) places a table's locks from XB_FOX_LOCK by the records' offsets; while the
- * table's production order file is open, below XB_FOX_HIGH_LOCK: record n's is the byte XB_FOX_HIGH_LOCK - n, the
- * file lock the XB_FOX_HIGH_FILE bytes before XB_FOX_HIGH_LOCK, which is the append lock (and a CDX file's lock). */
+/* Clipper's file protocol of shared tables, NTX and NDX indexes and DBT memos (docs/rdd.md): record n's lock is the
+ * byte XB_DB_LOCK + n, the file lock the XB_DB_LOCK bytes after XB_DB_LOCK, and XB_DB_LOCK itself a table's append
+ * lock, an index's read and write lock and a memo file's lock. FoxPro's, which a driver written in C may choose
+ * (XB_LOCKS_FOXPRO), places a table's locks from XB_FOX_LOCK by the records' offsets; while the table's production
+ * order file is open, below XB_FOX_HIGH_LOCK: record n's is the byte XB_FOX_HIGH_LOCK - n, the file lock the
+ * XB_FOX_HIGH_FILE bytes before XB_FOX_HIGH_LOCK, which is the append lock. */
 #define XB_DB_LOCK 1000000000u
 #define XB_FOX_LOCK 0x40000000u
 #define XB_FOX_HIGH_LOCK 0x7FFFFFFEu
@@ -319,8 +320,9 @@ typedef struct xb_dbf_facts {
 } xb_dbf_facts;
 int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f);
 
-/* The DBF driver (rdd/dbf.c), and the names it serves. */
+/* The DBF drivers (rdd/dbf.c), and the text files' drivers. */
 extern const xb_rdd xb_rdd_dbf;    /* DBFNTX: DBT memos, NTX orders */
+extern const xb_rdd xb_rdd_dbfndx; /* DBFNDX: DBT memos, NDX orders */
 extern const xb_rdd xb_rdd_dbfcdx; /* DBFCDX: FPT memos, CDX orders */
 extern const xb_rdd xb_rdd_sdf;    /* SDF and DELIM text files (rdd/text.c) */
 extern const xb_rdd xb_rdd_delim;

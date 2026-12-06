@@ -17,7 +17,7 @@
  * A page holds at most floor(1022 / (entry size + 2)) - 1 entries, made even; the tree keeps every page but the root
  * at half of that or more. */
 #include "rdd/index.h"
-#include "rdd/pages.h"
+#include "rdd/ifile.h"
 
 #include "rdd/rdd.h"
 
@@ -47,24 +47,17 @@
 #define NTX_COND_TEXT 282
 #define NTX_GENERATION 1016
 #define NTX_ENTRY_HEAD 8 /* the page offset and the record number before the key */
-#define NTX_CACHE 4096   /* pages an exclusive file keeps in memory (rdd/pages.h), made as pages come */
-#define NTX_CACHE_SHARED 512 /* a shared one's: other programs' changes drop them, and each change writes them back */
-#define NTX_CACHE_MIN 256 /* pages a file keeps whatever the process's budget: more than an operation holds at once */
 #define NTX_DEPTH 40     /* levels a tree may have: past what 4 GB of pages holds */
 #define NTX_CHILDREN (NTX_PAGE / NTX_ENTRY_HEAD + 1) /* more than a page's entries and the page after them */
 
 typedef struct page {
-  uint16_t self;   /* its slot in the cache (its offset is the slot's) */
-  uint32_t pins;   /* uses in progress: never evicted then */
-  int dirty;
+  xb_ipage head;
   unsigned char b[NTX_PAGE];
 } page;
 
 struct xb_tag {
-  xb_shared *s;
-  xb_file f;                          /* s's handle */
+  xb_ifile file;                      /* shared: each operation under the lock, the header read again (docs/rdd.md) */
   int readonly;
-  int shared;                         /* each operation under the lock, the header read again (docs/rdd.md) */
   xb_index_info info;
   uint32_t entrySize, max, half, base; /* base: where the entries start in a page */
   uint32_t root, freeList, end;       /* end: the offset of a page added at the end of the file */
@@ -72,8 +65,6 @@ struct xb_tag {
   uint64_t generation;                /* the header's 64-bit counter */
   int headerDirty;
   int changed;                        /* since the last flush: the counter goes up once per flush */
-  xb_pages pages;
-  page **cache;                       /* each slot's page, by its number - 1 (NULL until the slot is made) */
   unsigned char *scratch;             /* 2 * max + 4 entries, for splits, shifts and merges */
   /* The cursor: path[0] is the root; the last level holds the page and index of the entry, the others the page and
    * the index of the child descended. */
@@ -86,8 +77,6 @@ struct xb_tag {
   unsigned char onKey[XB_INDEX_KEY_MAX]; /* shared: the key of the entry the cursor is on */
   int displaced;                      /* shared: that entry went; the cursor is on the one after it (or none) */
   int stale;                          /* shared: a change failed half way: the pages kept are read again */
-  uint32_t held;                      /* holds of the lock across operations (hold); their result so far */
-  int heldOk, heldWrote;
   uint32_t changes, placed; /* changes made, and their number when the cursor was placed */
   uint32_t visits;          /* pages a count may still read: a broken file's loop ends as an error */
   uint64_t total;           /* the entries, as a count with no bounds found them while `changes` was totalAt - 1 */
@@ -95,6 +84,8 @@ struct xb_tag {
 };
 
 /* An entry of a page buffer. */
+static const xb_ifile_ops ntx_file; /* the file's part of the shared layer (below) */
+
 static uint32_t count(const unsigned char *b) { return xb_get_le16(b); }
 static unsigned char *entry(unsigned char *b, uint32_t i) { return b + xb_get_le16(b + 2 + 2 * i); }
 static uint32_t child(unsigned char *b, uint32_t i) { return xb_get_le32(entry(b, i)); }
@@ -163,39 +154,7 @@ static int page_valid(const xb_tag *x, const unsigned char *b) {
   return 1;
 }
 
-static uint32_t offset_of(const xb_tag *x, const page *p) { return x->pages.slot[p->self].offset; }
-
-static int write_page(xb_tag *x, page *p, int32_t *err) {
-  if (!xb_platform_file_write_at(x->f, offset_of(x, p), p->b, NTX_PAGE, err)) return 0;
-  p->dirty = 0;
-  return 1;
-}
-
-/* A slot of the cache for a page, free: a free one, else a new one, else the one unused longest that no operation
- * holds (written first when it changed). */
-static page *victim(xb_tag *x, int32_t *err) {
-  int grow = x->pages.count < NTX_CACHE_MIN ? XB_PAGES_NEED : XB_PAGES_GROW;
-  uint16_t s = xb_pages_spare(&x->pages, grow, sizeof(page));
-  if (s) {
-    if (!x->cache[s - 1]) {
-      page *p = calloc(1, sizeof *p);
-      if (!p) xb_gc_fatal("out of memory");
-      p->self = s;
-      x->cache[s - 1] = p;
-    }
-    return x->cache[s - 1];
-  }
-  s = xb_pages_oldest(&x->pages);
-  while (s && x->cache[s - 1]->pins) s = xb_pages_newer(&x->pages, s);
-  if (!s) { /* every page pinned: an operation never holds that many */
-    *err = XB_FERR_FAILURE;
-    return NULL;
-  }
-  page *p = x->cache[s - 1];
-  if (p->dirty && !write_page(x, p, err)) return NULL;
-  xb_pages_place(&x->pages, s, 0);
-  return p;
-}
+static uint32_t offset_of(const page *p) { return p->head.offset; }
 
 /* The page at `offset`, pinned (release it). */
 static page *get(xb_tag *x, uint32_t offset, int32_t *err) {
@@ -203,30 +162,28 @@ static page *get(xb_tag *x, uint32_t offset, int32_t *err) {
     *err = XB_FERR_FAILURE;
     return NULL;
   }
-  uint16_t s = xb_pages_find(&x->pages, offset);
-  if (s) {
-    xb_pages_use(&x->pages, s);
-    ++x->cache[s - 1]->pins;
-    return x->cache[s - 1];
+  page *p = (page *)xb_ifile_find(&x->file, offset);
+  if (p) {
+    ++p->head.pins;
+    return p;
   }
-  page *p = victim(x, err);
+  p = (page *)xb_ifile_victim(&x->file, err);
   if (!p) return NULL;
-  if (!xb_file_read_at(x->f, offset, p->b, NTX_PAGE, err)) return NULL;
+  if (!xb_file_read_at(x->file.f, offset, p->b, NTX_PAGE, err)) return NULL;
   if (!page_valid(x, p->b)) {
     *err = XB_FERR_FAILURE;
     return NULL;
   }
-  xb_pages_place(&x->pages, p->self, offset);
-  xb_pages_use(&x->pages, p->self);
-  p->pins = 1;
-  p->dirty = 0;
+  xb_ifile_place(&x->file, &p->head, offset);
+  p->head.pins = 1;
+  p->head.dirty = 0;
   return p;
 }
 
-static void release(page *p) { --p->pins; }
+static void release(page *p) { --p->head.pins; }
 
 static void touched(xb_tag *x, page *p) {
-  p->dirty = 1;
+  xb_ifile_touch(&x->file, &p->head);
   x->changed = 1;
 }
 
@@ -242,12 +199,11 @@ static page *new_page(xb_tag *x, int32_t *err) {
       *err = XB_FERR_FAILURE;
       return NULL;
     }
-    p = victim(x, err);
+    p = (page *)xb_ifile_victim(&x->file, err);
     if (!p) return NULL;
-    xb_pages_place(&x->pages, p->self, x->end);
-    xb_pages_use(&x->pages, p->self);
+    xb_ifile_place(&x->file, &p->head, x->end);
     x->end += NTX_PAGE;
-    p->pins = 1;
+    p->head.pins = 1;
   }
   clear_page(x, p->b);
   touched(x, p);
@@ -258,7 +214,7 @@ static page *new_page(xb_tag *x, int32_t *err) {
 static void free_page(xb_tag *x, page *p) {
   clear_page(x, p->b);
   xb_put_le32(entry(p->b, 0), x->freeList);
-  x->freeList = offset_of(x, p);
+  x->freeList = offset_of(p);
   touched(x, p);
   x->headerDirty = 1;
 }
@@ -486,9 +442,6 @@ static int open_tag(const char *path, int readonly, int exclusive, xb_tag **out,
   }
   xb_tag *x = calloc(1, sizeof *x);
   if (!x) xb_gc_fatal("out of memory");
-  x->s = sf;
-  x->f = f;
-  x->shared = !exclusive;
   x->readonly = readonly;
   memcpy(x->info.key, h + NTX_KEY_TEXT, XB_INDEX_KEY_MAX);
   memcpy(x->info.cond, h + NTX_COND_TEXT, XB_INDEX_KEY_MAX);
@@ -505,19 +458,17 @@ static int open_tag(const char *path, int readonly, int exclusive, xb_tag **out,
   x->root = xb_get_le32(h + NTX_ROOT);
   x->freeList = xb_get_le32(h + NTX_FREE);
   x->end = (uint32_t)(end / NTX_PAGE * NTX_PAGE);
-  uint32_t pages = x->shared ? NTX_CACHE_SHARED : NTX_CACHE;
-  xb_pages_init(&x->pages, pages);
-  x->cache = calloc(pages, sizeof *x->cache);
+  xb_ifile_init(&x->file, &ntx_file, x, sf, !exclusive, exclusive ? XB_IFILE_CACHE : XB_IFILE_CACHE_SHARED,
+                sizeof(page));
   x->scratch = malloc((size_t)(2 * max + 4) * entrySize);
-  if (!x->cache || !x->scratch) xb_gc_fatal("out of memory");
+  if (!x->scratch) xb_gc_fatal("out of memory");
   *info = x->info;
   *out = x;
   return 1;
 }
 
 static int flush_tag(xb_tag *x, int32_t *err) {
-  for (uint32_t i = 0; i < x->pages.count; ++i)
-    if (offset_of(x, x->cache[i]) && x->cache[i]->dirty && !write_page(x, x->cache[i], err)) return 0;
+  if (!xb_ifile_write_all(&x->file, err)) return 0;
   if (!x->changed && !x->headerDirty) return 1;
   if (x->changed) {
     ++x->version;
@@ -525,8 +476,8 @@ static int flush_tag(xb_tag *x, int32_t *err) {
   }
   unsigned char h[NTX_PAGE];
   put_header(&x->info, x->entrySize, x->max, x->root, x->freeList, x->version, x->generation, h);
-  if (!xb_platform_file_write_at(x->f, NTX_GENERATION, h + NTX_GENERATION, 8, err) ||
-      !xb_platform_file_write_at(x->f, 0, h, NTX_COUNTS, err))
+  if (!xb_platform_file_write_at(x->file.f, NTX_GENERATION, h + NTX_GENERATION, 8, err) ||
+      !xb_platform_file_write_at(x->file.f, 0, h, NTX_COUNTS, err))
     return 0;
   x->changed = x->headerDirty = 0;
   return 1;
@@ -535,13 +486,11 @@ static int flush_tag(xb_tag *x, int32_t *err) {
 static int close_tag(xb_tag *x, int32_t *err) {
   int ok = x->readonly || flush_tag(x, err);
   int32_t closeErr = 0;
-  if (!xb_shared_close(x->s, &closeErr) && ok) {
+  if (!xb_shared_close(x->file.s, &closeErr) && ok) {
     *err = closeErr;
     ok = 0;
   }
-  for (uint32_t i = 0; i < x->pages.count; ++i) free(x->cache[i]);
-  free(x->cache);
-  xb_pages_free(&x->pages);
+  xb_ifile_free(&x->file);
   free(x->scratch);
   free(x);
   return ok;
@@ -552,7 +501,7 @@ static int on_entry(xb_tag *x, uint32_t *recno, int32_t *err) {
   page *p = get(x, x->path[x->depth - 1].page, err);
   if (!p) return -1;
   *recno = x->onRecno = recno_of(p->b, x->path[x->depth - 1].pos);
-  if (x->shared) memcpy(x->onKey, key_of(p->b, x->path[x->depth - 1].pos), x->info.keyLen);
+  if (x->file.shared) memcpy(x->onKey, key_of(p->b, x->path[x->depth - 1].pos), x->info.keyLen);
   release(p);
   x->on = 1;
   x->placed = x->changes;
@@ -818,7 +767,7 @@ static int select_entry(xb_tag *x, const xb_index_bound *lo, uint64_t k, uint32_
 
 static const unsigned char *ntx_key(xb_tag *x) {
   if (!x->on) return NULL;
-  if (x->shared) return x->onKey; /* the pages may go at the next operation */
+  if (x->file.shared) return x->onKey; /* the pages may go at the next operation */
   int32_t err;
   page *p = get(x, x->path[x->depth - 1].page, &err);
   if (!p) return NULL;
@@ -952,8 +901,8 @@ static int insert_at(xb_tag *x, uint32_t d, uint32_t pos, unsigned char *e, uint
   memset(leftEnd + 4, 0, es - 4); /* the left half's last: the page before the entry that goes up */
   store(x, p->b, all, left);
   touched(x, p);
-  xb_put_le32(mid, offset_of(x, p));
-  uint32_t rightOffset = offset_of(x, r);
+  xb_put_le32(mid, offset_of(p));
+  uint32_t rightOffset = offset_of(r);
   release(r);
   release(p);
   if (d > 0) return insert_at(x, d - 1, x->path[d - 1].pos, mid, rightOffset, err);
@@ -963,7 +912,7 @@ static int insert_at(xb_tag *x, uint32_t d, uint32_t pos, unsigned char *e, uint
   memset(all + es, 0, es);
   xb_put_le32(all + es, rightOffset);
   store(x, root->b, all, 1);
-  x->root = offset_of(x, root);
+  x->root = offset_of(root);
   x->headerDirty = 1;
   release(root);
   return 1;
@@ -1060,7 +1009,7 @@ static int rebalance_up(xb_tag *x, uint32_t d, int32_t *err) {
     }
     store(x, lp->b, all, total); /* joined into the left page; the right one is free */
     touched(x, lp);
-    uint32_t leftOffset = offset_of(x, lp);
+    uint32_t leftOffset = offset_of(lp);
     free_page(x, rp);
     xb_put_le32(entry(parent->b, si + 1), leftOffset);
     remove_entry(x, parent, si);
@@ -1118,38 +1067,22 @@ static int delete_entry(xb_tag *x, const unsigned char *key, uint32_t recno, int
  * after it, `displaced`). A change is written, with the counter one higher, before the lock goes. An exclusive index
  * skips all of it. */
 
-/* Drops the pages kept (none is changed between operations of a shared index). */
-static void forget_pages(xb_tag *x) {
-  for (uint32_t i = 0; i < x->pages.count; ++i) {
-    xb_pages_place(&x->pages, x->cache[i]->self, 0);
-    x->cache[i]->dirty = 0;
-  }
-}
-
-static int unlock_index(xb_tag *x, int ok, int32_t *err) {
-  int32_t unlockErr = 0;
-  if (!xb_shared_unlock(x->s, XB_DB_LOCK, 1, &unlockErr) && ok) {
-    *err = unlockErr;
-    ok = 0;
-  }
-  return ok;
-}
-
-static int begin(xb_tag *x, int kind, int32_t *err) {
-  if (!x->shared || x->held) return 1;
-  if (!xb_shared_lock(x->s, XB_DB_LOCK, 1, kind, 1, err)) return 0;
+/* The lock just taken: the header read; another program's change makes the pages kept stale, and the cursor is
+ * placed again. */
+static int refresh(xb_ifile *f, int32_t *err) {
+  xb_tag *x = f->owner;
   x->displaced = 0;
   unsigned char h[NTX_PAGE];
-  if (!xb_file_read_at(x->f, 0, h, sizeof h, err)) return unlock_index(x, 0, err);
+  if (!xb_file_read_at(f->f, 0, h, sizeof h, err)) return 0;
   uint16_t version = xb_get_le16(h + NTX_VERSION);
   uint64_t generation = xb_get_le64(h + NTX_GENERATION);
   if (version == x->version && generation == x->generation && xb_get_le32(h + NTX_ROOT) == x->root &&
       xb_get_le32(h + NTX_FREE) == x->freeList && !x->stale)
     return 1;
   x->stale = 0;
-  int64_t end = xb_platform_file_seek(x->f, 0, FS_END, err);
-  if (end < 0) return unlock_index(x, 0, err);
-  forget_pages(x);
+  int64_t end = xb_platform_file_seek(f->f, 0, FS_END, err);
+  if (end < 0) return 0;
+  xb_ifile_forget(f);
   x->version = version;
   x->generation = generation;
   x->root = xb_get_le32(h + NTX_ROOT);
@@ -1161,27 +1094,39 @@ static int begin(xb_tag *x, int kind, int32_t *err) {
   unsigned char key[XB_INDEX_KEY_MAX];
   memcpy(key, x->onKey, x->info.keyLen);
   int r = find_entry(x, key, was, &found, err);
-  if (r < 0) return unlock_index(x, 0, err);
+  if (r < 0) return 0;
   x->displaced = r == 0 || found != was || memcmp(x->onKey, key, x->info.keyLen) != 0;
   return 1;
 }
 
-/* Ends an operation that began (`ok`: it did not fail); `wrote`: it changed the index, which is written now. */
-static int finish(xb_tag *x, int ok, int wrote, int32_t *err) {
-  if (!x->shared) return ok;
-  if (x->held) { /* the hold ends it */
-    x->heldOk = x->heldOk && ok;
-    x->heldWrote = x->heldWrote || wrote;
-    return ok;
-  }
-  if (ok && wrote) ok = flush_tag(x, err);
-  if (!ok && wrote) { /* nothing half done is written later: the file is read again at the next operation */
-    forget_pages(x);
-    x->changed = x->headerDirty = 0;
-    x->stale = 1;
-  }
-  return unlock_index(x, ok, err);
+static int commit(xb_ifile *f, int32_t *err) { return flush_tag(f->owner, err); }
+
+/* A change failed half way: the file is read again at the next operation. */
+static void abandon(xb_ifile *f) {
+  xb_tag *x = f->owner;
+  xb_ifile_forget(f);
+  x->changed = x->headerDirty = 0;
+  x->stale = 1;
 }
+
+static int write_page(xb_ifile *f, xb_ipage *p, int32_t *err) {
+  return xb_platform_file_write_at(f->f, p->offset, ((page *)p)->b, NTX_PAGE, err);
+}
+
+static const xb_ifile_ops ntx_file = {
+    .min = XB_IFILE_CACHE_MIN,
+    .readPos = XB_DB_LOCK,
+    .writePos = XB_DB_LOCK,
+    .writeLen = 1,
+    .write = write_page,
+    .refresh = refresh,
+    .commit = commit,
+    .abandon = abandon,
+};
+
+static int begin(xb_tag *x, int kind, int32_t *err) { return xb_ifile_begin(&x->file, kind, err); }
+
+static int finish(xb_tag *x, int ok, int wrote, int32_t *err) { return xb_ifile_finish(&x->file, ok, wrote, err); }
 
 static int ntx_first(xb_tag *x, uint32_t *recno, int32_t *err) {
   if (!begin(x, XB_LOCK_READ, err)) return -1;
@@ -1261,24 +1206,9 @@ struct xb_bag {
   xb_tag *tag;
 };
 
-static int ntx_hold(xb_bag *b, int write, int32_t *err) {
-  xb_tag *x = b->tag;
-  if (x->held) {
-    ++x->held;
-    return 1;
-  }
-  if (!begin(x, write ? XB_LOCK_WRITE : XB_LOCK_READ, err)) return 0;
-  x->held = 1;
-  x->heldOk = 1;
-  x->heldWrote = 0;
-  return 1;
-}
+static int ntx_hold(xb_bag *b, int write, int32_t *err) { return xb_ifile_hold(&b->tag->file, write, err); }
 
-static int ntx_let_go(xb_bag *b, int32_t *err) {
-  xb_tag *x = b->tag;
-  if (--x->held) return 1;
-  return finish(x, x->heldOk, x->heldWrote, err);
-}
+static int ntx_let_go(xb_bag *b, int32_t *err) { return xb_ifile_let_go(&b->tag->file, err); }
 
 static int ntx_open(const char *path, int readonly, int exclusive, xb_bag **out, int32_t *err) {
   xb_index_info info;
@@ -1327,7 +1257,7 @@ static void ntx_set_type(xb_tag *t, char type) { t->info.type = type; }
 
 static int ntx_flush(xb_bag *b, int32_t *err) { return flush_tag(b->tag, err); }
 
-static int ntx_sync(xb_bag *b, int32_t *err) { return b->tag->readonly || xb_platform_file_sync(b->tag->f, err); }
+static int ntx_sync(xb_bag *b, int32_t *err) { return b->tag->readonly || xb_platform_file_sync(b->tag->file.f, err); }
 
 static int ntx_close(xb_bag *b, int32_t *err) {
   int ok = close_tag(b->tag, err);
@@ -1335,7 +1265,7 @@ static int ntx_close(xb_bag *b, int32_t *err) {
   return ok;
 }
 
-static xb_file ntx_handle(const xb_bag *b) { return b->tag->f; }
+static xb_file ntx_handle(const xb_bag *b) { return b->tag->file.f; }
 
 /* Keys as Clipper's NTX orders make them: a string's bytes (padded with blanks or cut to the key's length), a
  * number's Str( n, len, dec ) with its blanks and sign as '0' and, for a negative number, each digit d as

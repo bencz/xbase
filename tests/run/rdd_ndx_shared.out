@@ -1,0 +1,7 @@
+walked: 6 18 30 1 7 13 19 25 31 37 2 14 on 26   18  
+its key changed, next: 4 SAME  
+back: 26  999  
+the next one's key changed, next: 8 SAME  
+after appends: 8 12 16 20 24 28 32 36 40 
+equal keys: 8 12 16 20 on 24
+on among equal keys: 24 32 40 4 12 20 28 36 

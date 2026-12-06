@@ -32,8 +32,8 @@ design of the larger parts.
 ### Fields and work areas
 
 - Done: `FIELD` (with `IN`), `alias->field`, `FIELD->name`, `(expr)->name`, `alias->( expr )`, undeclared names read
-  as a field first, `SELECT`, the work areas, `DBF` tables, memos (DBT, FPT), indexes (NTX, CDX), sharing and locks,
-  relations, SDF and DELIM ([rdd.md](rdd.md)).
+  as a field first, `SELECT`, the work areas, `DBF` tables, memos (DBT, FPT), indexes (NTX, NDX, CDX), sharing and
+  locks, relations, SDF and DELIM ([rdd.md](rdd.md)).
 - Done also: `LIST` and `DISPLAY` ([rdd.md](rdd.md#list-and-display)). Missing: the SQL engines, as
   [rdd.md](rdd.md#order-of-the-work) orders them.
 

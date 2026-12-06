@@ -23,7 +23,7 @@
  * with its sign bit flipped (a negative one wholly inverted); a logical T or F. The directory tag's keys are the tag
  * names (10 bytes), its record numbers the tags' header offsets. */
 #include "rdd/index.h"
-#include "rdd/pages.h"
+#include "rdd/ifile.h"
 
 #include "rdd/rdd.h"
 
@@ -69,11 +69,14 @@
 #define CDX_KEY_LEN_TEXT 0x1FE
 #define CDX_TEXT 0x200
 #define CDX_TEXT_MAX 512
-#define CDX_SIGN 0x80             /* the sign bit of a number's first byte */
 #define CDX_OPT_PARTIAL 0x02
 #define CDX_OPT_CUSTOM 0x04
 #define CDX_TEXT_ROOM 510         /* the key's and the FOR condition's texts together */
 #define CDX_DEPTH 64              /* the most levels a tree is followed down */
+/* Clipper 5.3's DBFCDX: each reader locks a byte of the CDX_READERS bytes from CDX_READ_LOCK */
+#define CDX_READ_LOCK 0x3FFF0000u
+#define CDX_READERS 0x10000u
+#define CDX_WRITE_GATE 0x3FFEFFFFu /* a writer locks it, then every reader's byte */
 #define CDX_BALANCE 3             /* the pages a balancing works on around the one that changed */
 #define CDX_WINDOW 8              /* the most pages one balancing handles */
 
@@ -81,9 +84,7 @@ static const char cdx_mark[4] = {'R', 'C', 'H', 'B'};
 
 /* A page in memory: its bytes, and decoded its entries. */
 typedef struct node {
-  uint32_t offset;           /* 0: a free slot */
-  uint16_t self;             /* its slot in the cache (rdd/pages.h; 0: a page outside it, being built) */
-  int dirty;
+  xb_ipage head;             /* its offset 0: a free slot; its slot 0: a page outside the cache, being built */
   int pending;               /* a leaf's entries changed since its bytes were made from them */
   int full;                  /* its entries are decoded (else only its header: the bytes hold the entries) */
   const xb_tag *tag;         /* whose keys the entries are (their length and fill byte) */
@@ -120,8 +121,7 @@ struct xb_tag {
 };
 
 struct xb_bag {
-  xb_shared *s;
-  xb_file f;
+  xb_ifile file;             /* shared: each operation under the lock (docs/rdd.md) */
   int readonly, exclusive;
   uint32_t size;             /* the file's length */
   uint32_t end;              /* where pages are added: the file's length at the first one of the session, 0 before */
@@ -133,14 +133,11 @@ struct xb_bag {
   uint32_t ntags;
   xb_tag **dead;             /* tags removed while orders may still name them: freed with the bag */
   uint32_t ndead;
-  xb_pages pages;
-  node *cache[CDX_CACHE];    /* each slot's page, by its number - 1: the first pages.count made, as pages came */
   uint32_t changes;          /* changes of any of its tags: cursors placed before are placed again */
-  uint32_t held;
-  int heldOk;
-  int wrote;                 /* shared: the file changed since the lock was taken */
   int stale;                 /* shared: the pages kept are read again at the next lock */
 };
+
+static const xb_ifile_ops cdx_file; /* the file's part of the shared layer (below) */
 
 /* The bits of the largest number below 2^bits that holds `k`: the widths of a leaf's counts. */
 static unsigned char bits_for(uint32_t k) {
@@ -167,7 +164,7 @@ static void keys_room(node *p, uint32_t n) {
   while (cap < need) cap *= 2;
   unsigned char *k = realloc(p->keys, cap);
   if (!k) xb_gc_fatal("out of memory");
-  if (p->self) xb_pages_grew(&p->tag->bag->pages, cap - p->cap); /* a node of the cache (not one being built) */
+  if (p->head.self) xb_pages_grew(&p->tag->bag->file.pages, cap - p->cap); /* a node of the cache, not one built */
   p->keys = k;
   p->cap = cap;
 }
@@ -258,7 +255,7 @@ static void put_head(node *p) {
 static void encode(node *p) {
   unsigned char *b = p->raw;
   uint32_t len = p->tag->keyLen;
-  p->dirty = 1;
+  p->head.dirty = 1;
   if (!p->full) { /* the entries are in the bytes: only the header changed */
     put_head(p);
     return;
@@ -286,17 +283,10 @@ static void encode(node *p) {
   }
 }
 
-static node *kept(xb_bag *b, uint32_t offset) {
-  uint16_t s = xb_pages_find(&b->pages, offset);
-  return s ? b->cache[s - 1] : NULL;
-}
+static node *kept(xb_bag *b, uint32_t offset) { return (node *)xb_ifile_kept(&b->file, offset); }
 
 /* Gives slot `p` page `offset` (0: none, the slot free); a page given is used now (an operation works on it). */
-static void rehome(xb_bag *b, node *p, uint32_t offset) {
-  p->offset = offset;
-  xb_pages_place(&b->pages, p->self, offset);
-  if (offset) xb_pages_use(&b->pages, p->self);
-}
+static void rehome(xb_bag *b, node *p, uint32_t offset) { xb_ifile_place(&b->file, &p->head, offset); }
 
 /* A page's bytes as its entries now are (a leaf's are made when they are needed). */
 static void bytes_now(node *p) {
@@ -309,28 +299,8 @@ static void bytes_now(node *p) {
  * (CDX_CACHE_MIN, CDX_CACHE_BYTES, CDX_CACHE, the process's: rdd/pages.h), else the one used longest ago (written first
  * when it changed; the pages an operation works on are its latest, never taken). NULL after an error. */
 static node *slot(xb_bag *b, uint32_t offset, int32_t *err) {
-  node *victim = offset ? kept(b, offset) : NULL;
-  if (victim) return victim;
-  int grow = b->pages.count < CDX_CACHE_MIN ? XB_PAGES_NEED
-             : b->pages.bytes < CDX_CACHE_BYTES ? XB_PAGES_GROW : XB_PAGES_KEEP;
-  uint16_t s = xb_pages_spare(&b->pages, grow, sizeof *victim);
-  if (s && !b->cache[s - 1]) {
-    victim = calloc(1, sizeof *victim);
-    if (!victim) xb_gc_fatal("out of memory");
-    victim->self = s;
-    b->cache[s - 1] = victim;
-    return victim;
-  }
-  victim = b->cache[(s ? s : xb_pages_oldest(&b->pages)) - 1];
-  if (victim->offset && victim->dirty) {
-    bytes_now(victim);
-    if (!xb_platform_file_write_at(b->f, victim->offset, victim->raw, CDX_PAGE, err)) return NULL;
-    victim->dirty = 0;
-  }
-  rehome(b, victim, 0);
-  victim->pending = 0;
-  victim->tag = NULL;
-  return victim;
+  node *p = offset ? kept(b, offset) : NULL;
+  return p ? p : (node *)xb_ifile_victim(&b->file, err);
 }
 
 /* A page in the cache for tag `t`, read when it is not there, its header decoded (`whole`: its entries too). NULL
@@ -343,15 +313,15 @@ static node *fetch(xb_bag *b, const xb_tag *t, uint32_t offset, int whole, int32
   node *p = slot(b, offset, err);
   if (!p) return NULL;
   int ok = 1;
-  if (p->offset == offset) {
+  if (p->head.offset == offset) {
     if (p->tag != t) { /* the same page seen through another tag: decoded again, or not one */
       bytes_now(p);
       ok = decode_head(p, t);
     }
   } else {
-    if (!xb_file_read_at(b->f, offset, p->raw, CDX_PAGE, err)) return NULL;
+    if (!xb_file_read_at(b->file.f, offset, p->raw, CDX_PAGE, err)) return NULL;
     rehome(b, p, offset);
-    p->dirty = 0;
+    p->head.dirty = 0;
     ok = decode_head(p, t);
   }
   ok = ok && (!whole || p->full || decode_entries(p));
@@ -361,7 +331,7 @@ static node *fetch(xb_bag *b, const xb_tag *t, uint32_t offset, int whole, int32
     *err = XB_FERR_FAILURE;
     return NULL;
   }
-  xb_pages_use(&b->pages, p->self);
+  xb_ifile_use(&b->file, &p->head);
   return p;
 }
 
@@ -687,77 +657,6 @@ static int cdx_at(const xb_tag *t, uint32_t recno) {
   return t->on && t->placed == t->bag->changes && t->recno == recno;
 }
 
-/* Keys. A number's: its double, big-endian, the sign bit set for one not below zero (minus zero is zero), every bit
- * turned for a negative one, so that bytes compare as the numbers do. */
-static void put_number(double d, unsigned char *out) {
-  if (d == 0) d = 0; /* minus zero */
-  uint64_t bits;
-  memcpy(&bits, &d, sizeof bits);
-  for (int i = 0; i < 8; ++i) out[i] = (unsigned char)(bits >> 8 * (7 - i));
-  if (out[0] & CDX_SIGN) {
-    for (int i = 0; i < 8; ++i) out[i] = (unsigned char)~out[i];
-  } else {
-    out[0] ^= CDX_SIGN;
-  }
-}
-
-static double get_number(const unsigned char *k) {
-  unsigned char b[8];
-  memcpy(b, k, 8);
-  if (b[0] & CDX_SIGN) {
-    b[0] ^= CDX_SIGN;
-  } else {
-    for (int i = 0; i < 8; ++i) b[i] = (unsigned char)~b[i];
-  }
-  uint64_t bits = 0;
-  for (int i = 0; i < 8; ++i) bits = bits << 8 | b[i];
-  double d;
-  memcpy(&d, &bits, sizeof d);
-  return d;
-}
-
-static void cdx_key_shape(const xb_item *v, char type, uint32_t *len, uint32_t *dec) {
-  *dec = 0;
-  if (type == 'C') *len = v->v.s->len > UINT32_MAX ? UINT32_MAX : (uint32_t)v->v.s->len;
-  else *len = type == 'L' ? 1 : 8;
-}
-
-static int cdx_value_key(const xb_index_info *info, const xb_item *v, unsigned char *out, size_t *used) {
-  uint32_t len = info->keyLen;
-  *used = len;
-  switch (info->type) {
-  case 'C': {
-    if (v->type != XB_T_STRING) return 0;
-    size_t n = v->v.s->len < len ? v->v.s->len : len;
-    memcpy(out, xb_str_data(v->v.s), n);
-    memset(out + n, ' ', len - n);
-    *used = n;
-    return 1;
-  }
-  case 'N':
-    if (!xb_is_number(v)) return 0;
-    put_number(xb_num_value(v), out);
-    return 1;
-  case 'D':
-    if (v->type != XB_T_DATE) return 0;
-    put_number((double)v->v.i, out);
-    return 1;
-  default:
-    if (v->type != XB_T_LOGICAL) return 0;
-    out[0] = v->v.l ? 'T' : 'F';
-    return 1;
-  }
-}
-
-static void cdx_key_value(const xb_index_info *info, const unsigned char *key, uint16_t dec, xb_item *r) {
-  switch (info->type) {
-  case 'C': xb_set_str(r, xb_str_new((const char *)key, info->keyLen)); return;
-  case 'D': xb_set_date(r, (int64_t)get_number(key)); return;
-  case 'L': xb_set_logical(r, key[0] == 'T'); return;
-  default: xb_set_double(r, get_number(key), dec); return; /* the key keeps no decimals */
-  }
-}
-
 /* The tag's order: bytes, the other way round for a descending tag. */
 static int cdx_compare(const xb_index_info *info, const unsigned char *a, const unsigned char *b, size_t len) {
   int c = memcmp(a, b, len);
@@ -782,7 +681,7 @@ static void header_text(const unsigned char *h, uint32_t pos, uint32_t len, char
 /* Reads a tag's header: 0 when it is not one. */
 static int read_tag(xb_bag *b, xb_tag *t, uint32_t header, int32_t *err) {
   unsigned char h[CDX_HEADER];
-  if (header % CDX_PAGE || header >= b->size || !xb_file_read_at(b->f, header, h, sizeof h, err)) {
+  if (header % CDX_PAGE || header >= b->size || !xb_file_read_at(b->file.f, header, h, sizeof h, err)) {
     if (!*err) *err = XB_FERR_FAILURE;
     return 0;
   }
@@ -848,11 +747,8 @@ static void bag_free(xb_bag *b) {
   free(b->tags);
   for (uint32_t i = 0; i < b->ndead; ++i) free(b->dead[i]);
   free(b->dead);
-  for (uint32_t i = 0; i < b->pages.count; ++i) {
-    free(b->cache[i]->keys);
-    free(b->cache[i]);
-  }
-  xb_pages_free(&b->pages);
+  for (uint32_t i = 0; i < b->file.pages.count; ++i) free(((node *)b->file.cache[i])->keys);
+  xb_ifile_free(&b->file);
   free(b);
 }
 
@@ -875,35 +771,18 @@ static void cdx_set_type(xb_tag *t, char type) {
  * from the last seen, another program changed the file: the pages kept are dropped and the allocation area's end
  * found again. A change is written before the lock goes, the counter one higher. An exclusive file skips all of it
  * and writes the free list's head when it is flushed. */
-static void forget(xb_bag *b) {
-  for (uint32_t i = 0; i < b->pages.count; ++i) {
-    node *p = b->cache[i];
-    rehome(b, p, 0);
-    p->dirty = 0;
-    p->pending = 0;
-    p->tag = NULL;
-  }
-}
+static void forget(xb_bag *b) { xb_ifile_forget(&b->file); }
 
-static int unlock(xb_bag *b, int ok, int32_t *err) {
-  int32_t unlockErr = 0;
-  if (!xb_shared_unlock(b->s, XB_FOX_HIGH_LOCK, 1, &unlockErr) && ok) {
-    *err = unlockErr;
-    ok = 0;
-  }
-  return ok;
-}
-
-static int begin(xb_bag *b, int kind, int32_t *err) {
-  if (b->exclusive || b->held) return 1;
-  if (!xb_shared_lock(b->s, XB_FOX_HIGH_LOCK, 1, kind, 1, err)) return 0;
-  b->wrote = 0;
+/* The lock just taken: the free list's head and the counter read; either changed, the pages kept are stale and the
+ * end of the file is found again. */
+static int refresh(xb_ifile *f, int32_t *err) {
+  xb_bag *b = f->owner;
   unsigned char h[8] = {0}; /* an empty file reads as zeros */
-  if (xb_platform_file_read_at(b->f, CDX_FREE_HEAD, h, sizeof h, err) < 0) return unlock(b, 0, err);
+  if (xb_platform_file_read_at(f->f, CDX_FREE_HEAD, h, sizeof h, err) < 0) return 0;
   uint32_t head = xb_get_le32(h), counter = xb_get_be32(h + CDX_COUNTER - CDX_FREE_HEAD);
   if (!b->stale && head == b->freeHead && counter == b->counter) return 1;
-  int64_t size = xb_platform_file_seek(b->f, 0, FS_END, err);
-  if (size < 0) return unlock(b, 0, err);
+  int64_t size = xb_platform_file_seek(f->f, 0, FS_END, err);
+  if (size < 0) return 0;
   forget(b);
   b->stale = 0;
   b->freeHead = b->writtenHead = head;
@@ -914,82 +793,84 @@ static int begin(xb_bag *b, int kind, int32_t *err) {
   return 1;
 }
 
-static int write_pages(xb_bag *b, int32_t *err) {
-  for (uint32_t i = 0; i < b->pages.count; ++i) {
-    node *p = b->cache[i];
-    if (p->offset && p->dirty) {
-      bytes_now(p);
-      if (!xb_platform_file_write_at(b->f, p->offset, p->raw, CDX_PAGE, err)) return 0;
-      p->dirty = 0;
-    }
-  }
-  return 1;
-}
+static int write_pages(xb_bag *b, int32_t *err) { return xb_ifile_write_all(&b->file, err); }
 
 /* Exclusive: the free list's head written when it is not the one written last. */
 static int write_head(xb_bag *b, int32_t *err) {
   if (b->freeHead == b->writtenHead) return 1;
   unsigned char word[4];
   xb_put_le32(word, b->freeHead);
-  if (!xb_platform_file_write_at(b->f, CDX_FREE_HEAD, word, sizeof word, err)) return 0;
+  if (!xb_platform_file_write_at(b->file.f, CDX_FREE_HEAD, word, sizeof word, err)) return 0;
   b->writtenHead = b->freeHead;
   return 1;
 }
 
-/* Ends an operation that began (`ok`: it did not fail). */
-static int finish(xb_bag *b, int ok, int32_t *err) {
-  if (b->held) { /* the hold ends it */
-    b->heldOk = b->heldOk && ok;
-    return ok;
-  }
-  if (b->exclusive) return ok;
-  if (b->wrote) {
-    b->wrote = 0;
-    if (ok) ok = write_pages(b, err);
-    if (ok) {
-      unsigned char h[8];
-      xb_put_le32(h, b->freeHead);
-      xb_put_be32(h + CDX_COUNTER - CDX_FREE_HEAD, b->counter + 1);
-      ok = xb_platform_file_write_at(b->f, CDX_FREE_HEAD, h, sizeof h, err);
-    }
-    if (ok) {
-      ++b->counter;
-      b->writtenHead = b->freeHead;
-    } else { /* nothing half done is written later: the file is read again at the next operation */
-      forget(b);
-      b->stale = 1;
-    }
-  }
-  return unlock(b, ok, err);
-}
-
-static int cdx_hold(xb_bag *b, int write, int32_t *err) {
-  if (b->held) {
-    ++b->held;
-    return 1;
-  }
-  if (!begin(b, write ? XB_LOCK_WRITE : XB_LOCK_READ, err)) return 0;
-  b->held = 1;
-  b->heldOk = 1;
+/* A change done under the lock: the pages, then the free list's head and the counter one higher. */
+static int commit(xb_ifile *f, int32_t *err) {
+  xb_bag *b = f->owner;
+  if (!write_pages(b, err)) return 0;
+  unsigned char h[8];
+  xb_put_le32(h, b->freeHead);
+  xb_put_be32(h + CDX_COUNTER - CDX_FREE_HEAD, b->counter + 1);
+  if (!xb_platform_file_write_at(f->f, CDX_FREE_HEAD, h, sizeof h, err)) return 0;
+  ++b->counter;
+  b->writtenHead = b->freeHead;
   return 1;
 }
 
-static int cdx_let_go(xb_bag *b, int32_t *err) {
-  if (--b->held) return 1;
-  return finish(b, b->heldOk, err);
+/* A change failed half way: the file is read again at the next operation. */
+static void abandon(xb_ifile *f) {
+  xb_bag *b = f->owner;
+  forget(b);
+  b->stale = 1;
 }
+
+/* A page leaves its slot: no entries pending, no tag's. */
+static void leave(xb_ipage *page) {
+  node *p = (node *)page;
+  p->pending = 0;
+  p->tag = NULL;
+}
+
+static int write_node(xb_ifile *f, xb_ipage *page, int32_t *err) {
+  node *p = (node *)page;
+  bytes_now(p);
+  return xb_platform_file_write_at(f->f, p->head.offset, p->raw, CDX_PAGE, err);
+}
+
+static const xb_ifile_ops cdx_file = {
+    .min = CDX_CACHE_MIN,
+    .byteCap = CDX_CACHE_BYTES,
+    .readPos = CDX_READ_LOCK,
+    .writeGate = CDX_WRITE_GATE,
+    .writePos = CDX_READ_LOCK,
+    .writeLen = CDX_READERS,
+    .write = write_node,
+    .leave = leave,
+    .refresh = refresh,
+    .commit = commit,
+    .abandon = abandon,
+};
+
+static int begin(xb_bag *b, int kind, int32_t *err) { return xb_ifile_begin(&b->file, kind, err); }
+
+static int finish(xb_bag *b, int ok, int32_t *err) { return xb_ifile_finish(&b->file, ok, 0, err); }
+
+static int cdx_hold(xb_bag *b, int write, int32_t *err) { return xb_ifile_hold(&b->file, write, err); }
+
+static int cdx_let_go(xb_bag *b, int32_t *err) { return xb_ifile_let_go(&b->file, err); }
 
 static int cdx_flush(xb_bag *b, int32_t *err) {
   if (b->readonly) return 1;
   return write_pages(b, err) && (!b->exclusive || write_head(b, err));
 }
 
-static int cdx_sync(xb_bag *b, int32_t *err) { return b->readonly || xb_platform_file_sync(b->f, err); }
+static int cdx_sync(xb_bag *b, int32_t *err) { return b->readonly || xb_platform_file_sync(b->file.f, err); }
 
 static int cdx_close(xb_bag *b, int32_t *err) {
   int ok = cdx_flush(b, err);
   int32_t closeErr = 0;
-  if (!xb_shared_close(b->s, &closeErr) && ok) {
+  if (!xb_shared_close(b->file.s, &closeErr) && ok) {
     *err = closeErr;
     ok = 0;
   }
@@ -997,7 +878,7 @@ static int cdx_close(xb_bag *b, int32_t *err) {
   return ok;
 }
 
-static xb_file cdx_handle(const xb_bag *b) { return b->f; }
+static xb_file cdx_handle(const xb_bag *b) { return b->file.f; }
 
 /* The cursor's operations, each under the file's read lock. */
 static int cdx_first(xb_tag *t, uint32_t *recno, int32_t *err) {
@@ -1068,11 +949,11 @@ static int cdx_select(xb_tag *t, const xb_index_bound *lo, uint64_t k, uint32_t 
 static void touch(xb_bag *b, node *p) {
   if (p->kind & CDX_LEAF) { /* a leaf's bytes are made wholly from its entries: once, when they are needed */
     p->pending = 1;
-    p->dirty = 1;
+    p->head.dirty = 1;
   } else { /* a branch's are written over its old ones: bytes past its last entry stay as the steps leave them */
     encode(p);
   }
-  b->wrote = 1;
+  b->file.wrote = 1;
   ++b->changes;
 }
 
@@ -1104,7 +985,7 @@ static int pop_free(xb_bag *b, uint32_t *offset, int32_t *err) {
     return 1;
   }
   unsigned char word[4];
-  if (!xb_file_read_at(b->f, *offset, word, sizeof word, err)) return 0;
+  if (!xb_file_read_at(b->file.f, *offset, word, sizeof word, err)) return 0;
   b->freeHead = xb_get_le32(word);
   return 1;
 }
@@ -1143,9 +1024,9 @@ static int free_page(xb_bag *b, uint32_t offset, int32_t *err) {
   p->kind = 0;
   p->n = 0;
   p->full = 1;
-  p->dirty = 1;
+  p->head.dirty = 1;
   b->freeHead = offset;
-  b->wrote = 1;
+  b->file.wrote = 1;
   ++b->changes;
   return 1;
 }
@@ -1153,8 +1034,8 @@ static int free_page(xb_bag *b, uint32_t offset, int32_t *err) {
 static int new_header(xb_bag *b, uint32_t *offset, int32_t *err) {
   static const unsigned char zeros[CDX_HEADER] = {0};
   if (!grow(b, CDX_HEADER, offset, err)) return 0;
-  b->wrote = 1;
-  return xb_platform_file_write_at(b->f, *offset, zeros, CDX_HEADER, err);
+  b->file.wrote = 1;
+  return xb_platform_file_write_at(b->file.f, *offset, zeros, CDX_HEADER, err);
 }
 
 /* An expression's text as a header keeps it: without leading and trailing blanks. */
@@ -1191,8 +1072,8 @@ static int write_header(xb_bag *b, const xb_tag *t, int32_t *err) {
   xb_put_le16(h + CDX_FOR_POS, (uint16_t)(keyLen + 1));
   xb_put_le16(h + CDX_FOR_LEN, (uint16_t)(condLen + 1));
   xb_put_le16(h + CDX_KEY_LEN_TEXT, (uint16_t)(keyLen + 1));
-  b->wrote = 1;
-  return xb_platform_file_write_at(b->f, t->header, h, CDX_HEADER, err);
+  b->file.wrote = 1;
+  return xb_platform_file_write_at(b->file.f, t->header, h, CDX_HEADER, err);
 }
 
 /* Widens a leaf by a byte of record number: every descriptor one byte longer. */
@@ -1225,11 +1106,11 @@ static node *build_page(builder *bd, int leaf) {
   node *old = kept(b, offset); /* a free page the cache kept: written from here */
   if (old) {
     rehome(b, old, 0);
-    old->dirty = 0;
+    old->head.dirty = 0;
   }
   node *p = calloc(1, sizeof *p);
   if (!p) xb_gc_fatal("out of memory");
-  p->offset = offset;
+  p->head.offset = offset;
   p->tag = bd->t;
   p->full = 1;
   p->kind = leaf ? CDX_LEAF : 0;
@@ -1244,7 +1125,7 @@ static node *build_page(builder *bd, int leaf) {
 
 static int build_write(builder *bd, node *p) {
   encode(p);
-  int ok = xb_platform_file_write_at(bd->b->f, p->offset, p->raw, CDX_PAGE, bd->err);
+  int ok = xb_platform_file_write_at(bd->b->file.f, p->head.offset, p->raw, CDX_PAGE, bd->err);
   free(p->keys);
   free(p);
   return ok;
@@ -1275,9 +1156,9 @@ static int build_add(builder *bd, uint32_t level, const unsigned char *k, uint32
     if (!cur) {
       bd->levels = level + 1;
     } else {
-      cur->right = nw->offset;
-      nw->left = cur->offset;
-      int added = build_add(bd, level + 1, key_at(cur, cur->n - 1u), cur->rec[cur->n - 1u], cur->offset);
+      cur->right = nw->head.offset;
+      nw->left = cur->head.offset;
+      int added = build_add(bd, level + 1, key_at(cur, cur->n - 1u), cur->rec[cur->n - 1u], cur->head.offset);
       if (!build_write(bd, cur) || !added) return 0;
     }
     cur = nw;
@@ -1310,9 +1191,9 @@ static int build_tree(xb_bag *b, xb_tag *t, const unsigned char *keys, const uin
     bd.open[level] = NULL;
     if (level + 1 == bd.levels) {
       cur->kind |= CDX_ROOT;
-      t->root = cur->offset;
+      t->root = cur->head.offset;
     } else {
-      ok = build_add(&bd, level + 1, key_at(cur, cur->n - 1u), cur->rec[cur->n - 1u], cur->offset);
+      ok = build_add(&bd, level + 1, key_at(cur, cur->n - 1u), cur->rec[cur->n - 1u], cur->head.offset);
     }
     int written = build_write(&bd, cur);
     ok = ok && written;
@@ -1322,7 +1203,7 @@ static int build_tree(xb_bag *b, xb_tag *t, const unsigned char *keys, const uin
       free(bd.open[level]->keys);
       free(bd.open[level]);
     }
-  b->wrote = 1;
+  b->file.wrote = 1;
   ++b->changes;
   return ok;
 }
@@ -1412,7 +1293,7 @@ static int leaf_delete(node *p, uint32_t i) {
 static void branch_set(node *p, uint32_t i, const node *c) {
   memcpy(key_at(p, i), key_at(c, c->n - 1u), p->tag->keyLen);
   p->rec[i] = c->rec[c->n - 1u];
-  p->child[i] = c->offset;
+  p->child[i] = c->head.offset;
 }
 
 /* Opens room for an entry at `i` of a branch (set by the caller). */
@@ -1625,12 +1506,12 @@ static int balance_leaves(xb_bag *b, xb_tag *t, node *p, uint32_t c, int in, int
           r = -1;
           break;
         }
-        nw->left = ch[j - 1]->offset;
+        nw->left = ch[j - 1]->head.offset;
         nw->right = ch[j - 1]->right;
-        ch[j - 1]->right = nw->offset;
+        ch[j - 1]->right = nw->head.offset;
         touch(b, ch[j - 1]);
         if (s) {
-          s->left = nw->offset;
+          s->left = nw->head.offset;
           touch(b, s);
         }
         ch[j] = nw;
@@ -1660,7 +1541,7 @@ static int balance_leaves(xb_bag *b, xb_tag *t, node *p, uint32_t c, int in, int
   if (j < cnt) { /* pages left empty leave the level */
     if (ch[cnt - 1]->right != CDX_NONE && (j > 1 || (j == 1 && ch[0]->left == CDX_NONE))) {
       /* the last kept page moves to the last emptied page's place, which its right neighbour points to */
-      uint32_t moved = ch[cnt - 1]->offset, kept_at = ch[j - 1]->offset;
+      uint32_t moved = ch[cnt - 1]->head.offset, kept_at = ch[j - 1]->head.offset;
       rehome(b, ch[cnt - 1], 0);
       rehome(b, ch[j - 1], moved);
       rehome(b, ch[cnt - 1], kept_at);
@@ -1674,7 +1555,7 @@ static int balance_leaves(xb_bag *b, xb_tag *t, node *p, uint32_t c, int in, int
     } else {
       uint32_t right = ch[cnt - 1]->right, left;
       if (j > 0) {
-        left = ch[j - 1]->offset;
+        left = ch[j - 1]->head.offset;
         ch[j - 1]->right = right;
         touch(b, ch[j - 1]);
       } else if ((left = ch[0]->left) != CDX_NONE) {
@@ -1693,7 +1574,7 @@ static int balance_leaves(xb_bag *b, xb_tag *t, node *p, uint32_t c, int in, int
     while (j < cnt) {
       --cnt;
       branch_close(p, first + cnt);
-      if (!free_page(b, ch[cnt]->offset, err)) return -1;
+      if (!free_page(b, ch[cnt]->head.offset, err)) return -1;
     }
     up |= F_SPARE;
   }
@@ -1788,16 +1669,16 @@ static int balance_branches(xb_bag *b, xb_tag *t, node *p, uint32_t c, int in, i
       if (i < cnt) ch[cnt] = ch[i];
       ch[i] = nw;
       branch_open(p, first + i); /* its entry is set with the shares */
-      nw->left = ch[i - 1]->offset;
+      nw->left = ch[i - 1]->head.offset;
       nw->right = ch[i - 1]->right;
-      ch[i - 1]->right = nw->offset;
+      ch[i - 1]->right = nw->head.offset;
       if (i < cnt) {
-        ch[i + 1]->left = nw->offset;
+        ch[i + 1]->left = nw->head.offset;
       } else if (nw->right != CDX_NONE) {
         node *rn = get(b, t, nw->right, err);
         ok = rn != NULL;
         if (ok) {
-          rn->left = nw->offset;
+          rn->left = nw->head.offset;
           touch(b, rn);
         }
       }
@@ -1806,8 +1687,8 @@ static int balance_branches(xb_bag *b, xb_tag *t, node *p, uint32_t c, int in, i
     }
   } else if (need < cnt) { /* pages less: the rightmost kept, as its right neighbour points to it */
     if (need > 1) {
-      ch[need - 2]->right = ch[cnt - 1]->offset;
-      ch[cnt - 1]->left = ch[need - 2]->offset;
+      ch[need - 2]->right = ch[cnt - 1]->head.offset;
+      ch[cnt - 1]->left = ch[need - 2]->head.offset;
       node *keep = ch[cnt - 1];
       ch[cnt - 1] = ch[need - 1];
       ch[need - 1] = keep;
@@ -1819,7 +1700,7 @@ static int balance_branches(xb_bag *b, xb_tag *t, node *p, uint32_t c, int in, i
     } else {
       uint32_t right = ch[cnt - 1]->right, left;
       if (need > 0) {
-        left = ch[need - 1]->offset;
+        left = ch[need - 1]->head.offset;
         ch[need - 1]->right = right;
       } else if ((left = ch[0]->left) != CDX_NONE) {
         node *l = get(b, t, left, err);
@@ -1840,7 +1721,7 @@ static int balance_branches(xb_bag *b, xb_tag *t, node *p, uint32_t c, int in, i
     }
     for (uint32_t i = cnt; ok && i-- > need;) {
       branch_close(p, first + i);
-      ok = free_page(b, ch[i]->offset, err);
+      ok = free_page(b, ch[i]->head.offset, err);
     }
     cnt = need;
     up |= F_SPARE;
@@ -1878,7 +1759,7 @@ static int fix_root(xb_bag *b, xb_tag *t, node *root, int flags, int32_t *err);
 static int root_split(xb_bag *b, xb_tag *t, node *root, int32_t *err) {
   node *top = new_page(b, t, 0, err);
   if (!top) return 0;
-  uint32_t moved = top->offset, at = root->offset;
+  uint32_t moved = top->head.offset, at = root->head.offset;
   rehome(b, top, 0);
   rehome(b, root, moved);
   rehome(b, top, at);
@@ -1904,8 +1785,8 @@ static int fix_root(xb_bag *b, xb_tag *t, node *root, int flags, int32_t *err) {
     touch(b, root);
   } else {
     put_head(root);
-    root->dirty = 1;
-    b->wrote = 1;
+    root->head.dirty = 1;
+    b->file.wrote = 1;
     ++b->changes;
   }
   return 1;
@@ -2046,10 +1927,10 @@ static int cdx_remove(xb_bag *b, xb_tag *t, int32_t *err) {
 static int start_file(xb_bag *b, int32_t *err) {
   while (b->ntags) retire(b, b->tags[--b->ntags]);
   forget(b);
-  if (!xb_platform_file_truncate(b->f, 0, err)) return 0;
+  if (!xb_platform_file_truncate(b->file.f, 0, err)) return 0;
   b->size = b->end = 0;
   b->freeHead = b->writtenHead = 0;
-  b->wrote = 1;
+  b->file.wrote = 1;
   ++b->changes;
   xb_tag *d = &b->directory;
   memset(d, 0, sizeof *d);
@@ -2065,7 +1946,7 @@ static int start_file(xb_bag *b, int32_t *err) {
   if (!root) return 0;
   root->kind |= CDX_ROOT;
   touch(b, root);
-  d->root = root->offset;
+  d->root = root->head.offset;
   return write_header(b, d, err);
 }
 
@@ -2107,9 +1988,7 @@ static int add_tag(xb_bag *b, const char *name, const xb_index_info *info, const
 static xb_bag *bag_new(xb_shared *s, int readonly, int exclusive) {
   xb_bag *b = calloc(1, sizeof *b);
   if (!b) xb_gc_fatal("out of memory");
-  xb_pages_init(&b->pages, CDX_CACHE);
-  b->s = s;
-  b->f = xb_shared_handle(s);
+  xb_ifile_init(&b->file, &cdx_file, b, s, !exclusive, CDX_CACHE, sizeof(node));
   b->readonly = readonly;
   b->exclusive = exclusive;
   b->stale = !exclusive;
@@ -2118,7 +1997,7 @@ static xb_bag *bag_new(xb_shared *s, int readonly, int exclusive) {
 
 /* Reads the directory and the tags it lists: 0 when the file is not a CDX file. */
 static int load(xb_bag *b, int32_t *err) {
-  int64_t size = xb_platform_file_seek(b->f, 0, FS_END, err);
+  int64_t size = xb_platform_file_seek(b->file.f, 0, FS_END, err);
   if (size < 0) return 0;
   b->size = size > UINT32_MAX ? UINT32_MAX : (uint32_t)size;
   if (size <= CDX_HEADER || size > UINT32_MAX) {
@@ -2148,7 +2027,7 @@ static int cdx_open(const char *path, int readonly, int exclusive, xb_bag **out,
   if (!ok) {
     if (!*err) *err = XB_FERR_FAILURE;
     int32_t ignored;
-    xb_shared_close(b->s, &ignored);
+    xb_shared_close(b->file.s, &ignored);
     bag_free(b);
     return 0;
   }
@@ -2181,8 +2060,8 @@ static int cdx_build(xb_bag **bag, const char *path, const char *name, int fresh
     b = bag_new(s, 0, exclusive);
   }
   if (made) { /* nobody else has the file: no lock to take */
-    b->held = 1;
-    b->heldOk = 1;
+    b->file.held = 1;
+    b->file.heldOk = 1;
     fresh = 1;
   } else {
     ok = cdx_hold(b, 1, err);
@@ -2191,7 +2070,7 @@ static int cdx_build(xb_bag **bag, const char *path, const char *name, int fresh
     for (uint32_t i = 0; i < b->ntags; ++i) free(b->tags[i]);
     b->ntags = 0;
     if (b->size) {
-      b->heldOk = 0;
+      b->file.heldOk = 0;
       ok = 0;
     } else {
       *err = 0;
@@ -2199,12 +2078,12 @@ static int cdx_build(xb_bag **bag, const char *path, const char *name, int fresh
     }
   }
   xb_tag *t = NULL;
-  if (b->held) {
+  if (b->file.held) {
     xb_tag *old = !ok || fresh ? NULL : find_tag(b, name);
     if (ok && old) ok = remove_tag(b, old, err);
     if (ok && (fresh || !b->ntags)) ok = start_file(b, err);
     if (ok) ok = add_tag(b, name, info, keys, recnos, count, records, &t, err);
-    if (!ok) b->heldOk = 0;
+    if (!ok) b->file.heldOk = 0;
     int released = cdx_let_go(b, err);
     ok = ok && released;
   }
@@ -2237,9 +2116,9 @@ const xb_index_format xb_index_cdx = {
     .keyMax = CDX_KEY_MAX,
     .tiesByRecord = 1,
     .custom = 1,
-    .key_shape = cdx_key_shape,
-    .value_key = cdx_value_key,
-    .key_value = cdx_key_value,
+    .key_shape = xb_index_double_key_shape,
+    .value_key = xb_index_double_value_key,
+    .key_value = xb_index_double_key_value,
     .compare = cdx_compare,
     .stored_descending = cdx_stored_descending,
     .open = cdx_open,

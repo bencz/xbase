@@ -53,6 +53,9 @@ int xb_order_value_key(const xb_order *o, const xb_item *v, unsigned char *out, 
  * open when it has. NULL after the error (raised). */
 xb_order *xb_order_create(xb_ctx *ctx, xb_area *a, const char *path, const char *name, int fresh,
                           const xb_str *keyText, const xb_item *keyBlock, int unique);
+/* Whether the area's pending ordCondSet() settings are ones its format's orders take (NDX takes no FOR, WHILE,
+ * NEXT, RECORD, REST or DESCENDING): else 0, the driver's Operation not supported raised. */
+int xb_order_conditions_taken(xb_ctx *ctx, const xb_area *a);
 /* Opens an order file: its orders in `*out` (malloc'ed), their count returned; 0 after the error (raised). */
 uint32_t xb_order_open(xb_ctx *ctx, xb_area *a, const char *path, xb_order ***out);
 /* Builds every order's file of the area again from all the records, as each describes itself, with an EVAL block

@@ -1,11 +1,14 @@
-/* Order files of the DBF drivers: NTX (Clipper's, one order per file; rdd/ntx.c) and CDX (FoxPro's, orders as the
- * tags of one file; rdd/cdx.c), one interface. A file is a bag; each order in it a tag, which keeps a cursor on one
- * entry that navigation moves without searching again. Every operation works in the order's own order (a descending
- * order's first entry is its greatest key), whatever the file stores. */
+/* Order files of the DBF drivers: NTX (Clipper's, one order per file; rdd/ntx.c), NDX (dBASE III's, one order per
+ * file; rdd/ndx.c) and CDX (FoxPro's, orders as the tags of one file; rdd/cdx.c), one interface. A file is a bag;
+ * each order in it a tag, which keeps a cursor on one entry that navigation moves without searching again. Every
+ * operation works in the order's own order (a descending order's first entry is its greatest key), whatever the file
+ * stores. */
 #ifndef XB_INDEX_H
 #define XB_INDEX_H
 
 #include "xbrt_int.h"
+
+#include <string.h>
 
 #define XB_INDEX_KEY_MAX 256  /* bytes of a key, and of the key and condition expressions' text */
 #define XB_INDEX_NAME_MAX 10  /* characters of an order's name, as NTX and CDX keep them */
@@ -39,6 +42,11 @@ typedef struct xb_index_format {
   uint32_t keyMax;    /* the longest key */
   int tiesByRecord;   /* a bulk build orders equal keys by record number, not in the order they were collected */
   int custom;         /* its files keep custom orders (info.custom): NTX's do not, so it makes none */
+  /* dBASE III's NDX: its keys are C, N or D only; an order takes no FOR condition, no WHILE, NEXT, RECORD or REST and
+   * no DESCENDING (making one is the driver's Operation not supported); a SEEK of a value of another type than the
+   * key's is the driver's Data type error (1020); a build gets its entries in the order they were collected and adds
+   * them one by one, as Clipper's DBFNDX makes the file. */
+  int dbase3;
 
   /* Keys. The length and decimals of a key of value `v` (its type known); a value's key (`*used`: the bytes a SEEK
    * compares, fewer for a shorter string), 0 when its type is not the order's; a key's value again (a number with
@@ -53,7 +61,8 @@ typedef struct xb_index_format {
 
   /* Files. Opening gives the bag and its tags (tag_at: in the bag's order, with their names; NULL: the file's name).
    * Building makes tag `name` (upper case, at most XB_INDEX_NAME_MAX characters) from `count` entries sorted as
-   * stored_descending says (unique already applied), of a table of `records` records: in `*bag` when it is open,
+   * stored_descending says (dbase3: in the order collected; unique already applied, the first collected of equal
+   * keys kept), of a table of `records` records: in `*bag` when it is open,
    * else in the file at `path`, opened (`fresh`: made anew, else the tag is added or replaced); the tag in `*tag`.
    * Removing takes a tag out of its bag (ordDestroy()); a bag left without tags, and an untagged format's, is the
    * caller's to erase once closed. */
@@ -108,6 +117,46 @@ typedef struct xb_index_format {
 } xb_index_format;
 
 extern const xb_index_format xb_index_ntx;
+extern const xb_index_format xb_index_ndx;
 extern const xb_index_format xb_index_cdx;
+
+/* A number's key in CDX files and NDX keys in memory: its double, big-endian, the sign bit set for one not below zero
+ * (minus zero is zero), every bit turned for a negative one, so that bytes compare as the numbers do. */
+#define XB_INDEX_SIGN 0x80
+#define XB_INDEX_NUMBER_LEN 8
+
+/* The keys of CDX and NDX (rdd/index.c): a string's bytes (padded with blanks or cut), a number's and a date's day
+ * number's double as above (a key of another length, a file whose key is not a number, takes none), a logical's T or
+ * F (NDX keeps none). */
+void xb_index_double_key_shape(const xb_item *v, char type, uint32_t *len, uint32_t *dec);
+int xb_index_double_value_key(const xb_index_info *info, const xb_item *v, unsigned char *out, size_t *used);
+void xb_index_double_key_value(const xb_index_info *info, const unsigned char *key, uint16_t dec, xb_item *r);
+
+static inline void xb_index_number_key(double d, unsigned char *out) {
+  if (d == 0) d = 0; /* minus zero */
+  uint64_t bits;
+  memcpy(&bits, &d, sizeof bits);
+  for (int i = 0; i < XB_INDEX_NUMBER_LEN; ++i) out[i] = (unsigned char)(bits >> 8 * (XB_INDEX_NUMBER_LEN - 1 - i));
+  if (out[0] & XB_INDEX_SIGN) {
+    for (int i = 0; i < XB_INDEX_NUMBER_LEN; ++i) out[i] = (unsigned char)~out[i];
+  } else {
+    out[0] ^= XB_INDEX_SIGN;
+  }
+}
+
+static inline double xb_index_key_number(const unsigned char *k) {
+  unsigned char b[XB_INDEX_NUMBER_LEN];
+  memcpy(b, k, sizeof b);
+  if (b[0] & XB_INDEX_SIGN) {
+    b[0] ^= XB_INDEX_SIGN;
+  } else {
+    for (size_t i = 0; i < sizeof b; ++i) b[i] = (unsigned char)~b[i];
+  }
+  uint64_t bits = 0;
+  for (size_t i = 0; i < sizeof b; ++i) bits = bits << 8 | b[i];
+  double d;
+  memcpy(&d, &bits, sizeof d);
+  return d;
+}
 
 #endif

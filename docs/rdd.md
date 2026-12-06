@@ -2,7 +2,7 @@
 
 The work areas and the database drivers (RDDs, Clipper's replaceable database drivers): tables, memos, indexes, locking,
 and the commands and functions over them. Done: work areas, the driver interface and the drivers' registry (drivers
-written in C or in xBase), `DBF` tables with `DBT` and `FPT` memos, `NTX` and `CDX` orders (indexes), relations,
+written in C or in xBase), `DBF` tables with `DBT` and `FPT` memos, `NTX`, `NDX` and `CDX` orders (indexes), relations,
 copies to and from tables and text files, `LIST` and `DISPLAY`, sharing and locks, the information functions and the
 database settings, the compiler's field references and the commands over them. The rest of this document marked
 *(planned)* is the plan the work follows.
@@ -42,9 +42,11 @@ touching the rest (SQL engines later), each as a library when it needs one.
 - `field.c`: the field references of compiled code (below) and `__AreaEval( xArea, bBlock )`, which evaluates
   `alias->( expr )`.
 - `dbf.c`: the `DBF` driver, with its memos in `dbt.c` and `fpt.c` behind `memo.h` ([Files](#files)).
-- `order.c`, `index.h`, `ntx.c`, `cdx.c`, `pages.c`, `ordcmd.c`: orders, the interface of their files' formats, NTX
-  and CDX files, the pages of files kept in memory (index pages, and `dbf.c`'s records: [Performance](#performance))
-  and the functions ([Orders](#orders)).
+- `order.c`, `index.h`, `index.c`, `ntx.c`, `ndx.c`, `cdx.c`, `ifile.c`, `pages.c`, `ordcmd.c`: orders, the interface of
+  their files' formats and the keys NDX and CDX share (numbers and dates as doubles), NTX, NDX and CDX files, what the
+  three formats share of an index file (its pages kept in memory and the lock held across an operation of a shared
+  file), the pages of files kept in memory (index pages, and `dbf.c`'s records: [Performance](#performance)) and the
+  functions ([Orders](#orders)).
 - `relation.c`: relations between areas and their functions ([Relations](#relations)).
 - `transfer.c`, `transfer.prg`, `text.c`: the copies between files and the text file drivers ([Copies between
   files](#copies-between-files)); `list.prg`: `LIST` and `DISPLAY` ([LIST and DISPLAY](#list-and-display)).
@@ -87,13 +89,9 @@ Where xbase does not follow the reference (each checked by `tests/run/rdd_checks
   `N(4,3)`, as dBase); the reference creates fields of no width and numbers with no room for the point.
 - A memo's value stays `M` for `ValType()` in every copy ([runtime.md](runtime.md#values)); the reference makes it `C`
   when it is stored in a variable, an element or a hash, returned, or taken by `FOR EACH`, and keeps it elsewhere.
-- PACK ends each memo it moves with two `0x1A`, as every memo is written (the reference writes one there), and a value
-  of the wrong type for a memo field names the field, as for the other types (the reference names the `.dbt`).
-- A memo of a `.dbt` open exclusively is written over the one it replaces when it fits its blocks (the reference
-  appends every value, so the file grows with every change until PACK).
-- A `.dbt` shorter than its header's 4 bytes is an `Open error` (the reference opens it); one whose header gives a
-  first free block below the end of the file gets new memos after the last one (the reference writes over those
-  there).
+- A value of the wrong type for a memo field names the field, as for the other types (the reference names the
+  `.dbt`).
+- A `.dbt` shorter than its header's 4 bytes is an `Open error` (the reference opens it).
 - `__dbLocate` on an area with no table is `2001`, as every other function; the reference's subcode is `35`.
 - The same table opened twice under its alias is `Alias already in use`, the alias checked before the file is
   opened, whether the table is open exclusively or shared (the reference gives the `Open error` of a table open
@@ -147,41 +145,40 @@ An order (an index) keeps the records in the order of a key: `order.c` makes key
 record order).
 
 An order is a tag of an order file, a bag (`xb_order_bag`, shared by the area's orders in it and closed with the last of
-them), in its driver's format (`xb_rdd.index`, `index.h`): NTX (`ntx.c`, one order per file, named by the file) or CDX
-(`cdx.c`, the named tags of one file). The format has the keys (their length for a value, a value's key bytes, a key's
-value again, their comparison in the order's order, and whether its file stores a descending order the other way round),
-the files (open with their tags, build a tag from sorted entries, remove a tag, flush, close, and a hold of the file's
-lock across several operations) and each tag's cursor (first, last, next, prev, seek, find, the counts and the n-th
-entry, the entry's key, an entry replaced by another); every cursor operation works in the order's own order, whatever
-the file stores. A record's change evaluates every order's new key first, then moves the entries that changed bag by
-bag, each bag's lock held once for all its orders (an order whose new key could not be had stops the change for it and
-the orders after it; an error of the file is raised once the lock is let go, so that its handler may do anything,
-closing the area included).
+them), in its driver's format (`xb_rdd.index`, `index.h`): NTX (`ntx.c`, one order per file, named by the file), NDX
+(`ndx.c`, dBASE III's, one order per file) or CDX (`cdx.c`, the named tags of one file). The format has the keys (their
+length for a value, a value's key bytes, a key's value again, their comparison in the order's order, and whether its
+file stores a descending order the other way round), the files (open with their tags, build a tag from sorted entries,
+remove a tag, flush, close, and a hold of the file's lock across several operations) and each tag's cursor (first, last,
+next, prev, seek, find, the counts and the n-th entry, the entry's key, an entry replaced by another); every cursor
+operation works in the order's own order, whatever the file stores. A record's change evaluates every order's new key
+first, then moves the entries that changed bag by bag, each bag's lock held once for all its orders (an order whose new
+key could not be had stops the change for it and the orders after it; an error of the file is raised once the lock is
+let go, so that its handler may do anything, closing the area included).
 
-- `INDEX ON <key> TO <file> [FOR <cond>] [ALL] [WHILE <cond>] [NEXT <n>] [RECORD <n>] [REST] [EVAL <block>]
-  [EVERY <n>] [UNIQUE] [DESCENDING] [ADDITIVE] [USECURRENT] [CUSTOM] [NOOPTIMIZE]` (`ordCondSet()` then `ordCreate()`;
-  `NOOPTIMIZE` asks nothing here, `CUSTOM` below; Clipper's
-  `dbCreateIndex()` too) evaluates the key of the records it takes (the condition's only), builds the file and opens it
-  as the controlling order; then the first record. The other orders stay open while it is built and close after it
-  unless `ADDITIVE`. Which records (`collect` in `order.c`): with no scope clause, or `ALL`, every record, deleted and
-  filtered ones included, in record order. `RECORD n` takes that record; `NEXT n`, `REST` and `WHILE` start at the
-  current record (`ordCondSet()`'s 7th argument, which the command gives as `RecNo()`), `USECURRENT` at the
-  controlling order's first record in its scope; those walk the controlling order (the record order without one)
-  raw: deleted and filtered records are taken, and a record the order has no entry for ends the walk. `WHILE` ends it
-  at the first record it rejects, `NEXT` after n records. The `EVAL` block runs after the first record taken and then
-  after every `EVERY` more (not after `NEXT`'s last one), with the area current; anything but `.T.` ends the build,
-  which keeps the records taken so far. Records appended while the build runs are not taken; in record order, blocks
-  that move the record do not change which records are taken. A record's key is the one it has when taken: a block
-  that changes records the build has taken leaves their entries as they were. The order is not in the area's list
-  while it is built (blocks that run meanwhile do not see it). The key's type and length come from the value of the
-  record the build starts at (the first, or the scope's; the blank record's when there is none): a string's length (cut
-  to 256 bytes for NTX, 240 for CDX; an empty one is `DBFNTX/1021` `Data width error`), a number's `Str()` length and
-  decimals, 8 for a date, 1 for a logical; another type is `DBFNTX/1026` `Data type error`. `UNIQUE` (default `SET
-  UNIQUE`) keeps the first record of each key. `ordCondSet( [cFor], [bFor], [lAll], [bWhile], [bEval], [nEvery],
-  [nStart], [nNext], [nRecord], [lRest], [lDescend], [lCompound], [lAdditive], [lCurrent], [lCustom], [lNoOptimize]
-  )` keeps these settings (`xb_order_conditions`) for the next order made in the area; `lCompound` is NTX's one order
-  per file. `_dtxCondSet( cFor, bFor )`, Clipper's internal function of its first condition settings, is `ordCondSet(
-  cFor, bFor )` giving `NIL` (its other arguments are not taken).
+- `INDEX ON <key> TO <file> [FOR <cond>] [ALL] [WHILE <cond>] [NEXT <n>] [RECORD <n>] [REST] [EVAL <block>] [EVERY <n>]
+  [UNIQUE] [DESCENDING] [ADDITIVE] [USECURRENT] [CUSTOM] [NOOPTIMIZE]` (`ordCondSet()` then `ordCreate()`; `NOOPTIMIZE`
+  asks nothing here, `CUSTOM` below; Clipper's `dbCreateIndex()` too) evaluates the key of the records it takes (the
+  condition's only), builds the file and opens it as the controlling order; then the first record. The other orders stay
+  open while it is built and close after it unless `ADDITIVE`. Which records (`collect` in `order.c`): with no scope
+  clause, or `ALL`, every record, deleted and filtered ones included, in record order. `RECORD n` takes that record;
+  `NEXT n`, `REST` and `WHILE` start at the current record (`ordCondSet()`'s 7th argument, which the command gives as
+  `RecNo()`), `USECURRENT` at the controlling order's first record in its scope; those walk the controlling order (the
+  record order without one) raw: deleted and filtered records are taken, and a record the order has no entry for ends
+  the walk. `WHILE` ends it at the first record it rejects, `NEXT` after n records. The `EVAL` block runs after the
+  first record taken and then after every `EVERY` more (not after `NEXT`'s last one), with the area current; anything
+  but `.T.` ends the build, which keeps the records taken so far. Records appended while the build runs are not taken;
+  in record order, blocks that move the record do not change which records are taken. A record's key is the one it has
+  when taken: a block that changes records the build has taken leaves their entries as they were. The order is not in
+  the area's list while it is built (blocks that run meanwhile do not see it). The key's type and length come from the
+  value of the record the build starts at (the first, or the scope's; the blank record's when there is none): a string's
+  length (cut to 256 bytes for NTX and NDX, 240 for CDX; an empty one is `DBFNTX/1021` `Data width error`), a number's
+  `Str()` length and decimals, 8 for a date, 1 for a logical; another type is `DBFNTX/1026` `Data type error`. `UNIQUE`
+  (default `SET UNIQUE`) keeps the first record of each key. `ordCondSet( [cFor], [bFor], [lAll], [bWhile], [bEval],
+  [nEvery], [nStart], [nNext], [nRecord], [lRest], [lDescend], [lCompound], [lAdditive], [lCurrent], [lCustom],
+  [lNoOptimize] )` keeps these settings (`xb_order_conditions`) for the next order made in the area; `lCompound` is
+  NTX's one order per file. `_dtxCondSet( cFor, bFor )`, Clipper's internal function of its first condition settings, is
+  `ordCondSet( cFor, bFor )` giving `NIL` (its other arguments are not taken).
 - Files of tags (CDX): `INDEX ON <key> TAG <name> [TO <file>]` (`ordCreate( [cFile], cTag, ... )`) adds tag
   `<name>` to the file, replacing a tag of that name (its order closed, the new one in its place in the list); without
   `TO` the file is the table's production file, its name with `.cdx` in its directory. `INDEX ON <key> TO <file>`
@@ -279,7 +276,21 @@ closing the area included).
   `USECURRENT`, `REST`, ..., keeps among equal keys the order the walk reaches them in, as the reference does, and
   `UNIQUE` the first of them). CDX keys: a string's bytes as NTX's; a number (and a date's day number) as a
   big-endian double, its sign bit set when not negative and every bit turned when negative (minus zero is zero); `T`
-  or `F`; a descending tag is stored ascending and walked from its end; equal keys by record number always.
+  or `F`; a descending tag is stored ascending and walked from its end; equal keys by record number always. NDX keys:
+  a string's bytes as NTX's; a number, and a date's day number (0 for the empty date), as a double, kept in memory in
+  CDX's form and in the file as it is (little-endian); no logical; equal keys in the order they were added.
+- NDX orders (`DBFNDX`, Clipper 5.3's dBASE III driver) take what dBASE III's files keep, as Clipper's driver does
+  (`tests/run/rdd_ndx.prg`, whose output is Clipper's): a key of type `C`, `N` or `D` (a logical one is `DBFNDX/1026`
+  `Data type error`; Clipper's ends the program with an internal error), no `FOR` condition, no `WHILE`, `NEXT`,
+  `RECORD` or `REST` and no `DESCENDING` (each the driver's `Operation not supported`, subcode 0, generic code
+  `EG_UNSUPPORTED`; `EVAL`, `EVERY`, `USECURRENT`, `ADDITIVE` and `UNIQUE` are taken), no custom order (`CUSTOM`
+  makes an ordinary one); a `SEEK` of a value of another type than the key's is the driver's `1020` `Data type error`
+  (`xb_index_format.dbase3`). A build adds the records' entries one by one in the order it takes them, as Clipper's
+  does, so that the files are the same bytes. Where xbase does more than Clipper's DBFNDX (`rdd_ndx_info.prg`):
+  `ordKeyCount()` (Clipper's never returns), `ordKeyNo()`, `ordKeyGoto()`, `ordKeyVal()` (a number with `SET
+  DECIMALS`, as CDX's), `ordIsUnique()` (Clipper's give `NIL`), scopes, `ordSkipUnique()`, `SET DESCENDING` and the
+  `dbOrderInfo()` codes work as for the other formats; `IndexExt()` and `ordBagExt()` give `.ndx` (Clipper's
+  `.NDX`).
 
 Where xbase does not follow the reference (checked by `tests/run/rdd_index_stress.prg` and the cross runs of
 [Tests](#tests)): equal keys stay in record order through every change; the reference puts a key it adds after the
@@ -352,15 +363,18 @@ value is read from and written into the bytes a table stores by one rule for eve
 
 - `DBFNTX` (the default, as in Clipper; `DBF` names the runtime's `DBFNTX` driver): new tables get `DBT` memos, orders
   are `NTX`, shared tables are locked by Clipper's scheme.
-- `DBFCDX`: the same `DBF` code (`xb_rdd_dbfcdx`); new tables get `FPT` memos, shared tables are locked by FoxPro's
-  scheme. Its orders are `CDX` files.
+- `DBFNDX` (Clipper 5.3's dBASE III driver; `REQUEST DBFNDX`, linked from its `DBFNDX.LIB` in Clipper): the same
+  `DBF` code (`xb_rdd_dbfndx`) and `DBT` memos, Clipper's lock scheme (checked against Clipper's calls traced under
+  dosemu: the same bytes as `DBFNTX`'s); its orders are `NDX` files.
+- `DBFCDX`: the same `DBF` code (`xb_rdd_dbfcdx`); new tables get `FPT` memos, shared tables are locked by Clipper's
+  scheme, as Clipper 5.3's DBFCDX locks them. Its orders are `CDX` files.
 - `SDF` and `DELIM` (`text.c`): text files, for the copies between files ([Text files](#text-files)).
 
 A driver tells its tables' extension (`ext`, `dbTableExt( [cDriver] )`'s: the current area's driver, the default one
 with no table open, or the named one, xbase's), its memo format (`memo`, rdd/memo.h), its order files' format (`index`,
 rdd/index.h, whose `ext` is `ordBagExt()`'s) and its lock scheme (`lockScheme`). A table's memo format comes from its
 version byte, whatever driver opens it (`0x83` DBT, `0xF5` FPT; a table of plain fields, `0x03`, its driver's), so
-either driver reads and writes the other's tables. `DBFNTX()`, `DBFCDX()`, `_DBF()`, `SDF()` and `DELIM()` are
+any driver reads and writes the others' tables. `DBFNTX()`, `DBFNDX()`, `DBFCDX()`, `_DBF()`, `SDF()` and `DELIM()` are
 functions only so that `REQUEST DBFCDX` links as in Clipper programs; `RDDSYS()`, Clipper's module that sets the
 default driver when a program starts (a program's `ANNOUNCE RDDSYS` replaces it there), does nothing either.
 
@@ -373,19 +387,20 @@ is always there. `Dbf()` is `Alias()`, Clipper's compatibility function. Clipper
 driver libraries call as they start (from a program, with any name, its internal error 9001 or 9002): drivers
 register here with `xb_rdd_register()` and `DatabaseDriver:Register()` ([Drivers written in
 xBase](#drivers-written-in-xbase)). Clipper 5.3's own drivers are `DBFNTX`, `DBFCDX` (with `_DBFCDX`), `DBFNDX`,
-`DBFMDX`, `DBFMEMO` and `DBFBLOB`; the last four, and the `DBV` files of `DBFBLOB` and `DBFMEMO`, are not here.
+`DBFMDX`, `DBFMEMO` and `DBFBLOB`; the last three, and the `DBV` files of `DBFBLOB` and `DBFMEMO`, are not here.
 
 The drivers are found by name in the registry the terminal's drivers have too (`core/registry.c`, any letter case, under
-a lock): the runtime's (`DBF`, `DBFNTX`, `DBFCDX`, `SDF`, `DELIM`), then those registered with `xb_rdd_register( rdd,
-asDefault, keep )` before the program's code (from a constructor of its object or a library's `INIT` procedure; whether
-it is its name's driver). A driver registered under a name the runtime has replaces that driver; with `keep` it gives
-way to a driver of that name, not the runtime's, registered before or after it. The one registered as the default, or a
-replacement of it under its name, is what `USE` without `VIA` opens in environments that set none (`RddSetDefault()`);
-with none registered, the driver named `DBFNTX`. A driver written in C keeps its state of an area with
-`xb_area_set_state` (`xb_area_state`) and gives its fields with `xb_area_set_fields`; `xb_area_recno`,
+a lock): the runtime's (`DBF`, `DBFNTX`, `DBFNDX`, `DBFCDX`, `SDF`, `DELIM`), then those registered with
+`xb_rdd_register( rdd, asDefault, keep )` before the program's code (from a constructor of its object or a library's
+`INIT` procedure; whether it is its name's driver). A driver registered under a name the runtime has replaces that
+driver; with `keep` it gives way to a driver of that name, not the runtime's, registered before or after it. The one
+registered as the default, or a replacement of it under its name, is what `USE` without `VIA` opens in environments that
+set none (`RddSetDefault()`); with none registered, the driver named `DBFNTX`. A driver written in C keeps its state of
+an area with `xb_area_set_state` (`xb_area_state`) and gives its fields with `xb_area_set_fields`; `xb_area_recno`,
 `xb_area_is_shared` and `xb_area_is_readonly` tell the rest; it sets `memo`, `index`, `text` and `open_with` to none (a
 table without orders: `INDEX ON` and the order functions are `Operation not supported`), and `mark` when it keeps items
 for the area (`tests/run/rdd_c_driver.c`).
+
 
 ### Drivers written in xBase
 
@@ -545,32 +560,46 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   `.dbt` of the same name; `0xF5` and an `.fpt` under `DBFCDX`). The record is written when another becomes current or
   the table closes, the header (record count, date) on `COMMIT` and at closing when the table changed. *(Planned)*: the
   common extended types (`I`, `B`, `Y`, `T`, `@`, `+`, `V`, `Q`) as the reference reads them.
-- **DBT** (`dbt.c`, dBASE III memos): 512-byte blocks; block 0 is the header, the number of the first free block in its
-  first 4 bytes and zeros after; each memo starts a block, its text followed by two `0x1A` (reading stops at the first
-  `0x1A`, so a memo cannot hold one), and the file ends after the last memo (the next one starts at the next block,
-  zeros between). In a file open shared, a value is never rewritten in place (another program may be reading it):
-  writing a memo field writes a new memo after the last (an empty value is none), as the reference always does. In a
-  file open exclusively, a value whose text and two end marks fit the blocks of the memo it replaces (its room: the
-  blocks up to its first `0x1A`, and the next one when the second starts it) is written over it, and the blocks it no
-  longer needs go to a list of free runs kept while the file is open (sorted, neighbors joined); a value that does not
-  fit takes the first free run that holds it, else goes after the last memo, and gives the old memo's room back once it
-  is written (a write that fails keeps the record's old memo whole; a run given back twice, as two records of a damaged
-  file on one memo would, is ignored). So memos changed again and again keep the file near the size of what they hold,
-  as PACK would leave it, instead of growing it without end (the reference appends there too). The cost is the crash
-  safety of an append-only file: a value written over its old text, or into blocks freed while the table's record
-  pointing at them is not written yet, is lost or crosses with another record's when the program dies before the table
-  is written (the reference's FPT files reuse freed blocks the same way). A memo is read in chunks that double from 4 KB
-  (one read for a short memo, a few for a long one). The first free block is never taken below the end of the file,
-  whatever the header says (the reference then writes over the memos there). PACK gives the records it keeps their memos
-  at the start, in record order, dropping the others, in steps that each leave every record on a whole memo, so that a
-  failure (a full disk) loses nothing: copies of the memos after every older one, the records moved to the front with
-  their copies' blocks, the copies moved to block 1 when they fit before themselves (else they stay), the records
-  renumbered, the older memos cut. ZAP leaves the header only, its first free block 1. The memo file is the table's name
-  with `.dbt` in the name's case (`DATA.DBT` beside `DATA.DBF`), found in any letter case as every file. A table with
-  memo fields and a version byte of another memo format (dBASE IV, ...) is `DBFNTX/1012` `Corruption detected`.
-- **FPT** (`fpt.c`, FoxPro memos with the free list of Clipper's FlexFile, byte for byte as Clipper 5.3's DBFCDX
-  writes them): a 1024-byte header (the first free block and the block size, big-endian; a new file's block size is
-  `SET MBLOCKSIZE`'s, 64 by default, and one below 32 stands as FlexFile's, little-endian at `0x21C`, the header's 0, as
+- **DBT** (`dbt.c`, dBASE III memos): 512-byte blocks; block 0 is the header, in its first 4 bytes the block after the
+  last memo written (with room for two end marks), zeros after; each memo starts a block, its text followed by one
+  `0x1A` (reading stops at the first `0x1A`, so a memo cannot hold one). The files are Clipper 5.3's (DBFNTX and DBFNDX)
+  until a block can be taken again: a new file is the header and an empty block (1,024 bytes); a value whose text and
+  two end marks take no more blocks than the old memo's text does is written over it in a file open exclusively, the
+  header unchanged; else, and always in a file open shared, it goes in the block after the one the file ends in (a file
+  that ends at a block's end leaves that block empty), whatever the header says, and the header names the block after
+  its text and two end marks; an empty value is no memo (nothing written); ZAP leaves the header only, naming block 1.
+  Where Clipper's files hold what its memory held (the header past its first 4 bytes, a new file's second block, the
+  bytes between memos), xbase's hold zeros: `tests/run/rdd_dbt_bytes.prg` checks every memo's block and bytes, the
+  files' sizes and headers against Clipper's after the same steps (memos of every length around a block's, appended,
+  written over and emptied exclusive, moved shared and written over exclusive again, ZAP).
+  - In a file open shared a value never goes over the memo it replaces, even where Clipper writes it there: an area,
+    task, thread or program reading the old memo without a lock never sees it half written ([Inside the
+    process](#inside-the-process)).
+  - Where Clipper never takes a block again, a file open exclusively keeps a list of the runs of blocks its memos left
+    while it is open (sorted, neighbors joined: the blocks past a value written over a longer one, the blocks of a memo
+    that moved or was emptied); a value that does not fit its old memo goes in the first run that holds it before it
+    goes past the file's end, and gives the old memo's blocks back once it is written (a write that fails keeps the
+    record's old memo whole; a run given back twice, as two records of a damaged file on one memo would, is ignored).
+    So memos changed again and again keep the file near the size of what they hold, as PACK would leave it, instead of
+    growing it without end (Clipper's and the reference's do). Every memo still starts a block and ends at its end
+    mark: Clipper reads and changes such files (checked with its runs over files xbase changed thousands of times and
+    packed). The cost is the crash safety of an append-only file: a value written over its old text, or into blocks
+    freed while the table's record pointing at them is not written yet, is lost or crosses with another record's when
+    the program dies before the table is written (the reference's FPT files reuse freed blocks the same way). In a file
+    open shared no run is kept (another program may be reading a memo the list would hand out).
+  - PACK gives the records it keeps their memos at the start, in record order, dropping the others (Clipper's leaves the
+    file as it is), in steps that each leave every record on a whole memo, so that a failure (a full disk) loses
+    nothing: copies of the memos placed past the file's end as Clipper places a memo, the records moved to the front
+    with their copies' blocks, the copies moved to block 1 when they fit before themselves (else they stay), the records
+    renumbered, the older memos cut. A PACK that keeps no memo leaves the header alone, naming block 1, as ZAP does
+    (Clipper's ZAP; the next memo goes in block 2, as there; `tests/run/rdd_memo_reuse.prg`).
+  - A memo is read in chunks that double from 4 KB (one read for a short memo, a few for a long one). The memo file is
+    the table's name with `.dbt` in the name's case (`DATA.DBT` beside `DATA.DBF`), found in any letter case as every
+    file. A table with memo fields and a version byte of another memo format (dBASE IV, ...) is `DBFNTX/1012`
+    `Corruption detected`.
+- **FPT** (`fpt.c`, FoxPro memos with the free list of Clipper's FlexFile, byte for byte as Clipper 5.3's DBFCDX writes
+  them): a 1024-byte header (the first free block and the block size, big-endian; a new file's block size is `SET
+  MBLOCKSIZE`'s, 64 by default, and one below 32 stands as FlexFile's, little-endian at `0x21C`, the header's 0, as
   Clipper writes it; the FlexFile mark at `0x200`, then, little-endian, the byte offsets of the free list's two pages
   and the count of the lists written while the file was open shared). A memo starts a block: its type (1: text; others,
   such as arrays, read as `NIL`) and length, big-endian, then its bytes, zeros to the end of its last block (the file
@@ -580,28 +609,30 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   neighbours) and the list written again; then the changed free areas' headers (type 1001) and the header. The list's
   two pages (1018 bytes each; the areas by offset, and by size in the reversed one; at most 126 areas, the smallest
   dropped past that) are made when the list first has an area, their blocks taken before the freed ones join it, and
-  written whole then and when the list was empty on the way (an area taken from or joined leaves it before what is
-  left comes back); else their head and items alone, the bytes after them left as they were. A list that empties keeps
-  its pages' blocks for the session, the header telling of none (a file opened again leaves them unused, as Clipper
-  does). The file is the table's name with `.fpt`, or with the extension `SET MFILEEXT` gives ([Settings](#settings)).
-  A memo field is 10 characters (the block number in digits) or, when asked for exactly 4, the number in 4 bytes
+  written whole then and when the list was empty on the way (an area taken from or joined leaves it before what is left
+  comes back); else their head and items alone, the bytes after them left as they were. A list that empties keeps its
+  pages' blocks for the session, the header telling of none (a file opened again leaves them unused, as Clipper does).
+  The file is the table's name with `.fpt`, or with the extension `SET MFILEEXT` gives ([Settings](#settings)). A memo
+  field is 10 characters (the block number in digits) or, when asked for exactly 4, the number in 4 bytes
   (little-endian; a blank record holds zeros there; Clipper's DBFCDX makes 10). PACK copies the memos kept, each at the
   next block, and gives the file a fresh header (Clipper's PACK leaves the memo file as it is, the memos of the records
   removed lost in it); ZAP leaves a fresh FlexFile header, also in a file without the mark, as Clipper's does. Bytes
   8-15 hold a writer's signature, zero here as in Clipper's. A file without the FlexFile mark (FoxPro's, its header 512
-  bytes) keeps no list: what a write frees is lost, but at the file's end; PACK keeps it so. PACK goes in the steps of
-  DBT's, its first free block on disk past every copy at each step, so that a failure leaves the copies where no new
-  memo goes. `tests/run/rdd_fpt.prg` and `rdd_fpt_bytes.prg` check the bytes against Clipper's files of the same
-  operations (new files of block sizes from 1 to 8192, appends, memos made shorter, longer, emptied, the list emptied
-  and filled again, hundreds of random changes, exclusive and shared). Not yet the same bytes: when the list empties
-  in a write whose old memo then goes back to the file's end, Clipper moves the list's pages (they stay where they were
-  here); either reads the other's file. Where xbase does better than the reference: a memo whose length goes past the
-  file is a Read error (the reference raises Corruption detected, or runs out of memory for a large length); a
-  record's memo block that is not a memo of the file (in the header, past its end, a free area, a length past the end)
-  is not freed when the field is written again, where the reference frees it, so that a damaged record never hands live
-  blocks to a new memo; areas of the free list that are not areas of the file are left out of it; a FlexFile file does
-  not grow past 4 GB, which its list's 32-bit offsets reach. The memo interface (`memo.h`: create, open, read, write,
-  zap, PACK's steps) is the same for DBT and FPT.
+  bytes) keeps no list: what a write frees is lost, but at the file's end; PACK keeps it so. PACK goes in steps that
+  each leave every record on a whole memo (copies of the memos kept after every older one, the records moved to the
+  front with their copies' blocks, the copies moved down when they fit before themselves, the older memos cut), its
+  first free block on disk past every copy at each step, so that a failure (a full disk) loses nothing and leaves the
+  copies where no new memo goes. `tests/run/rdd_fpt.prg` and `rdd_fpt_bytes.prg` check the bytes against Clipper's files
+  of the same operations (new files of block sizes from 1 to 8192, appends, memos made shorter, longer, emptied, the
+  list emptied and filled again, hundreds of random changes, exclusive and shared). Not yet the same bytes: when the
+  list empties in a write whose old memo then goes back to the file's end, Clipper moves the list's pages (they stay
+  where they were here); either reads the other's file. Where xbase does better than the reference: a memo whose length
+  goes past the file is a Read error (the reference raises Corruption detected, or runs out of memory for a large
+  length); a record's memo block that is not a memo of the file (in the header, past its end, a free area, a length past
+  the end) is not freed when the field is written again, where the reference frees it, so that a damaged record never
+  hands live blocks to a new memo; areas of the free list that are not areas of the file are left out of it; a FlexFile
+  file does not grow past 4 GB, which its list's 32-bit offsets reach. The memo interface (`memo.h`: create, open, read,
+  write, zap, PACK's steps) is the same for DBT and FPT.
 - **NTX** (`ntx.c`): 1024-byte pages. Page 0 is the header: a signature (6, 7 with a condition), a counter of
   changes, the root's and the first free page's offsets, an entry's size (the key's and 8), the key's length and
   decimals, the entries a page holds (`floor(1022 / (entry + 2)) - 1`, made even) and half of that, the key's text,
@@ -626,6 +657,44 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
     only page.
   - The counter of changes goes up once each time pages are written; the reference counts its changes otherwise
     (shared access reads the counter: [The file protocol](#the-file-protocol)).
+- **NDX** (`ndx.c`, dBASE III's index as Clipper 5.3's DBFNDX writes it, byte for byte): a B+ tree of 512-byte pages,
+  every pointer a page number. Page 0 is the header: the root's page number, the number the next new page gets, zeros,
+  the key's length, the entries a page holds (`(512 - 4) / entry`), the key's type (0 character, 1 a number or a date),
+  an entry's size (the key's length and 8, made a multiple of 4), byte 23 1 for `UNIQUE`, the key expression's text from
+  byte 24, zeros after. A page: its entry count (4 bytes), then its entries (the child's page number, 0 in a leaf; the
+  record number, 0 in a branch; the key). Leaves hold every entry; a branch's entries are its children's greatest keys,
+  its entry after the last (at `4 + count * entry size`, within the page even when the branch is full) only the page of
+  the keys after all others. Pages are never given back: a page a change leaves keeps its bytes and stays in the file.
+  - A build, `REINDEX`, `PACK` and `ZAP` write a new file (header, an empty root leaf) and add the entries one by one
+    in the order the records are taken, as Clipper's DBFNDX does.
+  - An entry goes after the entries of its key. A leaf that overflows keeps its first half (one more for an odd
+    count) and a new page takes the rest; a branch keeps `(keys - 1) / 2` keys and the child after them, the next key
+    goes up, a new page takes the rest; the record and key of the first entry past those kept move down over the
+    rest (Clipper's steps, whose bytes past a page's entries the files keep). A root that splits gets a new root.
+  - An entry that goes from the end of its leaf gives the first branch above that names the leaf its new last key. A
+    page left with fewer entries than half a page's joins its right neighbour under the same branch (its left one
+    when it is the last) when the two hold fewer than a page does together, a branch's with the key between them, the
+    left page keeping them; else the two share them, the page that was short getting the larger half. A root branch
+    left without keys gives way to its only child.
+
+  `tests/run/rdd_ndx_bytes.prg` checks the files against Clipper's after the same operations (builds of every key type,
+  equal keys, `UNIQUE`, keys of 100 bytes, appends, hundreds of random changes of two orders, exclusive and shared,
+  `REINDEX`, `PACK`, `ZAP`, a root that gives way), and `rdd_ndx_format.prg` keeps a file Clipper changed, read and
+  changed here. Outside the tests, builds of keys of 1 to 256 bytes and of 2,000 records, and random changes of keys of
+  4 to 100 bytes (four entries a page or more) were the same bytes, and each program went on changing the other's files
+  with the same results. Where they are not the same bytes: the changes of keys of 117 bytes or more (three entries a
+  page or fewer), whose pages Clipper's steps join, share and leave empty otherwise (a leaf left empty there takes its
+  place from another branch, a branch is left with one child and no key, and its keys may come from the bytes before a
+  page in its memory). Each reads the other's files of such keys, and goes on changing them, with the same order and the
+  same records found (checked for keys of 100 to 250 bytes, and by `rdd_ndx_long.prg`, which keeps a file Clipper
+  changed): xbase takes a branch with one child and no key as it is, and a leaf a change leaves empty with no page to
+  take entries from (one entry a page; the only child of a branch with no key) leaves its branch, and a branch left
+  with no child its own (Clipper's DBFNDX reads no empty leaf). Clipper's DBFNDX breaks where xbase does not: its
+  `ordKeyCount()` never returns, and it ends the program with an internal error for a logical key. A damaged file is
+  an error, never a loop or a read outside the file (`rdd_ndx_damaged.prg`): a header whose sizes do not agree or whose
+  root is past the file is `DBFNDX/1003` at opening; a page that says more entries than a page holds, a child of 0 or
+  past the header's next page (capped at the file's pages), a path deeper than 40 levels, or a count that would read
+  more pages than the file has is `DBFNDX/1010`.
 - **CDX** (`cdx.c`, FoxPro's compound index as the reference writes it): 512-byte pages, every pointer a byte offset. A
   tag has a 1024-byte header (its root's offset, the key's length, its options: unique, partial, custom, FOR condition,
   compact and compound always; `DESCENDING`; the key's and the condition's texts); the header at offset 0 is the
@@ -660,7 +729,8 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
 
 Every format is checked against the reference's files: what one writes, the other reads, and after the same operations
 the files are the same bytes (but the date of the last update). `tests/run/rdd_format.prg`, `rdd_memo_format.prg`,
-`rdd_index_format.prg` and `rdd_cdx_format.prg` keep files the reference wrote and check both ways.
+`rdd_index_format.prg`, `rdd_cdx_format.prg` and `rdd_ndx_format.prg` keep files the reference wrote and check both
+ways (the NDX files against Clipper 5.3's, as above).
 
 ## Information functions
 
@@ -748,13 +818,14 @@ _SET_AUTOSHARE )`, [runtime.md](runtime.md#functions)), checked against Clipper 
 - Navigation reads no record: `GO`, `SKIP` and `SEEK` set the record number, and the driver reads the record when a
   field, its deletion flag or a key is first used (`load`). In order, a `SKIP` moves the order's cursor (the path from
   the root to the entry, kept from one call to the next while the order does not change) to the next entry.
-- Each index file keeps pages in memory (`pages.c`, for both index drivers): NTX up to 4096 pages of 1 KB when the
-  file is exclusive, 512 when shared (other programs' changes drop them, and every change writes the changed ones
-  back); CDX 512 pages, and up to 2048 while their decoded nodes (2.5 KB each with its keys whole, which long keys make
-  larger) take less than 8 MB. Slots are made as pages come, found by a hash of the page's offset (the page used last
-  checked first), and kept in the order of their last use (a list, updated in constant time), so a page read takes a
-  free slot, else a new one, else the one used longest ago (NTX: that no operation holds; CDX: the pages an operation
-  works on are its latest); pages changed are written on `COMMIT`, at closing, or when the cache needs their slot.
+- Each index file keeps pages in memory (`ifile.c` over `pages.c`, for every index format): NTX up to 4096 pages of 1 KB
+  when the file is exclusive, 512 when shared (other programs' changes drop them, and every change writes the changed
+  ones back); NDX the same counts of its 512-byte pages (shared, dropped at every operation); CDX 512 pages, and up to
+  2048 while their decoded nodes (2.5 KB each with its keys whole, which long keys make larger) take less than 8 MB.
+  Slots are made as pages come, found by a hash of the page's offset (the page used last checked first), and kept in the
+  order of their last use (a list, updated in constant time), so a page read takes a free slot, else a new one, else the
+  one used longest ago (NTX: that no operation holds; CDX: the pages an operation works on are its latest); pages
+  changed are written on `COMMIT`, at closing, or when the cache needs their slot.
 - The pages every table and index file keep in memory count in one total for the process (a CDX page's key buffer
   too). Past its minimum (an NTX file's first 256 pages, a CDX file's first 512, a table's pages while they take less
   than 64 KB), a cache makes a slot only while the total stays within a budget, 256 MB at start, else it reuses its own
@@ -804,9 +875,10 @@ _SET_AUTOSHARE )`, [runtime.md](runtime.md#functions)), checked against Clipper 
 
 Tables are shared between programs, and between the areas, tasks and threads of one program, with one set of rules:
 two work areas on the same table behave the same whether they are in one task, in two tasks on different threads, or in
-two programs. The file protocol is the reference's, so xbase and Clipper/Harbour programs share tables correctly; what
-happens inside the process is xbase's own design, made for threads, tasks and `async`/`await`
-([architecture.md](architecture.md#asyncawait)).
+two programs. The file protocol is Clipper 5.3's, so xbase programs share tables, memos and indexes with Clipper 5.3
+programs (`DBFNTX`, `DBFNDX`, `DBFCDX`) and with programs of any driver that takes the same scheme; programs that lock
+a `DBFCDX` table by FoxPro's scheme are not excluded (see the list below the protocol). What happens inside the process
+is xbase's own design, made for threads, tasks and `async`/`await` ([architecture.md](architecture.md#asyncawait)).
 
 ### The file protocol
 
@@ -821,28 +893,38 @@ Offsets are bytes of the file; POSIX takes them with `fcntl` locks, Windows with
 - File lock (`FLock()`): a write lock on bytes 1,000,000,001 to 2,000,000,000, not waiting.
 - Append (`APPEND BLANK`): a write lock on byte 1,000,000,000 (waiting) while the record count grows and the header
   is written; the new record is locked.
-- Memo block added (DBT): a write lock on byte 0 of the memo file (waiting) while the block and the next free block
-  are written. FPT: the same lock around every memo write, the header and the free list read again under it; a read
-  lock on it while the header is read at opening.
-- `DBFCDX` locks a table by FoxPro's scheme instead: record r's lock at byte `0x40000000 + (r-1) * record length +
-  header length`, the file lock on `0x40000001` to `0x7FFFFFFD`, the append lock on `0x40000000`; while the table's
-  production order file is open in the area, record r's at `0x7FFFFFFE - r`, the file lock on `0x77FFFFFF` to
-  `0x7FFFFFFD`, the append lock on `0x7FFFFFFE` (programs that disagree on whether it is open lock different bytes,
-  as the reference's do). A lock is released at both places, so that one taken before the production file opened or
-  closed goes too. The header's flag of a production file is written under the append lock in a shared table, alone;
-  an append there writes the header's date and record count alone (bytes 1 to 7), so that the flags and the language
-  byte another program changed meanwhile stay (`tests/run/rdd_append_header`).
-- Index read and change (CDX): a read or write lock on byte `0x7FFFFFFE` of the file (waiting), then the free list's
-  head and the change counter (8 bytes at offset 4) read: either changed, the pages kept are stale and the end of the
-  file is found again. A change is written before the write lock goes, with the head and the counter plus one. The
-  tags themselves are read at opening: a tag another program adds, removes or makes anew meanwhile is not seen until
-  the file is opened again (as with the reference).
+- Memo written (DBT): a write lock on byte 1,000,000,000 of the memo file (waiting) while the old memo's length is
+  read and the memo and the header are written. FPT: a write lock on byte 0 around every memo write, the header and
+  the free list read again under it; a read lock on it while the header is read at opening (Clipper's DBFCDX takes the
+  write lock there). Both as Clipper 5.3's calls traced under dosemu (`strace` of its file locks).
+- `DBFCDX` locks a table by the same scheme, as Clipper 5.3's DBFCDX does whether its production file is open or not
+  (its calls traced under dosemu: records, the file lock and the append lock at the bytes above). FoxPro's scheme
+  (record r's lock at byte `0x40000000 + (r-1) * record length + header length`, the file lock on `0x40000001` to
+  `0x7FFFFFFD`, the append lock on `0x40000000`; while the table's production order file is open in the area, record r's
+  at `0x7FFFFFFE - r`, the file lock on `0x77FFFFFF` to `0x7FFFFFFD`, the append lock on `0x7FFFFFFE`) is there for a
+  driver written in C that chooses it (`XB_LOCKS_FOXPRO`, `tests/run/rdd_fox_locks.prg`): a lock is released at both of
+  its places, so that one taken before the production file opened or closed goes too. The header's flag of a production
+  file is written under the append lock in a shared table, alone; an append there writes the header's date and record
+  count alone (bytes 1 to 7), so that the flags and the language byte another program changed meanwhile stay
+  (`tests/run/rdd_append_header`).
+- Index read and change (CDX), as Clipper 5.3's DBFCDX: each reader locks one byte of the 65,536 from `0x3FFF0000`
+  (Clipper's a byte it draws, with a write lock; xbase's the first, with a read lock, which its readers share), a writer
+  `0x3FFEFFFF` (its gate among writers) and then all 65,536 bytes (waiting for the readers to go). The traces of
+  Clipper's calls under dosemu show its readers' bytes and its writers' gate; its writers' lock of the readers' bytes,
+  which dosemu does not complete (the program waits there), is taken as its scheme implies. Under the lock (waiting),
+  the free list's head and the change counter (8 bytes at offset 4) read: either changed, the pages kept are stale and
+  the end of the file is found again. A change is written before the write lock goes, with the head and the counter plus
+  one. The tags themselves are read at opening: a tag another program adds, removes or makes anew meanwhile is not seen
+  until the file is opened again (as with the reference).
 - Index read (NTX): a read lock on byte 1,000,000,000 of the index (waiting); the header page is read (one read), and
   a counter (bytes 2-3, or the 64-bit one at 1016), root or free list other than the last ones seen means pages kept
   from before are stale. The 2-byte counter alone would wrap: after exactly 65,536 changes by others it shows the
   value seen before, and stale pages would be used and written back over the index.
 - Index change (NTX): a write lock on the same byte (waiting); the pages are written, then the header with both
   counters plus one. A changed key's old entry goes and the new one comes under one lock.
+- Index read and change (NDX): a read lock to read, a write lock to change, on the same byte (Clipper's DBFNDX takes the
+  write lock to read too, which keeps xbase's readers out as well); the file keeps no counter of changes, so the pages
+  kept are dropped and the header's root and next page read again at each lock.
 - An order's cursor is placed from the current record's key as it is now (the record read again, unless it has
   changes not yet written), so `SKIP` and `ordKeyNo()` follow a key another program changed.
 
@@ -854,6 +936,12 @@ Offsets are bytes of the file; POSIX takes them with `fcntl` locks, Windows with
   another program is lost). Records read ahead serve only under the file lock, and go when it does.
 - The shared append writes the new record with the end mark `0x1A` after it (under the append lock, so it is always
   the file's end); the reference leaves the mark out of shared tables.
+- `DBFCDX` takes Clipper 5.3's locks (above), not FoxPro's: it does not exclude the programs that lock a CDX table by
+  FoxPro's scheme (FoxPro itself, Harbour's default `DBFCDX`, xbase builds whose `DBFCDX` took that scheme). Records,
+  the file and appends are locked at other bytes there (a Clipper file lock alone meets FoxPro's locks: its record and
+  append locks while the production file is closed), and FoxPro's index locks are not CDX's above: such a program and an
+  xbase one changing one table or index at the same time can lose updates and damage the index. Tables shared with them
+  need a driver that takes FoxPro's scheme (`XB_LOCKS_FOXPRO`, `tests/run/rdd_fox_locks.prg`).
 - Writing a record in shared mode needs its lock or the file lock: otherwise `DBFNTX/1022` `Lock required`. A changed
   record is written when the record changes, is unlocked, or at `COMMIT`; its index entries then change under the
   index write lock.
@@ -915,18 +1003,28 @@ what a program with several areas, tasks or threads needs, so the runtime arbitr
   file locks are the program's, held across its code as in Clipper; a task asking for a record another task of the
   same program holds gets `.F.`, as from another program.
 - **Index pages**: in shared mode each index operation takes the index's read (or write) lock, reads the header and
-  drops the pages it kept when the change counter moved; the cursor keeps a copy of its entry (key and record) and is
-  placed on it again then. Changes are written before the write lock is released, the counter one higher; a change
+  drops the pages it kept when the change counter moved (NTX, CDX); NDX has no change counter, so it drops its pages
+  at every lock. The cursor keeps a copy of its entry (key and record) and is placed on it again then: NDX first
+  follows the cursor's path from the root (`on_path`) and keeps it when the root is the same, each branch on it still
+  names the next page at the cursor's position and the leaf still holds the entry there; else the entry is looked for
+  by key and record. Changes are written before the write lock is released, the counter one higher; a change
   that fails half way leaves nothing to write later (the pages are read again). *(Planned)*:
   one page cache per index file in the process, read by many areas at once and changed by one at a time (a
   reader-writer lock), instead of one per open order.
 - **Records**: each area keeps its current record's bytes and its own changes until they are written; nothing of a
   record is shared between areas, so no record lock is needed to read.
+- **Memos**: a DBT memo written in a shared file always goes past the file's end (the memo file's lock held), never
+  over the memo it replaces, even where Clipper writes it there: an area, task, thread or program reading the old memo
+  without a lock never sees it half written. A file open exclusively is written over in place as Clipper's is
+  ([Files](#files), DBT).
 - **Where**: the lock list of an area and the commands in `area.c` and `dbcmd.c` (`xb_area_lock`, `xb_area_unlock`,
   `xb_area_append`, `xb_area_record_writable`, `xb_area_exclusive`); the driver's `lock` operation and its shared reads,
-  appends and header in `dbf.c`; the memo lock in `dbt.c`; the index lock (`begin`, `finish`) in `ntx.c` and `cdx.c`.
+  appends and header in `dbf.c`; the memo lock in `dbt.c`; the index lock in `ifile.c` (`xb_ifile_begin`,
+  `xb_ifile_finish`), each format reading its header again there (`refresh`).
 - **Cost**: an exclusive table takes no lock and makes no extra call (the index benchmark is unchanged). Shared, each
-  index operation is a lock, one read of the header (NTX's 1 KB page, CDX's 8 bytes at offset 4) and an unlock, each
+  index operation is a lock, one read of the header (NTX's 1 KB page, CDX's 8 bytes at offset 4, NDX's first 8 bytes,
+  then its pages read again and the cursor's path checked from the root: one page a level, whatever the count of
+  equal keys before it, which are walked only when the entry moved) and an unlock, each
   navigation a look at the table's size and the current key read from its record, each record read from the file;
   measured once on one machine, the index benchmark's work in shared mode (with a lock per change) took less time than
   the reference's.
@@ -987,7 +1085,7 @@ Queries (LINQ) over tables and work areas, an alias as an object (`cli:Where( ..
 4. Done: sharing and locks: the shared-file registry, the lock manager, the file protocol (tables, memos, NTX), `SET
    EXCLUSIVE`, `RLock()`, `FLock()`, `dbRLock()`, `dbRUnlock()`, `dbRLockList()`, `UNLOCK`, `NetErr()`. Transient
    locks waited for between the flows of the process. *(Planned)*: shared page caches, handing areas between flows.
-5. `DBFCDX`: done: the driver, `FPT` memos, FoxPro's lock scheme, the order operations as an interface of the driver
+5. `DBFCDX`: done: the driver, `FPT` memos, Clipper's lock scheme, the order operations as an interface of the driver
    (`index.h`, NTX behind it), `CDX` indexes (tags, the production file, `ordDestroy()`, sharing).
 6. Done: relations (`SET RELATION`), `AVERAGE`, `COPY`, `APPEND FROM`, `SDF`, `DELIM`, `CREATE`, `SORT`, `TOTAL`,
    `UPDATE`, `JOIN`, `LIST`, `DISPLAY` ([LIST and DISPLAY](#list-and-display)).
@@ -995,6 +1093,6 @@ Queries (LINQ) over tables and work areas, an alias as an object (`cli:Where( ..
    ([data.md](data.md#order-of-the-work), steps 1-4). Next, in the order of data.md: `USE QUERY`, `USE ... DATABASE`,
    `SET DATABASE`, then the SQL engines.
 8. Done: Clipper 5.3's information functions, custom orders, `SET DESCENDING` and database settings ([Information
-   functions](#information-functions), [Settings](#settings)). *(Planned)*: Clipper 5.3's `DBFMEMO` and `DBFBLOB`
-   drivers (`DBV` files) and the memo files' objects by pointer (`BLOBDirect*()`, `BLOBRoot*()`), `DBFNDX` and
-   `DBFMDX`.
+   functions](#information-functions), [Settings](#settings)), and `DBFNDX` with its `NDX` orders. *(Planned)*:
+   Clipper 5.3's `DBFMEMO` and `DBFBLOB` drivers (`DBV` files) and the memo files' objects by pointer
+   (`BLOBDirect*()`, `BLOBRoot*()`), and `DBFMDX`.

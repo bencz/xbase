@@ -1,7 +1,7 @@
 // A shared CDX file in two areas of the program: each change is written at once under the file's lock, with the
 // file's change counter one higher (header offset 8, big-endian), and the other area sees it at its next operation;
-// a cursor whose entry moved finds its place again; record locks of the table follow FoxPro's places while the
-// production file is open, and conflict between the areas. The files start with "rdd_cdx_shared", deleted at the end.
+// a cursor whose entry moved finds its place again; record locks of the table are Clipper 5.3's whether the production
+// file is open or not, and conflict between the areas. The files start with "rdd_cdx_shared", deleted at the end.
 REQUEST DBFCDX
 FIELD NAME
 

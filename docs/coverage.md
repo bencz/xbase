@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 322 of 557 done. Commands (`std.ch` families): 136 of 157 done.
+Functions: 323 of 558 done. Commands (`std.ch` families): 136 of 157 done.
 
 ## Statements (grammar)
 
@@ -157,12 +157,12 @@ runtime switch on the command line, never by an environment variable.
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
 **Stuff**, **Upper**, *Word*
 
-### Language, settings and runtime (45 of 94 done)
+### Language, settings and runtime (46 of 95 done)
 
 *AltD*, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
 *cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers*, *CLIPPER520*, *CLIPPER530*, **Days**,
-*dbDrop* (Harbour's), *dbExists* (Harbour's), **DBFCDX**, *DBFFPT*, *DBFNSX*, **DBFNTX**, *DbgShadow*, *dbRename*
-(Harbour's), **DefPath**, **DirRemove**,
+*dbDrop* (Harbour's), *dbExists* (Harbour's), **DBFCDX**, *DBFFPT*, **DBFNDX** (the driver and its NDX orders:
+[rdd.md](rdd.md#drivers)), *DBFNSX*, **DBFNTX**, *DbgShadow*, *dbRename* (Harbour's), **DefPath**, **DirRemove**,
 **Do**, **ElapTime**, **Empty**, *ErrorInHandler*, **ErrorLevel**, **Eval**, **FieldBlock**, **FieldDec**, **FieldLen**,
 **FieldType**, **FieldWBlock**, *FKLabel*, *FKMax*, **Get**, **GetE**, *IOUSR_Register*, *IOUSR_SetError*, *IsAffirm*,
 **IsColor**, *IsDefColor*, *IsNegative*, **MakeDir**, **Memory**, **MemVarBlock**, *MMiddleDown*, *NationMsg*,

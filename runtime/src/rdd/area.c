@@ -17,6 +17,7 @@
 static void seed(xb_registry *r) {
   xb_registry_seed(r, "DBF", &xb_rdd_dbf);
   xb_registry_seed(r, xb_rdd_dbf.name, &xb_rdd_dbf);
+  xb_registry_seed(r, xb_rdd_dbfndx.name, &xb_rdd_dbfndx);
   xb_registry_seed(r, xb_rdd_dbfcdx.name, &xb_rdd_dbfcdx);
   xb_registry_seed(r, xb_rdd_sdf.name, &xb_rdd_sdf);
   xb_registry_seed(r, xb_rdd_delim.name, &xb_rdd_delim);
@@ -751,6 +752,10 @@ static int seek(xb_ctx *ctx, xb_area *a, const xb_item *v, int soft, int last) {
     return 0;
   }
   if (!xb_order_value_key(o, v, key, &used)) { /* a value of another type than the key's finds nothing */
+    if (o->format->dbase3) { /* but for Clipper's DBFNDX, an error */
+      xb_error_of(ctx, a->rdd->name, EG_DATATYPE, 1020, "", NULL, 0, 0, 0, NULL, 0, NULL);
+      return 0;
+    }
     if (!go_raw(ctx, a, 0)) return 0;
     a->bof = 0;
     return 1;

@@ -138,6 +138,11 @@ static void create_order(xb_ctx *ctx, const char *fn, const xb_str *bag, const x
     xb_error_of(ctx, XB_DBCMD, EG_ARG, 1006, fn, NULL, 0, 0, 0, NULL, 0, NULL);
     return;
   }
+  xb_area_pin(a); /* the error's handler may close the area */
+  int taken = xb_order_conditions_taken(ctx, a); /* before the orders of the file go */
+  if (!taken && !a->closed) clear_pending(a);
+  xb_area_unpin(a);
+  if (!taken) return;
   char *path = !tagged ? bag_path(ctx, a, bag ? bag : tag, 1) : bag ? bag_path(ctx, a, bag, 1) : NULL;
   if (!path) {
     path = malloc(strlen(a->production) + 1);

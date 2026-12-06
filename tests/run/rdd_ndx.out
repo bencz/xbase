@@ -1,0 +1,42 @@
+DBFNDX
+DBFNDX        162        37
+version        131
+orders          1 NAME NUM DT RNXN
+by name: 9 18 27 4 13 22 8 17 26 12 21 30 3 16 25 7 20 29 2 11 24 6 15 28 1 10 19 5 14 23 
+seek C T  8 C0          11.00 01/05/00 
+seek C2 T 26 C2          14.50 01/09/00 
+seek Z F 31 eof              0.00   /  /   
+soft D5 F 16 E0          10.00 01/09/00 
+soft Z F 31 eof              0.00   /  /   
+bottom F 23 I3          -5.25 01/10/00 
+past F 31 eof              0.00   /  /   
+back F 23 I3          -5.25 01/10/00 
+before F  9 bof A1           2.25 01/08/00 
+by number: 5 10 2 23 15 7 28 20 12 4 25 17 9 30 1 22 14 6 27 19 11 3 24 16 8 29 21 13 26 18 
+seek -8.75 T  5 I1          -8.75 01/06/00 note of  5
+seek 3.25 T  1 H1           3.25 01/04/00 
+seek 0.1 F 31 eof              0.00   /  /   
+soft 0.1 F 25 E1           0.25 01/06/00 note of 25
+soft 1000 F 31 eof              0.00   /  /   
+by date: 6 12 18 24 30 10 20 7 17 27 4 14 1 11 21 8 28 5 15 25 2 22 9 19 29 16 26 3 13 23 
+seek date T  1 H1           3.25 01/04/00 
+seek empty T  6 G2           5.50   /  /   
+after change F  4 B0           0.00 01/03/00 
+changed: 9 18 27 7 4 13 31 22 17 26 12 21 30 3 16 25 20 29 2 11 24 6 15 28 1 10 19 5 14 23 8 
+changed by number: 31 5 10 2 23 15 7 28 20 12 4 25 17 9 30 1 22 14 6 27 19 11 3 24 16 29 21 13 26 18 8 
+changed by date: 6 12 18 24 30 31 8 10 20 7 17 27 4 14 1 11 21 28 5 15 25 2 22 9 19 29 16 26 3 13 23 
+packed: 13 20 5 3 23 16 19 9 22 2 12 15 1 8 18 4 11 21 7 14 10 17 6 
+packed by number: 23 7 1 17 11 5 21 15 9 3 22 16 10 4 20 14 8 2 18 12 19 13 6 
+unique: 5 3 19 2 12 1 4 7 10 6 
+shared F 13 A2          15.50   /  /    locked
+shared: 13 20 5 3 23 16 19 24 9 22 2 12 15 1 8 18 4 11 21 7 14 10 17 6 
+seek a number: DBFNDX/1020 33 Data type error
+seek a date: DBFNDX/1020 33 Data type error
+for: DBFNDX/0 30 Operation not supported
+while: DBFNDX/0 30 Operation not supported
+next: DBFNDX/0 30 Operation not supported
+record: DBFNDX/0 30 Operation not supported
+rest: DBFNDX/0 30 Operation not supported
+descending: DBFNDX/0 30 Operation not supported
+zapped          0 eof
+after zap: 1 

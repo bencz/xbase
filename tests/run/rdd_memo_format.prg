@@ -1,7 +1,8 @@
-// Memo files against the reference's bytes: a table and its .dbt the reference wrote (their bytes below, in
-// hexadecimal; the date of the table and the unused bytes of the .dbt header made constant) read back with their
-// memos; the same table made here is the same bytes but the date. The files start with "rdd_memo_format_", deleted
-// at the end.
+// Memo files of the reference: a table and its .dbt the reference wrote (their bytes below, in hexadecimal; the date
+// of the table and the unused bytes of the .dbt header made constant: memos from block 1, two end marks each) read
+// back with their memos; the same table made here is the same bytes but the date and its memo blocks, its memos
+// where Clipper 5.3 puts them (docs/rdd.md, DBT: from block 3, past a new file's empty block, one end mark each; the
+// file's size and the block its header names). The files start with "rdd_memo_format_", deleted at the end.
 FIELD NAME, NOTE
 
 PROCEDURE Main()
@@ -59,9 +60,11 @@ PROCEDURE Main()
    REPLACE NAME WITH "c"
    CLOSE
    cMine := MemoRead( "rdd_memo_format_mine.dbf" ) + Chr( 26 ) // MemoRead drops the end mark
-   ? "same table but the date:", Left( cMine, 1 ) == Left( Bytes( cDbf ), 1 ), ;
-      SubStr( cMine, 5 ) == SubStr( Bytes( cDbf ), 5 )
-   ? "same memo file:", Get( "rdd_memo_format_mine.dbt" ) == Bytes( cDbt )
+   ? "same table but the date and the memo blocks:", Left( cMine, 1 ) == Left( Bytes( cDbf ), 1 ), ;
+      Blocks( SubStr( cMine, 5 ) ) == Blocks( SubStr( Bytes( cDbf ), 5 ) )
+   ? "memo blocks:", SubStr( cMine, 0x62 + 6, 10 ), SubStr( cMine, 0x62 + 21, 10 ), ;
+      "[" + SubStr( cMine, 0x62 + 36, 10 ) + "]", Len( Get( "rdd_memo_format_mine.dbt" ) ), ;
+      Bin2L( Left( Get( "rdd_memo_format_mine.dbt" ), 4 ) )
    FErase( "rdd_memo_format_ref.dbf" )
    FErase( "rdd_memo_format_ref.dbt" )
    FErase( "rdd_memo_format_mine.dbf" )
@@ -80,6 +83,14 @@ STATIC FUNCTION Get( cFile )
    FSeek( h, 0 )
    FRead( h, @c, n )
    FClose( h )
+RETURN c
+
+// The table's bytes from its 5th, the records' memo blocks left out.
+STATIC FUNCTION Blocks( c )
+   LOCAL i
+   FOR i := 0 TO 2
+      c := Stuff( c, 0x62 - 4 + i * 15 + 6, 10, Space( 10 ) )
+   NEXT
 RETURN c
 
 STATIC FUNCTION Bytes( cHex )

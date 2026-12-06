@@ -1,0 +1,12 @@
+
+key length 0: DBFNDX/1003 Open error
+entry size: DBFNDX/1003 Open error
+root past the file: DBFNDX/1003 Open error
+whole: 1a 2b 
+count 43: DBFNDX/1010 Read error
+child 0, walked: DBFNDX/1010 Read error
+child 0, bottom: DBFNDX/1010 Read error
+child past: DBFNDX/1010 Read error
+loop: DBFNDX/1010 Read error
+same leaf: DBFNDX/1010 Read error
+next past: 2048 bytes, 62 keys, 3   1 4   2 

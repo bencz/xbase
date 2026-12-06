@@ -1,0 +1,5 @@
+
+one locks 1: .T. two locks 1: .F. two locks the file: .F. other thread: --
+two locks the file: .T. one locks 1: .F. other thread: --
+let go, other thread: RF
+records        401 in order        400 failed          0 wrong          0

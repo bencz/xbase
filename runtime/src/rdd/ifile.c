@@ -1,0 +1,182 @@
+/* The pages and the lock of an index file (rdd/ifile.h). */
+#include "rdd/ifile.h"
+
+#include "xbrt_int.h"
+
+#include <stdlib.h>
+
+void xb_ifile_init(xb_ifile *f, const xb_ifile_ops *ops, void *owner, xb_shared *s, int shared, uint32_t max,
+                   size_t pageSize) {
+  f->ops = ops;
+  f->pageSize = pageSize;
+  f->owner = owner;
+  f->s = s;
+  f->f = xb_shared_handle(s);
+  f->shared = shared;
+  f->held = 0;
+  f->heldOk = f->heldWrote = f->wrote = 0;
+  f->locked = XB_LOCK_NONE;
+  xb_pages_init(&f->pages, max);
+  f->cache = calloc(max, sizeof *f->cache);
+  if (!f->cache) xb_gc_fatal("out of memory");
+}
+
+void xb_ifile_free(xb_ifile *f) {
+  for (uint32_t i = 0; i < f->pages.count; ++i) free(f->cache[i]);
+  free(f->cache);
+  f->cache = NULL;
+  xb_pages_free(&f->pages);
+}
+
+xb_ipage *xb_ifile_kept(xb_ifile *f, uint32_t offset) {
+  uint16_t s = xb_pages_find(&f->pages, offset);
+  return s ? f->cache[s - 1] : NULL;
+}
+
+xb_ipage *xb_ifile_find(xb_ifile *f, uint32_t offset) {
+  xb_ipage *p = xb_ifile_kept(f, offset);
+  if (p) xb_ifile_use(f, p);
+  return p;
+}
+
+void xb_ifile_use(xb_ifile *f, xb_ipage *p) { xb_pages_use(&f->pages, p->self); }
+
+void xb_ifile_place(xb_ifile *f, xb_ipage *p, uint32_t offset) {
+  p->offset = offset;
+  xb_pages_place(&f->pages, p->self, offset);
+  if (offset) xb_pages_use(&f->pages, p->self);
+}
+
+static int write_page(xb_ifile *f, xb_ipage *p, int32_t *err) {
+  if (!f->ops->write(f, p, err)) return 0;
+  p->dirty = 0;
+  return 1;
+}
+
+xb_ipage *xb_ifile_victim(xb_ifile *f, int32_t *err) {
+  const xb_ifile_ops *ops = f->ops;
+  int grow = f->pages.count < ops->min                             ? XB_PAGES_NEED
+             : !ops->byteCap || f->pages.bytes < ops->byteCap ? XB_PAGES_GROW
+                                                               : XB_PAGES_KEEP;
+  uint16_t s = xb_pages_spare(&f->pages, grow, f->pageSize);
+  if (s && !f->cache[s - 1]) {
+    xb_ipage *p = calloc(1, f->pageSize);
+    if (!p) xb_gc_fatal("out of memory");
+    p->self = s;
+    f->cache[s - 1] = p;
+    return p;
+  }
+  if (!s) {
+    s = xb_pages_oldest(&f->pages);
+    while (s && f->cache[s - 1]->pins) s = xb_pages_newer(&f->pages, s);
+  }
+  if (!s) { /* every page held: an operation never holds that many */
+    *err = XB_FERR_FAILURE;
+    return NULL;
+  }
+  xb_ipage *p = f->cache[s - 1];
+  if (p->offset && p->dirty && !write_page(f, p, err)) return NULL;
+  xb_ifile_place(f, p, 0);
+  if (ops->leave) ops->leave(p);
+  return p;
+}
+
+void xb_ifile_touch(xb_ifile *f, xb_ipage *p) {
+  p->dirty = 1;
+  f->wrote = 1;
+}
+
+int xb_ifile_write_all(xb_ifile *f, int32_t *err) {
+  for (uint32_t i = 0; i < f->pages.count; ++i) {
+    xb_ipage *p = f->cache[i];
+    if (p->offset && p->dirty && !write_page(f, p, err)) return 0;
+  }
+  return 1;
+}
+
+void xb_ifile_forget(xb_ifile *f) {
+  for (uint32_t i = 0; i < f->pages.count; ++i) {
+    xb_ipage *p = f->cache[i];
+    xb_ifile_place(f, p, 0);
+    p->dirty = 0;
+    if (f->ops->leave) f->ops->leave(p);
+  }
+}
+
+/* Lets go of the lock held (`ok`: the operation's result so far, which an error here makes 0, the first error kept).
+ * Every byte held is let go, whatever an earlier release gave: a writer's gate is never left held. */
+static int unlock(xb_ifile *f, int ok, int32_t *err) {
+  const xb_ifile_ops *ops = f->ops;
+  int32_t first = 0, e = 0;
+  int done;
+  if (f->locked == XB_LOCK_READ) {
+    done = xb_shared_unlock(f->s, ops->readPos, 1, &first);
+  } else {
+    done = xb_shared_unlock(f->s, ops->writePos, ops->writeLen, &first);
+    if (ops->writeGate && !xb_shared_unlock(f->s, ops->writeGate, 1, &e) && done) {
+      done = 0;
+      first = e;
+    }
+  }
+  f->locked = XB_LOCK_NONE;
+  if (!done && ok) {
+    *err = first;
+    ok = 0;
+  }
+  return ok;
+}
+
+/* The lock of an operation of kind `kind`, waiting for other users. */
+static int lock(xb_ifile *f, int kind, int32_t *err) {
+  const xb_ifile_ops *ops = f->ops;
+  if (kind == XB_LOCK_READ) {
+    if (!xb_shared_lock(f->s, ops->readPos, 1, XB_LOCK_READ, 1, err)) return 0;
+  } else {
+    if (ops->writeGate && !xb_shared_lock(f->s, ops->writeGate, 1, XB_LOCK_WRITE, 1, err)) return 0;
+    if (!xb_shared_lock(f->s, ops->writePos, ops->writeLen, XB_LOCK_WRITE, 1, err)) {
+      int32_t ignored;
+      if (ops->writeGate) xb_shared_unlock(f->s, ops->writeGate, 1, &ignored);
+      return 0;
+    }
+  }
+  f->locked = kind;
+  return 1;
+}
+
+int xb_ifile_begin(xb_ifile *f, int kind, int32_t *err) {
+  if (!f->shared || f->held) return 1;
+  if (!lock(f, kind, err)) return 0;
+  f->wrote = 0;
+  return f->ops->refresh(f, err) || unlock(f, 0, err);
+}
+
+int xb_ifile_finish(xb_ifile *f, int ok, int wrote, int32_t *err) {
+  if (f->held) { /* the hold ends it */
+    f->heldOk = f->heldOk && ok;
+    f->heldWrote = f->heldWrote || wrote;
+    return ok;
+  }
+  if (!f->shared) return ok;
+  wrote = wrote || f->wrote;
+  f->wrote = 0;
+  if (ok && wrote) ok = f->ops->commit(f, err);
+  if (!ok && wrote) f->ops->abandon(f); /* nothing half done is written later */
+  return unlock(f, ok, err);
+}
+
+int xb_ifile_hold(xb_ifile *f, int write, int32_t *err) {
+  if (f->held) {
+    ++f->held;
+    return 1;
+  }
+  if (!xb_ifile_begin(f, write ? XB_LOCK_WRITE : XB_LOCK_READ, err)) return 0;
+  f->held = 1;
+  f->heldOk = 1;
+  f->heldWrote = 0;
+  return 1;
+}
+
+int xb_ifile_let_go(xb_ifile *f, int32_t *err) {
+  if (--f->held) return 1;
+  return xb_ifile_finish(f, f->heldOk, f->heldWrote, err);
+}

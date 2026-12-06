@@ -19,6 +19,12 @@ static char type_of(const xb_item *v) {
   }
 }
 
+/* The type of an order's key of value `v`: 0 for a value no key of its format has (NDX keeps no logical). */
+static char key_type(const xb_order *o, const xb_item *v) {
+  char t = type_of(v);
+  return t == 'L' && o->format->dbase3 ? 0 : t;
+}
+
 int xb_order_value_key(const xb_order *o, const xb_item *v, unsigned char *out, size_t *used) {
   return o->format->value_key(&o->info, v, out, used);
 }
@@ -250,13 +256,33 @@ static int write_sorted(xb_ctx *ctx, xb_area *a, xb_order *o, collected *c, int 
     order[i].prefix = info->descend ? ~p : p;
     order[i].at = i;
   }
-  sort_entries(order, c->n, &by);
+  /* NDX takes the entries in the order collected: sorted only to find the first of equal keys */
+  int inOrder = o->format->dbase3;
+  if (!inOrder || info->unique) sort_entries(order, c->n, &by);
   uint32_t n = 0;
   for (uint32_t i = 0; i < c->n; ++i) {
     const unsigned char *k = c->keys + (size_t)order[i].at * len;
     if (info->unique && n > 0 && memcmp(keys + (size_t)(n - 1) * len, k, len) == 0) continue;
     memcpy(keys + (size_t)n * len, k, len);
-    recnos[n++] = c->recnos[order[i].at];
+    recnos[n] = c->recnos[order[i].at];
+    order[n++].at = order[i].at;
+  }
+  if (inOrder && info->unique) { /* the entries kept, back in the order collected */
+    unsigned char *kept = calloc(c->n ? c->n : 1, 1);
+    if (!kept) {
+      free(order);
+      free(keys);
+      free(recnos);
+      return -1;
+    }
+    for (uint32_t i = 0; i < n; ++i) kept[order[i].at] = 1;
+    n = 0;
+    for (uint32_t at = 0; at < c->n; ++at) {
+      if (!kept[at]) continue;
+      memcpy(keys + (size_t)n * len, c->keys + (size_t)at * len, len);
+      recnos[n++] = c->recnos[at];
+    }
+    free(kept);
   }
   int ok = o->format->build(&o->bag->bag, o->bag->path, o->name, fresh, &o->info, keys, recnos, n,
                             a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH), a->readonly, !a->shared, &o->tag, err);
@@ -273,7 +299,7 @@ static int key_shape(xb_ctx *ctx, xb_area *a, xb_order *o) {
   xb_set_nil(&v);
   xb_gc_root_push(ctx, &v);
   int ok = eval_in(ctx, a, &o->key, &v) && !a->closed;
-  o->info.type = ok ? type_of(&v) : 0;
+  o->info.type = ok ? key_type(o, &v) : 0;
   if (ok && !o->info.type) key_type_error(ctx, a);
   if (o->info.type) o->format->key_shape(&v, o->info.type, &o->info.keyLen, &o->info.keyDec);
   if (o->info.type == 'C' && o->info.keyLen > o->format->keyMax) o->info.keyLen = o->format->keyMax;
@@ -449,7 +475,7 @@ static int order_ready(xb_ctx *ctx, xb_area *a, xb_order *o) {
   xb_gc_root_push(ctx, &v);
   int ok = o->key.type == XB_T_BLOCK && (!o->info.cond[0] || o->cond.type == XB_T_BLOCK) &&
            eval_in(ctx, a, &o->key, &v);
-  o->info.type = ok ? type_of(&v) : 0;
+  o->info.type = ok ? key_type(o, &v) : 0;
   xb_gc_root_pop(ctx, 3);
   if (!o->info.type) {
     if (ok) xb_error_of(ctx, a->rdd->name, EG_CORRUPTION, 1012, "", o->bag->path, 0, 0, 0, NULL, 0, NULL);
@@ -458,6 +484,15 @@ static int order_ready(xb_ctx *ctx, xb_area *a, xb_order *o) {
   o->format->set_type(o->tag, o->info.type);
   o->field = key_field(a, o->info.key, o->info.keyLen);
   return 1;
+}
+
+int xb_order_conditions_taken(xb_ctx *ctx, const xb_area *a) {
+  const xb_order_conditions *c = &a->pending;
+  if (!a->rdd->index->dbase3 || (c->cond.type != XB_T_BLOCK && c->whileBlock.type != XB_T_BLOCK && c->next <= 0 &&
+                                 c->record <= 0 && !c->rest && !c->descend))
+    return 1;
+  xb_error_of(ctx, a->rdd->name, EG_UNSUPPORTED, 0, "", NULL, 0, 0, 0, NULL, 0, NULL);
+  return 0;
 }
 
 xb_order *xb_order_create(xb_ctx *ctx, xb_area *a, const char *path, const char *name, int fresh,

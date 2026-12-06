@@ -43,7 +43,10 @@ add_library(xbrt STATIC
   src/rdd/cdx.c
   src/rdd/dbt.c
   src/rdd/fpt.c
+  src/rdd/ifile.c
+  src/rdd/index.c
   src/rdd/info.c
+  src/rdd/ndx.c
   src/rdd/ntx.c
   src/rdd/objdriver.c
   src/rdd/ordcmd.c

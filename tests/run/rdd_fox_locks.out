@@ -1,0 +1,13 @@
+
+rlock 3 .T. same .F. next .T.
+flock .F. clipper rlock 3 .T. clipper flock .F.
+flock now .T. rlock 3 .F.
+appended          6 .F.          6
+after .T.
+rlock 2 .T.
+production K rlock 2 .F.
+released .T.
+high rlock 2 .T. low .T.
+clipper flock .T.
+both high .F. .T. .F.
+flock now .T. .F.
