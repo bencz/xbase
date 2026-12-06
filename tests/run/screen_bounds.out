@@ -1,4 +1,4 @@
-screen 25 x 80, cursor 18, 80
+screen 25 x 80, cursor 18, 2147483647
  0|cdef
  1|
  2|neg
@@ -25,8 +25,8 @@ screen 25 x 80, cursor 18, 80
 23|
 24|     low
 saved:        284 
-colors: W/N,N/W,N/N,N/N,N/W W/N,N/W,N/N,N/N,N/W N/N,N/W,N/N,N/N,N/W B/W,R/G,BG/R,GR/B,W/N 
-positions: 0,4 1,-4 2,3 24,8 4,4 7,80 10,2 13,0 17,3 18,80 1,0
+colors: W/N,N/W,N/N,N/N,N/W U/N,N/W,N/N,N/N,N/W U/N,N/W,N/N,N/N,N/W B/W,R/G,BG/R,GR/B,W/N,R/R,G/G 
+positions: 0,4 1,-4 2,3 24,8 4,4 7,82 10,2 13,0 17,3 18,2147483647 1,0
 screen 25 x 80, cursor 20, 17
  0|z
  1|

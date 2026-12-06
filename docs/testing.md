@@ -71,8 +71,9 @@ report on the screen), `vt_held` (the standard error's text while updates are he
 `vt_run_threads` (another thread's key read and title while `RUN`'s command has the terminal), `vt_background` (a
 program started outside the foreground), `browse` (`Browse()` with keys typed one at a time), `browse_adding`
 (`Browse()` leaving the adding of a record), `browse_hidden` (`Browse()` with every record hidden), `forms_screen`
-(`REPORT FORM` and `LABEL FORM ... SAMPLE` on the screen), and `dosui` (the
-sample, used with the arrows, F2, resizes).
+(`REPORT FORM` and `LABEL FORM ... SAMPLE` on the screen), `read_controls`, `read_dropdown` and `read_browse` (`READ`
+of the GETs of controls and browses, a menu, messages, the mouse), and `dosui` (the sample, used with the arrows, F2,
+resizes).
 Job control in a shell (Ctrl+Z, then `kill %1`, which continues a stopped job in the background) is checked by hand
 under `bash` in a pseudo-terminal.
 

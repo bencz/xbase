@@ -34,7 +34,8 @@ static struct {
   cell *blanks;              /* a row of blanks in `blanksAttr`, `blanksLen` of them, that fills copy */
   size_t blanksLen;
   unsigned blanksAttr;
-  xb_color colors[XB_COLORS]; /* SetColor()'s pairs */
+  xb_color colors[XB_COLOR_PAIRS]; /* SetColor()'s pairs */
+  int pairs;                       /* the pairs in use: five, or as many as a string gave since */
   int selected;              /* ColorSelect()'s */
   int blink;                 /* SetBlink() */
   int32_t held;              /* DispBegin()'s depth */
@@ -46,7 +47,7 @@ static struct {
   int64_t scrolled;
   int direct;
   uint8_t *dirty;
-} screen = {.markRow = -1, .colors = XB_DEFAULT_COLORS, .blink = 1, .shape = 1};
+} screen = {.markRow = -1, .colors = XB_DEFAULT_COLORS, .pairs = XB_COLORS, .blink = 1, .shape = 1};
 
 static const xb_color kDefaultColors[XB_COLORS] = XB_DEFAULT_COLORS;
 
@@ -364,31 +365,33 @@ void xb_screen_say(const xb_codepage *cp, const char *text, size_t len, unsigned
     int64_t next = (int64_t)screen.col + width;
     if (shown && screen.col >= 0 && next <= screen.cols) put(screen.row, screen.col, ch, width, attr);
     else screen.markRow = -1;
-    screen.col = next < screen.cols ? (int32_t)next : screen.cols;
+    screen.col = next < INT32_MAX ? (int32_t)next : INT32_MAX; /* past the edge too, as Clipper's Col() counts */
   }
   touch_locked(1);
   unlock();
 }
 
 size_t xb_screen_colors(const char *spec, size_t len, char *was) {
-  xb_color read[XB_COLORS];
-  int given[XB_COLORS] = {0};
-  for (size_t at_byte = 0, k = 0; spec && len && k < XB_COLORS && at_byte <= len; ++k) {
+  xb_color read[XB_COLOR_PAIRS];
+  int given[XB_COLOR_PAIRS] = {0}, last = 0;
+  for (size_t at_byte = 0, k = 0; spec && len && k < XB_COLOR_PAIRS && at_byte <= len; ++k) {
     const char *comma = memchr(spec + at_byte, ',', len - at_byte);
     size_t end = comma ? (size_t)(comma - spec) : len;
     given[k] = xb_color_read(spec + at_byte, end - at_byte, &read[k]);
+    if (given[k]) last = (int)k + 1;
     at_byte = end + 1;
   }
   size_t n = 0;
   lock();
-  for (int k = 0; k < XB_COLORS; ++k) {
+  for (int k = 0; k < screen.pairs; ++k) {
     if (k) was[n++] = ',';
     n += xb_color_write(&screen.colors[k], was + n);
   }
   if (spec) {
     if (!len) memcpy(screen.colors, kDefaultColors, sizeof kDefaultColors);
-    for (int k = 0; k < XB_COLORS; ++k)
+    for (int k = 0; k < XB_COLOR_PAIRS; ++k)
       if (given[k]) screen.colors[k] = read[k];
+    if (last > screen.pairs) screen.pairs = last;
     if (given[XB_COLOR_ENHANCED] && !given[XB_COLOR_UNSELECTED])
       screen.colors[XB_COLOR_UNSELECTED] = screen.colors[XB_COLOR_ENHANCED];
     screen.selected = XB_COLOR_STANDARD;
@@ -424,7 +427,7 @@ unsigned xb_screen_color_of(const char *spec, size_t len) {
 }
 
 void xb_screen_select_color(int64_t n) {
-  if (n < 0 || n >= XB_COLORS) return;
+  if (n < 0 || n >= XB_COLOR_PAIRS) return;
   lock();
   screen.selected = (int)n;
   unlock();

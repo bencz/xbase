@@ -16,14 +16,17 @@ struct xb_buffer;
 #define XB_ATTR_STANDARD 0x07u /* W/N */
 #define XB_ATTR_INVERSE 0x70u  /* N/W */
 
-/* A color pair (term/color.c): its attribute, and which sides were written U (1 the foreground, 2 the background),
- * which SetColor() writes back as U. */
+/* A color pair (term/color.c): its attribute, and how it was written, which SetColor() writes back so: the sides
+ * written U (XB_COLOR_U_FORE, XB_COLOR_U_BACK), a background given as a number with its 8 (XB_COLOR_BACK_8). */
 typedef struct xb_color {
-  uint8_t attr, underline;
+  uint8_t attr, flags;
 } xb_color;
+#define XB_COLOR_U_FORE 1u
+#define XB_COLOR_U_BACK 2u
+#define XB_COLOR_BACK_8 4u
 
-/* The bytes of the longest pair written ("GR+/GR*"), and one more. */
-#define XB_COLOR_TEXT 8
+/* The bytes of the longest pair written ("GR*+/GR*"), and one more. */
+#define XB_COLOR_TEXT 9
 
 /* The pair `text` holds (its `len` bytes, up to the comma after it), as SetColor() reads it (docs/terminal.md#colors);
  * 0 for a pair with no character of a color's (it keeps the pair there was). */
@@ -33,6 +36,8 @@ size_t xb_color_write(const xb_color *c, char out[XB_COLOR_TEXT]);
 
 /* The five pairs of SetColor(), in its order. */
 enum { XB_COLOR_STANDARD, XB_COLOR_ENHANCED, XB_COLOR_BORDER, XB_COLOR_BACKGROUND, XB_COLOR_UNSELECTED, XB_COLORS };
+/* The most pairs SetColor() keeps, as Clipper's: the five named above and the program's own after them. */
+#define XB_COLOR_PAIRS 32
 
 /* The screen when no driver tells another size: Clipper's. */
 #define XB_SCREEN_ROWS 25
@@ -116,10 +121,11 @@ const struct xb_codepage *xb_screen_console_codepage(const struct xb_codepage *c
  * program's end (another output on the screen shows them before it). */
 void xb_screen_console_end(void);
 
-/* SetColor(): the five pairs written, separated by commas, into `was` (XB_COLORS * XB_COLOR_TEXT bytes; their length
- * returned); then, unless `spec` is NULL, the pairs it gives, in order (an empty one keeps its pair; past the fifth,
- * none counts), the unselected pair following the enhanced one given without it, an empty string giving the defaults
- * (W/N,N/W,N/N,N/N,N/W), and the standard pair the selected one. */
+/* SetColor(): the pairs in use (five, or as many as a string gave since, up to XB_COLOR_PAIRS) written, separated by
+ * commas, into `was` (XB_COLOR_PAIRS * XB_COLOR_TEXT bytes; their length returned); then, unless `spec` is NULL, the
+ * pairs it gives, in order (an empty one keeps its pair; past XB_COLOR_PAIRS none counts), the unselected pair
+ * following the enhanced one given without it, an empty string giving the five defaults (W/N,N/W,N/N,N/N,N/W) and
+ * keeping the pairs after them, and the standard pair the selected one. */
 size_t xb_screen_colors(const char *spec, size_t len, char *was);
 /* Whether the five pairs are the defaults (IsDefColor()). */
 int xb_screen_colors_default(void);

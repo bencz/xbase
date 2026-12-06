@@ -1,11 +1,16 @@
 // The GET system (docs/terminal.md#get-and-read): READ's full-screen editing of a list of Get objects (ReadModal()),
-// the standard reader and its keys, the WHEN and VALID clauses, SET KEY inside a READ, the scoreboard, @ ... GET's
-// creation of Get objects, and the functions over them. Clipper's rules, checked against CA-Clipper 5.3.
+// its message row and menu, the standard reader and its keys, the readers of the GETs of controls and browses, the
+// WHEN and VALID clauses, SET KEY inside a READ, accelerators and clicks that move to another GET, the scoreboard,
+// @ ... GET's creation of Get objects and controls, and the functions over them. Clipper's rules, checked against
+// CA-Clipper 5.3.
+#include "button.ch"
 #include "color.ch"
 #include "getexit.ch"
 #include "inkey.ch"
 #include "language.ch"
 #include "set.ch"
+#include "setcurs.ch"
+#include "tbrowse.ch"
 
 
 // The scoreboard: the insert mode at its column, the messages (an invalid date, a value out of range) after it.
@@ -19,6 +24,12 @@
 // the first GET or the last one. The program's, as Clipper's are.
 STATIC s_oActive, s_lKill := .F., s_lUpdated := .F., s_cProc := "", s_nLine := 0, s_nDirection := GE_DOWN
 STATIC s_nLast := 1, s_lPastTop := .F., s_lPastBottom := .F.
+// Where an accelerator or a click sends the READ (GE_SHORTCUT, GE_MOUSEHIT): the GET's position and where the click
+// was on it (its hitTest(); HTNOWHERE for an accelerator), until its reader takes it; NIL while none does.
+STATIC s_aJump
+// s_aJump's elements.
+#define JUMP_GET 1
+#define JUMP_HIT 2
 // SET FORMAT's block, which READ runs first; the length of the scoreboard's message shown (0: none).
 STATIC s_bFormat, s_nMessage := 0
 // The name of the variable of the MENU TO that runs (NIL: none, or a READ runs inside it), ReadVar()'s then.
@@ -30,10 +41,13 @@ INIT PROCEDURE __GetListPublic()
    PUBLIC GetList := {}
 RETURN
 
-// ReadModal( aGetList, [nPos] ): READ of the Get objects of aGetList, the one at nPos first (by default the first);
-// whether a GET was changed. The cursor ends at the start of the screen's last row but one.
-FUNCTION ReadModal( aGetList, nPos )
-   LOCAL aOuter, oGet, lUpdated
+// ReadModal( aGetList, [nPos], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ): READ of the Get objects of
+// aGetList, the one at nPos first (by default the first); whether a GET was changed. With the message row (its row and
+// both columns numbers), each GET's message (its control's) shows there centered in cMsgColor while it is read, and
+// the screen there comes back at the end; oMenu, a TopBarMenu, is the menu its accelerators and clicks reach. A reader
+// is given the Get, aGetList, oMenu and the message row. The cursor ends at the start of the screen's last row but one.
+FUNCTION ReadModal( aGetList, nPos, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   LOCAL aOuter, oGet, lUpdated, lMessages, cMsgSaved
 
    IF s_bFormat != NIL
       Eval( s_bFormat )
@@ -43,27 +57,39 @@ FUNCTION ReadModal( aGetList, nPos )
       RETURN .F.
    ENDIF
    aOuter := { s_oActive, s_lKill, s_lUpdated, s_cProc, s_nLine, s_nDirection, s_nLast, s_lPastTop, s_lPastBottom, ;
-               s_cMenuVar }
+               s_cMenuVar, s_aJump }
    s_cMenuVar := NIL
    s_lKill := .F.
    s_lUpdated := .F.
    s_cProc := ProcName( 1 )
    s_nLine := ProcLine( 1 )
    s_nDirection := GE_DOWN
+   s_aJump := NIL
    ShowScoreboard()
    nPos := IIf( ValType( nPos ) == "N" .AND. nPos >= 1 .AND. nPos <= Len( aGetList ), Int( nPos ), 1 )
    s_nLast := nPos
    s_lPastTop := s_lPastBottom := .F.
+   lMessages := ValType( nMsgRow ) == "N" .AND. ValType( nMsgLeft ) == "N" .AND. ValType( nMsgRight ) == "N"
+   IF lMessages
+      cMsgSaved := SaveScreen( nMsgRow, nMsgLeft, nMsgRow, nMsgRight )
+   ENDIF
    DO WHILE nPos != 0
       oGet := aGetList[ nPos ]
       s_oActive := oGet
+      IF lMessages
+         ShowGetMessage( oGet, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+      ENDIF
       IF ValType( oGet:reader ) == "B"
-         Eval( oGet:reader, oGet )
+         Eval( oGet:reader, oGet, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
       ELSE
-         GetReader( oGet )
+         GetReader( oGet, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
       ENDIF
       nPos := Settle( aGetList, nPos )
    ENDDO
+   IF lMessages
+      RestScreen( nMsgRow, nMsgLeft, nMsgRow, nMsgRight, cMsgSaved )
+   ENDIF
+   s_aJump := aOuter[ 11 ]
    lUpdated := s_lUpdated
    s_oActive := aOuter[ 1 ]
    s_lKill := aOuter[ 2 ]
@@ -78,6 +104,14 @@ FUNCTION ReadModal( aGetList, nPos )
    SetPos( MaxRow() - 1, 0 )
 RETURN lUpdated
 
+// A GET's message (its control's, for a GET of a control or a browse) centered on the message row, in cMsgColor's
+// first pair.
+STATIC PROCEDURE ShowGetMessage( oGet, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   LOCAL xMessage := IIf( ValType( oGet:control ) == "O", oGet:control:message, oGet:message )
+   DispOutAt( nMsgRow, nMsgLeft, PadC( IIf( ValType( xMessage ) $ "CM", xMessage, "" ), nMsgRight - nMsgLeft + 1 ), ;
+              IIf( ValType( cMsgColor ) $ "CM", cMsgColor, NIL ) )
+RETURN
+
 // The GET to read after aGetList[ nPos ] was left (0: the READ ends): the one before or after, the first or the last as
 // its exit state says; one whose WHEN failed is passed over in the last direction. Past the first or the last GET the
 // cursor goes back to the last GET read, unless ReadExit() (Up, Down) or Enter after the last ends the READ, as does
@@ -88,6 +122,13 @@ STATIC FUNCTION Settle( aGetList, nPos )
    IF s_lKill .OR. nExit == GE_WRITE .OR. nExit == GE_ESCAPE
       RETURN 0
    ENDIF
+   IF nExit == GE_SHORTCUT .OR. nExit == GE_MOUSEHIT
+      s_nLast := nPos
+      s_lPastTop := s_lPastBottom := .F.
+      // A reader's own exit with no GET to go to ends the READ, as Clipper's.
+      RETURN IIf( s_aJump == NIL, 0, s_aJump[ JUMP_GET ] )
+   ENDIF
+   s_aJump := NIL
    IF nExit == GE_WHEN
       nExit := s_nDirection
    ELSE
@@ -129,56 +170,119 @@ STATIC FUNCTION Settle( aGetList, nPos )
    s_nDirection := nExit
 RETURN nPos
 
-// GetReader( oGet ): the standard READ of a GET: unless its WHEN fails, its keys applied until it is left, and left
-// only when it passes its VALID. A GET with no editable position is left at once, unless its VALID failed: then its
-// keys are read (Esc leaves it).
-FUNCTION GetReader( oGet )
-   LOCAL lFirst := .T.
+// GetReader( oGet, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ): the standard READ of a GET:
+// unless its WHEN fails, its keys applied until it is left, and left only when it passes its VALID. A GET with no
+// editable position is left at once, unless its VALID failed: then its keys are read (Esc leaves it).
+FUNCTION GetReader( oGet, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
    IF GetPreValidate( oGet )
+      JumpHit()
       oGet:setFocus()
-      DO WHILE oGet:exitState == GE_NOEXIT
-         IF lFirst .AND. oGet:typeOut
-            oGet:exitState := GE_ENTER // no editable position
-         ENDIF
-         lFirst := .F.
-         DO WHILE oGet:exitState == GE_NOEXIT
-            GetApplyKey( oGet, Inkey( 0 ) )
-         ENDDO
-         IF ! GetPostValidate( oGet )
-            oGet:exitState := GE_NOEXIT
-         ENDIF
-      ENDDO
+      Edit( oGet, {|| oGet:typeOut }, ;
+            {|| GetApplyKey( oGet, Inkey( 0 ), aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor ) }, ;
+            {|| GetPostValidate( oGet ) } )
       oGet:killFocus()
    ENDIF
 RETURN NIL
 
-// GetApplyKey( oGet, nKey ): a key in a GET: a SET KEY's block runs (GetDoSetKey()); the moves and the editing keys
-// of READ; a character typed (inserted or over the one there as ReadInsert() says; past the last position the GET is
-// left, but with SET CONFIRM ON).
-FUNCTION GetApplyKey( oGet, nKey )
-   LOCAL bKey, cChar
+// GUIReader( oGet, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ): the READ of a control's GET:
+// unless its WHEN fails, the control selects the variable's value and takes the focus (a click that chose the GET acts
+// on it, as a click in the GET: ClickInRead()), its keys are applied (GUIApplyKey()) until it is left, and it is left
+// only when it passes its VALID; the variable then takes the control's buffer, and the control loses the focus and
+// ends its part (ReadEnded(): a drop-down list closes).
+FUNCTION GUIReader( oGet, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   LOCAL oControl := oGet:control, nHit
+   IF ! GUIPreValidate( oGet, oControl ) .OR. ValType( oControl ) != "O"
+      RETURN NIL
+   ENDIF
+   nHit := JumpHit()
+   oControl:select( oGet:varGet() )
+   oControl:setFocus()
+   IF nHit != HTNOWHERE
+      oControl:ClickInRead( nHit )
+   ENDIF
+   Edit( oGet, {|| oControl:typeOut }, ;
+         {|| GUIApplyKey( oGet, oControl, aGetList, Inkey( 0 ), oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor ) }, ;
+         {|| GUIPostValidate( oGet, oControl ) } )
+   oGet:varPut( oControl:buffer )
+   oControl:killFocus()
+   oControl:ReadEnded()
+RETURN NIL
+
+// TBReader( oGet, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ): the READ of a browse's GET
+// (@ ... GET ... TBROWSE): unless its WHEN fails, the browse highlights its cell (the cursor hidden; a click that chose
+// the GET moves to the cell clicked), its keys are applied (BrowseKey()) until it is left, and it is left only when it
+// passes its VALID.
+FUNCTION TBReader( oGet, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   LOCAL oBrowse := oGet:control, nCursor, lAutoLite
+   IF ! GUIPreValidate( oGet, oBrowse ) .OR. ValType( oBrowse ) != "O"
+      RETURN NIL
+   ENDIF
+   nCursor := SetCursor( SC_NONE )
+   lAutoLite := oBrowse:autoLite
+   oBrowse:autoLite := .T.
+   oBrowse:hilite()
+   IF JumpHit() == HTCELL
+      TBMouse( oBrowse, MRow(), MCol() )
+   ENDIF
+   Edit( oGet, NIL, {|| BrowseKey( oGet, oBrowse, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor ) }, ;
+         {|| GUIPostValidate( oGet, oBrowse ) } )
+   oBrowse:autoLite := lAutoLite
+   oBrowse:deHilite()
+   SetCursor( nCursor )
+RETURN NIL
+
+// What every reader does with a GET it edits: its keys applied (bKey, a key each time) until it is left or CLEAR GETS
+// ends the READ, and left only when it passes bValid; a GET with nothing to edit at first (bEmpty) is left at once,
+// unless bValid fails.
+STATIC PROCEDURE Edit( oGet, bEmpty, bKey, bValid )
+   LOCAL lFirst := .T.
+   DO WHILE oGet:exitState == GE_NOEXIT .AND. ! s_lKill
+      IF lFirst .AND. bEmpty != NIL .AND. Eval( bEmpty )
+         oGet:exitState := GE_ENTER
+      ENDIF
+      lFirst := .F.
+      DO WHILE oGet:exitState == GE_NOEXIT .AND. ! s_lKill
+         Eval( bKey )
+      ENDDO
+      IF ! Eval( bValid )
+         oGet:exitState := GE_NOEXIT
+      ENDIF
+   ENDDO
+RETURN
+
+// A browse's next key, taken once the browse is stable or as it comes: the browse applies it (TBR_EXIT leaves the GET
+// as Esc does); one it has no block for goes to TBApplyKey().
+STATIC PROCEDURE BrowseKey( oGet, oBrowse, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   LOCAL nKey := 0, nDone
+   DO WHILE ! oBrowse:stabilize() .AND. nKey == 0
+      nKey := Inkey()
+   ENDDO
+   IF nKey == 0
+      nKey := Inkey( 0 )
+   ENDIF
+   nDone := oBrowse:applyKey( nKey )
+   IF nDone == TBR_EXIT
+      oGet:exitState := GE_ESCAPE
+   ELSEIF nDone == TBR_EXCEPTION
+      TBApplyKey( oGet, oBrowse, aGetList, nKey, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   ENDIF
+RETURN
+
+// GetApplyKey( oGet, nKey, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ): a key in a GET: what
+// every reader does first (KeyFirst()), the keys that leave the GET (Esc giving the variable its value back), a click
+// (in the GET, the cursor moved there), then the editing keys of READ and a character typed (inserted or over the one
+// there as ReadInsert() says; past the last position the GET is left, but with SET CONFIRM ON).
+FUNCTION GetApplyKey( oGet, nKey, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   LOCAL cChar
 
    ClearMessage()
-   IF ( bKey := SetKey( nKey ) ) != NIL
-      GetDoSetKey( bKey, oGet )
+   IF ( nKey := KeyFirst( oGet, nKey, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor ) ) == NIL .OR. ;
+      Leaving( oGet, nKey, .T., .T. ) .OR. ;
+      Clicked( oGet, nKey, oGet, {| nHit | IIf( nHit == HTCLIENT, CursorTo( oGet, MCol() ), NIL ) }, aGetList, ;
+               oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
       RETURN NIL
    ENDIF
    DO CASE
-   CASE nKey == K_UP .OR. nKey == K_SH_TAB
-      oGet:exitState := GE_UP
-   CASE nKey == K_DOWN .OR. nKey == K_TAB
-      oGet:exitState := GE_DOWN
-   CASE nKey == K_ENTER
-      oGet:exitState := GE_ENTER
-   CASE nKey == K_ESC
-      IF Set( _SET_ESCAPE )
-         oGet:undo()
-         oGet:exitState := GE_ESCAPE
-      ENDIF
-   CASE nKey == K_PGUP .OR. nKey == K_PGDN .OR. nKey == K_CTRL_W
-      oGet:exitState := GE_WRITE
-   CASE nKey == K_CTRL_HOME
-      oGet:exitState := GE_TOP
    CASE nKey == K_INS
       Set( _SET_INSERT, ! Set( _SET_INSERT ) )
       ShowScoreboard()
@@ -230,15 +334,216 @@ FUNCTION GetApplyKey( oGet, nKey )
    ENDCASE
 RETURN NIL
 
+// GUIApplyKey( oGet, oControl, aGetList, nKey, [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ): a key in a
+// control's GET: what every reader does first (KeyFirst()), then the control's own keys (KeyInRead()), the keys that
+// leave the GET (Esc gives nothing back), a click (on the control it acts there: ClickInRead()).
+FUNCTION GUIApplyKey( oGet, oControl, aGetList, nKey, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   IF ( nKey := KeyFirst( oGet, nKey, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor ) ) != NIL .AND. ;
+      nKey != 0 .AND. ! oControl:KeyInRead( nKey ) .AND. ! Leaving( oGet, nKey, .F., .T. )
+      Clicked( oGet, nKey, oControl, {| nHit | oControl:ClickInRead( nHit ) }, aGetList, oMenu, nMsgRow, nMsgLeft, ;
+               nMsgRight, cMsgColor )
+   ENDIF
+RETURN NIL
+
+// TBApplyKey( oGet, oBrowse, aGetList, nKey, [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ): a key a
+// browse's GET has no block for: what every reader does first (KeyFirst()), Tab, Shift+Tab, Enter, Esc and Ctrl+W
+// leaving the GET, a click outside the browse.
+FUNCTION TBApplyKey( oGet, oBrowse, aGetList, nKey, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   IF ( nKey := KeyFirst( oGet, nKey, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor ) ) != NIL .AND. ;
+      ! Leaving( oGet, nKey, .F., .F. )
+      Clicked( oGet, nKey, oBrowse, NIL, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   ENDIF
+RETURN NIL
+
+// What every reader does first with a key: its SET KEY block runs (GetDoSetKey(); NIL: nothing else to do); Alt with
+// another GET's caption's accelerator leaves the GET for it (GE_SHORTCUT); else one of oMenu's accelerators runs the
+// menu from that item, one of its shortcuts runs the item (the key is then 0). The key that is left.
+STATIC FUNCTION KeyFirst( oGet, nKey, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   LOCAL bKey := SetKey( nKey ), nItem
+   IF bKey != NIL
+      GetDoSetKey( bKey, oGet )
+      RETURN NIL
+   ENDIF
+   IF ValType( aGetList ) == "A" .AND. Accelerated( aGetList, oGet, nKey )
+      oGet:exitState := GE_SHORTCUT
+   ELSEIF ValType( oMenu ) == "O"
+      IF ( nItem := oMenu:getAccel( nKey ) ) != 0
+         MenuModal( oMenu, nItem, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+         RETURN 0
+      ELSEIF IsShortcut( oMenu, nKey )
+         RETURN 0
+      ENDIF
+   ENDIF
+RETURN nKey
+
+// Whether the key leaves the GET, and its exit state set: Shift+Tab and Tab, Enter, Esc (with SET ESCAPE ON; with lUndo
+// the variable given its value back), Ctrl+W; with lMoves also Up and Down, PgUp and PgDn, Ctrl+Home.
+STATIC FUNCTION Leaving( oGet, nKey, lUndo, lMoves )
+   DO CASE
+   CASE nKey == K_SH_TAB .OR. ( lMoves .AND. nKey == K_UP )
+      oGet:exitState := GE_UP
+   CASE nKey == K_TAB .OR. ( lMoves .AND. nKey == K_DOWN )
+      oGet:exitState := GE_DOWN
+   CASE nKey == K_ENTER
+      oGet:exitState := GE_ENTER
+   CASE nKey == K_ESC
+      IF Set( _SET_ESCAPE )
+         IF lUndo
+            oGet:undo()
+         ENDIF
+         oGet:exitState := GE_ESCAPE
+      ENDIF
+   CASE nKey == K_CTRL_W .OR. ( lMoves .AND. ( nKey == K_PGUP .OR. nKey == K_PGDN ) )
+      oGet:exitState := GE_WRITE
+   CASE lMoves .AND. nKey == K_CTRL_HOME
+      oGet:exitState := GE_TOP
+   OTHERWISE
+      RETURN .F.
+   ENDCASE
+RETURN .T.
+
+// Whether the key is a left click, and what it does: on the menu's bar it runs the menu; else where it is on oAt (the
+// GET, its control, its browse): nowhere on it, another GET there that may be edited is jumped to (GE_MOUSEHIT); then
+// bAt is given where it was (HTNOWHERE after the menu or outside).
+STATIC FUNCTION Clicked( oGet, nKey, oAt, bAt, aGetList, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   LOCAL nHit := HTNOWHERE, nRow := MRow(), nCol := MCol(), nItem
+   IF nKey != K_LBUTTONDOWN .AND. nKey != K_LDBLCLK
+      RETURN .F.
+   ENDIF
+   IF ValType( oMenu ) == "O" .AND. oMenu:ClassName() == "TOPBARMENU" .AND. ;
+      ( nItem := oMenu:hitTest( nRow, nCol ) ) != 0
+      MenuModal( oMenu, nItem, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
+   ELSEIF ( nHit := oAt:hitTest( nRow, nCol ) ) == HTNOWHERE
+      oGet:exitState := IIf( ValType( aGetList ) == "A" .AND. ;
+         Jumped( aGetList, 1, Len( aGetList ), {| o | WhereOn( o, nRow, nCol ) } ), GE_MOUSEHIT, GE_NOEXIT )
+   ENDIF
+   IF bAt != NIL
+      Eval( bAt, nHit )
+   ENDIF
+RETURN .T.
+
+// Where a position is on a GET (its hitTest()); NIL when it is not on it.
+STATIC FUNCTION WhereOn( oGet, nRow, nCol )
+   LOCAL nHit := oGet:hitTest( nRow, nCol )
+RETURN IIf( nHit == HTNOWHERE, NIL, nHit )
+
+// A GET's cursor moved to the screen column nCol, as far as its positions go.
+STATIC PROCEDURE CursorTo( oGet, nCol )
+   LOCAL nWas
+   DO WHILE oGet:col + oGet:pos - 1 > nCol
+      nWas := oGet:pos
+      oGet:left()
+      IF oGet:pos == nWas
+         EXIT
+      ENDIF
+   ENDDO
+   DO WHILE oGet:col + oGet:pos - 1 < nCol
+      nWas := oGet:pos
+      oGet:right()
+      IF oGet:pos == nWas
+         EXIT
+      ENDIF
+   ENDDO
+RETURN
+
+// Whether an Alt key is the accelerator of another GET's caption (a control's caption for a GET of a control), the
+// first after oGet, the GET read, and round (every GET of the list from the first when oGet is none of them), which
+// is then jumped to.
+STATIC FUNCTION Accelerated( aGetList, oGet, nKey )
+   LOCAL cKey := __AltKeyChar( nKey ), nAt := AScan( aGetList, {| o | o == oGet } )
+   IF cKey == ""
+      RETURN .F.
+   ENDIF
+RETURN Jumped( aGetList, nAt + 1, Len( aGetList ) - IIf( nAt == 0, 0, 1 ), ;
+               {| o | IIf( __CaptionKey( CaptionOf( o ) ) == cKey, HTNOWHERE, NIL ) } )
+
+// A GET's caption, its control's for a GET of a control ("" for none).
+STATIC FUNCTION CaptionOf( oGet )
+   LOCAL xCaption := IIf( IsControl( oGet:control ), oGet:control:caption, oGet:caption )
+RETURN IIf( ValType( xCaption ) $ "CM", xCaption, "" )
+
+// Whether a GET of aGetList is to be jumped to: of nCount GETs from the one at nFirst round, the first bWhere places
+// (it gives where on the GET, NIL for none), when its WHEN lets it be edited. The jump is kept for Settle() and the
+// GET's reader.
+STATIC FUNCTION Jumped( aGetList, nFirst, nCount, bWhere )
+   LOCAL nAt, nHit, i
+   FOR i := 0 TO nCount - 1
+      nAt := ( nFirst + i - 1 ) % Len( aGetList ) + 1
+      IF ( nHit := Eval( bWhere, aGetList[ nAt ] ) ) != NIL
+         IF WhenPassed( aGetList[ nAt ] )
+            s_aJump := { nAt, nHit }
+            RETURN .T.
+         ENDIF
+         EXIT
+      ENDIF
+   NEXT
+RETURN .F.
+
+// Where the click that sent the READ to the GET read was on it (HTNOWHERE: none), taken.
+STATIC FUNCTION JumpHit()
+   LOCAL nHit := IIf( s_aJump == NIL, HTNOWHERE, s_aJump[ JUMP_HIT ] )
+   s_aJump := NIL
+RETURN nHit
+
+// Whether a GET's WHEN lets it be edited, by its reader's rule (a control's or a browse's GET, a GET's).
+STATIC FUNCTION WhenPassed( oGet )
+RETURN IIf( ValType( oGet:control ) == "O", GUIPreValidate( oGet, oGet:control ), GetPreValidate( oGet ) )
+
+// Whether a GET's control is one (a check box, a list box, a push button, a radio group), not a browse nor none.
+STATIC FUNCTION IsControl( xControl )
+RETURN ValType( xControl ) == "O" .AND. ! xControl:ClassName() == "TBROWSE"
+
+// GUIPreValidate( oGet, oControl ): GetPreValidate()'s rule for a control's GET or a browse's: the control (not a
+// browse) shown again after the WHEN.
+FUNCTION GUIPreValidate( oGet, oControl )
+RETURN WhenRun( oGet, IIf( IsControl( oControl ), oControl, NIL ) )
+
+// GUIPostValidate( oGet, oControl ): whether a control's GET (or a browse's) may be left: the control's buffer goes to
+// the variable when it differs (Updated() then .T.); its VALID (the Get given) does not return .F., after which the
+// control selects the variable's value again. Left with Esc, or ended by CLEAR GETS, it may.
+FUNCTION GUIPostValidate( oGet, oControl )
+   LOCAL lValid := .T., lControl := IsControl( oControl ), xBuffer
+
+   IF oGet:exitState == GE_ESCAPE
+      RETURN .T.
+   ENDIF
+   IF lControl
+      xBuffer := oControl:buffer
+      IF ! ( ValType( xBuffer ) == ValType( oGet:varGet() ) .AND. xBuffer == oGet:varGet() )
+         oGet:varPut( xBuffer )
+         s_lUpdated := .T.
+      ENDIF
+   ENDIF
+   IF oGet:postBlock != NIL
+      lValid := Passed( Eval( oGet:postBlock, oGet ) )
+      SetPos( oGet:row, oGet:col )
+      ShowScoreboard()
+      IF lControl
+         oControl:select( oGet:varGet() )
+      ENDIF
+      IF s_lKill
+         oGet:exitState := GE_ESCAPE
+         lValid := .T.
+      ENDIF
+   ENDIF
+RETURN lValid
+
 // GetPreValidate( oGet ): whether the GET may be edited: its WHEN (the Get given) does not return .F., and CLEAR GETS
 // did not end the READ (exit state GE_ESCAPE; GE_WHEN when the WHEN failed).
 FUNCTION GetPreValidate( oGet )
+RETURN WhenRun( oGet, oGet )
+
+// The WHEN of a GET run (the Get given), then oShown (the Get, its control; NIL: nothing) shown again and the
+// scoreboard; whether it may be edited (exit state GE_NOEXIT, else GE_WHEN, or GE_ESCAPE after CLEAR GETS).
+STATIC FUNCTION WhenRun( oGet, oShown )
    LOCAL lWhen := .T.
 
    oGet:exitState := GE_NOEXIT
    IF oGet:preBlock != NIL
       lWhen := Passed( Eval( oGet:preBlock, oGet ) )
-      oGet:display()
+      IF oShown != NIL
+         oShown:display()
+      ENDIF
       ShowScoreboard()
    ENDIF
    IF s_lKill
@@ -412,8 +717,9 @@ RETURN .F.
 
 // __GetVar( bBlock, cName, [cPicture], [bValid], [bWhen] ) (@ ... GET): a Get of the variable bBlock reads and assigns,
 // at the cursor; with SET DELIMITERS ON, between the delimiters (shown in the standard color, the Get one column
-// further). __GetArray( bBase, cName, aSubscripts, ... ): the same for an element of the array bBase gives, at the
-// subscripts as they were then.
+// further); its caption's accelerator in the standard pair bright while the colors are the defaults, as Clipper's.
+// __GetArray( bBase, cName, aSubscripts, ... ): the same for an element of the array bBase gives, at the subscripts as
+// they were then.
 FUNCTION __GetVar( bBlock, cName, cPicture, bValid, bWhen )
 RETURN MakeGet( bBlock, cName, NIL, cPicture, bValid, bWhen )
 
@@ -429,6 +735,9 @@ STATIC FUNCTION MakeGet( bBlock, cName, aSubscripts, cPicture, bValid, bWhen )
       nCol := Col()
    ENDIF
    oGet := GetNew( nRow, nCol, bBlock, cName, cPicture )
+   IF IsDefColor()
+      oGet:colorSpec := SetClrPair( oGet:colorSpec, 4, StrTran( __ColorPair( CLR_STANDARD ), "/", "+/", 1, 1 ) )
+   ENDIF
    oGet:subscript := aSubscripts
    oGet:postBlock := bValid
    oGet:preBlock := bWhen
@@ -439,6 +748,109 @@ STATIC FUNCTION MakeGet( bBlock, cName, aSubscripts, cPicture, bValid, bWhen )
       DispOutAt( nRow, nCol + nWidth, CharSubStr( cDelimiters, 2, 1 ), __ColorPair( CLR_STANDARD ) )
    ENDIF
 RETURN oGet
+
+// __GetControl( bBlock, cName, [bValid], [bWhen] ) (@ ... GET ... CHECKBOX, LISTBOX, PUSHBUTTON, RADIOGROUP, TBROWSE):
+// the Get of the variable bBlock reads and assigns, at the cursor, for a control: not shown (its control shows).
+FUNCTION __GetControl( bBlock, cName, bValid, bWhen )
+   LOCAL oGet := GetNew( Row(), Col(), bBlock, cName )
+   oGet:postBlock := bValid
+   oGet:preBlock := bWhen
+   oGet:type := ValType( oGet:varGet() )
+RETURN oGet
+
+// __CapLength( cCaption ): the columns a caption's text takes (without the "&" of its accelerator); @ ... GET ...
+// CAPTION gives it the caption's text as written, quotes and all, as Clipper's.
+FUNCTION __CapLength( cCaption )
+RETURN IIf( ValType( cCaption ) $ "CM", __ScreenCells( __CaptionText( cCaption ) ), 0 )
+
+// _CheckBox_( xValue, [cCaption], [cMessage], [cColor], [bFocus], [bState], [cStyle], [aBitmaps] ) (@ ... GET ...
+// CHECKBOX): a check box at the cursor, checked as xValue says (another value than a logical checks it).
+FUNCTION _CheckBox_( xValue, cCaption, cMessage, cColor, bFocus, bState, cStyle, aBitmaps )
+   LOCAL oControl := CheckBox( Row(), Col(), cCaption )
+   oControl:select( xValue )
+   Given( oControl, cMessage, cColor, bFocus, bState, cStyle )
+   IF aBitmaps != NIL
+      oControl:bitmaps := aBitmaps
+   ENDIF
+RETURN oControl
+
+// _PushButt_( [cCaption], [cMessage], [cColor], [bFocus], [bState], [cStyle], [nSizeX], [nSizeY], [nCapXOff],
+// [nCapYOff], [cBitmap], [nBmpXOff], [nBmpYOff] ) (@ ... GET ... PUSHBUTTON): a push button at the cursor; the sizes,
+// the offsets and the bitmap are kept (a graphic mode's).
+FUNCTION _PushButt_( cCaption, cMessage, cColor, bFocus, bState, cStyle, nSizeX, nSizeY, nCapXOff, nCapYOff, ;
+                     cBitmap, nBmpXOff, nBmpYOff )
+   LOCAL oControl := PushButton( Row(), Col(), cCaption )
+   Given( oControl, cMessage, cColor, bFocus, bState, cStyle )
+   oControl:sizeX := IIf( ValType( nSizeX ) == "N", nSizeX, oControl:sizeX )
+   oControl:sizeY := IIf( ValType( nSizeY ) == "N", nSizeY, oControl:sizeY )
+   oControl:capXOff := IIf( ValType( nCapXOff ) == "N", nCapXOff, oControl:capXOff )
+   oControl:capYOff := IIf( ValType( nCapYOff ) == "N", nCapYOff, oControl:capYOff )
+   oControl:bitmap := IIf( ValType( cBitmap ) $ "CM", cBitmap, oControl:bitmap )
+   oControl:bmpXOff := IIf( ValType( nBmpXOff ) == "N", nBmpXOff, oControl:bmpXOff )
+   oControl:bmpYOff := IIf( ValType( nBmpYOff ) == "N", nBmpYOff, oControl:bmpYOff )
+RETURN oControl
+
+// _ListBox_( nTop, nLeft, nBottom, nRight, xValue, aItems, [cCaption], [cMessage], [cColor], [bFocus], [bState],
+// [lDropDown], [lScrollBar], [cBitmap] ) (@ ... GET ... LISTBOX): a list box of aItems (each a text, or an array of a
+// text and a datum), its caption ending two columns left of it, with a vertical scroll bar on its right side when
+// lScrollBar; xValue selected.
+FUNCTION _ListBox_( nTop, nLeft, nBottom, nRight, xValue, aItems, cCaption, cMessage, cColor, bFocus, bState, ;
+                    lDropDown, lScrollBar, cBitmap )
+   LOCAL oControl := ListBox( nTop, nLeft, nBottom, nRight, lDropDown ), xItem
+   IF lScrollBar == .T.
+      oControl:vScroll := ScrollBar( nTop + IIf( lDropDown == .T., 2, 1 ), nBottom - 1, nRight )
+   ENDIF
+   FOR EACH xItem IN IIf( ValType( aItems ) == "A", aItems, {} )
+      IF ValType( xItem ) == "A"
+         oControl:addItem( xItem[ 1 ], IIf( Len( xItem ) >= 2, xItem[ 2 ], NIL ) )
+      ELSE
+         oControl:addItem( xItem )
+      ENDIF
+   NEXT
+   IF ValType( cCaption ) $ "CM"
+      oControl:caption := cCaption
+      oControl:capCol := nLeft - __CapLength( cCaption )
+   ENDIF
+   oControl:select( xValue )
+   Given( oControl, cMessage, cColor, bFocus, bState )
+   IF ValType( cBitmap ) $ "CM"
+      oControl:bitmap := cBitmap
+   ENDIF
+RETURN oControl
+
+// _RadioGrp_( nTop, nLeft, nBottom, nRight, xValue, aButtons, [cCaption], [cMessage], [cColor], [bFocus], [cStyle] )
+// (@ ... GET ... RADIOGROUP): a radio group of the buttons, xValue selected; the style is not used, as Clipper's.
+FUNCTION _RadioGrp_( nTop, nLeft, nBottom, nRight, xValue, aButtons, cCaption, cMessage, cColor, bFocus )
+   LOCAL oControl := RadioGroup( nTop, nLeft, nBottom, nRight )
+   IF ValType( aButtons ) == "A"
+      AEval( aButtons, {| o | oControl:addItem( o ) } )
+   ENDIF
+   IF ValType( cCaption ) $ "CM"
+      oControl:caption := cCaption
+   ENDIF
+   oControl:select( xValue )
+   Given( oControl, cMessage, cColor, bFocus )
+RETURN oControl
+
+// The clauses of a control's GET that were given, once the control selected the variable's value (as Clipper's: they
+// do not show until the control does): its message, colors, focus and state blocks, style.
+STATIC PROCEDURE Given( oControl, cMessage, cColor, bFocus, bState, cStyle )
+   IF cMessage != NIL
+      oControl:message := cMessage
+   ENDIF
+   IF cColor != NIL
+      oControl:colorSpec := cColor
+   ENDIF
+   IF bFocus != NIL
+      oControl:fBlock := bFocus
+   ENDIF
+   IF bState != NIL
+      oControl:sBlock := bState
+   ENDIF
+   IF cStyle != NIL
+      oControl:style := cStyle
+   ENDIF
+RETURN
 
 // The scoreboard's insert mode ("Ins", or blanks), with SET SCOREBOARD ON; the cursor stays.
 STATIC PROCEDURE ShowScoreboard()

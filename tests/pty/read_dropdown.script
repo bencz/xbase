@@ -1,0 +1,39 @@
+# A READ of a drop-down list box, a radio group and a check box (tests/pty/read_dropdown.prg).
+size 25 80
+expect Married
+settle
+screen
+keys \x20
+screen
+keys \e[B
+screen
+keys t
+screen
+keys \r
+screen
+keys b
+screen
+keys \e[A
+screen
+keys \t
+screen
+keys \t
+screen
+keys \x20
+screen
+keys \t
+screen
+keys \e[Z
+screen
+keys \e[Z\e[Z
+screen
+keys \e[<0;12;3M\e[<0;12;3m
+screen
+keys \e[<0;26;3M\e[<0;26;3m
+screen
+keys \e[<0;13;6M\e[<0;13;6m
+screen
+keys \e[6~
+screen
+keys z
+end

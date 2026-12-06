@@ -1,0 +1,14 @@
+[R/G,B/W] R/G,B/W,R/G,R/G
+[R/G] R/G,R/G,R/G,R/G
+[G/R,B/G] G/R,B/G,G/R,G/R
+[R/G,B/W,GR+/BG] R/G,B/W,GR+/BG,R/G
+[R/G,B/W,GR+/BG,W+/R] R/G,B/W,GR+/BG,W+/R
+[R/G,B/W,GR+/BG,W+/R,N/W] R/G,B/W,GR+/BG,W+/R
+[] N/N,N/N,N/N,N/N
+[,B/W] N/N,B/W,N/N,N/N
+[R/G,,] R/G,R/G,R/G,R/G
+[W+*/B] W*+/B,W*+/B,W*+/B,W*+/B
+[5] C
+[NIL] C
+getnew R/G,B/W,R/G,R/G
+colordisp G/R,G/R,G/R,G/R

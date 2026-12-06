@@ -1,0 +1,132 @@
+dispout 1 85
+devout 3 86
+say 5 87
+qqout 8 8
+dispout2 8 11
+long 10 83
+beyond 12 87
+edge 14 80
+number 16 84
+79 17 82
+80 18 83
+say80 19 81
+200 20 200
+empty 21 10
+screen 25 x 80, cursor 0, 0
+ 0|
+ 1|                                                                           ABCDE
+ 2|
+ 3|                                                                            abcd
+ 4|
+ 5|                                                                             012
+ 6|
+ 7|                                                                              KL
+ 8|MNOPQRSTuvw
+ 9|
+10|xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxY
+11|
+12|
+13|
+14|                                                                               !
+15|
+16|                                                                       123456789
+17|                                                                               X
+18|
+19|
+20|--------------------------------------------------------------------------------
+21|
+22|
+23|
+24|
+colors
+ 8|07*8 1E*3 07*69
+lastrow 24 85
+say23 23 87
+row25 25 5
+dispoutat 1 85
+dispoutatcolor 3 86
+dispoutatlong 5 170
+dispoutat85 10 89
+dispoutat80 12 83
+screen 25 x 80, cursor 0, 0
+ 0|
+ 1|                                                                           ABCDE
+ 2|
+ 3|                                                                            abcd
+ 4|
+ 5|================================================================================
+ 6|
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|                                                                            SAYR
+24|                                                                           LASTR
+colors
+ 3|07*76 1E*4
+qout 21 7
+qqout24 24 3
+screen 25 x 80, cursor 0, 0
+ 0|
+ 1|
+ 2|
+ 3|
+ 4|
+ 5|
+ 6|
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|abcdefg
+21|
+22|
+23|                                                                            hijk
+24|lmn
+screen 25 x 80, cursor 0, 0
+ 0|
+ 1|
+ 2|
+ 3|
+ 4|
+ 5|
+ 6|
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|abcdefg
+21|
+22|
+23|                                                                            hijk
+24|lmn

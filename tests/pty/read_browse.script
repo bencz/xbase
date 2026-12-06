@@ -1,0 +1,31 @@
+# A READ of a browse's GET, a check box and a list box, with the mouse and a submenu (tests/pty/read_browse.prg).
+size 25 80
+expect Check
+settle
+screen
+keys \e[B\e[B
+screen
+keys \t
+screen
+keys \e[<0;11;5M\e[<0;11;5m
+screen
+keys \e[<0;33;16M\e[<0;33;16m
+screen
+keys \e[<0;8;11M\e[<0;8;11m
+screen
+keys \e[<0;3;11M\e[<0;3;11m
+screen
+keys \ef
+screen
+keys \e[B
+screen
+keys \e[C
+screen
+keys \e[B
+screen
+keys \r
+screen
+keys \e[6~
+screen
+keys z
+end

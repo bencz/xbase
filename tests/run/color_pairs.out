@@ -1,0 +1,83 @@
+UG/N          2 U/N,N/W,N/N,N/N,N/W
+GU/N          2 U/N,N/W,N/N,N/N,N/W
+UW/N          7 U/N,N/W,N/N,N/N,N/W
+UN/N          1 U/N,N/W,N/N,N/N,N/W
+9U/N          9 U+/N,N/W,N/N,N/N,N/W
+U9/N          9 B+/N,N/W,N/N,N/N,N/W
+N/U           0 N/U,N/W,N/N,N/N,N/W
+N/UR         64 N/U,N/W,N/N,N/N,N/W
+IU          112 N/U,N/W,N/N,N/N,N/W
+UG/UR        66 U/U,N/W,N/N,N/N,N/W
+U             1 U/N,N/W,N/N,N/N,N/W
+U+            9 U+/N,N/W,N/N,N/N,N/W
+U*          129 U*/N,N/W,N/N,N/N,N/W
+U/U           1 U/U,N/W,N/N,N/N,N/W
+UX            0 N/N,N/W,N/N,N/N,N/W
+XU            0 N/U,N/W,N/N,N/N,N/W
+UI          112 N/W,N/W,N/N,N/N,N/W
+U/            1 U/N,N/W,N/N,N/N,N/W
+/U            0 N/U,N/W,N/N,N/N,N/W
+U/G          32 U/G,N/W,N/N,N/N,N/W
+UB/N          1 U/N,N/W,N/N,N/N,N/W
+UBG/N         3 U/N,N/W,N/N,N/N,N/W
+U+G/N        10 U+/N,N/W,N/N,N/N,N/W
+W/U           7 W/U,N/W,N/N,N/N,N/W
+W/UG         39 W/U,N/W,N/N,N/N,N/W
+U/9          16 U/B*,N/W,N/N,N/N,N/W
+G/9U         18 G/U*,N/W,N/N,N/N,N/W
+UU/N          1 U/N,N/W,N/N,N/N,N/W
+U/N/R        64 N/R,N/W,N/N,N/N,N/W
+UR/N/G       32 N/G,N/W,N/N,N/N,N/W
+8U/N          9 U+/N,N/W,N/N,N/N,N/W
+U8/N          8 N+/N,N/W,N/N,N/N,N/W
+UNW/N         7 U/N,N/W,N/N,N/N,N/W
+U1/N          1 B/N,N/W,N/N,N/N,N/W
+1U/N          1 U/N,N/W,N/N,N/N,N/W
+six B/G,BG/R,BR/GR,W/N*,B+/G*,BG+/R*
+twelve B/G,BG/R,BR/GR,W/N*,B+/G*,BG+/R*,BR+/GR*,W+/B,G/BG,R/BR,GR/W,N+/B*
+short R/G,BG/R,BR/GR,W/N*,B+/G*,BG+/R*,BR+/GR*,W+/B,G/BG,R/BR,GR/W,N+/B*
+empty W/N,N/W,N/N,N/N,N/W,BG+/R*,BR+/GR*,W+/B,G/BG,R/BR,GR/W,N+/B*
+five W/N,N/W,N/N,N/N,N/W,BG+/R*,BR+/GR*,W+/B,G/BG,R/BR,GR/W,N+/B*
+seven B/G,BG/R,BR/GR,W/N*,B+/G*,BG+/R*,BR+/GR*,W+/B,G/BG,R/BR,GR/W,N+/B*
+gaps R/G,BG/R,BR/GR,W/N*,B+/G*,BG+/R*,B/W,W+/B,G/BG,R/BR,GR/W,N+/B*
+select   33  67 101   7  41  75 109  31  50
+6 57 R,GR/W,N+/B*
+20 79 ,B/G,B/G,R/W
+31 123 ,B/G,B/G,R/W
+32 127 ,B/G,B/G,R/W
+33 127 ,B/G,B/G,B/G
+spaces R/G,B/W,B/G,B/G,B/W,
+spaces100 R/G,B/W,B/G,B/G,B/W,
+spaces120 R/G,B/W,B/G,B/G,B/W,
+read F         13
+read2 F         13
+screen 25 x 80, cursor 23, 0
+ 0|
+ 1| a
+ 2| b
+ 3| c
+ 4|
+ 5|
+ 6|
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 1|07*1 70*1 07*78
+ 2|07*1 70*1 07*78
+ 3|07*1 70*1 07*78

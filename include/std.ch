@@ -296,28 +296,38 @@
 
 /* GET and READ (docs/terminal.md#get-and-read). @ ... GET adds a Get to GetList at the position, of the variable a
    block reads and assigns; an array's element is the element of the array at the subscripts as they are now (later
-   rules are tried first: the subscripted forms before the plain one). RANGE is a VALID, COLOR the Get's colorDisp(). */
-#command @ <row>, <col> GET <var> [PICTURE <pic>] [VALID <valid>] [WHEN <when>] [MESSAGE <msg>] [SEND <snd>] => ;
+   rules are tried first: the subscripted forms before the plain one). RANGE is a VALID, COLOR the Get's colorDisp().
+   A CAPTION ends one column left of the GET, measured on its text as written (quotes too), as Clipper's. */
+#command @ <row>, <col> GET <var> [PICTURE <pic>] [VALID <valid>] [WHEN <when>] [CAPTION <cap>] [MESSAGE <msg>] ;
+         [SEND <snd>] => ;
          SetPos( <row>, <col> ) ; ;
          AAdd( GetList, __GetVar( {| _1 | IIf( PCount() == 0, <var>, <var> := _1 ) }, <"var">, <pic>, <{valid}>, ;
                                   <{when}> ):display() ) ;
-         [; ATail( GetList ):message := <msg>] [; ATail( GetList ):<snd>] ; ATail( GetList ):display()
-#command @ <row>, <col> GET <var>\[<s1,...>\] [PICTURE <pic>] [VALID <valid>] [WHEN <when>] [MESSAGE <msg>] ;
-         [SEND <snd>] => ;
-         SetPos( <row>, <col> ) ; ;
-         AAdd( GetList, __GetArray( {|| <var> }, <"var">, { <s1> }, <pic>, <{valid}>, <{when}> ):display() ) ;
-         [; ATail( GetList ):message := <msg>] [; ATail( GetList ):<snd>] ; ATail( GetList ):display()
-#command @ <row>, <col> GET <var>\[<s1,...>\]\[<s2,...>\] [PICTURE <pic>] [VALID <valid>] [WHEN <when>] ;
+         [; ATail( GetList ):<snd>] [; ATail( GetList ):caption := <cap>] ;
+         [; ATail( GetList ):capRow := <row> ; ATail( GetList ):capCol := <col> - __CapLength( #<cap> ) + 1] ;
+         [; ATail( GetList ):message := <msg>] ; ATail( GetList ):display()
+#command @ <row>, <col> GET <var>\[<s1,...>\] [PICTURE <pic>] [VALID <valid>] [WHEN <when>] [CAPTION <cap>] ;
          [MESSAGE <msg>] [SEND <snd>] => ;
          SetPos( <row>, <col> ) ; ;
+         AAdd( GetList, __GetArray( {|| <var> }, <"var">, { <s1> }, <pic>, <{valid}>, <{when}> ):display() ) ;
+         [; ATail( GetList ):<snd>] [; ATail( GetList ):caption := <cap>] ;
+         [; ATail( GetList ):capRow := <row> ; ATail( GetList ):capCol := <col> - __CapLength( #<cap> ) + 1] ;
+         [; ATail( GetList ):message := <msg>] ; ATail( GetList ):display()
+#command @ <row>, <col> GET <var>\[<s1,...>\]\[<s2,...>\] [PICTURE <pic>] [VALID <valid>] [WHEN <when>] ;
+         [CAPTION <cap>] [MESSAGE <msg>] [SEND <snd>] => ;
+         SetPos( <row>, <col> ) ; ;
          AAdd( GetList, __GetArray( {|| <var> }, <"var">, { <s1>, <s2> }, <pic>, <{valid}>, <{when}> ):display() ) ;
-         [; ATail( GetList ):message := <msg>] [; ATail( GetList ):<snd>] ; ATail( GetList ):display()
+         [; ATail( GetList ):<snd>] [; ATail( GetList ):caption := <cap>] ;
+         [; ATail( GetList ):capRow := <row> ; ATail( GetList ):capCol := <col> - __CapLength( #<cap> ) + 1] ;
+         [; ATail( GetList ):message := <msg>] ; ATail( GetList ):display()
 #command @ <row>, <col> GET <var>\[<s1,...>\]\[<s2,...>\]\[<s3,...>\] [PICTURE <pic>] [VALID <valid>] ;
-         [WHEN <when>] [MESSAGE <msg>] [SEND <snd>] => ;
+         [WHEN <when>] [CAPTION <cap>] [MESSAGE <msg>] [SEND <snd>] => ;
          SetPos( <row>, <col> ) ; ;
          AAdd( GetList, __GetArray( {|| <var> }, <"var">, { <s1>, <s2>, <s3> }, <pic>, <{valid}>, ;
                                     <{when}> ):display() ) ;
-         [; ATail( GetList ):message := <msg>] [; ATail( GetList ):<snd>] ; ATail( GetList ):display()
+         [; ATail( GetList ):<snd>] [; ATail( GetList ):caption := <cap>] ;
+         [; ATail( GetList ):capRow := <row> ; ATail( GetList ):capCol := <col> - __CapLength( #<cap> ) + 1] ;
+         [; ATail( GetList ):message := <msg>] ; ATail( GetList ):display()
 #command @ <row>, <col> SAY <say> [<sayClauses,...>] GET <var> [<getClauses,...>] => ;
          @ <row>, <col> SAY <say> [<sayClauses>] ; @ Row(), Col() + 1 GET <var> [<getClauses>]
 #command @ <row>, <col> GET <var> [<clauses,...>] RANGE <lo>, <hi> [<moreClauses,...>] => ;
@@ -325,8 +335,71 @@
 #command @ <row>, <col> GET <var> [<clauses,...>] COLOR <color> [<moreClauses,...>] => ;
          @ <row>, <col> GET <var> [<clauses>] SEND colorDisp( <color> ) [<moreClauses>]
 #command @ [<clauses,...>] COLOUR [<moreClauses,...>] => @ [<clauses>] COLOR [<moreClauses>]
+/* The GETs of controls (docs/terminal.md#the-gets-of-controls): the Get, not shown, its control (shown), the reader
+   that edits it; SEND goes to the Get, GUISEND to its control. TBROWSE puts the browse in the rectangle. The bitmaps,
+   sizes and offsets are a graphic mode's, kept by the controls. */
+#command @ <row>, <col> GET <var> CHECKBOX [VALID <valid>] [WHEN <when>] [CAPTION <cap>] [MESSAGE <msg>] ;
+         [COLOR <color>] [FOCUS <fblock>] [STATE <sblock>] [STYLE <style>] [SEND <snd>] [GUISEND <gsnd>] ;
+         [BITMAPS <bitmaps>] => ;
+         SetPos( <row>, <col> ) ; ;
+         AAdd( GetList, __GetControl( {| _1 | IIf( PCount() == 0, <var>, <var> := _1 ) }, <"var">, <{valid}>, ;
+                                      <{when}> ) ) ; ;
+         ATail( GetList ):control := _CheckBox_( <var>, <cap>, <msg>, <color>, <{fblock}>, <{sblock}>, <style>, ;
+                                                 <bitmaps> ):display() ; ;
+         ATail( GetList ):reader := {| a, b, c, d, e, f | GUIReader( a, b, c, d, e, f ) } ;
+         [; ATail( GetList ):<snd>] [; ATail( GetList ):control:<gsnd>]
+#command @ <top>, <left>, <bottom>, <right> GET <var> LISTBOX <items> [VALID <valid>] [WHEN <when>] ;
+         [CAPTION <cap>] [MESSAGE <msg>] [COLOR <color>] [FOCUS <fblock>] [STATE <sblock>] [<drop: DROPDOWN>] ;
+         [<scroll: SCROLLBAR>] [SEND <snd>] [GUISEND <gsnd>] [BITMAP <bitmap>] => ;
+         SetPos( <top>, <left> ) ; ;
+         AAdd( GetList, __GetControl( {| _1 | IIf( PCount() == 0, <var>, <var> := _1 ) }, <"var">, <{valid}>, ;
+                                      <{when}> ) ) ; ;
+         ATail( GetList ):control := _ListBox_( <top>, <left>, <bottom>, <right>, <var>, <items>, <cap>, <msg>, ;
+                                                <color>, <{fblock}>, <{sblock}>, <.drop.>, <.scroll.>, ;
+                                                <bitmap> ):display() ; ;
+         ATail( GetList ):reader := {| a, b, c, d, e, f | GUIReader( a, b, c, d, e, f ) } ;
+         [; ATail( GetList ):<snd>] [; ATail( GetList ):control:<gsnd>]
+#command @ <row>, <col> GET <var> PUSHBUTTON [VALID <valid>] [WHEN <when>] [CAPTION <cap>] [MESSAGE <msg>] ;
+         [COLOR <color>] [FOCUS <fblock>] [STATE <sblock>] [STYLE <style>] [SEND <snd>] [GUISEND <gsnd>] ;
+         [SIZE X <sizex> Y <sizey>] [CAPOFF X <capxoff> Y <capyoff>] [BITMAP <bitmap>] ;
+         [BMPOFF X <bmpxoff> Y <bmpyoff>] => ;
+         SetPos( <row>, <col> ) ; ;
+         AAdd( GetList, __GetControl( {| _1 | IIf( PCount() == 0, <var>, <var> := _1 ) }, <"var">, <{valid}>, ;
+                                      <{when}> ) ) ; ;
+         ATail( GetList ):control := _PushButt_( <cap>, <msg>, <color>, <{fblock}>, <{sblock}>, <style>, <sizex>, ;
+                                                 <sizey>, <capxoff>, <capyoff>, <bitmap>, <bmpxoff>, ;
+                                                 <bmpyoff> ):display() ; ;
+         ATail( GetList ):reader := {| a, b, c, d, e, f | GUIReader( a, b, c, d, e, f ) } ;
+         [; ATail( GetList ):<snd>] [; ATail( GetList ):control:<gsnd>]
+#command @ <top>, <left>, <bottom>, <right> GET <var> RADIOGROUP <buttons> [VALID <valid>] [WHEN <when>] ;
+         [CAPTION <cap>] [MESSAGE <msg>] [COLOR <color>] [FOCUS <fblock>] [STYLE <style>] [SEND <snd>] ;
+         [GUISEND <gsnd>] => ;
+         SetPos( <top>, <left> ) ; ;
+         AAdd( GetList, __GetControl( {| _1 | IIf( PCount() == 0, <var>, <var> := _1 ) }, <"var">, <{valid}>, ;
+                                      <{when}> ) ) ; ;
+         ATail( GetList ):control := _RadioGrp_( <top>, <left>, <bottom>, <right>, <var>, <buttons>, <cap>, <msg>, ;
+                                                 <color>, <{fblock}>, <style> ):display() ; ;
+         ATail( GetList ):reader := {| a, b, c, d, e, f | GUIReader( a, b, c, d, e, f ) } ;
+         [; ATail( GetList ):<snd>] [; ATail( GetList ):control:<gsnd>]
+#command @ <top>, <left>, <bottom>, <right> GET <var> TBROWSE <browse> [VALID <valid>] [WHEN <when>] ;
+         [MESSAGE <msg>] [SEND <snd>] [GUISEND <gsnd>] => ;
+         SetPos( <top>, <left> ) ; ;
+         AAdd( GetList, __GetControl( {| _1 | IIf( PCount() == 0, <var>, <var> := _1 ) }, <"var">, <{valid}>, ;
+                                      <{when}> ) ) ; ;
+         ATail( GetList ):control := <browse> ; ATail( GetList ):control:nTop := <top> ; ;
+         ATail( GetList ):control:nLeft := <left> ; ATail( GetList ):control:nBottom := <bottom> ; ;
+         ATail( GetList ):control:nRight := <right> ; ATail( GetList ):control:configure() ; ;
+         ATail( GetList ):reader := {| a, b, c, d, e, f | TBReader( a, b, c, d, e, f ) } ;
+         [; ATail( GetList ):control:message := <msg>] [; ATail( GetList ):<snd>] ;
+         [; ATail( GetList ):control:<gsnd>]
+/* READ's MENU is a TopBarMenu its accelerators and clicks reach; MSG AT the row and the columns of the GETs'
+   messages, in MSG COLOR. */
 #command READ SAVE                     => ReadModal( GetList )
 #command READ                          => ReadModal( GetList ) ; GetList := {}
+#command READ [MENU <menu>] [MSG AT <row>, <left>, <right> [MSG COLOR <color>]] => ;
+         ReadModal( GetList, NIL, <menu>, <row>, <left>, <right>, <color> ) ; GetList := {}
+#command READ SAVE [MENU <menu>] [MSG AT <row>, <left>, <right> [MSG COLOR <color>]] => ;
+         ReadModal( GetList, NIL, <menu>, <row>, <left>, <right>, <color> )
 #command CLEAR GETS                    => ReadKill( .T. ) ; GetList := {}
 #command CLEAR                         => CLEAR SCREEN ; CLEAR GETS
 #command SET FORMAT TO <proc>          => __SetFormat( {|| <proc>() } )

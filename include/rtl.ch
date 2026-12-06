@@ -547,22 +547,37 @@ EXTERN FUNCTION _IsGraphic() NATIVE
 // GET and READ (docs/terminal.md#get-and-read); Get() is the class of GET's objects
 EXTERN FUNCTION Get() NATIVE
 EXTERN FUNCTION GetActive( [oGet] ) NATIVE
-EXTERN FUNCTION GetApplyKey( oGet, nKey ) NATIVE
+EXTERN FUNCTION GetApplyKey( oGet, nKey, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ) NATIVE
 EXTERN FUNCTION GetDoSetKey( bKey, oGet ) NATIVE
 EXTERN FUNCTION GetNew( [nRow], [nCol], [bBlock], [cName], [cPicture], [cColorSpec] ) NATIVE
 EXTERN FUNCTION GetPostValidate( oGet ) NATIVE
 EXTERN FUNCTION GetPreValidate( oGet ) NATIVE
-EXTERN FUNCTION GetReader( oGet ) NATIVE
+EXTERN FUNCTION GetReader( oGet, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ) NATIVE
+EXTERN FUNCTION GUIApplyKey( oGet, oControl, aGetList, nKey, [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], ;
+                            [cMsgColor] ) NATIVE
+EXTERN FUNCTION GUIPostValidate( oGet, oControl ) NATIVE
+EXTERN FUNCTION GUIPreValidate( oGet, oControl ) NATIVE
+EXTERN FUNCTION GUIReader( oGet, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ) NATIVE
 EXTERN FUNCTION RangeCheck( oGet, xValue, xLower, xUpper ) NATIVE
 EXTERN FUNCTION ReadExit( [lExit] ) NATIVE
 EXTERN FUNCTION ReadFormat( [bFormat] ) NATIVE
 EXTERN FUNCTION ReadInsert( [lInsert] ) NATIVE
 EXTERN FUNCTION ReadKill( [lKill] ) NATIVE
 EXTERN FUNCTION ReadKey() NATIVE
-EXTERN FUNCTION ReadModal( aGetList, [nPos] ) NATIVE
+EXTERN FUNCTION ReadModal( aGetList, [nPos], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ) NATIVE
 EXTERN FUNCTION ReadUpdated( [lUpdated] ) NATIVE
 EXTERN FUNCTION ReadVar() NATIVE
+EXTERN FUNCTION TBApplyKey( oGet, oBrowse, aGetList, nKey, [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], ;
+                           [cMsgColor] ) NATIVE
+EXTERN FUNCTION TBReader( oGet, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ) NATIVE
 EXTERN FUNCTION Updated() NATIVE
+EXTERN FUNCTION _CheckBox_( xValue, [cCaption], [cMessage], [cColor], [bFocus], [bState], [cStyle], [aBitmaps] ) NATIVE
+EXTERN FUNCTION _ListBox_( nTop, nLeft, nBottom, nRight, xValue, aItems, [cCaption], [cMessage], [cColor], [bFocus], ;
+                          [bState], [lDropDown], [lScrollBar], [cBitmap] ) NATIVE
+EXTERN FUNCTION _PushButt_( [cCaption], [cMessage], [cColor], [bFocus], [bState], [cStyle], [nSizeX], [nSizeY], ;
+                           [nCapXOff], [nCapYOff], [cBitmap], [nBmpXOff], [nBmpYOff] ) NATIVE
+EXTERN FUNCTION _RadioGrp_( nTop, nLeft, nBottom, nRight, xValue, aButtons, [cCaption], [cMessage], [cColor], ;
+                           [bFocus], [cStyle] ) NATIVE
 
 // Dialogs, menus, browses and the editor (docs/terminal.md#alert, #achoice, #prompt-and-menu-to, #tbrowse, #dbedit,
 // #browse, #memoedit); TBrowse() and TBColumn() are the classes of the browses' objects
@@ -600,6 +615,38 @@ EXTERN FUNCTION TBrowseDB( [nTop], [nLeft], [nBottom], [nRight] ) NATIVE
 EXTERN FUNCTION TBrowseNew( [nTop], [nLeft], [nBottom], [nRight] ) NATIVE
 EXTERN FUNCTION TBSBlock( aInfo, [bSeek] ) NATIVE
 EXTERN FUNCTION TBSkip( aInfo, nRows ) NATIVE
+
+// Clipper 5.3's controls, their default colors and the menus (docs/terminal.md#controls, #menus); CheckBoxControl(),
+// PopUpMenu(), TopBarMenu() and the others are their classes
+EXTERN FUNCTION ApplyDefau( cColor, ... ) NATIVE
+EXTERN FUNCTION ButtnDefCo( cColor ) NATIVE
+EXTERN FUNCTION CheckBox( nRow, nCol, [cCaption] ) NATIVE
+EXTERN FUNCTION CheckBoxControl() NATIVE
+EXTERN FUNCTION CheckDefCo( cColor ) NATIVE
+EXTERN FUNCTION ComboDefCo( cColor ) NATIVE
+EXTERN FUNCTION IsShortcut( oMenu, nKey, [@nId] ) NATIVE
+EXTERN FUNCTION ListBDefCo( cColor ) NATIVE
+EXTERN FUNCTION ListBox( nTop, nLeft, nBottom, nRight, [lDropDown] ) NATIVE
+EXTERN FUNCTION ListBoxControl() NATIVE
+EXTERN FUNCTION MenuDefCol( cColor ) NATIVE
+EXTERN FUNCTION MenuItem( cCaption, [xData], [nShortcut], [cMessage], [nId] ) NATIVE
+EXTERN FUNCTION MenuItemControl() NATIVE
+EXTERN FUNCTION MenuModal( oTopBar, nSelection, [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ) NATIVE
+EXTERN FUNCTION PopUp( [nTop], [nLeft], [nBottom], [nRight] ) NATIVE
+EXTERN FUNCTION PopUpMenu() NATIVE
+EXTERN FUNCTION PushButton( nRow, nCol, [cCaption] ) NATIVE
+EXTERN FUNCTION PushButtonControl() NATIVE
+EXTERN FUNCTION RadGrDefCo( cColor ) NATIVE
+EXTERN FUNCTION RadioButto( nRow, nCol, [cCaption] ) NATIVE
+EXTERN FUNCTION RadioButton( nRow, nCol, [cCaption] ) NATIVE
+EXTERN FUNCTION RadioButtonControl() NATIVE
+EXTERN FUNCTION RadioGroup( nTop, nLeft, nBottom, nRight ) NATIVE
+EXTERN FUNCTION RadioGroupControl() NATIVE
+EXTERN FUNCTION RadItDefCo( cColor ) NATIVE
+EXTERN FUNCTION ScrollBar( nStart, nEnd, nOffset, [bSBlock], [nOrient] ) NATIVE
+EXTERN FUNCTION ScrollBarControl() NATIVE
+EXTERN FUNCTION TopBar( nRow, nLeft, nRight ) NATIVE
+EXTERN FUNCTION TopBarMenu() NATIVE
 
 // The keyboard (docs/terminal.md#keys-and-events)
 EXTERN FUNCTION FKLabel( nFunction ) NATIVE
@@ -643,17 +690,27 @@ EXTERN FUNCTION QQOut( ... ) NATIVE
 // Internal functions used by std.ch commands, by tests and by the runtime's xBase code
 EXTERN FUNCTION __Accept( [xPrompt] ) NATIVE
 EXTERN FUNCTION __AcceptStr() NATIVE
+EXTERN FUNCTION __AltKeyChar( nKey ) NATIVE
+EXTERN FUNCTION __ApplyDefaults( cColor, aDefaults ) NATIVE
 EXTERN FUNCTION __ArgError( nSubCode, [lSubstitute] ) NATIVE ARGS
 EXTERN FUNCTION __AwaitEach( xSource ) NATIVE
 EXTERN FUNCTION __AwaitEachAwaits( oEnumerator ) NATIVE
 EXTERN FUNCTION __AwaitEachKey( oEnumerator, nPosition ) NATIVE
+EXTERN FUNCTION __BoxHit( nRow, nCol, nTop, nLeft, nBottom, nRight ) NATIVE
 EXTERN FUNCTION __Break( [xValue] ) NATIVE
+EXTERN FUNCTION __CapLength( cCaption ) NATIVE
+EXTERN FUNCTION __CaptionKey( cCaption ) NATIVE
+EXTERN FUNCTION __CaptionKeyShow( nRow, nCol, cCaption, cKeyColor ) NATIVE
+EXTERN FUNCTION __CaptionShow( nRow, nCol, cCaption, cColor, cKeyColor ) NATIVE
+EXTERN FUNCTION __CaptionText( cCaption ) NATIVE
 EXTERN FUNCTION __ColorInverse( cColor ) NATIVE RESULT STRING TOTAL
 EXTERN FUNCTION __ColorPair( nPair ) NATIVE
+EXTERN FUNCTION __ColorWritten( cPair ) NATIVE RESULT STRING TOTAL
 EXTERN FUNCTION __CallLines( [oError] ) NATIVE
 EXTERN FUNCTION __CancelKey( lHeld ) NATIVE
 EXTERN FUNCTION __CloseKey( lHeld ) NATIVE
 EXTERN FUNCTION __ConsoleWrite( lNewLine, ... ) NATIVE
+EXTERN FUNCTION __ControlError( cClass ) NATIVE
 EXTERN FUNCTION __DbfHeader( cFile ) NATIVE
 EXTERN FUNCTION __DirScan( [cSpec] ) NATIVE
 EXTERN FUNCTION __Dispose( xValue ) NATIVE
@@ -661,8 +718,10 @@ EXTERN FUNCTION __FilePlaces( cName, [cExt] ) NATIVE
 EXTERN FUNCTION __GcCollect( [lYoung] ) NATIVE
 EXTERN FUNCTION __GcMemory() NATIVE
 EXTERN FUNCTION __GetArray( bBase, cName, aSubscripts, [cPicture], [bValid], [bWhen] ) NATIVE
+EXTERN FUNCTION __GetControl( bBlock, cName, [bValid], [bWhen] ) NATIVE
 EXTERN FUNCTION __GetVar( bBlock, cName, [cPicture], [bValid], [bWhen] ) NATIVE
 EXTERN FUNCTION __IsCollection( xValue ) NATIVE
+EXTERN FUNCTION __KeyChar( xKey ) NATIVE
 EXTERN FUNCTION __KeyText( nKey ) NATIVE
 EXTERN FUNCTION __Keyboard( [xKeys] ) NATIVE
 EXTERN FUNCTION __KeyboardTyped() NATIVE
@@ -675,6 +734,7 @@ EXTERN FUNCTION __MemRelease( ... ) NATIVE
 EXTERN FUNCTION __MemReleaseAll( cSkeleton, lLike ) NATIVE PRIVATES
 EXTERN FUNCTION __MemRestore( cFile, [lAdditive] ) NATIVE PRIVATES
 EXTERN FUNCTION __MemSave( cFile, [cSkeleton], [lLike] ) NATIVE
+EXTERN FUNCTION __PairsOf( cColors, nPairs ) NATIVE
 EXTERN FUNCTION __Quit() NATIVE
 EXTERN FUNCTION __ScreenBack() NATIVE
 EXTERN FUNCTION __ScreenChanged( [lWhole], [aFrame] ) NATIVE

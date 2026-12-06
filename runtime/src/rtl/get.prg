@@ -1,6 +1,7 @@
 // The Get class and GetNew() (docs/terminal.md#get-and-read): a GET's editing buffer, laid out by its PICTURE, the
 // cursor's moves over its editable positions, and the text it gives its variable back. Clipper's rules, checked
 // against CA-Clipper 5.3. The buffer is a list of characters (UTF-8 characters whole), so `pos` counts characters.
+#include "button.ch"
 #include "color.ch"
 #include "getexit.ch"
 #include "set.ch"
@@ -11,11 +12,14 @@
 CLASS Get
    EXPORTED:
    VAR block
+   VAR capCol INIT 0
+   VAR capRow INIT 0
+   VAR caption INIT ""
    VAR cargo
    VAR changed INIT .F.
    VAR clear INIT .F.
    VAR col INIT 0
-   VAR colorSpec
+   VAR control
    VAR decPos
    VAR exitState INIT GE_NOEXIT
    VAR hasFocus INIT .F.
@@ -34,12 +38,15 @@ CLASS Get
    VAR type
    VAR typeOut INIT .F.
    ACCESS buffer
+   ACCESS colorSpec INLINE ::cColors
+   ASSIGN colorSpec( cColors )
    ASSIGN buffer( cText )
    ACCESS badDate
    METHOD New( nRow, nCol, bBlock, cName, cPicture, cColorSpec ) CONSTRUCTOR
    METHOD assign()
    METHOD colorDisp( cColorSpec )
    METHOD display()
+   METHOD hitTest( nRow, nCol )
    METHOD killFocus()
    METHOD reset()
    METHOD setFocus()
@@ -65,6 +72,7 @@ CLASS Get
    METHOD insert( cChar )
    METHOD overStrike( cChar )
    HIDDEN:
+   VAR cColors          // colorSpec: four pairs
    VAR aChars           // the buffer's characters, while the GET has the focus
    VAR aTmpl            // the template's character at each position ("" past it)
    VAR cRest INIT ""    // a string's characters past the template, kept as they are
@@ -82,12 +90,13 @@ CLASS Get
    METHOD Blank()
    METHOD Edited()
    METHOD Moved( n )
-   METHOD Colors( lSelected )
+   METHOD Colors( lSelected, nPair )
    METHOD Put( cTaken )
 ENDCLASS
 
 // GetNew( [nRow], [nCol], [bBlock], [cName], [cPicture], [cColorSpec] ): a Get object, at the cursor by default, its
-// colors by default the unselected and the enhanced pairs of SetColor() (then the standard one, and it bright).
+// colors by default the unselected and the enhanced pairs of SetColor(), then the standard one (a caption's) and the
+// background one (its accelerator's), as Clipper 5.3's.
 FUNCTION GetNew( nRow, nCol, bBlock, cName, cPicture, cColorSpec )
 RETURN Get():New( nRow, nCol, bBlock, cName, cPicture, cColorSpec )
 
@@ -99,7 +108,7 @@ METHOD New( nRow, nCol, bBlock, cName, cPicture, cColorSpec ) CLASS Get
    ::picture := cPicture
    IF cColorSpec == NIL
       cColorSpec := __ColorPair( CLR_UNSELECTED ) + "," + __ColorPair( CLR_ENHANCED ) + "," + ;
-         __ColorPair( CLR_STANDARD ) + "," + StrTran( __ColorPair( CLR_STANDARD ), "/", "+/", 1, 1 )
+         __ColorPair( CLR_STANDARD ) + "," + __ColorPair( CLR_BACKGROUND )
    ENDIF
    ::colorSpec := cColorSpec
 RETURN Self
@@ -309,14 +318,44 @@ METHOD Moved( n ) CLASS Get
    ::display()
 RETURN Self
 
-// The colors of the GET: its unselected or its selected pair (the standard one with SET INTENSITY OFF).
-METHOD Colors( lSelected ) CLASS Get
+// The colors of the GET: its unselected or its selected pair, or with nPair that pair (the first when colorSpec has
+// none); the standard one with SET INTENSITY OFF.
+METHOD Colors( lSelected, nPair ) CLASS Get
    LOCAL aPairs
    IF ! Set( _SET_INTENSITY )
       RETURN __ColorPair( CLR_STANDARD )
    ENDIF
    aPairs := __Split( IIf( ValType( ::colorSpec ) $ "CM", ::colorSpec, SetColor() ), "," )
-RETURN IIf( lSelected .AND. Len( aPairs ) > 1, aPairs[ 2 ], aPairs[ 1 ] )
+   IF nPair == NIL
+      nPair := IIf( lSelected, 2, 1 )
+   ENDIF
+RETURN aPairs[ IIf( Len( aPairs ) >= nPair, nPair, 1 ) ]
+
+// hitTest( nRow, nCol ): where a position is on the GET: its control's answer for a GET of a control; else HTCLIENT on
+// the GET's text, HTCAPTION on its caption's text, HTNOWHERE elsewhere.
+METHOD hitTest( nRow, nCol ) CLASS Get
+   LOCAL nWidth, xValue
+   IF ValType( ::control ) == "O"
+      RETURN ::control:hitTest( nRow, nCol )
+   ENDIF
+   IF ::hasFocus
+      nWidth := Len( ::aChars )
+   ELSE
+      xValue := ::varGet()
+      ::Layout( xValue )
+      nWidth := __ScreenCells( ::TextOf( xValue ) )
+   ENDIF
+   IF ::nWidth > 0
+      nWidth := Min( nWidth, ::nWidth )
+   ENDIF
+   IF nRow == ::row .AND. nCol >= ::col .AND. nCol < ::col + nWidth
+      RETURN HTCLIENT
+   ENDIF
+   IF ValType( ::caption ) $ "CM" .AND. nRow == ::capRow .AND. nCol >= ::capCol .AND. ;
+      nCol < ::capCol + __ScreenCells( __CaptionText( ::caption ) )
+      RETURN HTCAPTION
+   ENDIF
+RETURN HTNOWHERE
 
 METHOD assign() CLASS Get
    IF ::hasFocus
@@ -324,16 +363,40 @@ METHOD assign() CLASS Get
    ENDIF
 RETURN Self
 
+// colorSpec: four pairs, each as SetColor() writes it back; a pair not given, or that gives no color, is the first
+// (a first that gives none is black on black), the pairs past the fourth dropped, as Clipper's. A value that is no
+// string changes nothing.
+ASSIGN colorSpec( cColors ) CLASS Get
+   LOCAL aPairs, cFirst, cPair, i
+   IF ValType( cColors ) $ "CM"
+      aPairs := __Split( cColors, "," )
+      cFirst := __ColorWritten( aPairs[ 1 ] )
+      IF cFirst == ""
+         cFirst := __ColorWritten( "N/N" )
+      ENDIF
+      ::cColors := cFirst
+      FOR i := 2 TO 4
+         cPair := IIf( i <= Len( aPairs ), __ColorWritten( aPairs[ i ] ), "" )
+         ::cColors += "," + IIf( cPair == "", cFirst, cPair )
+      NEXT
+   ENDIF
+RETURN ::cColors
+
 METHOD colorDisp( cColorSpec ) CLASS Get
    IF cColorSpec != NIL
       ::colorSpec := cColorSpec
    ENDIF
 RETURN ::display()
 
-// The GET on the screen: with the focus its buffer in the selected color and the cursor at its position; else the
+// The GET on the screen: its caption first (colorSpec's third pair, its accelerator in the fourth; the standard pair
+// with SET INTENSITY OFF); with the focus its buffer in the selected color and the cursor at its position; else the
 // variable's value laid out by the picture in the unselected color. @S shows its width, scrolled to the cursor.
 METHOD display() CLASS Get
    LOCAL cText, xValue
+   IF ValType( ::caption ) $ "CM" .AND. ! ::caption == "" .AND. ValType( ::capRow ) == "N" .AND. ;
+      ValType( ::capCol ) == "N"
+      __CaptionShow( ::capRow, ::capCol, ::caption, ::Colors( .F., 3 ), ::Colors( .F., 4 ) )
+   ENDIF
    IF ::hasFocus
       IF ::nWidth > 0
          IF ::pos < ::nFirst

@@ -1,0 +1,43 @@
+# A READ of controls' GETs with a menu and a message row (tests/pty/read_controls.prg).
+size 25 80
+expect Married
+settle
+screen
+keys \t
+screen
+keys \x20
+screen
+keys \t
+screen
+keys \e[B
+screen
+keys \t
+screen
+keys \e[B\e[B
+screen
+keys f
+screen
+keys \t
+screen
+keys \r
+screen
+keys \em
+screen
+keys \el
+screen
+keys \en
+screen
+keys \ef
+screen
+keys \e[B
+screen
+keys \r
+screen
+keys \eh
+screen
+keys \x0b
+screen
+keys \e[6~
+screen
+keys z
+end

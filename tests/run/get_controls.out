@@ -1,0 +1,290 @@
+cb=<O CHECKBOX>
+ row=1 col=3 buffer=.T. caption="&Married" capRow=1 capCol=7 message="msg" colorSpec="W+/B,N/W,W/N,GR+/B" fBlock=<B> sBlock=NIL
+cb2=<O CHECKBOX>
+ row=2 col=3 buffer=.T. caption="" capRow=2 capCol=7 message="" colorSpec="R/G,B/W,GR+/BG,W+/R" style="<YN>"
+pb=<O PUSHBUTTON>
+ row=3 col=5 buffer=.F. caption="&OK" message="msg" colorSpec="W+/B,N/W,W/N,GR+/B" style="[]" sizeX=0 sizeY=0 capXOff=-1 bitmap=""
+lb=<O LISTBOX>
+ top=4 left=5 bottom=9 right=20 buffer=3 value=3 textValue="Three" caption="&List" capRow=4 capCol=1 message="msg" itemCount=6 topItem=1 dropDown=.F. vScroll=NIL colorSpec="W+/B,W+/B,W+/B,N/W,N/BG,W/N,GR+/B"
+lb2=<O LISTBOX>
+ top=4 left=25 bottom=9 right=40 buffer="Four" value=4 textValue="Four" caption="Long &caption" capRow=4 capCol=13 itemCount=4 topItem=2 dropDown=.T. vScroll=<O SCROLLBAR>
+lb2data={"One","1"}
+lb2data4={"Four",NIL}
+lb3=<O LISTBOX>
+ buffer=NIL value=0 textValue="" itemCount=2 topItem=1 vScroll=<O SCROLLBAR>
+ start=5 end=8 offset=60 orient=1 total=2 current=1
+rg=<O RADIOGROUP>
+ top=11 left=2 bottom=15 right=20 buffer=2 value=2 textValue="Green" caption="&Color" capRow=11 capCol=4 message="msg" itemCount=3 colorSpec="N/BG,W/N,GR+/B"
+rg2=<O RADIOGROUP>
+ buffer="Green" value=2 textValue="Green" caption="" capRow=11 capCol=24 itemCount=3 colorSpec="N/BG,W/N,GR+/B"
+ style="(* )" buffer=.F.
+screen 25 x 80, cursor 4, 5
+ 0|
+ 1|   [√] Married
+ 2|   [√]
+ 3|
+ 4|List ┌──────Long caption Four           ▼
+ 5|     │One           │
+ 6|     │Two           │
+ 7|     │Three         │
+ 8|     │Four          │
+ 9|     └──────────────┘
+10|
+11|
+12|
+13|    (*) Green           (*) Green
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 1|07*4 1F*1 07*2 1E*1 07*72
+ 2|07*4 1F*1 07*75
+ 4|1E*1 07*4 30*7 07*5 1E*1 07*7 1F*15 07*40
+ 5|07*5 30*1 1F*14 30*1 07*59
+ 6|07*5 30*1 1F*14 30*1 07*59
+ 7|07*5 30*1 1F*14 30*1 07*59
+ 8|07*5 30*1 1F*14 30*1 07*59
+ 9|07*5 30*16 07*59
+13|07*4 1F*3 07*17 1F*3 07*53
+ row=1 col=3 name="lM" buffer=NIL type="L" caption="" capRow=0 capCol=0 message="" reader=<B> picture=NIL hasFocus=.F.
+ row=1 col=3 buffer=.T. caption="&Married" capRow=1 capCol=7 message="Married?"
+ row=3 col=3 name="nC" buffer=NIL type="N" caption="" message=""
+ buffer=2 value=2 textValue="Green" capRow=3 capCol=5
+ row=3 col=30 name="cL" buffer=NIL type="C" caption=""
+ buffer="Four" value=4 textValue="Four" capRow=3 capCol=26 topItem=1
+ row=10 col=3 name="lB" buffer=NIL type="L" caption=""
+ row=10 col=3 buffer=.F. style="[]"
+ row=12 col=8 name="cC" buffer=NIL caption="&Name:" capRow=12 capCol=8
+ht="     -2049         0         0     -2049         0         0"
+caplen=5
+screen 25 x 80, cursor 12, 13
+ 0|
+ 1|   [√] Married
+ 2|
+ 3|   ┌─Color──────────┐    List ┌──────────────┐
+ 4|   │ ( ) Red        │         │One           ↑
+ 5|   │ (*) Green      │         │Two           ▓
+ 6|   │ ( ) Blue       │         │Three         ░
+ 7|   └────────────────┘         │Four          ↓
+ 8|                              └──────────────┘
+ 9|
+10|   [OK]
+11|
+12|   Name Green
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 1|07*4 1F*1 07*2 1E*1 07*72
+ 3|07*3 30*2 1E*1 07*4 30*11 07*4 1E*1 07*4 30*16 07*34
+ 4|07*3 30*1 07*1 1F*3 07*12 30*1 07*9 30*1 1F*14 70*1 07*34
+ 5|07*3 30*1 07*1 1F*3 07*12 30*1 07*9 30*1 1F*14 70*1 07*34
+ 6|07*3 30*1 07*1 1F*3 07*12 30*1 07*9 30*1 1F*15 07*34
+ 7|07*3 30*18 07*9 30*1 1F*14 70*1 07*34
+ 8|07*30 30*16 07*34
+10|07*3 1F*1 1E*1 1F*2 07*73
+12|07*8 1F*5 07*67
+caplen1=7
+caplen2=4
+caplen3=0
+caplen4=3
+ row=2 col=20 caption="&Name:" capRow=2 capCol=14
+ row=4 col=20 caption="Number" capRow=4 capCol=13
+display=<O GET>
+display2=<O GET>
+setfocus=<O GET>
+display3=<O GET>
+screen 25 x 80, cursor 4, 20
+ 0|
+ 1|
+ 2|              Name: Green
+ 3|
+ 4|             Number          5
+ 5|
+ 6|     Number
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 2|07*14 1E*1 07*5 1F*5 07*55
+ 4|07*20 70*10 07*50
+killfocus=<O GET>
+ht="     -1025     -1025         0     -2049     -2049         0         0"
+ buffer="Two" value=2 capRow=8 capCol=26 topItem=1 isOpen=.F.
+ start=10 end=13 offset=45
+ht g="     -2049     -4097         0         0"
+ht c="     -2049     -1025         0"
+gdisplay=<O GET>
+gsetfocus=<O GET>
+ hasFocus=.T. buffer="F" pos=1 type="L"
+screen 25 x 80, cursor 16, 3
+ 0|
+ 1|
+ 2|              Name: Green
+ 3|
+ 4|             Number          5
+ 5|
+ 6|     Number
+ 7|
+ 8|                         Drop Two            ▼
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|   F ] Check
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 2|07*14 1E*1 07*5 1F*5 07*55
+ 4|07*20 1F*10 07*50
+ 8|07*25 1E*1 07*4 1F*15 07*35
+16|07*3 70*1 1F*1 07*2 1E*1 07*72
+gkill=<O GET>
+screen 25 x 80, cursor 16, 4
+ 0|
+ 1|
+ 2|              Name: Green
+ 3|
+ 4|             Number          5
+ 5|
+ 6|     Number
+ 7|
+ 8|                         Drop Two            ▼
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|   F ] Check
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 2|07*14 1E*1 07*5 1F*5 07*55
+ 4|07*20 1F*10 07*50
+ 8|07*25 1E*1 07*4 1F*15 07*35
+16|07*3 1F*2 07*2 1E*1 07*72
+ colorSpec="W+/B,N/W,W/N,GR+/B"
+ colorSpec="N/W,N/W,W/N,N/N"
+screen 25 x 80, cursor 6, 25
+ 0|
+ 1|
+ 2|              Name: Green
+ 3|
+ 4|
+ 5|
+ 6|              Name: Green
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 2|07*14 4F*1 3E*4 07*1 24*5 07*55
+ caption="" capRow=1 capCol=6
+ caption="" capRow=2 capCol=6
+ caption="" capRow=3 capCol=12
+ caption="abc" capRow=4 capCol=5
+start=.T.
+getnew="N/W,N/W,W/N,N/N"
+empty=.T.
+getnew="N/W,N/W,W/N,N/N"
+same=.T.
+getnew="N/W,N/W,W/N,N/N"
+wn=.T.
+rg=.F.
+getnew="N/W,N/W,R/G,N/N"
+back=.T.
+cb="W/N,W+/N,W/N,W+/N"
+screen 25 x 80, cursor 4, 8
+ 0|
+ 1|     abc
+ 2|     q
+ 3|     x abc
+ 4|     abc
+ 5|
+ 6|
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+colors
+ 1|07*5 70*3 07*72
+ 2|07*5 70*1 07*74
+ 3|07*7 70*3 07*70
+ 4|07*5 70*3 07*72

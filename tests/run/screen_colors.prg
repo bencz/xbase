@@ -5,7 +5,8 @@
 // and that Scroll(), @ CLEAR and the console's scrolling blank with; SetColor() picks the standard pair again. A COLOR
 // clause, and the color of DevOut(), DispOut() and DispOutAt(), takes its string's first pair (the standard one when it
 // gives none); the output sets the colors to that string and back, so the standard pair is selected after it. SET COLOR
-// TO, SET COLOUR TO, SetBlink(), IsColor(). Random color strings read as the reference reads them.
+// TO, SET COLOUR TO, SetBlink(), IsColor(). Random color strings read and written as Clipper's (checked against
+// CA-Clipper 5.3: every string's SetColor() as it gives it).
 PROCEDURE Main()
    LOCAL c, i, cOld
    PRIVATE cMacro := "GR+/B,W/R"
@@ -79,10 +80,9 @@ PROCEDURE Main()
    SetColor( "" )
 RETURN
 
-// Color strings made of random characters (no U, which the reference keeps writing after another letter): each as
-// SetColor() reads and writes it.
+// Color strings made of random characters: each as SetColor() reads and writes it (checked against CA-Clipper 5.3).
 STATIC PROCEDURE Random()
-   LOCAL nSeed := 7, i, j, c, cChars := "NBGRWIX+*/0129 ?q,"
+   LOCAL nSeed := 7, i, j, c, cChars := "NBGRWIXU+*/0129 ?q,"
    FOR i := 1 TO 300
       c := ""
       FOR j := 0 TO i % 8

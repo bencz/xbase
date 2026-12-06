@@ -1,13 +1,14 @@
 # Terminal
 
 The screen, the keyboard and the mouse: everything a full-screen program uses (`@ SAY`, `CLS`, `Inkey`, `SaveScreen`,
-`SetColor`, `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`). The screen model, the keyboard's queue and the
-decoding of a terminal's keys, the mouse, the console's destinations, the Stream driver, the registry of drivers
-written in C or in xBase, `GET` and `READ`, `Alert`, `AChoice`, `@ PROMPT` and `MENU TO`, `TBrowse`, `dbEdit`,
-`Browse`, `MemoEdit`, and the screen's, the keyboard's, the mouse's and the console's functions exist in the runtime
-(`runtime/src/term/`, `runtime/src/rtl/screen.c`, `screen.prg`, `keyboard.c`, `keyboard.prg`, `mouse.c`, `console.c`,
-`console.prg`, `terminal.c`, `terminal.prg`, `get.prg`, `getsys.prg`, `alert.prg`, `achoice.prg`, `menu.prg`,
-`tbrowse.prg`, `browse.prg` and `memoedit.prg`), the VT, Console and Dump drivers in the `gt` library (`libs/gt/`, in
+`SetColor`, `Alert`, `AChoice`, `MemoEdit`, `GET`/`READ`, `TBrowse`, the controls and the menus). The screen model, the
+keyboard's queue and the decoding of a terminal's keys, the mouse, the console's destinations, the Stream driver, the
+registry of drivers written in C or in xBase, `GET` and `READ`, `Alert`, `AChoice`, `@ PROMPT` and `MENU TO`,
+`TBrowse`, `dbEdit`, `Browse`, `MemoEdit`, Clipper 5.3's controls and menus, and the screen's, the keyboard's, the
+mouse's and the console's functions exist in the runtime (`runtime/src/term/`, `runtime/src/rtl/screen.c`,
+`screen.prg`, `keyboard.c`, `keyboard.prg`, `mouse.c`, `console.c`, `console.prg`, `terminal.c`, `terminal.prg`,
+`get.prg`, `getsys.prg`, `alert.prg`, `achoice.prg`, `menu.prg`, `tbrowse.prg`, `browse.prg`, `memoedit.prg`,
+`controls.prg` and `menubar.prg`), the VT, Console and Dump drivers in the `gt` library (`libs/gt/`, in
 xBase); the rest is the plan the work follows, each part marked planned until it is done.
 
 Goals: Clipper's behavior on every platform; programs that adapt to the size of the terminal or window while they run
@@ -233,9 +234,13 @@ The rules are Clipper's, as the reference implementation keeps them:
   shows nothing, and any other character (control characters too) takes its cell; a line wraps once its last column is
   written, and past the bottom row the screen scrolls up.
 - A device's output (`@ SAY`, `DevOut`, `DispOut`, `DispOutAt`) writes on the cursor's row only, every character in its
-  cell; what lies past the right edge, or on a row outside the screen, is not shown, and the cursor moves past the text
-  up to the column after the last. A value shows as `?` shows it, but a logical as `T` or `F`; an array, a codeblock,
-  an object or a hash shows nothing. `DispOutAt` leaves the cursor after the text.
+  cell, never wrapping nor scrolling; what lies past the right edge, or on a row outside the screen, is not shown, and
+  the cursor moves past the text however far that is (`Col()` 85 after ten characters from column 75; a wide character
+  counts its two columns; at most the largest 32-bit number), as Clipper's (checked against CA-Clipper 5.3:
+  `tests/run/screen_edges`). A value shows as `?` shows it, but a logical as `T` or `F`; an array, a codeblock, an
+  object or a hash shows nothing. `DispOutAt` leaves the cursor after the text. A write that starts right after the last
+  column, where the previous one ended, goes to that row's last columns in Clipper's (an artifact of its DOS screen
+  driver); xbase's shows nothing there.
 - `SetPos` and `DevPos` take any position, also outside the screen, which `Row()` and `Col()` then give. `Scroll` moves
   a rectangle (within the screen) up, down, left or right, or clears it, and leaves the cursor; `@ <row>, <col>` clears
   the row from the column on, `@ ... CLEAR` to the bottom right, `@ ... CLEAR TO` a rectangle, each leaving the cursor
@@ -398,21 +403,28 @@ modes, its cursor and its title are given back when the program ends (also throu
 
 ## Colors
 
-`SetColor( [cColors] )` returns the five pairs (standard, enhanced, border, background, unselected; by default
-`W/N,N/W,N/N,N/N,N/W`) and sets those the string gives, in order, as the reference reads them (`term/color.c`):
+`SetColor( [cColors] )` returns the pairs in use (five: standard, enhanced, border, background, unselected; by default
+`W/N,N/W,N/N,N/N,N/W`; then the program's own) and sets those the string gives, in order, as Clipper 5.3 reads them
+(`term/color.c`; checked against CA-Clipper 5.3, `tests/run/screen_colors`, `color_write`, `color_pairs`):
 
-- A pair is read in order over one attribute, a side at a time, the foreground first; letters in any case: `B`, `G`
-  and `R` add their bits to the side (blue 1, green 2, red 4), `W` makes it white, `N` black; `U` makes it blue,
-  written `U` again; a number gives the side its low three bits, and its 8 a bright foreground or a blinking
-  background; `X` makes both sides black; `I` makes the pair `N/W` and goes on in the background; `/` goes on in the
-  background, and once there it makes the background's colors the foreground's and goes on in a black background; `+`
-  brightens the foreground and `*` makes the background blink, wherever they are; blanks and other characters count
-  for nothing, and a pair of nothing else keeps the one there was. `SetColor()` writes each pair back its own way
-  (`RB` as `BR`, `I` and numbers as the colors they give).
+- A pair is read in order, a side at a time, the foreground first, each side a value of three color bits and an 8;
+  letters in any case: `B`, `G` and `R` add their bits to the side (blue 1, green 2, red 4), `W` makes its colors
+  white, `N` black (its 8 kept); `U` marks the side, its colors as they are (letters keep the mark; a number, `X` and
+  `I` take it away): a foreground marked `U` whose colors and the background's are black shows blue (`UN/N` is 1),
+  a background marked `U` adds nothing; a number is the side's whole value (its low four bits); `X` makes both sides
+  black, their 8 too, and goes on in the background; `I` makes the pair `N/W` and goes on in the background; `/` goes
+  on in the background, and once there it makes the background's value the foreground's and goes on in a black
+  background; `+` brightens the foreground and `*` makes the background blink, wherever they are; the foreground's 8
+  brightens it too, the background's 8 is only written back; blanks and other characters count for nothing, and a pair
+  of nothing else keeps the one there was. `SetColor()` writes each pair back as Clipper 5.3's: the foreground's colors
+  (`RB` as `BR`, `I` and numbers as the colors they give; `U` for a side marked so), `*` when one was given, `+` when
+  it is bright, `/`, the background's colors, and `*` when the background's 8 is set (`W+*/B` as `W*+/B`, `8/8` as
+  `N+/N*`, `UG/N` as `U/N`); a Get's `colorSpec` writes its pairs so.
 - An empty pair (`,G/R`) keeps the one there was; the unselected pair follows an enhanced one given without it; an
-  empty string gives the defaults. Pairs after the fifth count for nothing (Clipper's five; the reference keeps more),
-  and a side written `U` and then another letter is written as its color (the reference keeps writing `U`).
-- `ColorSelect( n )` (0 to 4) picks the pair the output writes in, the console's too, and that `Scroll`, `@ ... CLEAR`,
+  empty string gives the five defaults. Pairs after the fifth are the program's own, up to 32 (more count for
+  nothing), as Clipper 5.3's: once given they stay in use, and `SetColor()` returns them all, also after a shorter
+  string or an empty one; pairs never given are `N/N`.
+- `ColorSelect( n )` (0 to 31) picks the pair the output writes in, the console's too, and that `Scroll`, `@ ... CLEAR`,
   `CLS` and the console's scrolling blank with; `SetColor( cColors )` picks the standard pair again. The `COLOR` clause
   of `@ SAY`, and the color argument of `DevOut`, `DispOut` and `DispOutAt`, write as if the colors were set to the
   string for the output and set back after it: in its first pair (the standard one when it gives none, the default when
@@ -709,8 +721,11 @@ checked against CA-Clipper 5.3, key by key (`tests/run/get_*.prg`).
   cursor stays in the GET while it returns `.F.`; the buffer then comes from the variable again, the cursor at its start
   (a number cleared by the next character).
 - Colors: a Get's `colorSpec` is made from `SetColor()` when the Get is (the unselected pair, the enhanced one, the
-  standard one and it bright): the first pair shows it outside the READ, the second with the focus; with
-  `SET INTENSITY OFF` the standard pair shows both.
+  standard one, and the background one, or with the default colors the standard one bright, for `@ ... GET`): the
+  first pair shows it outside the READ, the second with the focus; with `SET INTENSITY OFF` the standard pair shows
+  both. It holds four pairs, as Clipper's: each written back as `SetColor()` writes it, a pair not given or that gives
+  no color the first (a first that gives none `N/N`), pairs past the fourth dropped; a value that is no string changes
+  nothing (`tests/run/get_colorspec`).
 - The scoreboard, with `SET SCOREBOARD ON`, on the first row: `Ins` at column 60 while READ is in insert mode (blanks
   there when a READ starts, as Clipper writes them), and from column 64 until the next key the message of a date that is
   no date or of a value out of `RANGE` (the language's texts). Clipper's leaves parts of its messages on the screen;
@@ -724,8 +739,175 @@ checked against CA-Clipper 5.3, key by key (`tests/run/get_*.prg`).
   (`Set( _SET_INSERT )`) as Clipper's. `ReadKey()` gives dBASE's code of the key that ended it, from `LastKey()`: Up 4,
   Down 5, PgUp 6, PgDn 7, Esc 12, Ctrl+W 14, Enter or a character typed past the end 15, Ctrl+PgUp 34, Ctrl+PgDn 35
   (256 more when `Updated()`), another key 0.
-- Planned: the GUI GETs (`CHECKBOX`, `LISTBOX`, `PUSHBUTTON`, `RADIOGROUP`, `TBROWSE`) and `CAPTION`, `READ`'s `MENU`
-  and `MSG` clauses and the messages they show, the quick Home and End (pressed twice in a row).
+- `CAPTION` gives a GET a caption (`Get:caption`, `capRow`, `capCol`), shown by `Get:display()` before the GET (in
+  `colorSpec`'s third pair, its accelerator in the fourth; `GetNew()`'s colors are the unselected, enhanced, standard
+  and background pairs of `SetColor()`, `@ ... GET`'s the standard pair bright as the fourth while the colors are the
+  defaults). As Clipper's `std.ch`, it ends left of the GET by the length of the caption as written, quotes too
+  (`__CapLength( #<cap> )`), and a GET without one has `capRow` its row and `capCol` one column right of it.
+  `Get:hitTest( nRow, nCol )` gives `HTCLIENT` on the GET's text, `HTCAPTION` on its caption, its control's answer for
+  a GET of a control.
+- `ReadModal( aGetList, [nPos], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] )` (`READ [SAVE] [MENU <menu>]
+  [MSG AT <row>, <left>, <right> [MSG COLOR <color>]]`): with the message row (its row and both columns numbers), each
+  GET's `message` (its control's) shows there, centered, in `cMsgColor`'s first pair, and the screen there comes back
+  at the end. Readers are given the Get, the list, the menu and the message row (`GetReader()`, `GetApplyKey()`
+  take them after their own arguments; a `reader` block gets six of them, as `std.ch`'s blocks pass). In every reader
+  a key first runs its `SET KEY` block; Alt with a letter or a digit that is another GET's caption's accelerator (its
+  control's caption; the GETs after the one read first, round) leaves the GET for it (`GE_SHORTCUT`) when that GET's
+  WHEN lets it be edited (evaluated then, and again when it is entered, as Clipper's); else the menu's accelerators
+  run `MenuModal()` from that item and its shortcuts run their item. A left click on the menu's bar runs the menu; on
+  the GET read, in a text GET, moves the cursor to that column; on another GET that may be edited, leaves for it
+  (`GE_MOUSEHIT`), the reader of a control or a browse acting on the place clicked.
+- Planned: the quick Home and End (pressed twice in a row).
+
+### The GETs of controls
+
+`@ <row>, <col> GET <var> CHECKBOX`, `@ <top>, <left>, <bottom>, <right> GET <var> LISTBOX <items> [DROPDOWN]
+[SCROLLBAR]`, `@ <row>, <col> GET <var> PUSHBUTTON`, `@ <top>, <left>, <bottom>, <right> GET <var> RADIOGROUP
+<buttons>` (with Clipper 5.3's clauses: `VALID`, `WHEN`, `CAPTION`, `MESSAGE`, `COLOR`, `FOCUS`, `STATE`, `STYLE`,
+`SEND` to the Get, `GUISEND` to its control, and the bitmaps, sizes and offsets of a graphic mode, kept) add a Get that
+is not shown (`__GetControl()`), its `control` made by `_CheckBox_()`, `_ListBox_()`, `_PushButt_()` or `_RadioGrp_()`
+at the position (the control selects the variable's value, then takes the clauses, as Clipper's: they show when it
+shows; a list's items are texts or arrays of a text and a datum, its caption ends two columns left of it, `SCROLLBAR`
+puts a scroll bar on its right side; a radio group's `STYLE` is not used, as Clipper's) and shown, and the reader
+`GUIReader()`. `@ <top>, <left>, <bottom>, <right> GET <var> TBROWSE <browse>` puts the browse in the rectangle
+(`configure()`) as the GET's control, read by `TBReader()`. The rules were checked against CA-Clipper 5.3, screen by
+screen (`tests/pty/read_controls`, `read_dropdown`, `read_browse`; `tests/run/get_controls`).
+
+- `GUIReader()`: unless the WHEN fails (`GUIPreValidate( oGet, oControl )`: the control shown again after it), the
+  control selects the variable's value and takes the focus (a click that chose the GET acts on it: the item clicked
+  selected, the box checked, the button pressed, the list opened or scrolled), its keys go to `GUIApplyKey()` until it
+  is left, and it is left only when it passes its VALID (`GUIPostValidate()`: the control's buffer goes to the variable
+  when it differs, `Updated()` then `.T.`; after the block the control selects the variable's value again); then the
+  variable takes the control's buffer (Esc gives nothing back), the control loses the focus, a drop-down list closes.
+- Every reader applies a key the same way first: its `SET KEY` block, another GET's accelerator, the menu's keys; and
+  ends with the same keys that leave the GET and the same clicks. A control's own keys and clicks are its class's
+  part: `KeyInRead( nKey )` (whether it took the key), `ClickInRead( nHit )` (where a click was on it, its
+  `hitTest()`; at the start of its GET's READ too, the click that chose the GET), `ReadEnded()`.
+- `GUIApplyKey()`: a radio group's Up and Down select the button before or after (round), its buttons' accelerators
+  select them; a check box's Space checks it or not; a push button's Space and Enter press it (Enter stays in the
+  GET); a list's Up and Down select the item before or after, Space opens a drop-down list, a character selects the
+  next item whose text starts with it (in any case, round). Then Up, Shift+Tab, Down, Tab, Enter, PgUp, PgDn, Ctrl+W,
+  Ctrl+Home and Esc (with `SET ESCAPE ON`) leave the GET as in a text GET; a click on the control acts there (an item,
+  a button, the box: selected or pressed; the drop-down button opens the list, the scroll bar scrolls it), elsewhere
+  as above; a drop-down list open closes after a click that did not open or scroll it.
+- `TBReader()`: unless the WHEN fails, the browse highlights its cell (the cursor hidden; a click that chose the GET
+  moves to the cell clicked) and is stabilized while no key waits; each key goes to the browse's `applyKey()`:
+  `TBR_EXIT` leaves the GET as Esc does, a key with no block goes to `TBApplyKey()` (Tab, Shift+Tab, Enter, Esc,
+  Ctrl+W leave the GET; a click outside the browse, as above); it is left only when it passes its VALID.
+- xbase cannot see a key's release: a push button pressed with Space (`select( K_SPACE )`) takes the repeats of the
+  key waiting and goes on, where Clipper's waits for the key to be released (under a terminal, for the next key, which
+  it takes).
+
+## Controls
+
+Clipper 5.3's controls in text mode (`rtl/controls.prg`, in xBase; `button.ch`) have Clipper's public API, their
+instance variables and methods as Clipper's exposes them, and `ClassName()` gives Clipper's names (`CHECKBOX`,
+`PUSHBUTTON`, `RADIOBUTTN`, `RADIOGROUP`, `LISTBOX`, `SCROLLBAR`; the classes are `CheckBoxControl` and the others, as
+the functions of Clipper's names make the objects). Each rule was checked against CA-Clipper 5.3, screen by screen and
+value by value (`tests/run/controls`, `controls_xbase`, `control_colors`).
+
+- `CheckBox( nRow, nCol, [cCaption] )`, `PushButton( nRow, nCol, [cCaption] )`, `RadioButto( nRow, nCol, [cCaption] )`
+  (`RadioButton()`, the name in full), `RadioGroup( nTop, nLeft, nBottom, nRight )`, `ListBox( nTop, nLeft, nBottom,
+  nRight, [lDropDown] )` and `ScrollBar( nStart, nEnd, nOffset, [bSBlock], [nOrient] )` give `NIL` without their
+  numbers (a scroll bar's orientation `SCROLL_VERTICAL` or `SCROLL_HORIZONTAL`). An instance variable given a value of
+  the wrong type is the class's argument error (`CHECKBOX/1001` ...), the value kept; `NIL` for a string keeps it;
+  `colorSpec` takes exactly the class's pairs (a drop-down list's eight, another list's seven); `buffer`, `hasFocus`,
+  `typeOut`, `itemCount`, `value`, `textValue` are not assigned. A caption's first `&` marks the character after it as
+  the accelerator (an `&` at the end shows).
+- `setFocus()` hides the cursor (keeping its shape), shows the control and evaluates `fBlock`; `killFocus()` evaluates
+  `fBlock`, shows it and gives the cursor's shape back; `sBlock` is evaluated after a change of the state, once it
+  shows. `display()` leaves the cursor where it was.
+- A check box shows `style`'s delimiters (`[√ ]` by default) in the caption's color, its mark in the first pair (the
+  second with the focus), the caption four columns right (`capCol`) in the third pair, its accelerator in the fourth;
+  `select( [lState] )` checks it or not (another value toggles it). `hitTest()`: `HTCLIENT` on the box, `HTCAPTION` on
+  the caption's text.
+- A push button shows its caption between `style`'s two delimiters (`<>`), in a box with eight characters, alone with
+  none; in the first pair, the second with the focus, the third while pressed, the accelerator in the fourth;
+  `select( [nKey] )` with the focus shows it pressed, evaluates `sBlock` and shows it released. `hitTest()` gives
+  `HTCLIENT` on it (its box too).
+- A radio button shows `(* )` in the first and second pairs (unselected and selected) or the third and fourth with the
+  focus, its caption in the fifth, the accelerator in the sixth (the seventh with the focus); `select()` changes the
+  state without showing it; `isAccel( nKey )` tells whether a key (or a string's first character) types the
+  accelerator; `hitTest()` gives `HTCLIENT` on the button and its caption. A radio group draws its box (`coldBox`,
+  `hotBox` with the focus; the inside as it is) in the first pair, its caption on the top side two columns right of its
+  left in the second (the accelerator in the third), then its buttons; its `sBlock` is not evaluated (Clipper's has
+  none). `select( xValue )` selects a
+  button by its position or a string the first button whose caption shows it; `buffer` takes the type of the first
+  value selected (a position, or the caption shown; a string that selects none is the buffer), `value` the position,
+  `textValue` the caption shown. `nextItem()` and `prevItem()` go round (nothing while none is selected); `getAccel()`;
+  `setColor()` and `setStyle()` set every button's; `insItem()` returns the button; `hitTest()` gives the box's sides
+  and corners, the button there, `HTCLIENT` elsewhere inside.
+- A list box draws its box (`coldBox`, `hotBox` with the focus) filled in the fifth pair, its items from `topItem` (the
+  first and second pairs: an item and the selected one; the third and fourth with the focus), its scroll bar
+  (`vScroll`), then its caption one column left of `capCol` (the sixth pair, the accelerator in the seventh), as
+  Clipper's. A drop-down list shows the selected item on its top row (the second pair, the fourth with the focus while
+  the list is closed) and its button (`style`, `▼`, in the eighth); `open()` shows the list under it (the screen there
+  kept) and `close()` puts the screen back. `select()` as a radio group's, matching a string with an item's datum (its
+  text when it has none), and moves `topItem` as little as shows the item; a string that selects none makes the
+  selection 0; it returns the position. `nextItem()` and `prevItem()` stop at the ends; `findText( cText, [nPos],
+  [lCase], [lExact] )` searches round from `nPos`; `scroll()` moves `topItem` by an item or the rows shown;
+  `addItem()`, `insItem()`, `delItem()` (the last item selected and taken out selects the one before), `getData()`,
+  `getItem()`, `getText()`, `setData()`, `setItem()`, `setText()`. The scroll bar's `total` is the items' count and its
+  `current` stands among the first items it can show as `topItem` among those that can be the first one. A drop-down
+  list starts with seven pairs while `SetColor()` is not the default (its button then in the standard pair), as
+  Clipper's. `hitTest()`:
+  the scroll bar's codes, the drop-down button (`HTDROPBUTTON`; while the list is open the top row's ends are `HTLEFT`
+  and `HTRIGHT`, as Clipper's), the box's sides and corners, the item of the row (`topItem`'s row first).
+- A scroll bar shows its arrows and thumb (`style`: `↑░▓↓`, `←░▓→`) in the second pair, the area between in the first;
+  `display()` returns `.T.` (`.F.`, showing nothing, with less than two cells between the arrows); `update()` moves the
+  thumb when it moved (whether it did); `thumbPos` is 1 plus `current - 1` times `barLength - 1` over `total -
+  barLength`, rounded (1 when the items fit); `hitTest()` gives `HTSCROLLUNITDEC`, `HTSCROLLUNITINC`,
+  `HTSCROLLTHUMBDRAG`, `HTSCROLLBLOCKDEC`, `HTSCROLLBLOCKINC`.
+- Colors: each control starts with its defaults, the functions' below over empty pairs (a list's with `SetColor()`'s
+  defaults are a drop-down list's eight, as Clipper's); a scroll bar's are `SetColor()`'s unselected and enhanced pairs.
+  `ButtnDefCo( cColor )`, `CheckDefCo()`, `ComboDefCo()`, `ListBDefCo()`, `MenuDefCol()`, `RadGrDefCo()` and
+  `RadItDefCo()` apply a kind's defaults to `cColor`: Clipper 5.3's own pairs while `SetColor()` is the default, else
+  pairs of `SetColor()` by number. `ApplyDefau( cColor, [xDefault1], ... )` gives `cColor` with a default for each of
+  its first pairs (a number names a pair of `SetColor()`, a string is the pair): a pair with a `/` takes the default's
+  side where it has none, another pair is the default; `""` when `cColor` has fewer pairs than defaults.
+- Where xbase does better: a list takes data of any type and `setData()` changes it (Clipper's drops an item whose
+  datum is a number and never changes one); `scroll()` works without a scroll bar; after `delItem()` a list's scroll
+  bar's `total` stays the items' count (Clipper's makes it the count less the rows shown); a radio group shows a button
+  inserted (Clipper's fails); styles of other lengths show (a push button's box from eight characters, its delimiters
+  from two; Clipper's hangs); `ApplyDefau()` leaves a pair whose default names no pair of `SetColor()` or is no string,
+  and returns `cColor` when it is no string (Clipper's fails).
+
+## Menus
+
+Clipper 5.3's menus (`rtl/menubar.prg`, in xBase): `MenuItem()`, `PopUp()` and `TopBar()` (classes `MenuItemControl`,
+`PopUpMenu`, `TopBarMenu`; `ClassName()` `MENUITEM`, `POPUPMENU`, `TOPBARMENU`), `MenuModal()` and `IsShortcut()`, as
+Clipper's; each rule was checked against CA-Clipper 5.3, screen by screen (`tests/run/menus`, the menus of
+`tests/pty/read_controls` and `read_browse`).
+
+- `MenuItem( cCaption, xData, [nShortcut], [cMessage], [nId] )`: its block, or the `PopUpMenu` it opens; `NIL` without
+  them; `MENU_SEPARATOR` as the caption makes a separator (no data, not enabled); `checked`, `enabled`, `style` (the
+  check mark and the submenu's mark, `√►`), `isPopUp()`. A shortcut is not shown.
+- A top bar shows its row from `left` to `right` in the first pair, each item as its caption between blanks from the
+  left, the selected one in the second, accelerators in the third (the fourth selected), a disabled item in the fifth;
+  `display()` puts each submenu under its item. `hitTest()` gives the item there (the row past the items is
+  `HTNOWHERE`); `getAccel()` takes Alt with the letter.
+- A pop-up menu shows its box in `border`'s first eight characters (the sixth pair), each item on its row (a separator
+  in `border`'s last three), the check mark's column before the caption and the submenu's mark at the end; `width` is
+  the widest caption, a column more for one with a submenu, and the two marks'. Its corners come from its parent (a
+  submenu beside its item), else the ones given, the others from them, else centered, when it opens. `open()` keeps
+  the screen under it, `close()` (its selected item's submenu first) puts it back and selects none; `getAccel()` takes
+  the letter itself, `getShortct()` the shortcut; `getFirst()`, `getLast()`, `getNext()`, `getPrev()` the items that
+  can be selected (enabled, not separators); `hitTest()` the box's sides and corners, the item of the row
+  (`HTSEPARATOR` on a separator).
+- `IsShortcut( oMenu, nKey, [@nId] )`: the first item of the menu or of a submenu within it whose shortcut is the key
+  is selected and its block run (given the item); `nId` takes its id.
+- `MenuModal( oTopBar, nSelection, [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] )` runs the menu until an item is
+  chosen: its submenus close, the top bar shows with its item, the block runs (given the item), and the item's id is
+  returned. It starts at item `nSelection` (its submenu open with the first item selected); with 0 it waits for a top
+  bar's accelerator, a shortcut (its item run at once) or a click on the bar, other keys passed over. Up and Down move
+  in a submenu (round), Left and Right to the item before or after in the bar (round, its submenu opened), Enter opens
+  the submenu or chooses the item, Esc closes the last submenu (on the bar it does nothing: an item must be chosen), an
+  accelerator of the open menu selects its item (choosing it, or opening its submenu), a top bar's accelerator from a
+  submenu goes to that item, a shortcut runs its item; the mouse selects as it is pressed or dragged and chooses as it
+  is released. The selected item's message shows centered on the message row in `cMsgColor` (the screen there comes back
+  at the end); `SET KEY` blocks run once it started; the cursor is hidden meanwhile and stays where it was. Where xbase
+  does better: an item past the bar's or one disabled gives 0 at once (Clipper's fails on the first); a disabled item is
+  never run, by an accelerator, the mouse or a shortcut (`IsShortcut()` too), where Clipper's runs it.
 
 ## Alert
 
@@ -920,7 +1102,8 @@ rule below was checked against CA-Clipper 5.3, screen by screen and value by val
   record `bShown` hides ends the rows as the table's end does; with `lPastEnd` (a browse adding records) the record
   past the end is one more row, and from there `bLast` goes to the last row first. It stops short at an end, undoing
   the step that found no row, and gives the records skipped.
-- Planned: `@ ... GET ... TBROWSE`, its reader and keys (`TBReader()`, `TBApplyKey()`), with the GUI GETs.
+- `@ ... GET ... TBROWSE`, its reader and keys (`TBReader()`, `TBApplyKey()`): [The GETs of
+  controls](#the-gets-of-controls).
 
 ## dbEdit
 
@@ -1080,7 +1263,9 @@ with SIGTTOU held off, so no change of them ever stops the program.
 4. Done: the Console driver, in `gt`.
 5. Done: `GET`/`READ` ([GET and READ](#get-and-read)), `Alert` ([Alert](#alert)), `AChoice` ([AChoice](#achoice)),
    `dbEdit` ([dbEdit](#dbedit)), `Browse` ([Browse](#browse)), `@ PROMPT` and `MENU TO`
-   ([PROMPT and MENU TO](#prompt-and-menu-to)), `TBrowse` ([TBrowse](#tbrowse)), `MemoEdit` ([MemoEdit](#memoedit)).
+   ([PROMPT and MENU TO](#prompt-and-menu-to)), `TBrowse` ([TBrowse](#tbrowse)), `MemoEdit` ([MemoEdit](#memoedit)),
+   the controls and their GETs ([Controls](#controls), [The GETs of controls](#the-gets-of-controls)), the menus
+   ([Menus](#menus)).
 6. Planned: the Window driver and the native GUI as libraries (the libraries' mechanism is done:
    [projects.md](projects.md)).
 

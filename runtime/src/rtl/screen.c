@@ -134,20 +134,32 @@ void xbf_SCROLL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_term_refresh(ctx);
 }
 
-/* SetColor( [cColors] ): the five pairs as they were (term/screen.h), after which cColors sets them. */
+/* SetColor( [cColors] ): the pairs as they were (term/screen.h), after which cColors sets them. */
 void xbf_SETCOLOR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
-  char text[XB_COLORS * XB_COLOR_TEXT];
+  char text[XB_COLOR_PAIRS * XB_COLOR_TEXT];
   int set = argc && argv[0].type == XB_T_STRING;
   size_t n = xb_screen_colors(set ? xb_str_data(argv[0].v.s) : NULL, set ? argv[0].v.s->len : 0, text);
   xb_set_str(ret, xb_str_new(text, n));
 }
 
-/* ColorSelect( nPair ): the pair (0 standard, 1 enhanced, 2 border, 3 background, 4 unselected) the output takes. */
+/* ColorSelect( nPair ): the pair (0 standard, 1 enhanced, 2 border, 3 background, 4 unselected, then the program's
+ * own up to XB_COLOR_PAIRS) the output takes. */
 void xbf_COLORSELECT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
   XB_UNUSED(ret);
   xb_screen_select_color(xb_num_arg(argc, argv, 0, -1));
+}
+
+/* __ColorWritten( cPair ): the color pair as SetColor() writes it back; "" when the text gives no color. */
+void xbf___COLORWRITTEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_color pair = {0, 0};
+  char text[XB_COLOR_TEXT] = {0};
+  size_t n = 0;
+  if (argc && argv[0].type == XB_T_STRING && xb_color_read(xb_str_data(argv[0].v.s), argv[0].v.s->len, &pair))
+    n = xb_color_write(&pair, text);
+  xb_set_str(ret, xb_str_new(text, n));
 }
 
 /* __ColorInverse( cColor ): the first pair of cColor turned over, as Clipper's Alert() shows its selected option in a
