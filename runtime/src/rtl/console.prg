@@ -20,3 +20,27 @@ RETURN NIL
 FUNCTION OutErr( ... )
    __StdWrite( 2, ... )
 RETURN NIL
+
+// __TextOutputs( [cFile], [lPrinter], [cExt] ): a command's TO FILE and TO PRINTER clauses (LIST, DISPLAY, REPORT FORM,
+// LABEL FORM): the console's output also to the file cFile (cExt, ".txt" without it, added to a name without an
+// extension; __TextSave()), then, with lPrinter, to the printer, until __TextOutputsEnd(). What was opened,
+// { lFile, lPrinter }; NIL when the file cannot be made (nothing opened).
+FUNCTION __TextOutputs( cFile, lPrinter, cExt )
+   LOCAL aOpened := { .F., .F. }
+   IF cFile != NIL .AND. ! ( aOpened[ 1 ] := __TextSave( cFile, , cExt ) )
+      RETURN NIL
+   ENDIF
+   IF lPrinter == .T.
+      aOpened[ 2 ] := __TextSave( , .T. )
+   ENDIF
+RETURN aOpened
+
+// __TextOutputsEnd( aOpened ): closes what __TextOutputs() opened, the printer first.
+PROCEDURE __TextOutputsEnd( aOpened )
+   IF aOpened[ 2 ]
+      __TextRestore()
+   ENDIF
+   IF aOpened[ 1 ]
+      __TextRestore()
+   ENDIF
+RETURN

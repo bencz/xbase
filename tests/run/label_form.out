@@ -1,0 +1,144 @@
+== two across, a blank line, empty values
+Alice         Bob\n
+Boston        Boston\n
+\n
+Alice, Bosto  Bob, Boston\n
+\n
+\n
+Carol         Dave\n
+Chicago       Chicago\n
+\n
+Carol, Chica  Dave, Chicag\n
+big\n
+\n
+Eve           Frank\n
+Chicago       Denver\n
+\n
+Eve, Chicago  Frank, Denve\n
+big           big\n
+\n
+== three across, a list, a number, a date
+    Boston   Boston   Chicago\n
+    3        1        7\n
+    01/02/95 02/03/95 03/04/95\n
+    Chicago  Chicago  Denver\n
+    2        9        4\n
+    04/05/95 05/06/95 06/07/95\n
+== a logical value, to the printer
+Carol\n
+\n
+\n
+\n
+Eve\n
+\n
+\n
+\n
+Frank\n
+\n
+\n
+\n
+== the last row not full
+ Alice   Bob\n
+ Boston  Boston\n
+\n
+ Carol   Dave\n
+ Chicag  Chicag\n
+\n
+ Eve     \n
+ Chicag  \n
+== the second row not full
+ Alice   Bob\n
+ Boston  Boston\n
+\n
+ Carol   \n
+ Chicag  \n
+== values of every type
+10.50\n
+-10.50\n
+4.5\n
+01/02/95\n
+3.50\n
+3\n
+\n
+\n
+\n
+20.25\n
+-20.25\n
+1.5\n
+02/03/95\n
+6.75\n
+1\n
+\n
+\n
+\n
+== empty values dropped
+Alice      Bob        Carol\n
+x          x          Chicago\n
+                      x\n
+\n
+\n
+Dave       Eve        Frank\n
+x          Chicago    Denver\n
+           x          x\n
+\n
+\n
+== no blanks between, values cut
+  AliceBob\n
+\n
+  BostoBosto\n
+  Carol\n
+       \n
+  Chica\n
+== a semicolon
+Alice\n
+a;b\n
+Boston\n
+margin after: 3
+== margin: printer
+    Alice    Bob\n
+    Boston   Boston\n
+    Carol    \n
+    Chicago  \n
+== margin: file
+    Alice    Bob\n
+    Boston   Boston\n
+    Carol    \n
+    Chicago  \n
+== margin: file alone
+    Alice    Bob\n
+    Boston   Boston\n
+    Carol    \n
+    Chicago  \n
+== no label
+  \n
+  \n
+== samples: yes, no
+  ******** ******** \n
+  ******** ******** \n
+\n
+  ******** ******** \n
+  ******** ******** \n
+\n
+  Alice    Bob\n
+  Boston   Boston\n
+\n
+== samples: other keys, then no
+    ******** ******** ******** \n
+    ******** ******** ******** \n
+    ******** ******** ******** \n
+    ******** ******** ******** \n
+    ******** ******** ******** \n
+    ******** ******** ******** \n
+    ******** ******** ******** \n
+    ******** ******** ******** \n
+    ******** ******** ******** \n
+    Boston   \n
+    3        \n
+    01/02/95 \n
+== alternate
+  Bob      Carol\n
+  Boston   Chicago\n
+\n
+  Dave     \n
+  Chicago  \n
+error 21 FRMLBL Open error os 2

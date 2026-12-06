@@ -22,5 +22,15 @@
 #define LANG_MEMO_ABORT  11 /* MemoEdit()'s scoreboard: the question before Esc drops what was edited */
 #define LANG_YES     12 /* the key that answers yes to such a question (either case) */
 #define LANG_ERROR_CHOICES 13 /* the default error handler's options: quit, retry, default (Alert()'s) */
+#define LANG_DIR_HEADER 14 /* DIR's header over the tables, in its columns */
+#define LANG_SAMPLES 15 /* LABEL FORM ... SAMPLE's question */
+#define LANG_PAGE_NO 16 /* REPORT FORM: before a page's number */
+#define LANG_SUBTOTAL 17 /* REPORT FORM: over a group's totals */
+#define LANG_SUBSUBTOTAL 18 /* REPORT FORM: over a subgroup's totals */
+#define LANG_TOTAL 19 /* REPORT FORM: over the report's totals */
+#define LANG_RANGE_TO 20 /* READ's scoreboard: between a RANGE's bounds */
+#define LANG_YES_NO 21 /* the answers to a yes or no question, as a question shows them */
+#define LANG_NO 22 /* the key that answers no (either case) */
+#define LANG_BAD_EXPR 23 /* an expression that is not valid */
 
 #endif

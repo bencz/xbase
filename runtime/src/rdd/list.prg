@@ -5,9 +5,9 @@
 // deleted (else a blank), then the value of each of abList's blocks as ? shows it, each followed by a blank; with no
 // blocks, the value of each field (where Clipper shows none). The scope is dbEval()'s when lAll, a condition, nNext,
 // nRecord or lRest is given; with none of them it is the current record alone (DISPLAY's), even past the last.
-// cToFile: the lines also to that file (__TextSave()); lToPrint: also to the printer (TO PRINTER).
+// cToFile: the lines also to that file; lToPrint: also to the printer (TO PRINTER; __TextOutputs()).
 FUNCTION __dbList( lOff, abList, lAll, bFor, bWhile, nNext, nRecord, lRest, lToPrint, cToFile )
-   LOCAL bLine, lFile := .F., lPrint := .F.
+   LOCAL bLine, aOpened
 
    IF ! __dbUsed( "__DBLIST" )
       RETURN NIL
@@ -16,11 +16,8 @@ FUNCTION __dbList( lOff, abList, lAll, bFor, bWhile, nNext, nRecord, lRest, lToP
       abList := Fields()
    ENDIF
    bLine := {|| Line( lOff, abList ) }
-   IF cToFile != NIL .AND. ! ( lFile := __TextSave( cToFile ) )
+   IF ( aOpened := __TextOutputs( cToFile, lToPrint ) ) == NIL
       RETURN NIL
-   ENDIF
-   IF lToPrint == .T.
-      lPrint := __TextSave( , .T. )
    ENDIF
    BEGIN SEQUENCE
       IF lAll == .T. .OR. bFor != NIL .OR. bWhile != NIL .OR. nNext != NIL .OR. nRecord != NIL .OR. lRest == .T.
@@ -29,12 +26,7 @@ FUNCTION __dbList( lOff, abList, lAll, bFor, bWhile, nNext, nRecord, lRest, lToP
          Eval( bLine )
       ENDIF
    ALWAYS
-      IF lPrint
-         __TextRestore()
-      ENDIF
-      IF lFile
-         __TextRestore()
-      ENDIF
+      __TextOutputsEnd( aOpened )
    END SEQUENCE
 RETURN NIL
 

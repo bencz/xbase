@@ -62,7 +62,8 @@ touching the rest (SQL engines later), each as a library when it needs one.
   the functions ([Orders](#orders)).
 - `relation.c`: relations between areas and their functions ([Relations](#relations)).
 - `transfer.c`, `transfer.prg`, `text.c`: the copies between files and the text file drivers ([Copies between
-  files](#copies-between-files)); `list.prg`: `LIST` and `DISPLAY` ([LIST and DISPLAY](#list-and-display)).
+  files](#copies-between-files)); `list.prg`: `LIST` and `DISPLAY` ([LIST and DISPLAY](#list-and-display));
+  `forms.prg`: `REPORT FORM` and `LABEL FORM` ([REPORT FORM and LABEL FORM](#report-form-and-label-form)).
 - `drivers.prg`, `objdriver.c`: drivers written in xBase ([Drivers written in xBase](#drivers-written-in-xbase)).
 - `tables.prg`, `query.c`: the `DBF` engine of the common data layer and an alias as an object ([data.md](data.md)).
 
@@ -507,6 +508,78 @@ none). `LIST`'s scope is all the records; `DISPLAY`'s the current record, even p
 `ALL`, a condition (`FOR`, `WHILE`), `NEXT`, `RECORD` or `REST`, as `dbEval` takes them. With no table in use the
 command is the error `Workarea not in use` (`DBCMD/2001`), and with a `TO FILE` file that cannot be made it lists
 nothing. `TO PRINTER` prints the lines too ([terminal.md](terminal.md#the-printer)).
+
+## REPORT FORM and LABEL FORM
+
+`REPORT FORM <form>` and `LABEL FORM <form>` (`__ReportForm`, `__LabelForm`, `rdd/forms.prg`) lay out the records of
+their scope (all of them without one, as `dbEval` takes `FOR`, `WHILE`, `NEXT`, `RECORD`, `REST` and `ALL`) by a
+report form (`.frm`) or a label form (`.lbl`), the files dBASE III and Clipper's RL utility write, and write the lines
+to the console as Clipper's do, byte for byte (`tests/run/report_form`, `tests/run/label_form`, checked against
+CA-Clipper 5.3): the screen unless `NOCONSOLE` (or `SET CONSOLE OFF`), the alternate file, the `TO FILE` file (`.prn`
+added to a name without an extension, as Clipper's does, where its guide says `.txt`) and with `TO PRINTER` the
+printer ([terminal.md](terminal.md#the-printer)), which alone takes the form feeds of new pages (`EJECT`'s), even
+when `SET PRINTER` is on. The form is looked for where files are (`SET DEFAULT`, then `SET PATH`; `.frm` or `.lbl`
+added to a name without an extension, in the name's case), read in full through little-endian 16-bit numbers, its
+expressions compiled as macros (an invalid one is its compile error). A form that cannot be opened is the error `Open
+error` (`EG_OPEN`, subsystem `FRMLBL`, with the file's path and the system's code, neither retried nor defaulted, as
+Clipper's); a file shorter than a form, a report form without the mark 2 at its ends, and a form past the limits of
+RL, which makes them (a page's width, lines and margins, a label's width, margin, lines and blanks between and labels
+across up to 999; up to 24 columns, each up to 99 wide with up to 99 decimals; a label of 1 to 16 lines; the texts a
+report uses inside their area), is `Corruption detected` (`EG_CORRUPTION`, `FRMLBL`), where Clipper's prints a report
+of nothing or reads past its buffers (`tests/run/forms_xbase`).
+
+A report form holds 55 texts (the title, the columns' expressions and headings, the groups' expressions and headings)
+as a table of their lengths, a table of their offsets and an area of 1440 bytes, then up to 24 columns (each its
+width, decimals, whether it is totaled, its expression's and heading's text), then the page's width, lines and left
+and right margins, double spacing, summary, a new page after each group, and the options (no page eject before the
+report, one after it, plain pages). A report:
+
+- starts with a new line, then, with `TO PRINTER` (unless `NOEJECT` or the form's option says none), a page eject;
+  the page's heading lines, then the records; after the totals, a page eject when the form's option says so (`NOEJECT`
+  aside). `PLAIN` sends no page eject at all, not even those.
+- heads each page (the first only when plain: the form's option, whose pages after the first then have 1000 lines, as
+  Clipper's; or `PLAIN`, which never starts a page and drops `HEADING`) with `Page No.` (the language's:
+  [runtime.md](runtime.md#languages)) and the number in six columns (`HEADING`'s text beside it, none when it is not
+  text, where Clipper's fails: each of its parts between `;` without the blanks before it, wrapped as `MemoLine()`
+  wraps at the width less the left margin and twice the page number's text and a blank, each line centered there),
+  the date (`DToC()`), unless plain; the title, up to four parts (each its text up to a `;` or 254 bytes; empty parts at
+  the end dropped), each without the blanks around it wrapped at the width less the right margin (254 at most) and
+  centered between the margins; a blank line; the columns' headings (their parts between `;`, a number's on the right,
+  each cut to the column's width); two blank lines. Every line but the first new line starts with the left margin.
+- writes each record's columns side by side, a blank between them: a text without its trailing blanks, a `;` starting
+  a new line, wrapped at the column's width as `MemoLine()` wraps (at least one line); a number through a picture of
+  9s of the width with its decimals (`*` past it); a date as `DToC()`, a logical value as `T` or `F`, cut to the width.
+  The type is the expression's value's at the current record when the form is read.
+- groups the records by the group's and the subgroup's expressions, comparing the keys as Clipper's does: a group
+  ends where the new key `!=` the last one (as `SET EXACT` says), and a heading shows where the two are not exactly
+  equal (`==`), so with `SET EXACT` off a key that starts with the last one stays in its group but shows a heading.
+  Where groups end: their totals (innermost first: `* Subsubtotal *`, `** Subtotal **`, then a line of the totals,
+  blanks under columns not totaled), a new page after a group when the form says so; then for each group whose own
+  key changed (not a subgroup's whose key stays the same in a new group) a blank line and `**` (the subgroup's `*`),
+  its heading and its key (a text as it is, a number as `Str()`, a date as `DToC()`, `T` or `F`); a subgroup without
+  a group stays a subgroup (Clipper's fails with a bound error). Groups' totals and the report's (`*** Total ***`) are
+  written only when a column is totaled; `SUMMARY` (or the form's) leaves out the records' lines.
+- counts the lines of a page: the lines of a group change go on a new page when they do not fit (and are written
+  anyway when a new page has no room for them either), and a page they fill exactly ends at once (a new page and its
+  heading, even at the report's end, as Clipper's); a record's lines go on a new page when they do not fit; a record
+  longer than a page goes on over pages, a new one each time a page becomes full (Clipper's drops its last line: xbase
+  keeps it), its first lines on the current page even when that one is already full, as Clipper's. With double
+  spacing a blank line follows a record when the page has room. At the end the groups' totals each go on a new page
+  when they do not fit but are counted on none, so the report's totals, on a new page only when they do not fit, may
+  follow them past a page's end, as Clipper's do.
+
+A label form holds a remark, the label's height (up to 16 lines), width, left margin, the lines between labels, the
+blanks between labels side by side, how many go across, then each line's expression. Each label's lines are its
+expressions' values (a text as it is, a number without the blanks before it, a date as `DToC()`; another value is
+empty, and a list of expressions gives its last value): an empty value is dropped and the lines under it move up,
+while a line without an expression stays blank. The labels go across in rows, each line of a row the margin, then
+each label's line cut or padded to the width and the blanks between labels; a full row without the blanks at the end
+of its lines, followed by the lines between labels; the last row, not full, with them and no lines after it (an empty
+row when there was no label at all). The margin is the form's and `SET MARGIN`'s on every output, `SET MARGIN` being 0
+while the labels print. `SAMPLE` first writes rows of labels of asterisks, one more after each key until one answers
+no (`IsNegative()`), asking `Do you want more samples? (Y/N)` (the language's texts) on the screen alone, at the
+start of the cursor's row, with the key typed after it and the next row below (`tests/pty/forms_screen`, checked
+against CA-Clipper 5.3's screens, also a report on the screen and one with `NOCONSOLE`, which leaves it as it is).
 
 ## Copies between files
 
@@ -1280,7 +1353,8 @@ Queries (LINQ) over tables and work areas, an alias as an object (`cli:Where( ..
 5. `DBFCDX`: done: the driver, `FPT` memos, Clipper's lock scheme, the order operations as an interface of the driver
    (`index.h`, NTX behind it), `CDX` indexes (tags, the production file, `ordDestroy()`, sharing).
 6. Done: relations (`SET RELATION`), `AVERAGE`, `COPY`, `APPEND FROM`, `SDF`, `DELIM`, `CREATE`, `SORT`, `TOTAL`,
-   `UPDATE`, `JOIN`, `LIST`, `DISPLAY` ([LIST and DISPLAY](#list-and-display)).
+   `UPDATE`, `JOIN`, `LIST`, `DISPLAY` ([LIST and DISPLAY](#list-and-display)), `REPORT FORM`, `LABEL FORM` ([REPORT
+   FORM and LABEL FORM](#report-form-and-label-form)).
 7. Done: queries, the common data layer, the drivers' registry and drivers written in C or in xBase
    ([data.md](data.md#order-of-the-work), steps 1-4). Next, in the order of data.md: `USE QUERY`, `USE ... DATABASE`,
    `SET DATABASE`, then the SQL engines.

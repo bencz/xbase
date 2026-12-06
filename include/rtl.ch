@@ -263,10 +263,22 @@ EXTERN FUNCTION OS() NATIVE
 EXTERN FUNCTION Memory( [nExp] ) NATIVE
 EXTERN FUNCTION ErrorNew() NATIVE
 EXTERN FUNCTION ErrorSys() NATIVE
+EXTERN FUNCTION ErrorInHandler() NATIVE
 EXTERN FUNCTION Throw( [xValue] ) NATIVE
 
 // Language, settings and runtime
+EXTERN FUNCTION AltD( [nAction] ) NATIVE
 EXTERN FUNCTION AMPM( cTime ) NATIVE
+EXTERN FUNCTION DbgShadow() NATIVE
+EXTERN FUNCTION IsAffirm( cAnswer ) NATIVE RESULT LOGICAL
+EXTERN FUNCTION IsNegative( cAnswer ) NATIVE RESULT LOGICAL
+EXTERN FUNCTION NationMsg( [nMessage] ) NATIVE RESULT STRING
+EXTERN FUNCTION SysInit() NATIVE
+EXTERN FUNCTION Word( nNumber ) NATIVE CHECKED
+EXTERN FUNCTION _eInstVar( oObject, cVar, xValue, cType, [nSubCode] ) NATIVE
+EXTERN FUNCTION _NatMsgVer() NATIVE RESULT STRING
+EXTERN FUNCTION _NatSortVer() NATIVE RESULT STRING
+EXTERN FUNCTION _SetVideoMode( nMode ) NATIVE
 EXTERN FUNCTION Days( nSeconds ) NATIVE
 EXTERN FUNCTION Do( xFunction, @... ) NATIVE
 EXTERN FUNCTION ElapTime( cStart, cEnd ) NATIVE
@@ -453,6 +465,10 @@ EXTERN FUNCTION __dbTrans( nTarget, aFields, [bFor], [bWhile], [nNext], [nRecord
 EXTERN FUNCTION __dbTransOpen( cFile, [cDriver], [lCreate], [aStruct], [xDelimiter] ) NATIVE
 EXTERN FUNCTION __dbUpdate( cAlias, bKey, [lRandom], [bReplace] ) NATIVE
 EXTERN FUNCTION __dbUsed( cOperation ) NATIVE
+EXTERN FUNCTION __LabelForm( cForm, [lPrinter], [cToFile], [lNoConsole], [bFor], [bWhile], [nNext], [nRecord], ;
+   [lRest], [lSample] ) NATIVE
+EXTERN FUNCTION __ReportForm( cForm, [lPrinter], [cToFile], [lNoConsole], [bFor], [bWhile], [nNext], [nRecord], ;
+   [lRest], [lPlain], [cHeading], [lNoEject], [lSummary] ) NATIVE
 EXTERN FUNCTION __dbList( [lOff], [abList], [lAll], [bFor], [bWhile], [nNext], [nRecord], [lRest], [lToPrint], ;
    [cToFile] ) NATIVE
 EXTERN FUNCTION __dbZap() NATIVE
@@ -641,7 +657,7 @@ EXTERN FUNCTION __ConsoleWrite( lNewLine, ... ) NATIVE
 EXTERN FUNCTION __DbfHeader( cFile ) NATIVE
 EXTERN FUNCTION __DirScan( [cSpec] ) NATIVE
 EXTERN FUNCTION __Dispose( xValue ) NATIVE
-EXTERN FUNCTION __FilePlaces( cName ) NATIVE
+EXTERN FUNCTION __FilePlaces( cName, [cExt] ) NATIVE
 EXTERN FUNCTION __GcCollect( [lYoung] ) NATIVE
 EXTERN FUNCTION __GcMemory() NATIVE
 EXTERN FUNCTION __GetArray( bBase, cName, aSubscripts, [cPicture], [bValid], [bWhen] ) NATIVE
@@ -711,6 +727,8 @@ EXTERN FUNCTION __ConsoleTitle( cTitle ) NATIVE
 EXTERN FUNCTION __ConsoleText( cText ) NATIVE
 EXTERN FUNCTION __TextRestore() NATIVE
 EXTERN FUNCTION __TextSave( [cFile], [lPrinter], [cExt] ) NATIVE
+EXTERN FUNCTION __TextOutputs( [cFile], [lPrinter], [cExt] ) NATIVE
+EXTERN FUNCTION __TextOutputsEnd( aOpened ) NATIVE
 EXTERN FUNCTION __Eject() NATIVE
 EXTERN FUNCTION PRow() NATIVE
 EXTERN FUNCTION PCol() NATIVE

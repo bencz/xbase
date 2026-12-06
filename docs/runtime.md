@@ -1563,9 +1563,13 @@ Conventions:
   codepage's ([Codepages](#codepages)), `_SET_EOL` (202, `SET EOL [TO] <c>`) a string, the line end the text drivers
   write and read (`COPY TO` and `APPEND FROM ... SDF` or `DELIMITED`, [rdd.md](rdd.md#text-files); its first 15 bytes),
   another value leaving it; it starts as `//EOL:`'s or the system's, and `""` sets the system's (an empty line end,
-  which the reference keeps, would join the records). `_SET_TYPEAHEAD`, `_SET_EVENTMASK`, `_SET_CANCEL`, `_SET_CONSOLE`,
-  `_SET_ALTERNATE`, `_SET_ALTFILE`, `_SET_PRINTER`, `_SET_DEVICE`, `_SET_PRINTFILE` and `_SET_MARGIN` are the program's,
-  not an environment's ([terminal.md](terminal.md#keys-and-events),
+  which the reference keeps, would join the records). `_SET_VIDEOMODE` (40, `SET VIDEOMODE TO <n>`, `_SetVideoMode()`)
+  keeps a number from 0 (its integer part; another value leaves it; NIL until one is set) for `Set()` alone: the screen
+  has no other modes (Clipper's changes the mode with its graphics library and, without it, keeps nothing). The dBASE
+  settings Clipper's `std.ch` drops (`SET ECHO`, `SET HEADING`, `SET MENU`, `SET SAFETY`, `SET STATUS`, `SET STEP`, `SET
+  TALK`) have no `Set()` number and do nothing, as in Clipper. `_SET_TYPEAHEAD`, `_SET_EVENTMASK`, `_SET_CANCEL`,
+  `_SET_CONSOLE`, `_SET_ALTERNATE`, `_SET_ALTFILE`, `_SET_PRINTER`, `_SET_DEVICE`, `_SET_PRINTFILE` and `_SET_MARGIN`
+  are the program's, not an environment's ([terminal.md](terminal.md#keys-and-events),
   [terminal.md](terminal.md#the-consoles-destinations), [terminal.md](terminal.md#the-printer)). The settings `GET`,
   `READ` and the menus read (`xb_get_settings`) are Clipper's: `_SET_BELL`, `_SET_CONFIRM`, `_SET_ESCAPE` (`.T.` at the
   start), `_SET_INSERT`, `_SET_EXIT`, `_SET_INTENSITY` (`.T.`), `_SET_SCOREBOARD` (`.T.`), `_SET_DELIMITERS`,
@@ -1691,7 +1695,9 @@ Each one moved from C is measured against its C version (callgrind).
   (`rtl/errorsys.prg`), Clipper's time sample functions `Secs`, `TString`, `Days`, `ElapTime`, `AMPM`, and `LenNum`
   (`rtl/time.prg`), `Directory`, `ADir`, `File`, `MemoRead`, `MemoWrit` and `FReadStr` (`rtl/files.prg`, see
   [Files](#files)), `CDoW` and `CMonth` (`rtl/dates.prg`), the languages (`rtl/languages.prg`, see
-  [Languages](#languages)), the terminal's dialogs, input and driver classes (`Alert`, `GET` and `READ`, `@ PROMPT` and
+  [Languages](#languages)), Clipper's internal functions (`rtl/internals.prg`, see
+  [Clipper's internal functions](#clippers-internal-functions)), the terminal's dialogs, input and driver classes
+  (`Alert`, `GET` and `READ`, `@ PROMPT` and
   `MENU TO`, `TBrowse`, `MemoEdit`, `SetKey`, `WAIT` and `ACCEPT`: `rtl/alert.prg`, `rtl/get.prg`, `rtl/getsys.prg`,
   `rtl/menu.prg`, `rtl/tbrowse.prg`, `rtl/memoedit.prg`, `rtl/keyboard.prg`, `rtl/terminal.prg`;
   [terminal.md](terminal.md)), the classes of expression trees and queries (`rtl/expressions.prg`, `rtl/queries.prg`,
@@ -1732,7 +1738,9 @@ go further.
 `SET LANGUAGE TO <id>` (`Set( _SET_LANGUAGE, cId )`; `_SET_LANGUAGE` is xbase's own setting, numbered from 200 as
 `set.ch` says) selects the language of the runtime's texts: the names of the days and months, the descriptions of the
 errors it raises, `WAIT`'s prompt, `READ`'s scoreboard and `MemoEdit()`'s (its insert mode's mark, the question before
-Esc drops what was edited, and the key that answers yes), and the default error handler's options. The languages are
+Esc drops what was edited, and the key that answers yes), the default error handler's options, `DIR`'s header, the texts
+of `REPORT FORM` and `LABEL FORM` ([rdd.md](rdd.md#report-form-and-label-form)), and the answers to a yes or no question
+(the keys for yes and no, and how a question shows them). The languages are
 written in xBase (`rtl/languages.prg`): `__LanguageTexts( cId )` makes the texts of `EN` (English, the default), `PT`
 (Portuguese) or `ES` (Spanish) in the parts `rtl/language.ch` numbers (the same file for xBase and C), NIL for any other
 name. The context keeps the current language's texts (`xb_env.language`, a root of the collector; English, made when
@@ -1744,6 +1752,40 @@ English. `__LanguageCurrent()` hands out the very texts the runtime reads, which
 texts, which every environment that starts without texts takes (a thread's, an asynchronous function's), are made once
 for the process and shared (`core/language.c`, a root of the collector): an error raised in a new environment does not
 make them again. The texts are UTF-8 bytes (`Len( "Terça-feira" )` is 12), as the source is.
+
+Clipper's functions over its national texts read the current language's: `NationMsg( nMessage )` gives the text of
+Clipper's number (its integer part, 1 to 13: `DIR`'s header, `LABEL FORM`'s question, `Page No.`, the three totals'
+texts of `REPORT FORM`, `READ`'s insert mode, blanks as wide, `Invalid date`, `Range: `, the text between a range's
+bounds, `Y/N`, `INVALID EXPRESSION`), `""` for another number or a value that is not one, and `"Invalid argument"`
+without an argument, as Clipper's (whose 14 reads past its table: xbase gives `""`). `IsAffirm( cAnswer )` and
+`IsNegative( cAnswer )` tell whether the answer's first character is the key for yes (for no), in either case; a value
+that is not text gives `.F.` (Clipper's fails). `_NatMsgVer()` and `_NatSortVer()`, the versions of Clipper's national
+modules, give `NATMSGS` and the language's name, and `NATSORT` and the codepage's (`tests/run/clipper_internals`,
+`tests/run/forms_xbase`).
+
+## Clipper's internal functions
+
+Functions of Clipper's runtime that a program can call although they serve its debugger, its startup, its `CALL`
+command, its graphic modes or its own classes (`rtl/internals.prg`, `ErrorInHandler()` in `core/error.c`), checked
+against CA-Clipper 5.3 (`tests/run/clipper_internals`, `tests/run/forms_xbase`):
+
+- `AltD( [nAction] )` calls the debugger, or turns its key off or on: xbase has no such debugger, so it does nothing;
+  `DbgShadow()`, the debugger's, nothing; `SysInit()`, the startup Clipper's runtime runs before the program (which a
+  call does not run again), nothing. Each gives NIL.
+- `Word( nNumber )` is the number as `CALL` passes a 16-bit integer: its integer part; a value that is not a number is
+  `BASE/1091`, which cannot be substituted (its number of arguments is checked when compiled, as Clipper's compiler
+  does).
+- `_SetVideoMode( nMode )` sets `SET VIDEOMODE`'s mode ([Functions](#functions)).
+- `_eInstVar( oObject, cVar, xValue, cType, nSubCode )`, what Clipper's classes check a value assigned to an instance
+  variable with: `xValue` when its `ValType()` is `cType`; else an argument error of the subsystem of the object's
+  class name, `nSubCode`, the value as its argument and no operation (Clipper's shows none), which the handler may
+  substitute: a value of another type then ends the program as `ErrorInHandler()` does.
+- `ErrorInHandler()`, what an error handler that cannot go on calls: the program ends with the unrecoverable error
+  9001, `Error recovery failure`, and exit code 1, as when an error block returns from an error it may not (Clipper's
+  writes `Error recovery failure, <function> (<line>)`).
+
+Clipper's `CLIPPER530` is a mark its libraries link against (calling it crashes), `CLIPPER520`, `SYMBOL`, `cfts*`,
+`IOUSR_Register` and `IOUSR_SetError` are no functions of Clipper 5.3: xbase has none of them.
 
 ## Codepages
 
@@ -1884,8 +1926,9 @@ variables](#memory-variables)) use this layer too.
   nowhere is listed as the link itself. On POSIX systems a name starting with a dot (but `.` and `..`) is hidden (`H`);
   on Windows the attribute is the file system's. `MakeDir( cDirectory )` and `DirRemove( cDirectory )` give 0, the
   error's code, or -1 for a name that is not a string, and leave `FError()` alone, as `DirChange` does. `DefPath()` is
-  `SET DEFAULT`'s directory with a separator after it (`""` when none is set); `__FilePlaces( cName )` the paths where a
-  file of the name is looked for, the first where one is made. `NetName()` is the computer's name (`gethostname`,
+  `SET DEFAULT`'s directory with a separator after it (`""` when none is set); `__FilePlaces( cName, [cExt] )` the
+  paths where a file of the name (`cExt` added to a name without an extension, in the name's case) is looked for, the
+  first where one is made. `NetName()` is the computer's name (`gethostname`,
   `GetComputerNameW`), `""` without one (Clipper gives the station's name on an IBM PC Network). `FSetDevMod( nHandle,
   nMode )` gives `FD_RAW`: the runtime reads and writes the bytes of every handle as they are on every system, so no
   handle is ever cooked (DOS's console was) and nothing changes. `DosError( [nNewOsCode] )` is the `osCode` of the last

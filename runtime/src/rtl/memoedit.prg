@@ -395,7 +395,7 @@ STATIC FUNCTION Abandoned( e )
    IF !e[ ED_CHANGED ] .OR. !__Scoreboard( aTexts[ LANG_MEMO_ABORT ], NIL, .T. ) // the cursor after the question
       RETURN .T.
    ENDIF
-   lYes := Upper( __KeyText( Inkey( 0 ) ) ) == Upper( aTexts[ LANG_YES ] )
+   lYes := IsAffirm( __KeyText( Inkey( 0 ) ) )
    __Scoreboard( Space( __ScreenCells( aTexts[ LANG_MEMO_ABORT ] ) ) )
    __Scoreboard( IIf( Set( _SET_INSERT ), aTexts[ LANG_MEMO_INSERT ], "" ), NIL, lYes )
 RETURN lYes

@@ -2,6 +2,7 @@
 // a NUL (FReadStr), and directories (Directory, ADir, File).
 
 #include "fileio.ch"
+#include "language.ch"
 
 #define EOF_MARK     Chr( 26 )
 
@@ -80,7 +81,7 @@ PROCEDURE __Dir( cSpec )
       NEXT
    ELSE
       cDir := DefPath()
-      QOut( "Database Files    # Records    Last Update     Size" )
+      QOut( __LanguageCurrent()[ LANG_DIR_HEADER ] )
       FOR EACH aEntry IN Directory( cDir + "*.dbf" )
          aHeader := __DbfHeader( cDir + aEntry[ 1 ] )
          QOut( PadR( aEntry[ 1 ], 12 ) + Wide( aHeader[ 1 ], 15 ) + "    " + DToC( aHeader[ 2 ] ) + ;

@@ -1,8 +1,14 @@
 // The languages of the runtime's texts, which SET LANGUAGE TO selects (English until then): the names of the days and
 // of the months (CDoW(), CMonth()), the descriptions of the errors the runtime raises, WAIT's prompt, READ's and
-// MemoEdit()'s scoreboard, the default error handler's options.
+// MemoEdit()'s scoreboard, the default error handler's options, DIR's header, the texts of REPORT FORM and LABEL FORM,
+// the answers to a yes or no question; NationMsg() gives them by Clipper's numbers.
 #include "error.ch"
 #include "language.ch"
+#include "set.ch"
+
+// The parts of the texts NationMsg() gives, by Clipper's numbers from 1 (0: blanks as wide as the insert mode's text).
+#define NATION_PARTS { LANG_DIR_HEADER, LANG_SAMPLES, LANG_PAGE_NO, LANG_SUBTOTAL, LANG_SUBSUBTOTAL, LANG_TOTAL, ;
+                       LANG_INSERT, 0, LANG_BAD_DATE, LANG_RANGE, LANG_RANGE_TO, LANG_YES_NO, LANG_BAD_EXPR }
 
 // __LanguageTexts( cId ): the texts of the language cId (upper case: "EN", "PT", "ES") in the parts language.ch
 // numbers, NIL for a language the runtime does not have. Each call makes them anew: the runtime keeps the current
@@ -29,7 +35,9 @@ FUNCTION __LanguageTexts( cId )
            EG_READONLY => "Write not allowed", EG_APPENDLOCK => "Append lock failed", EG_LOCK => "Lock Failure" }, ;
          { EG_NOMETHOD => { 41 => "Scope violation (hidden)", 42 => "Scope violation (protected)" } }, ;
          "Press any key to continue...", "Ins", "Invalid date", "Range: ", "<insert>", ;
-         "Abort Edit? (Y/N)", "Y", { "Quit", "Retry", "Default" } }
+         "Abort Edit? (Y/N)", "Y", { "Quit", "Retry", "Default" }, ;
+         "Database Files    # Records    Last Update     Size", "Do you want more samples?", "Page No.", ;
+         "** Subtotal **", "* Subsubtotal *", "*** Total ***", " - ", "Y/N", "N", "INVALID EXPRESSION" }
    CASE "PT"
       RETURN { "PT", ;
          { "Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado" }, ;
@@ -51,7 +59,9 @@ FUNCTION __LanguageTexts( cId )
            EG_APPENDLOCK => "Falha no bloqueio para inclusão", EG_LOCK => "Falha de bloqueio" }, ;
          { EG_NOMETHOD => { 41 => "Violação de escopo (oculto)", 42 => "Violação de escopo (protegido)" } }, ;
          "Pressione uma tecla para continuar...", "Ins", "Data inválida", "Faixa: ", "<insere>", ;
-         "Abandona? (S/N)", "S", { "Sair", "Repetir", "Padrão" } }
+         "Abandona? (S/N)", "S", { "Sair", "Repetir", "Padrão" }, ;
+         "Bancos de dados # Registros    Atualização  Tamanho", "Deseja mais amostras?", "Página", ;
+         "** Subtotal **", "* Subsubtotal *", "*** Total ***", " a ", "S/N", "N", "EXPRESSÃO INVÁLIDA" }
    CASE "ES"
       RETURN { "ES", ;
          { "Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado" }, ;
@@ -75,6 +85,41 @@ FUNCTION __LanguageTexts( cId )
            EG_LOCK => "Falló el bloqueo" }, ;
          { EG_NOMETHOD => { 41 => "Violación de ámbito (oculto)", 42 => "Violación de ámbito (protegido)" } }, ;
          "Pulse una tecla para continuar...", "Ins", "Fecha no válida", "Rango: ", "<inserta>", ;
-         "¿Abandona? (S/N)", "S", { "Salir", "Reintentar", "Omitir" } }
+         "¿Abandona? (S/N)", "S", { "Salir", "Reintentar", "Omitir" }, ;
+         "Bases de datos  # Registros    Actualizado   Tamaño", "¿Desea más muestras?", "Página", ;
+         "** Subtotal **", "* Subsubtotal *", "*** Total ***", " a ", "S/N", "N", "EXPRESIÓN NO VÁLIDA" }
    ENDSWITCH
 RETURN NIL
+
+// NationMsg( nMessage ): the current language's text of Clipper's number nMessage (its integer part, 1 to 13): DIR's
+// header, LABEL FORM's question, REPORT FORM's texts, READ's scoreboard, the answers to a yes or no question, an
+// invalid expression's text; "" for another number or a value that is none, "Invalid argument" (Clipper's) without one.
+FUNCTION NationMsg( nMessage )
+   LOCAL aParts := NATION_PARTS, aTexts
+   IF PCount() == 0
+      RETURN "Invalid argument"
+   ENDIF
+   IF ValType( nMessage ) != "N" .OR. ( nMessage := Int( nMessage ) ) < 1 .OR. nMessage > Len( aParts )
+      RETURN ""
+   ENDIF
+   aTexts := __LanguageCurrent()
+RETURN IIf( aParts[ nMessage ] == 0, Space( Len( aTexts[ LANG_INSERT ] ) ), aTexts[ aParts[ nMessage ] ] )
+
+// IsAffirm( cAnswer ), IsNegative( cAnswer ): whether the answer's first character is the current language's key for
+// yes (for no), in either case; .F. for a value that is not a text.
+FUNCTION IsAffirm( cAnswer )
+RETURN Answers( cAnswer, LANG_YES )
+
+FUNCTION IsNegative( cAnswer )
+RETURN Answers( cAnswer, LANG_NO )
+
+STATIC FUNCTION Answers( cAnswer, nPart )
+RETURN ValType( cAnswer ) $ "CM" .AND. Upper( Left( cAnswer, 1 ) ) == Upper( __LanguageCurrent()[ nPart ] )
+
+// _NatMsgVer(), _NatSortVer(): the names of the national texts and of the order of text (Clipper's modules' versions):
+// "NATMSGS" and the language's name, "NATSORT" and the codepage's.
+FUNCTION _NatMsgVer()
+RETURN "NATMSGS " + __LanguageCurrent()[ LANG_ID ]
+
+FUNCTION _NatSortVer()
+RETURN "NATSORT " + Set( _SET_CODEPAGE )

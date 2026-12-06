@@ -1,0 +1,15 @@
+PROCEDURE Main()
+LOCAL call := 1
+call++
+call := call + 1
+__ReportForm( "sales", .T., "out", .T., {|| qty > 3 }, {|| .T. }, 10, 4, .T., .T., "Head", .T., .T. )
+__ReportForm( ( cForm ), .F.,, .F.,,,,, .F., .F.,, .F., .F. )
+__LabelForm( "sales", .T., ( cOut ), .T., {|| qty > 3 }, {|| .T. }, 10, 4, .T., .T. )
+__LabelForm( "labels", .F.,, .F.,,,,, .F., .F. )
+Proc( )
+Proc( Word( 30000 ), "Some text" )
+Proc( a, b )
+DO Proc
+DO Proc WITH a, 2
+Set( 40, 18 )
+RETURN

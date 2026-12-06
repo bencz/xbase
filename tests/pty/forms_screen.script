@@ -1,0 +1,18 @@
+# REPORT FORM and LABEL FORM on the screen (tests/pty/forms_screen.prg).
+size 25 80
+expect after report
+screen
+keys x
+expect noconsole done
+screen
+keys x
+expect Do you want more samples
+screen
+keys y
+settle
+screen
+keys n
+expect labels done
+screen
+keys x
+end

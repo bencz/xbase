@@ -112,6 +112,9 @@ static void unrecoverable(xb_ctx *ctx, int code, const char *text) {
   xb_pending_set(ctx, XB_PENDING_QUIT);
 }
 
+/* The error of an error block that returned from an error it may not return from (and ErrorInHandler()'s). */
+static void recovery_failure(xb_ctx *ctx) { unrecoverable(ctx, 9001, "Error recovery failure"); }
+
 /* The cancel's line, as Clipper's, after a blank one: the function running and its line. */
 static void write_cancel(void *p) {
   const xb_ctx *ctx = p;
@@ -274,7 +277,7 @@ static int raise(xb_ctx *ctx, const failure *f, xb_item *result) {
     } else if (flags & XB_ERR_DEFAULT) {
       outcome = 1;
     } else if (!fail_task(ctx, f, &call[0])) {
-      unrecoverable(ctx, 9001, "Error recovery failure");
+      recovery_failure(ctx);
     }
   }
   xb_gc_root_pop(ctx, 3 + argc);
@@ -431,6 +434,15 @@ int xb_error_raise(xb_ctx *ctx, xb_item *result, const xb_item *error) {
 void xbf_ERRORBLOCK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   *ret = ctx->env->error_block;
   if (argc >= 1 && argv[0].type == XB_T_BLOCK) ctx->env->error_block = argv[0];
+}
+
+/* ErrorInHandler(): what an error handler that cannot go on calls (Clipper's): the program ends with the unrecoverable
+ * error 9001 and exit code 1. */
+void xbf_ERRORINHANDLER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ret);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  recovery_failure(ctx);
 }
 
 /* Break( [xValue] ): unwinds to the innermost BEGIN SEQUENCE, whose RECOVER

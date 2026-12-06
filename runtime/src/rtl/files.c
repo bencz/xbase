@@ -416,14 +416,15 @@ void xbf_DEFPATH(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   free(dir);
 }
 
-/* __FilePlaces( cName ): the paths where a file of the name is looked for, in order (core/file.h): the first is where
- * one is made. For File() and __Dir() (rtl/files.prg). */
+/* __FilePlaces( cName, [cExt] ): the paths where a file of the name (with cExt added when it has no extension, in the
+ * name's case) is looked for, in order (core/file.h): the first is where one is made. For File(), __Dir()
+ * (rtl/files.prg) and the form files of REPORT FORM and LABEL FORM (rdd/forms.prg). */
 void xbf___FILEPLACES(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_array(ret, xb_array_alloc(0));
-  const char *name = path_arg(argc, argv, 0);
+  const char *name = path_arg(argc, argv, 0), *ext = path_arg(argc, argv, 1);
   if (!name) return;
   char *path;
-  for (uint32_t i = 0; (path = xb_file_place(ctx, name, strlen(name), NULL, i)) != NULL; ++i) {
+  for (uint32_t i = 0; (path = xb_file_place(ctx, name, strlen(name), ext, i)) != NULL; ++i) {
     xb_array *list = ret->v.p;
     xb_array_resize(list, (uint64_t)i + 1);
     xb_set_str(&xb_array_items(list)[i], xb_str_new(path, strlen(path)));

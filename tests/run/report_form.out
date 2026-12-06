@@ -1,0 +1,2236 @@
+== r1 to file
+\n
+        Page No.     1\n
+        <date>\n
+                                         Sales\n
+                                         Report\n
+        \n
+        Name           Amount   Qty\n
+                          USD      \n
+        \n
+        \n
+        \n
+        ** City Boston  \n
+        Alice           10.50     3\n
+        Bob             20.25     1\n
+        ** Subtotal **\n
+                        30.75     4\n
+        \n
+        ** City Chicago \n
+        Carol            5.00     7\n
+        Dave           100.00     2\n
+        Eve              0.75     9\n
+        ** Subtotal **\n
+                       105.75    18\n
+        \n
+        ** City Denver  \n
+        Frank           33.33     4\n
+        ** Subtotal **\n
+                        33.33     4\n
+        *** Total ***\n
+                       169.83    26\n
+== r1 to printer
+\n
+\f\r        Page No.     1\n
+        <date>\n
+                                         Sales\n
+                                         Report\n
+        \n
+        Name           Amount   Qty\n
+                          USD      \n
+        \n
+        \n
+        \n
+        ** City Boston  \n
+        Alice           10.50     3\n
+        Bob             20.25     1\n
+        ** Subtotal **\n
+                        30.75     4\n
+        \n
+        ** City Chicago \n
+        Carol            5.00     7\n
+        Dave           100.00     2\n
+        Eve              0.75     9\n
+        ** Subtotal **\n
+                       105.75    18\n
+        \n
+        ** City Denver  \n
+        Frank           33.33     4\n
+        ** Subtotal **\n
+                        33.33     4\n
+        *** Total ***\n
+                       169.83    26\n
+== r2
+\n
+Page No.     1\n
+<date>\n
+\n
+Name       City     Date     Ok \n
+\n
+\n
+Alice      Boston   01/02/95 T  \n
+Bob        Boston   02/03/95 F  \n
+Carol      Chicago  03/04/95 T  \n
+Dave       Chicago  04/05/95 F  \n
+Eve        Chicago  05/06/95 T  \n
+Frank      Denver   06/07/95 T  \n
+== r3
+\n
+  Page No.     1\n
+  <date>\n
+                            Groups\n
+  \n
+  Name          Amount  Qty\n
+  \n
+  \n
+  \n
+  ** City Boston  \n
+  \n
+  * Ok T\n
+  Alice          10.50    3\n
+  * Subsubtotal *\n
+                 10.50    3\n
+  \n
+  * Ok F\n
+  Bob            20.25    1\n
+  * Subsubtotal *\n
+                 20.25    1\n
+  ** Subtotal **\n
+                 30.75    4\n
+  \n
+  ** City Chicago \n
+  \n
+  * Ok T\n
+  Carol           5.00    7\n
+  * Subsubtotal *\n
+                  5.00    7\n
+  \n
+  * Ok F\n
+  Dave          100.00    2\n
+  * Subsubtotal *\n
+                100.00    2\n
+  \n
+  * Ok T\n
+  Eve             0.75    9\n
+  * Subsubtotal *\n
+                  0.75    9\n
+  ** Subtotal **\n
+                105.75   18\n
+  \n
+  ** City Denver  \n
+  Frank          33.33    4\n
+  * Subsubtotal *\n
+                 33.33    4\n
+  ** Subtotal **\n
+                 33.33    4\n
+  *** Total ***\n
+                169.83   26\n
+== r3 summary
+\n
+  Page No.     1\n
+  <date>\n
+                            Groups\n
+  \n
+  Name          Amount  Qty\n
+  \n
+  \n
+  \n
+  ** City Boston  \n
+  \n
+  * Ok T\n
+  * Subsubtotal *\n
+                 10.50    3\n
+  \n
+  * Ok F\n
+  * Subsubtotal *\n
+                 20.25    1\n
+  ** Subtotal **\n
+                 30.75    4\n
+  \n
+  ** City Chicago \n
+  \n
+  * Ok T\n
+  * Subsubtotal *\n
+                  5.00    7\n
+  \n
+  * Ok F\n
+  * Subsubtotal *\n
+                100.00    2\n
+  \n
+  * Ok T\n
+  * Subsubtotal *\n
+                  0.75    9\n
+  ** Subtotal **\n
+                105.75   18\n
+  \n
+  ** City Denver  \n
+  * Subsubtotal *\n
+                 33.33    4\n
+  ** Subtotal **\n
+                 33.33    4\n
+  *** Total ***\n
+                169.83   26\n
+== the form's summary
+\n
+Page No.     1\n
+<date>\n
+                       Sum\n
+\n
+Name          Amount\n
+\n
+\n
+\n
+** City Boston  \n
+** Subtotal **\n
+               30.75\n
+\n
+** City Chicago \n
+** Subtotal **\n
+              105.75\n
+\n
+** City Denver  \n
+** Subtotal **\n
+               33.33\n
+*** Total ***\n
+              169.83\n
+== r4
+\n
+\f\r   Page No.     1    Extra head    \n
+   <date>\n
+                        Small\n
+                        Pages\n
+   \n
+   Name          Amount\n
+   \n
+   \n
+   \n
+   ** City Boston  \n
+   Alice          10.50\n
+   Bob            20.25\n
+\f\r   Page No.     2    Extra head    \n
+   <date>\n
+                        Small\n
+                        Pages\n
+   \n
+   Name          Amount\n
+   \n
+   \n
+   ** Subtotal **\n
+                  30.75\n
+   \n
+   ** City Chicago \n
+\f\r   Page No.     3    Extra head    \n
+   <date>\n
+                        Small\n
+                        Pages\n
+   \n
+   Name          Amount\n
+   \n
+   \n
+   Carol           5.00\n
+   Dave          100.00\n
+   Eve             0.75\n
+\f\r   Page No.     4    Extra head    \n
+   <date>\n
+                        Small\n
+                        Pages\n
+   \n
+   Name          Amount\n
+   \n
+   \n
+   ** Subtotal **\n
+                 105.75\n
+   \n
+   ** City Denver  \n
+\f\r   Page No.     5    Extra head    \n
+   <date>\n
+                        Small\n
+                        Pages\n
+   \n
+   Name          Amount\n
+   \n
+   \n
+   Frank          33.33\n
+   ** Subtotal **\n
+                  33.33\n
+   *** Total ***\n
+                 169.83\n
+== r4 plain
+\n
+                        Small\n
+                        Pages\n
+   \n
+   Name          Amount\n
+   \n
+   \n
+   \n
+   ** City Boston  \n
+   Alice          10.50\n
+   Bob            20.25\n
+   ** Subtotal **\n
+                  30.75\n
+   \n
+   ** City Chicago \n
+   Carol           5.00\n
+   Dave          100.00\n
+   Eve             0.75\n
+   ** Subtotal **\n
+                 105.75\n
+   \n
+   ** City Denver  \n
+   Frank          33.33\n
+   ** Subtotal **\n
+                  33.33\n
+   *** Total ***\n
+                 169.83\n
+== r4 plain heading
+\n
+                        Small\n
+                        Pages\n
+   \n
+   Name          Amount\n
+   \n
+   \n
+   \n
+   ** City Boston  \n
+   Alice          10.50\n
+   Bob            20.25\n
+   ** Subtotal **\n
+                  30.75\n
+   \n
+   ** City Chicago \n
+   Carol           5.00\n
+   Dave          100.00\n
+   Eve             0.75\n
+   ** Subtotal **\n
+                 105.75\n
+   \n
+   ** City Denver  \n
+   Frank          33.33\n
+   ** Subtotal **\n
+                  33.33\n
+   *** Total ***\n
+                 169.83\n
+== double
+\n
+Page No.     1\n
+<date>\n
+                      Double\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Boston  \n
+Alice         3\n
+\n
+Bob           1\n
+\n
+** Subtotal **\n
+              4\n
+\n
+** City Chicago \n
+Carol         7\n
+\n
+Dave          2\n
+\n
+Eve           9\n
+\n
+** Subtotal **\n
+             18\n
+\n
+** City Denver  \n
+Frank         4\n
+\n
+** Subtotal **\n
+              4\n
+*** Total ***\n
+             26\n
+== group eject
+\n
+\f\rPage No.     1\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Boston  \n
+Alice         3\n
+Bob           1\n
+** Subtotal **\n
+              4\n
+\f\rPage No.     2\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Chicago \n
+Carol         7\n
+Dave          2\n
+Eve           9\n
+** Subtotal **\n
+             18\n
+\f\rPage No.     3\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Denver  \n
+Frank         4\n
+** Subtotal **\n
+              4\n
+*** Total ***\n
+             26\n
+== group eject to a file
+\n
+Page No.     1\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Boston  \n
+Alice         3\n
+Bob           1\n
+** Subtotal **\n
+              4\n
+Page No.     2\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Chicago \n
+Carol         7\n
+Dave          2\n
+Eve           9\n
+** Subtotal **\n
+             18\n
+Page No.     3\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Denver  \n
+Frank         4\n
+** Subtotal **\n
+              4\n
+*** Total ***\n
+             26\n
+== options
+\n
+Page No.     1\n
+<date>\n
+                       Opt1\n
+\n
+Name        Qty\n
+\n
+\n
+Alice         3\n
+Bob           1\n
+Carol         7\n
+Dave          2\n
+Eve           9\n
+Frank         4\n
+*** Total ***\n
+             26\n
+\n
+\f\rPage No.     1\n
+<date>\n
+                       Opt2\n
+\n
+Name        Qty\n
+\n
+\n
+Alice         3\n
+Bob           1\n
+Carol         7\n
+Dave          2\n
+Eve           9\n
+Frank         4\n
+*** Total ***\n
+             26\n
+\f\r\n
+\f\r                       Opt4\n
+\n
+Name        Qty\n
+\n
+\n
+Alice         3\n
+Bob           1\n
+Carol         7\n
+\f\rDave          2\n
+Eve           9\n
+Frank         4\n
+*** Total ***\n
+             26\n
+\n
+Page No.     1\n
+<date>\n
+                       Opt2\n
+\n
+Name        Qty\n
+\n
+\n
+Alice         3\n
+Bob           1\n
+Carol         7\n
+Dave          2\n
+Eve           9\n
+Frank         4\n
+*** Total ***\n
+             26\n
+\f\r|
+== narrow
+\n
+Page No.     1\n
+<date>\n
+                 Narrow\n
+\n
+Cus  Amt Qu D    L\n
+         Of       \n
+         It       \n
+\n
+\n
+Ali *.**  3 01/0 T\n
+ce                \n
+Bob *.**  1 02/0 F\n
+Car 5.00  7 03/0 T\n
+ol                \n
+Dav *.**  2 04/0 F\n
+e                 \n
+Eve 0.75  9 05/0 T\n
+Fra *.**  4 06/0 T\n
+nk                \n
+*** Total ***\n
+    *.** 26       \n
+== empty texts and headings
+\n
+Page No.     1\n
+<date>\n
+\n
+Name              \n
+                  \n
+           C      \n
+\n
+\n
+Alice    3 Boston \n
+Bob      1 Boston \n
+         7 Chicago\n
+Dave     2 Chicago\n
+         9 Chicago\n
+         4 Denver \n
+== for
+\n
+Page No.     1\n
+<date>\n
+\n
+Name       City     Date     Ok \n
+\n
+\n
+Carol      Chicago  03/04/95 T  \n
+Eve        Chicago  05/06/95 T  \n
+Frank      Denver   06/07/95 T  \n
+== while
+\n
+Page No.     1\n
+<date>\n
+\n
+Name       City     Date     Ok \n
+\n
+\n
+Bob        Boston   02/03/95 F  \n
+Carol      Chicago  03/04/95 T  \n
+Dave       Chicago  04/05/95 F  \n
+== next
+\n
+Page No.     1\n
+<date>\n
+\n
+Name       City     Date     Ok \n
+\n
+\n
+Bob        Boston   02/03/95 F  \n
+Carol      Chicago  03/04/95 T  \n
+== record
+\n
+Page No.     1\n
+<date>\n
+\n
+Name       City     Date     Ok \n
+\n
+\n
+Eve        Chicago  05/06/95 T  \n
+== rest
+\n
+Page No.     1\n
+<date>\n
+\n
+Name       City     Date     Ok \n
+\n
+\n
+Dave       Chicago  04/05/95 F  \n
+Eve        Chicago  05/06/95 T  \n
+Frank      Denver   06/07/95 T  \n
+after: 7 eof
+== none
+\n
+Page No.     1\n
+<date>\n
+\n
+Name       City     Date     Ok \n
+\n
+\n
+== none with totals
+\n
+        Page No.     1\n
+        <date>\n
+                                         Sales\n
+                                         Report\n
+        \n
+        Name           Amount   Qty\n
+                          USD      \n
+        \n
+        \n
+        ** Subtotal **\n
+                         0.00     0\n
+        *** Total ***\n
+                         0.00     0\n
+== title One;Two;Three;Four;F
+\n
+ Page No.     1\n
+ <date>\n
+             One\n
+             Two\n
+            Three\n
+            Four\n
+ \n
+ Name      \n
+ \n
+ \n
+== title A title that is much
+\n
+Page No.     1\n
+<date>\n
+A title that is much\n
+wider than the page\n
+      width is\n
+\n
+Name      \n
+\n
+\n
+== title A;;C
+\n
+Page No.     1\n
+<date>\n
+              A\n
+               \n
+              C\n
+\n
+Name      \n
+\n
+\n
+== title A;B;;
+\n
+Page No.     1\n
+<date>\n
+              A\n
+              B\n
+\n
+Name      \n
+\n
+\n
+== title   lead;trail  
+\n
+Page No.     1\n
+<date>\n
+             lead\n
+            trail\n
+\n
+Name      \n
+\n
+\n
+== title wwwwwwwwwwwwwwwwwwww
+\n
+Page No.     1\n
+<date>\n
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n
+             wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n
+            wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n
+\n
+Name      \n
+\n
+\n
+== title one two three four f
+\n
+Page No.     1\n
+<date>\n
+ one two three four\n
+five six seven eight\n
+      nine ten\n
+         x\n
+\n
+Name      \n
+\n
+\n
+== expressions
+\n
+Page No.     1\n
+<date>\n
+                                 Expr\n
+\n
+Both             Double Rec Text         Neg\n
+\n
+\n
+Alice              21.0   1 the       -10.50\n
+Boston                      quick           \n
+                            brown           \n
+                            fox             \n
+                            jumps           \n
+Bob                40.5   2 the       -20.25\n
+Boston                      quick           \n
+                            brown           \n
+                            fox             \n
+                            jumps           \n
+Carol              10.0   3 the        -5.00\n
+Chicago                     quick           \n
+                            brown           \n
+                            fox             \n
+                            jumps           \n
+*** Total ***\n
+                   71.5               -35.75\n
+== margin: printer
+\n
+    \f\rPage No.     1\n
+    <date>\n
+    \n
+    Name       City     Date     Ok \n
+    \n
+    \n
+    Alice      Boston   01/02/95 T  \n
+    Bob        Boston   02/03/95 F  \n
+    |
+== margin: file
+\n
+Page No.     1\n
+<date>\n
+\n
+Name       City     Date     Ok \n
+\n
+\n
+Alice      Boston   01/02/95 T  \n
+Bob        Boston   02/03/95 F  \n
+== logical and date groups
+\n
+Page No.     1\n
+<date>\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** Big F\n
+\n
+* Day 01/02/95\n
+Alice         3\n
+* Subsubtotal *\n
+              3\n
+\n
+* Day 02/03/95\n
+Bob           1\n
+* Subsubtotal *\n
+              1\n
+** Subtotal **\n
+              4\n
+\n
+** Big T\n
+\n
+* Day 03/04/95\n
+Carol         7\n
+* Subsubtotal *\n
+              7\n
+** Subtotal **\n
+              7\n
+\n
+** Big F\n
+\n
+* Day 04/05/95\n
+Dave          2\n
+* Subsubtotal *\n
+              2\n
+** Subtotal **\n
+              2\n
+\n
+** Big T\n
+\n
+* Day 05/06/95\n
+Eve           9\n
+* Subsubtotal *\n
+              9\n
+\n
+* Day 06/07/95\n
+Frank         4\n
+* Subsubtotal *\n
+              4\n
+** Subtotal **\n
+             13\n
+*** Total ***\n
+             26\n
+== numeric group, no totals
+\n
+Page No.     1\n
+<date>\n
+\n
+Name      \n
+\n
+\n
+\n
+** Q    3\n
+Alice     \n
+\n
+** Q    1\n
+Bob       \n
+\n
+** Q    7\n
+Carol     \n
+\n
+** Q    2\n
+Dave      \n
+\n
+** Q    9\n
+Eve       \n
+\n
+** Q    4\n
+Frank     \n
+== lines 9
+\n
+Page No.     1\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Boston  \n
+Page No.     2\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Alice    3\n
+Bob      1\n
+Page No.     3\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+\n
+** C Chicago \n
+Page No.     4\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Carol    7\n
+Dave     2\n
+Page No.     5\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Eve      9\n
+Page No.     6\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+        18\n
+\n
+** C Denver  \n
+Page No.     7\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Frank    4\n
+Page No.     8\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        26\n
+== lines 10
+\n
+Page No.     1\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Boston  \n
+Alice    3\n
+Page No.     2\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Bob      1\n
+Page No.     3\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+\n
+** C Chicago \n
+Page No.     4\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Carol    7\n
+Dave     2\n
+Eve      9\n
+Page No.     5\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+        18\n
+\n
+** C Denver  \n
+Page No.     6\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Frank    4\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        26\n
+== lines 11
+\n
+Page No.     1\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Boston  \n
+Alice    3\n
+Bob      1\n
+Page No.     2\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+\n
+** C Chicago \n
+Page No.     3\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Carol    7\n
+Dave     2\n
+Eve      9\n
+Page No.     4\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+        18\n
+\n
+** C Denver  \n
+Page No.     5\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Frank    4\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        26\n
+== lines 12
+\n
+Page No.     1\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Boston  \n
+Alice    3\n
+Bob      1\n
+Page No.     2\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+\n
+** C Chicago \n
+Carol    7\n
+Page No.     3\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Dave     2\n
+Eve      9\n
+Page No.     4\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+        18\n
+\n
+** C Denver  \n
+Frank    4\n
+Page No.     5\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        26\n
+== lines 13
+\n
+Page No.     1\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Boston  \n
+Alice    3\n
+Bob      1\n
+Page No.     2\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+\n
+** C Chicago \n
+Carol    7\n
+Dave     2\n
+Page No.     3\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Eve      9\n
+** Subtotal **\n
+        18\n
+\n
+** C Denver  \n
+Frank    4\n
+Page No.     4\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        26\n
+== lines 14
+\n
+Page No.     1\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Boston  \n
+Alice    3\n
+Bob      1\n
+Page No.     2\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+\n
+** C Chicago \n
+Carol    7\n
+Dave     2\n
+Eve      9\n
+Page No.     3\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+        18\n
+\n
+** C Denver  \n
+Frank    4\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        26\n
+== lines 15
+\n
+Page No.     1\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Boston  \n
+Alice    3\n
+Bob      1\n
+** Subtotal **\n
+         4\n
+\n
+** C Chicago \n
+Page No.     2\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+Carol    7\n
+Dave     2\n
+Eve      9\n
+** Subtotal **\n
+        18\n
+\n
+** C Denver  \n
+Frank    4\n
+Page No.     3\n
+<date>\n
+         T\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        26\n
+== double, lines 9
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Alice    3\n
+\n
+Bob      1\n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Carol    7\n
+\n
+Dave     2\n
+Page No.     3\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Eve      9\n
+\n
+Frank    4\n
+Page No.     4\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+*** Total ***\n
+        26\n
+== double, lines 10
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Alice    3\n
+\n
+Bob      1\n
+\n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Carol    7\n
+\n
+Dave     2\n
+\n
+Page No.     3\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Eve      9\n
+\n
+Frank    4\n
+\n
+Page No.     4\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+*** Total ***\n
+        26\n
+== double, lines 11
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Alice    3\n
+\n
+Bob      1\n
+\n
+Carol    7\n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Dave     2\n
+\n
+Eve      9\n
+\n
+Frank    4\n
+Page No.     3\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+*** Total ***\n
+        26\n
+== double, lines 12
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Alice    3\n
+\n
+Bob      1\n
+\n
+Carol    7\n
+\n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Dave     2\n
+\n
+Eve      9\n
+\n
+Frank    4\n
+\n
+Page No.     3\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+*** Total ***\n
+        26\n
+== the last record fills the page
+\n
+Page No.     1\n
+<date>\n
+\n
+N     \n
+\n
+\n
+Alice \n
+Bob   \n
+Carol \n
+Page No.     2\n
+<date>\n
+\n
+N     \n
+\n
+\n
+Dave  \n
+Eve   \n
+Frank \n
+== the last record fills the page, totals
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Alice    3\n
+Bob      1\n
+Carol    7\n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Dave     2\n
+Eve      9\n
+Frank    4\n
+Page No.     3\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+*** Total ***\n
+        26\n
+== one line left for the totals
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Alice    3\n
+Bob      1\n
+Carol    7\n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+*** Total ***\n
+        11\n
+== groups without totals
+\n
+Page No.     1\n
+<date>\n
+\n
+N     \n
+\n
+\n
+\n
+** C Boston  \n
+Alice \n
+Page No.     2\n
+<date>\n
+\n
+N     \n
+\n
+\n
+Bob   \n
+\n
+** C Chicago \n
+Page No.     3\n
+<date>\n
+\n
+N     \n
+\n
+\n
+Carol \n
+Dave  \n
+Eve   \n
+Page No.     4\n
+<date>\n
+\n
+N     \n
+\n
+\n
+\n
+** C Denver  \n
+Frank \n
+== double spacing and groups
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Boston  \n
+Alice    3\n
+\n
+Bob      1\n
+\n
+** Subtotal **\n
+         4\n
+\n
+** C Chicago \n
+Carol    7\n
+\n
+Dave     2\n
+\n
+Eve      9\n
+\n
+** Subtotal **\n
+        18\n
+\n
+** C Denver  \n
+Frank    4\n
+\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        26\n
+== summary, pages
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Boston  \n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+\n
+** C Chicago \n
+Page No.     3\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+        18\n
+\n
+** C Denver  \n
+Page No.     4\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        26\n
+== two groups ending, lines 13
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Chicago \n
+\n
+* K F\n
+Dave     2\n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+* Subsubtotal *\n
+         2\n
+\n
+* K T\n
+Eve      9\n
+Page No.     3\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+* Subsubtotal *\n
+         9\n
+** Subtotal **\n
+        11\n
+\n
+** C Denver  \n
+Frank    4\n
+Page No.     4\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+* Subsubtotal *\n
+         4\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        15\n
+== two groups ending, lines 14
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Chicago \n
+\n
+* K F\n
+Dave     2\n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+* Subsubtotal *\n
+         2\n
+\n
+* K T\n
+Eve      9\n
+Page No.     3\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+* Subsubtotal *\n
+         9\n
+** Subtotal **\n
+        11\n
+\n
+** C Denver  \n
+Frank    4\n
+Page No.     4\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+* Subsubtotal *\n
+         4\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        15\n
+== two groups ending, lines 15
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Chicago \n
+\n
+* K F\n
+Dave     2\n
+* Subsubtotal *\n
+         2\n
+\n
+* K T\n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+Eve      9\n
+* Subsubtotal *\n
+         9\n
+** Subtotal **\n
+        11\n
+\n
+** C Denver  \n
+Frank    4\n
+Page No.     3\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+* Subsubtotal *\n
+         4\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        15\n
+== two groups ending, lines 16
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Chicago \n
+\n
+* K F\n
+Dave     2\n
+* Subsubtotal *\n
+         2\n
+\n
+* K T\n
+Eve      9\n
+Page No.     2\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+* Subsubtotal *\n
+         9\n
+** Subtotal **\n
+        11\n
+\n
+** C Denver  \n
+Frank    4\n
+* Subsubtotal *\n
+         4\n
+** Subtotal **\n
+         4\n
+*** Total ***\n
+        15\n
+== heading X
+\n
+   Page No.     1         X        \n
+   <date>\n
+                       Title\n
+   \n
+   Name      \n
+   \n
+   \n
+== heading A heading of thirty 
+\n
+   Page No.     1   A heading of   \n
+                  thirty characters\n
+   <date>\n
+                       Title\n
+   \n
+   Name      \n
+   \n
+   \n
+== heading abcdefghijabcdefghij
+\n
+   Page No.     1 abcdefghijabcdefg\n
+                  hijabcdefghijabcd\n
+                  efghijabcdefghija\n
+                      bcdefghij    \n
+   <date>\n
+                       Title\n
+   \n
+   Name      \n
+   \n
+   \n
+== heading two words xxxxxxxxxx
+\n
+   Page No.     1     two words    \n
+                  xxxxxxxxxxxxxxxxx\n
+                  xxxxxxxxxxxxxxxxx\n
+                  xxxxxx more words\n
+                        here       \n
+   <date>\n
+                       Title\n
+   \n
+   Name      \n
+   \n
+   \n
+== heading 
+\n
+   Page No.     1\n
+   <date>\n
+                       Title\n
+   \n
+   Name      \n
+   \n
+   \n
+== heading zzzzzzzzzzzzzzzzzzzz
+\n
+Page No.     1 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n
+                         zzzzzzzzzz          \n
+<date>\n
+\n
+Name      \n
+\n
+\n
+== heading    x
+\n
+Page No.     1               x               \n
+<date>\n
+\n
+Name      \n
+\n
+\n
+== heading ab  cd              
+\n
+Page No.     1             ab  cd            \n
+                               ef            \n
+<date>\n
+\n
+Name      \n
+\n
+\n
+== heading a b c d e f g h
+\n
+    Page No.     1 \n
+    <date>\n
+    \n
+    Name      \n
+    \n
+    \n
+== heading   padded  
+\n
+Page No.     1                       padded                      \n
+<date>\n
+\n
+Name      \n
+\n
+\n
+== heading on every page
+\n
+Page No.     1   first   \n
+                 second  \n
+                 third   \n
+<date>\n
+\n
+Name      \n
+\n
+\n
+Alice     \n
+Bob       \n
+Page No.     2   first   \n
+                 second  \n
+                 third   \n
+<date>\n
+\n
+Name      \n
+\n
+\n
+Carol     \n
+Dave      \n
+Page No.     3   first   \n
+                 second  \n
+                 third   \n
+<date>\n
+\n
+Name      \n
+\n
+\n
+Eve       \n
+Frank     \n
+== printer on: file
+\n
+Page No.     1\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Boston  \n
+Alice         3\n
+Bob           1\n
+** Subtotal **\n
+              4\n
+Page No.     2\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Chicago \n
+Carol         7\n
+Dave          2\n
+Eve           9\n
+** Subtotal **\n
+             18\n
+Page No.     3\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Denver  \n
+Frank         4\n
+** Subtotal **\n
+              4\n
+*** Total ***\n
+             26\n
+== printer on: printer
+\n
+Page No.     1\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Boston  \n
+Alice         3\n
+Bob           1\n
+** Subtotal **\n
+              4\n
+Page No.     2\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Chicago \n
+Carol         7\n
+Dave          2\n
+Eve           9\n
+** Subtotal **\n
+             18\n
+Page No.     3\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Denver  \n
+Frank         4\n
+** Subtotal **\n
+              4\n
+*** Total ***\n
+             26\n
+== both: file
+\n
+Page No.     1\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Boston  \n
+Alice         3\n
+Bob           1\n
+** Subtotal **\n
+              4\n
+Page No.     2\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Chicago \n
+Carol         7\n
+Dave          2\n
+Eve           9\n
+** Subtotal **\n
+             18\n
+Page No.     3\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Denver  \n
+Frank         4\n
+** Subtotal **\n
+              4\n
+*** Total ***\n
+             26\n
+== both: printer
+\n
+\f\rPage No.     1\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Boston  \n
+Alice         3\n
+Bob           1\n
+** Subtotal **\n
+              4\n
+\f\rPage No.     2\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Chicago \n
+Carol         7\n
+Dave          2\n
+Eve           9\n
+** Subtotal **\n
+             18\n
+\f\rPage No.     3\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Denver  \n
+Frank         4\n
+** Subtotal **\n
+              4\n
+*** Total ***\n
+             26\n
+\f\r|
+== alternate
+\n
+Page No.     1\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Boston  \n
+Alice         3\n
+Bob           1\n
+** Subtotal **\n
+              4\n
+*** Total ***\n
+              4\n
+== an extension given
+\n
+Page No.     1\n
+<date>\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Boston  \n
+Alice         3\n
+** Subtotal **\n
+              3\n
+*** Total ***\n
+              3\n
+== heading Line1;Line2
+\n
+   Page No.     1       Line1      \n
+                        Line2      \n
+   <date>\n
+                       Title\n
+   \n
+   Name      \n
+   \n
+   \n
+== heading   first part;  the s
+\n
+   Page No.     1    first part    \n
+                  the second part, \n
+                   long enough to  \n
+                        wrap       \n
+                                   \n
+                        last       \n
+   <date>\n
+                       Title\n
+   \n
+   Name      \n
+   \n
+   \n
+== title aaaa bbbb cccc dddd 
+\n
+     Page No.     1\n
+     <date>\n
+     aaaa bbbb cccc dddd\n
+          eeee\n
+     \n
+     Name      \n
+     \n
+     \n
+== title aaaa bbbb cccc dddd 
+\n
+   Page No.     1\n
+   <date>\n
+   aaaa bbbb cccc dddd eeee\n
+         ffff gggg\n
+   \n
+   Name      \n
+   \n
+   \n
+== plain to the printer
+\n
+                      Eject\n
+\n
+Name        Qty\n
+\n
+\n
+\n
+** City Boston  \n
+Alice         3\n
+Bob           1\n
+** Subtotal **\n
+              4\n
+\n
+** City Chicago \n
+Carol         7\n
+Dave          2\n
+Eve           9\n
+** Subtotal **\n
+             18\n
+\n
+** City Denver  \n
+Frank         4\n
+** Subtotal **\n
+              4\n
+*** Total ***\n
+             26\n
+== summary filling the last page
+\n
+\f\rPage No.     1\n
+<date>\n
+         T\n
+\n
+N     \n
+\n
+\n
+\n
+** C Boston  \n
+\n
+** C Chicago \n
+\n
+** C Denver  \n
+\f\rPage No.     2\n
+<date>\n
+         T\n
+\n
+N     \n
+\n
+\n
+== keys, exact off
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Bo\n
+Alice    3\n
+\n
+** C Boston\n
+Bob      1\n
+** Subtotal **\n
+         4\n
+\n
+** C Chicago\n
+Carol    7\n
+** Subtotal **\n
+         7\n
+*** Total ***\n
+        11\n
+== keys, exact on
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Bo\n
+Alice    3\n
+** Subtotal **\n
+         3\n
+\n
+** C Boston\n
+Bob      1\n
+** Subtotal **\n
+         1\n
+\n
+** C Chicago\n
+Carol    7\n
+** Subtotal **\n
+         7\n
+*** Total ***\n
+        11\n
+== keys, the start of the one before, exact off
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+\n
+** C Boston\n
+Alice    3\n
+** Subtotal **\n
+         3\n
+\n
+** C Bo\n
+Bob      1\n
+** Subtotal **\n
+         1\n
+\n
+** C Chicago\n
+Carol    7\n
+** Subtotal **\n
+         7\n
+*** Total ***\n
+        11\n
+== plain form, 15 records on pages of 8
+\n
+\f\r                       Opt4\n
+\n
+Name\n
+\n
+\n
+N1  \n
+N2  \n
+N3  \n
+\f\rN4  \n
+N5  \n
+N6  \n
+N7  \n
+N8  \n
+N9  \n
+N10 \n
+N11 \n
+N12 \n
+N13 \n
+N14 \n
+N15 \n
+error 21 FRMLBL Open error os 2
+error 7 BASE Syntax error os 0

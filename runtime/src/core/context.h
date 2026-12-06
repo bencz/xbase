@@ -63,6 +63,7 @@ typedef struct xb_settings {
   xb_get_settings get;
   xb_db_settings db;
   char     eol[XB_EOL_MOST + 1]; /* SET EOL: the line end the text drivers write, NUL-terminated ("": the system's) */
+  int32_t  videoMode;       /* SET VIDEOMODE's mode, kept for Set() alone (-1: none) */
   /* The settings' texts, one after the other, each NUL-terminated (xb_settings_text, in the order of XB_SET_TEXT_*):
    * the SET DATE FORMAT picture first (xb_settings_date_format), then SET DEFAULT's and SET PATH's texts as they were
    * set. */

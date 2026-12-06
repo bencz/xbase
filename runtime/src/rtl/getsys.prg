@@ -406,8 +406,8 @@ FUNCTION RangeCheck( oGet, xValue, xLower, xUpper )
    IF ! oGet:changed .OR. ( xNow >= xLower .AND. xNow <= xUpper )
       RETURN .T.
    ENDIF
-   ShowMessage( __LanguageCurrent()[ LANG_RANGE ] + LTrim( Transform( xLower, "" ) ) + " - " + ;
-      LTrim( Transform( xUpper, "" ) ) )
+   ShowMessage( __LanguageCurrent()[ LANG_RANGE ] + LTrim( Transform( xLower, "" ) ) + ;
+      __LanguageCurrent()[ LANG_RANGE_TO ] + LTrim( Transform( xUpper, "" ) ) )
 RETURN .F.
 
 // __GetVar( bBlock, cName, [cPicture], [bValid], [bWhen] ) (@ ... GET): a Get of the variable bBlock reads and assigns,

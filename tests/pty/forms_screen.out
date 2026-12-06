@@ -1,0 +1,136 @@
+screen 25 x 80, cursor 14, 12, shape 4
+ 0|top line
+ 1|
+ 2|
+ 3|                  Screen
+ 4|
+ 5|  Name         Qty
+ 6|
+ 7|
+ 8|  Alice          3
+ 9|  Bob            1
+10|  Carol          7
+11|  *** Total ***
+12|                11
+13|
+14|after report
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+modes: nowrap 1000 1002 1003 1006 paste title ""
+screen 25 x 80, cursor 0, 22, shape 4
+ 0|top linenoconsole done
+ 1|
+ 2|
+ 3|
+ 4|
+ 5|
+ 6|
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+modes: nowrap 1000 1002 1003 1006 paste title ""
+screen 25 x 80, cursor 5, 31, shape 4
+ 0|top line
+ 1|
+ 2| ********  ********
+ 3| ********  ********
+ 4|
+ 5|Do you want more samples? (Y/N)
+ 6|
+ 7|
+ 8|
+ 9|
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+modes: nowrap 1000 1002 1003 1006 paste title ""
+screen 25 x 80, cursor 9, 31, shape 4
+ 0|top line
+ 1|
+ 2| ********  ********
+ 3| ********  ********
+ 4|
+ 5|Do you want more samples? (Y/N)y
+ 6| ********  ********
+ 7| ********  ********
+ 8|
+ 9|Do you want more samples? (Y/N)
+10|
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+modes: nowrap 1000 1002 1003 1006 paste title ""
+screen 25 x 80, cursor 16, 11, shape 4
+ 0|top line
+ 1|
+ 2| ********  ********
+ 3| ********  ********
+ 4|
+ 5|Do you want more samples? (Y/N)y
+ 6| ********  ********
+ 7| ********  ********
+ 8|
+ 9|Do you want more samples? (Y/N)n
+10| Alice     Bob
+11| 3         1
+12|
+13| Carol
+14| 7
+15|
+16|labels done
+17|
+18|
+19|
+20|
+21|
+22|
+23|
+24|
+modes: nowrap 1000 1002 1003 1006 paste title ""
+exit 0

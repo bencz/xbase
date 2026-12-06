@@ -1,0 +1,264 @@
+== records longer than the page, lines 7
+\n
+Page No.     1\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+Al   3\n
+Page No.     2\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+ic    \n
+Page No.     3\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+e     \n
+Page No.     4\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+Bo   1\n
+Page No.     5\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+b     \n
+Page No.     6\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+Ca   7\n
+Page No.     7\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+ro    \n
+Page No.     8\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+l     \n
+Page No.     9\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+Page No.    10\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+*** Total ***\n
+    11\n
+== records longer than the page, lines 8
+\n
+Page No.     1\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+Al   3\n
+ic    \n
+Page No.     2\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+e     \n
+Page No.     3\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+Bo   1\n
+b     \n
+Ca   7\n
+ro    \n
+l     \n
+Page No.     4\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+*** Total ***\n
+    11\n
+== records longer than the page, lines 9
+\n
+Page No.     1\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+Al   3\n
+ic    \n
+e     \n
+Page No.     2\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+Bo   1\n
+b     \n
+Page No.     3\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+Ca   7\n
+ro    \n
+l     \n
+Page No.     4\n
+<date>\n
+\n
+N    Q\n
+\n
+\n
+*** Total ***\n
+    11\n
+== a column one wide
+\n
+Page No.     1\n
+<date>\n
+\n
+N\n
+\n
+\n
+A\n
+l\n
+Page No.     2\n
+<date>\n
+\n
+N\n
+\n
+\n
+i\n
+c\n
+Page No.     3\n
+<date>\n
+\n
+N\n
+\n
+\n
+e\n
+B\n
+Page No.     4\n
+<date>\n
+\n
+N\n
+\n
+\n
+o\n
+b\n
+Page No.     5\n
+<date>\n
+\n
+N\n
+\n
+\n
+== a subgroup alone
+\n
+Page No.     1\n
+<date>\n
+\n
+N        Q\n
+\n
+\n
+\n
+* Big T\n
+Alice    3\n
+* Subsubtotal *\n
+         3\n
+\n
+* Big F\n
+Bob      1\n
+* Subsubtotal *\n
+         1\n
+\n
+* Big T\n
+Carol    7\n
+* Subsubtotal *\n
+         7\n
+*** Total ***\n
+        11\n
+== heading 12
+\n
+  Page No.     1\n
+  <date>\n
+                       Title\n
+  \n
+  Name        Qty\n
+  \n
+  \n
+  *** Total ***\n
+                0\n
+== in Portuguese
+\n
+  Página     1      Cabecalho      \n
+  <date>\n
+                       Title\n
+  \n
+  Name        Qty\n
+  \n
+  \n
+  Alice         3\n
+  Bob           1\n
+  Carol         7\n
+  *** Total ***\n
+               11\n
+Bancos de dados # Registros    Atualização  Tamanho|Deseja mais amostras?|   | a |S/N|EXPRESSÃO INVÁLIDA
+s yes, y 
+¿Desea más muestras?|Página|EXPRESIÓN NO VÁLIDA|NATMSGS ES
+NATMSGS EN|NATSORT UTF8
+error 32 FRMLBL Corruption detected fx_bad.frm
+error 32 FRMLBL Corruption detected fx_empty.frm
+error 32 FRMLBL Corruption detected fx_short.lbl
+page width: error 32 FRMLBL Corruption detected fx_d.frm
+lines per page: error 32 FRMLBL Corruption detected fx_d.frm
+left margin: error 32 FRMLBL Corruption detected fx_d.frm
+right margin: error 32 FRMLBL Corruption detected fx_d.frm
+columns: error 32 FRMLBL Corruption detected fx_d.frm
+column width: error 32 FRMLBL Corruption detected fx_d.frm
+decimals: error 32 FRMLBL Corruption detected fx_d.frm
+a text's number: error 32 FRMLBL Corruption detected fx_d.frm
+a text's offset: error 32 FRMLBL Corruption detected fx_d.frm
+a text's length: error 32 FRMLBL Corruption detected fx_d.frm
+none: printed
+height 0: error 32 FRMLBL Corruption detected fx_d.lbl
+height 17: error 32 FRMLBL Corruption detected fx_d.lbl
+width 65535 across 65535: error 32 FRMLBL Corruption detected fx_d.lbl
+across 1000: error 32 FRMLBL Corruption detected fx_d.lbl
+16 lines, 999 wide, 999 across: printed 16 bytes
+videomode U
+videomode 3
+videomode 18
+Word 3 -3 30000
+called NC 30000
+called UU
+called NU     1

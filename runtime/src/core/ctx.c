@@ -61,6 +61,7 @@ static xb_settings *settings_new(const xb_settings *from, const char *const text
     s->db.memoBlock = XB_MEMO_BLOCK_DEFAULT; /* the database's: OPTIMIZE and AUTOPEN on, the others off or 0 */
     s->db.optimize = s->db.autoOpen = 1;
     memcpy(s->eol, initialEol, sizeof initialEol);
+    s->videoMode = -1;
   }
   s->refs = 1;
   char *at = s->texts; /* the texts may be `from`'s own: copied before `from` may go */
@@ -161,6 +162,7 @@ typedef struct env_sets {
   xb_get_settings get;
   xb_db_settings db;
   char eol[XB_EOL_MOST + 1];
+  int32_t videoMode;
 } env_sets;
 
 enum { SNAP_SETS, SNAP_TEXTS, SNAP_ERROR_BLOCK, SNAP_LANGUAGE, SNAP_MEMVARS, SNAP_COUNT_ };
@@ -172,7 +174,7 @@ void xb_env_capture(xb_ctx *ctx, xb_item *r) {
   xb_set_array(r, a);
   env_sets sets = {ctx->set_decimals, st->epoch,       st->set_exact,    st->set_fixed, st->century,
                    st->set_deleted,  st->set_shared,  st->set_softseek, st->set_unique, st->codepage,
-                   st->rddDefault, st->get, st->db, {0}};
+                   st->rddDefault, st->get, st->db, {0}, st->videoMode};
   memcpy(sets.eol, st->eol, sizeof sets.eol);
   xb_set_str(&xb_array_items(a)[SNAP_SETS], xb_str_new((const char *)&sets, sizeof sets));
   xb_gc_write(a);
@@ -223,6 +225,7 @@ static void restore_settings(xb_ctx *ctx, xb_env *env, const xb_item *snapshot) 
   st->get = sets.get;
   st->db = sets.db;
   memcpy(st->eol, sets.eol, sizeof st->eol);
+  st->videoMode = sets.videoMode;
 }
 
 void xb_env_restore(xb_ctx *ctx, const xb_item *snapshot) {

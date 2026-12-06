@@ -256,6 +256,16 @@
                  [NEXT <next>] [RECORD <rec>] [<rest: REST>] [<all: ALL>] => ;
          __dbList( <.off.>, { <{list}> }, <.all.>, <{for}>, <{while}>, <next>, <rec>, <.rest.>, <.print.>, <(file)> )
 
+/* REPORT FORM and LABEL FORM (docs/rdd.md#report-form-and-label-form): a scope's records as a report or labels. */
+#command REPORT FORM <(frm)> [HEADING <heading>] [<plain: PLAIN>] [<noeject: NOEJECT>] [<summary: SUMMARY>] ;
+            [<nocon: NOCONSOLE>] [<print: TO PRINTER>] [TO FILE <(file)>] [FOR <for>] [WHILE <while>] ;
+            [NEXT <next>] [RECORD <rec>] [<rest: REST>] [ALL] => ;
+         __ReportForm( <(frm)>, <.print.>, <(file)>, <.nocon.>, <{for}>, <{while}>, <next>, <rec>, <.rest.>, ;
+                       <.plain.>, <heading>, <.noeject.>, <.summary.> )
+#command LABEL FORM <(lbl)> [<sample: SAMPLE>] [<nocon: NOCONSOLE>] [<print: TO PRINTER>] [TO FILE <(file)>] ;
+            [FOR <for>] [WHILE <while>] [NEXT <next>] [RECORD <rec>] [<rest: REST>] [ALL] => ;
+         __LabelForm( <(lbl)>, <.print.>, <(file)>, <.nocon.>, <{for}>, <{while}>, <next>, <rec>, <.rest.>, <.sample.> )
+
 #command ?  [<explist,...>]            => QOut( <explist> )
 #command ?? [<explist,...>]            => QQOut( <explist> )
 
@@ -327,7 +337,7 @@
 #command CLEAR ALL                     => ;
          CLOSE DATABASES ; CLOSE FORMAT ; CLEAR MEMORY ; CLEAR GETS ; SET ALTERNATE OFF ; SET ALTERNATE TO
 
-/* The settings GET, READ and the menus read; SET TALK, a dBASE command, does nothing. */
+/* The settings GET, READ and the menus read; SET TALK and the other dBASE settings Clipper's std.ch drops: nothing. */
 #command SET BELL <x:ON,OFF,&>         => Set( _SET_BELL, <(x)> )
 #command SET BELL (<x>)                => Set( _SET_BELL, <x> )
 #command SET CONFIRM <x:ON,OFF,&>      => Set( _SET_CONFIRM, <(x)> )
@@ -352,6 +362,12 @@
 #command @ <row>, <col> PROMPT <prompt> [MESSAGE <msg>] => __AtPrompt( <row>, <col>, <prompt>, <msg> )
 #command MENU TO <v>                   => <v> := __MenuTo( {| _1 | IIf( PCount() == 0, <v>, <v> := _1 ) }, <"v"> )
 #command SET TALK <*x*>                =>
+#command SET ECHO <*x*>                =>
+#command SET HEADING <*x*>             =>
+#command SET MENU <*x*>                =>
+#command SET STATUS <*x*>              =>
+#command SET STEP <*x*>                =>
+#command SET SAFETY <*x*>              =>
 #command SET WINDOW TITLE TO <c>       => WindowTitle( <c> )
 #command SET WINDOW RESIZABLE <x:ON,OFF,&> => WindowResizable( Upper( <(x)> ) == "ON" )
 #command SET WINDOW RESIZABLE (<x>)    => WindowResizable( <x> )
@@ -361,6 +377,7 @@
 #command CLEAR TYPEAHEAD               => __Keyboard()
 #command SET TYPEAHEAD TO <n>          => Set( _SET_TYPEAHEAD, <n> )
 #command SET EVENTMASK TO <n>          => Set( _SET_EVENTMASK, <n> )
+#command SET VIDEOMODE TO <x>          => Set( _SET_VIDEOMODE, <x> )
 #command SET KEY <n> TO <proc>         => SetKey( <n>, {| p, l, v | <proc>( p, l, v ) } )
 #command SET KEY <n> TO <proc> ( [<list,...>] ) => SET KEY <n> TO <proc>
 #command SET KEY <n> TO <proc:&>       => ;
@@ -447,5 +464,16 @@
 #command RUN := <xpr>                  => ( run := <xpr> )
 
 #command BREAK [<x>]                   => __Break( <x> )
+
+/* Clipper's compiler takes the procedure files SET PROCEDURE and DO <proc>.PRG name into the program: here they are
+ * modules of the program (docs/projects.md), so SET PROCEDURE does nothing and DO calls the procedure. CALL calls the
+ * procedure (a function of the program, or a C function declared with EXTERN C FUNCTION) with the values; TEXTBLOCK's
+ * line is a comment. */
+#command SET PROCEDURE TO [<*f*>]      =>
+#command CLOSE PROCEDURE               =>
+#command DO <proc>.PRG [WITH <list,...>] => DO <proc> [WITH <list>]
+#command CALL <!proc!> [WITH <list,...>] => <proc>( <list> )
+#command CALL <!proc!>() [WITH <list,...>] => <proc>( <list> )
+#xcommand TEXTBLOCK [<*x*>]            =>
 
 #endif /* _STD_CH */

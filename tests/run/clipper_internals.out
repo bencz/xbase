@@ -1,0 +1,34 @@
+NationMsg(0) []
+NationMsg(1) [Database Files    # Records    Last Update     Size]
+NationMsg(2) [Do you want more samples?]
+NationMsg(3) [Page No.]
+NationMsg(4) [** Subtotal **]
+NationMsg(5) [* Subsubtotal *]
+NationMsg(6) [*** Total ***]
+NationMsg(7) [Ins]
+NationMsg(8) [   ]
+NationMsg(9) [Invalid date]
+NationMsg(10) [Range: ]
+NationMsg(11) [ - ]
+NationMsg(12) [Y/N]
+NationMsg(13) [INVALID EXPRESSION]
+NationMsg(-1) [] NationMsg() [Invalid argument] NationMsg('3') [] NationMsg(3.7) [Page No.]
+[y] affirm 
+[Y] affirm 
+[n] negative
+[N] negative
+[x] 
+[] 
+[yes] affirm 
+[no] negative
+[ y] 
+NATMSGS NATSORT
+Word N
+AltD UUU DbgShadow U SysInit U
+called  5
+called without
+error 1 BASE/1091 Argument error [WORD] 1 C
+_eInstVar of the type: N  3
+error 1 ERROR/7 Argument error [] substitute 1 C
+substituted: N 42
+error 1 ERROR/9 Argument error [] substitute 1 N

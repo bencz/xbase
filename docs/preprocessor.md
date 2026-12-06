@@ -195,10 +195,12 @@ path relative to the current directory, or a name found in the include directori
 runtime support exists and grows with the runtime; [coverage.md](coverage.md) gives each command's status. Its rules,
 by topic: the block endings and loops, `STORE`, `REQUEST`, `SYNCHRONIZED`, the query syntax, memory variables
 (`RELEASE`, `SAVE`, `RESTORE`, `CLEAR MEMORY`), `ASSOCIATE CLASS`, work areas, tables, copies between files and orders
-([rdd.md](rdd.md)), commands over a scope of records, `LIST` and `DISPLAY`, the screen, `GET` and `READ`, the menus and
+([rdd.md](rdd.md)), commands over a scope of records, `LIST` and `DISPLAY`, `REPORT FORM` and `LABEL FORM`
+([rdd.md](rdd.md#report-form-and-label-form)), the screen, `GET` and `READ`, the menus and
 the keyboard ([terminal.md](terminal.md)), `TEXT`, the console's destinations and the printer, the files and directories
 (`SET DEFAULT`, `SET PATH`, `ERASE`, `DELETE FILE`, `RENAME`, `COPY FILE`, `DIR`: [runtime.md](runtime.md#files)), the
-`SET` commands of the settings, `QUIT`, `RUN` and `BREAK`. Some of them:
+`SET` commands of the settings, `QUIT`, `RUN` and `BREAK`, and Clipper's commands of procedure files (`SET PROCEDURE`,
+`CLOSE PROCEDURE`, `DO <proc>.PRG`), `CALL` and `TEXTBLOCK`. Some of them:
 
 | Command | Becomes |
 |---|---|
@@ -221,6 +223,12 @@ the keyboard ([terminal.md](terminal.md)), `TEXT`, the console's destinations an
 | `COPY FILE <(f)> TO <(f2)>`, `DIR [<(spec)>]` | `__CopyFile( <(f)>, <(f2)> )`, `__Dir( <(spec)> )` |
 | `QUIT`, `CANCEL` | `__Quit()` |
 | `BREAK [<x>]` | `__Break( <x> )` |
+| `REPORT FORM <(f)> [<clauses>]`, `LABEL FORM <(f)> [<clauses>]` | `__ReportForm( <(f)>, ... )`, `__LabelForm( <(f)>, ... )` |
+| `SET ECHO`, `SET HEADING`, `SET MENU`, `SET SAFETY`, `SET STATUS`, `SET STEP`, `SET TALK` (`<*x*>`) | nothing (dBASE settings Clipper drops) |
+| `SET PROCEDURE TO [<*f*>]`, `CLOSE PROCEDURE` | nothing: Clipper's compiler takes the file in, here a module of the program ([projects.md](projects.md)) |
+| `DO <proc>.PRG [WITH <list,...>]` | `DO <proc> [WITH <list>]` |
+| `CALL <proc>[()] [WITH <list,...>]` | `<proc>( <list> )`: a function of the program or one `EXTERN C FUNCTION` declares ([ffi.md](ffi.md)) |
+| `TEXTBLOCK [<*x*>]` | nothing (a comment) |
 | `FROM <x> IN <s> [JOIN ...] [WHERE ...] [GROUP BY ...] [ORDER BY ...] SELECT <e>` (anywhere in an expression) | the chain of `Queryable`'s methods, clause by clause ([data.md](data.md#query-syntax)) |
 
 `std.ch` includes `include/set.ch`, which defines the `_SET_*` numbers for `Set()`. It contains only `#define` lines

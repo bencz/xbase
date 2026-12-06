@@ -43,6 +43,7 @@
 #define _SET_MESSAGE    36
 #define _SET_MCENTER    37
 #define _SET_EVENTMASK  39
+#define _SET_VIDEOMODE  40 /* SET VIDEOMODE's mode, kept for Set() alone: the screen has no other modes */
 #define _SET_MBLOCKSIZE 41 /* the database settings, from _SET_MBLOCKSIZE to _SET_AUTOSHARE (docs/rdd.md#settings) */
 #define _SET_MFILEEXT   42
 #define _SET_STRICTREAD 43

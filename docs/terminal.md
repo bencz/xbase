@@ -614,18 +614,20 @@ whole and in order. The rules are Clipper's, checked against CA-Clipper 5.3:
   anew, or with `ADDITIVE` appended to (made when it is not there). `SET ALTERNATE TO` and `CLOSE ALTERNATE` close it,
   and so does the program's end. A file that cannot be made is the error `Create error` (`EG_CREATE`, 2013, with its
   path), which may be retried, and after which none is open.
-- The file of a `TO FILE` clause of `LIST`, `DISPLAY` and `TEXT TO FILE` (`__TextSave( cFile, , [cExt] )`, closed by
-  `__TextRestore()`), made anew, with Clipper's extension added to a name without one: `.txt` for `LIST` and `DISPLAY`,
-  `.prn` for `TEXT TO FILE` (`cExt`). It takes what the command shows, as Clipper's does whether `SET CONSOLE` is on or
-  off and beside the alternate and printer files. It is the flow's own, so tasks and threads that list at once each
-  write to their file; one opened inside another's command (a `LIST ... TO FILE` in a function another `LIST ... TO
-  FILE` calls) takes the flow's output until it closes, then the first one takes it again; one a flow leaves open
-  closes when the flow ends. A file the console writes to (the alternate file, a `TO FILE` file) is not made anew,
-  which would empty it: that is the `Create error` too, with the sharing violation (32). When the file cannot be made
-  the command shows nothing. `TYPE`'s `TO FILE` is not such a file: as in Clipper's `std.ch`, it is a `COPY FILE` of
-  the file typed after the typing (the file's bytes as they are, no extension added; its own name is `COPY FILE`'s
-  `Create error`, 5). `COPY FILE` (so this clause too) never makes anew a file the console writes to: the `Create
-  error` with the sharing violation (32), where Clipper writes over the file under the console.
+- The file of a `TO FILE` clause of `LIST`, `DISPLAY`, `REPORT FORM`, `LABEL FORM` and `TEXT TO FILE`
+  (`__TextSave( cFile, , [cExt] )`, closed by `__TextRestore()`; the commands with `TO PRINTER` too open both through
+  `__TextOutputs( cFile, lPrinter, [cExt] )` and close them through `__TextOutputsEnd()`, `rtl/console.prg`), made
+  anew, with Clipper's extension added to a name without one: `.txt` for `LIST` and `DISPLAY`, `.prn` for `REPORT
+  FORM`, `LABEL FORM` and `TEXT TO FILE` (`cExt`). It takes what the command shows, as Clipper's does whether `SET
+  CONSOLE` is on or off and beside the alternate and printer files. It is the flow's own, so tasks and threads that
+  list at once each write to their file; one opened inside another's command (a `LIST ... TO FILE` in a function
+  another `LIST ... TO FILE` calls) takes the flow's output until it closes, then the first one takes it again; one a
+  flow leaves open closes when the flow ends. A file the console writes to (the alternate file, a `TO FILE` file) is
+  not made anew, which would empty it: that is the `Create error` too, with the sharing violation (32). When the file
+  cannot be made the command shows nothing. `TYPE`'s `TO FILE` is not such a file: as in Clipper's `std.ch`, it is a
+  `COPY FILE` of the file typed after the typing (the file's bytes as they are, no extension added; its own name is
+  `COPY FILE`'s `Create error`, 5). `COPY FILE` (so this clause too) never makes anew a file the console writes to:
+  the `Create error` with the sharing violation (32), where Clipper writes over the file under the console.
 - A file takes the bytes as the program wrote them, the console's new line as the system's (`xb_platform_eol`: LF,
   CR LF on Windows), and a Ctrl-Z, the end mark of text files, when it is closed (`ADDITIVE` writes over the one that
   ends a file); `@ ... SAY` and `OutStd` never reach it. A write the file does not take is lost, as the screen's would
@@ -666,8 +668,9 @@ checked byte for byte against CA-Clipper 5.3 (`tests/run/printer`):
   `SetPRC( nRow, nCol )` sets it without printing; `SET PRINTER TO` keeps it, as Clipper does. A row or column below 0
   is 0 (Clipper's wrap to 65535, and print as many new lines), and a move, `SetPRC()` and `SET MARGIN` stop at 65535
   (`tests/run/printer_limits`).
-- `TO PRINTER` (`LIST`, `DISPLAY`, `TYPE`, `TEXT TO PRINTER`: `__TextSave( , .T. )`) prints the command's output, the
-  flow's own as a `TO FILE` file is, beside such a file when the command has both, and once when `SET PRINTER` is on.
+- `TO PRINTER` (`LIST`, `DISPLAY`, `REPORT FORM`, `LABEL FORM`, `TYPE`, `TEXT TO PRINTER`: `__TextSave( , .T. )`)
+  prints the command's output, the flow's own as a `TO FILE` file is, beside such a file when the command has both, and
+  once when `SET PRINTER` is on.
 
 ## GET and READ
 

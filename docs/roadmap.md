@@ -63,11 +63,9 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
 
 ### Commands, statements and headers
 
-- `std.ch` has 127 of 157 command families ([coverage.md](coverage.md#commands-stdch)). Missing: `LABEL FORM`,
-  `REPORT FORM`, `CALL`, `DO <file>.prg`, `SET PROCEDURE` and `CLOSE PROCEDURE`, `TEXTBLOCK`, the GUI controls of
-  `@ ... GET` (`CHECKBOX`, `LISTBOX`, `PUSHBUTTON`, `RADIOGROUP`, `TBROWSE`), and the `SET` commands coverage.md marks
-  missing (`SET SAFETY`, `SET MEMOBLOCK`, ...; `SET DIRCASE`, `SET FILECASE` and `SET DIRSEPARATOR` are Harbour's, not
-  Clipper 5.3's).
+- `std.ch` has 150 of 157 command families ([coverage.md](coverage.md#commands-stdch)). Missing: the GUI controls of
+  `@ ... GET` (`CHECKBOX`, `LISTBOX`, `PUSHBUTTON`, `RADIOGROUP`, `TBROWSE`); `SET DIRCASE`, `SET FILECASE`, `SET
+  DIRSEPARATOR`, `SET DBFLOCKSCHEME`, `SET HARDCOMMIT` and `SET TIME` are Harbour's, not Clipper 5.3's.
 - `TEXT ... ENDTEXT`, `TEXT TO FILE` and `TEXT TO PRINTER` are done ([preprocessor.md](preprocessor.md#text-blocks),
   [terminal.md](terminal.md#the-consoles-destinations)).
 - Standard headers still to provide: `color.ch`, `achoice.ch`, `dbedit.ch`, `ord.ch`, `blob.ch`, and the rest of

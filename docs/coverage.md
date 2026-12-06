@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 362 of 562 done. Commands (`std.ch` families): 136 of 157 done.
+Functions: 374 of 562 done. Commands (`std.ch` families): 150 of 157 done.
 
 ## Statements (grammar)
 
@@ -26,29 +26,28 @@ ignores it: [compiler.md](compiler.md#grammar))
 
 Grouped by their leading words; each group covers every variant of the command.
 
-**!**, **?**, **??**, *@*, **ACCEPT**, **APPEND**, **APPEND BLANK**, **AVERAGE**, *CALL*, **CANCEL**, **CLEAR**, **CLEAR
-ALL**, **CLEAR GETS**, **CLEAR MEMORY**, **CLEAR SCREEN**, **CLEAR TYPEAHEAD**, **CLOSE**, **CLOSE ALL**, **CLOSE
-ALTERNATE**, **CLOSE DATABASES**, **CLOSE FORMAT**, **CLOSE INDEXES**, *CLOSE PROCEDURE*, **CLS**, **COMMIT**,
+**!**, **?**, **??**, *@*, **ACCEPT**, **APPEND**, **APPEND BLANK**, **AVERAGE**, **CALL**, **CANCEL**, **CLEAR**,
+**CLEAR ALL**, **CLEAR GETS**, **CLEAR MEMORY**, **CLEAR SCREEN**, **CLEAR TYPEAHEAD**, **CLOSE**, **CLOSE ALL**,
+**CLOSE ALTERNATE**, **CLOSE DATABASES**, **CLOSE FORMAT**, **CLOSE INDEXES**, **CLOSE PROCEDURE**, **CLS**, **COMMIT**,
 **CONTINUE**, **COPY**, **COPY FILE**, **COUNT**, **CREATE**, **DELETE**, **DELETE FILE**, **DELETE TAG**, **DIR**,
-**DISPLAY**, *DO*, **EJECT**, **END**, **ENDCASE**, **ENDDO**, **ENDFOR**, **ENDIF**, **ENDSEQUENCE**, **ERASE**,
-**FIND**, **GO**, **GOTO**, **INDEX ON**, **INPUT**, **JOIN**, **KEYBOARD**, *LABEL FORM*, **LIST**, **LOCATE**,
+**DISPLAY**, **DO**, **EJECT**, **END**, **ENDCASE**, **ENDDO**, **ENDFOR**, **ENDIF**, **ENDSEQUENCE**, **ERASE**,
+**FIND**, **GO**, **GOTO**, **INDEX ON**, **INPUT**, **JOIN**, **KEYBOARD**, **LABEL FORM**, **LIST**, **LOCATE**,
 **MENU**, **NEXT**, **PACK**, **QUIT**, **READ**, **READ SAVE**, **RECALL**, **REINDEX**, **RELEASE**, **RELEASE ALL**,
-**RENAME**, **REPLACE**, *REPORT FORM*, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**,
+**RENAME**, **REPLACE**, **REPORT FORM**, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**,
 **SAVE SCREEN**, **SAVE TO**, **SEEK**, **SELECT**, **SET ALTERNATE**, **SET AUTOPEN**, **SET AUTORDER**, **SET
 AUTOSHARE**, **SET BELL**, **SET CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET
 CONFIRM**, **SET CONSOLE**, **SET CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME* (Harbour's), **SET DECIMALS**, **SET
 DEFAULT**, **SET DELETED**, **SET DELIMITERS**, **SET DESCENDING**, **SET DEVICE**, *SET DIRCASE* (Harbour's), *SET
-DIRSEPARATOR* (Harbour's), *SET ECHO*, **SET EOL**, **SET EPOCH**, **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**,
+DIRSEPARATOR* (Harbour's), **SET ECHO**, **SET EOL**, **SET EPOCH**, **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**,
 **SET EXCLUSIVE**, *SET FILECASE* (Harbour's), **SET FILTER**, **SET FIXED**, **SET FORMAT**, **SET FUNCTION**, *SET
-HARDCOMMIT* (Harbour's), *SET HEADING*, **SET INDEX**, **SET INTENSITY**, **SET
-KEY**, **SET LANGUAGE** (an xbase command), **SET MARGIN**, **SET MBLOCKSIZE**, **SET MEMOBLOCK**, *SET MENU*, **SET
-MESSAGE**, **SET MFILEEXT**, **SET OPTIMIZE**, **SET ORDER**, **SET PATH**, **SET PRINTER**, *SET PROCEDURE*, **SET
-RELATION**, *SET SAFETY*, **SET SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**,
-*SET STATUS*, *SET STEP*, **SET STRICTREAD**, **SET TALK**, *SET TIME*, **SET TYPEAHEAD**, **SET UNIQUE**, *SET
-VIDEOMODE*, **SET WRAP**, **SKIP**, **SORT**, **STORE**, **SUM**, **TEXT**, *TEXTBLOCK*, **TOTAL**, **TYPE**,
-**UNLOCK**, **UPDATE**, **USE**, **WAIT**, **ZAP**; xbase's own: **SET WINDOW**
-([terminal.md](terminal.md#settings-without-a-clipper-form)), **SYNCHRONIZED**, **AWAIT SYNCHRONIZED**
-([concurrency.md](concurrency.md#threads))
+HARDCOMMIT* (Harbour's), **SET HEADING**, **SET INDEX**, **SET INTENSITY**, **SET KEY**, **SET LANGUAGE** (an xbase
+command), **SET MARGIN**, **SET MBLOCKSIZE**, **SET MEMOBLOCK**, **SET MENU**, **SET MESSAGE**, **SET MFILEEXT**, **SET
+OPTIMIZE**, **SET ORDER**, **SET PATH**, **SET PRINTER**, **SET PROCEDURE**, **SET RELATION**, **SET SAFETY**, **SET
+SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**, **SET STATUS**, **SET STEP**,
+**SET STRICTREAD**, **SET TALK**, *SET TIME* (Harbour's), **SET TYPEAHEAD**, **SET UNIQUE**, **SET VIDEOMODE**, **SET
+WRAP**, **SKIP**, **SORT**, **STORE**, **SUM**, **TEXT**, **TEXTBLOCK**, **TOTAL**, **TYPE**, **UNLOCK**, **UPDATE**,
+**USE**, **WAIT**, **ZAP**; xbase's own: **SET WINDOW** ([terminal.md](terminal.md#settings-without-a-clipper-form)),
+**SYNCHRONIZED**, **AWAIT SYNCHRONIZED** ([concurrency.md](concurrency.md#threads))
 
 Other standard headers, each to be provided with the matching runtime support: `common.ch` (provided: the logical
 constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDATE ... IF ... TO`), `inkey.ch`
@@ -151,28 +150,30 @@ runtime switch on the command line, never by an environment variable.
 **Abs**, **Bin2I**, **Bin2L**, **Bin2W**, **Descend**, **Exp**, **I2Bin**, **Int**, **IsPrinter**, **L2Bin**,
 **LenNum**, **Log**, **Max**, **Min**, **Mod**, **Round**, **Sqrt**, **Str**, **SubStr**, **Transform**, **Val**
 
-### Strings (32 of 33 done)
+### Strings (33 of 33 done)
 
 **AllTrim**, **Asc**, **At**, **Chr**, **HardCR**, **IsAlpha**, **IsDigit**, **IsLower**, **IsUpper**, **Left**,
 **Len**, **Lower**, **LTrim**, **MemoLine**, **MemoTran**, **MLCount**, **MLCToPos**, **MLPos**, **MPosToLC**, **PadC**,
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
-**Stuff**, **Upper**, *Word*
+**Stuff**, **Upper**, **Word**
 
-### Language, settings and runtime (56 of 96 done)
+### Language, settings and runtime (67 of 96 done)
 
-*AltD*, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
-*cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers*, *CLIPPER520*, *CLIPPER530*, **Days**,
+**AltD**, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
+*cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers* (HiPer-SEEK's, not Clipper 5.3's),
+*CLIPPER520* (not Clipper 5.3's), *CLIPPER530* (a mark Clipper's libraries link against, no function), **Days**,
 *dbDrop* (Harbour's), *dbExists* (Harbour's), **DBFCDX**, **DBFMDX** (the driver and its MDX orders:
 [rdd.md](rdd.md#drivers)), *DBFFPT*, **DBFNDX** (the driver and its NDX orders: [rdd.md](rdd.md#drivers)), *DBFNSX*,
-**DBFNTX**, *DbgShadow*, *dbRename* (Harbour's), **DefPath**, **DirRemove**,
-**Do**, **ElapTime**, **Empty**, *ErrorInHandler*, **ErrorLevel**, **Eval**, **FieldBlock**, **FieldDec**, **FieldLen**,
-**FieldType**, **FieldWBlock**, **FKLabel**, **FKMax**, **Get**, **GetE**, *IOUSR_Register*, *IOUSR_SetError*,
-*IsAffirm*, **IsColor**, **IsDefColor**, *IsNegative*, **MakeDir**, **Memory**, **MemVarBlock**, *MMiddleDown*,
-*NationMsg*, **NetName**, **NoSnow**, **OS**, **Pad**, **PCount**, **ProcFile**, **ProcLine**, **ProcName**, **PValue**,
-*rddInfo*, **ReadKey**, **RestScreen**, **SaveScreen**, **Secs**, **Set**, **SetCancel**, **SetMode**, **SetTypeahead**,
-*SIXCDX*, *sx_ClearOrder*, *sx_FindRec*, *SYMBOL*, *SYSINIT*, **TBColumn**, **TBrowse**, **TBrowseDB**, **Tone**,
-*TopBar*, **Trim**, **TString**, **Type**, **ValType**, **Version**, *_eInstVar*, **_GetNumCol**, **_IsGraphic**,
-*_NatMsgVer*, *_NatSortVer*, *_SetVideoMode*
+**DBFNTX**, **DbgShadow**, *dbRename* (Harbour's), **DefPath**, **DirRemove**,
+**Do**, **ElapTime**, **Empty**, **ErrorInHandler**, **ErrorLevel**, **Eval**, **FieldBlock**, **FieldDec**,
+**FieldLen**, **FieldType**, **FieldWBlock**, **FKLabel**, **FKMax**, **Get**, **GetE**, *IOUSR_Register* (Harbour's),
+*IOUSR_SetError* (Harbour's), **IsAffirm**, **IsColor**, **IsDefColor**, **IsNegative**, **MakeDir**, **Memory**,
+**MemVarBlock**, *MMiddleDown* (Harbour's), **NationMsg**, **NetName**, **NoSnow**, **OS**, **Pad**, **PCount**,
+**ProcFile**, **ProcLine**, **ProcName**, **PValue**, *rddInfo*, **ReadKey**, **RestScreen**, **SaveScreen**, **Secs**,
+**Set**, **SetCancel**, **SetMode**, **SetTypeahead**, *SIXCDX*, *sx_ClearOrder*, *sx_FindRec*, *SYMBOL* (no function of
+Clipper 5.3), **SYSINIT**, **TBColumn**, **TBrowse**, **TBrowseDB**, **Tone**, *TopBar*, **Trim**, **TString**,
+**Type**, **ValType**, **Version**, **_eInstVar**, **_GetNumCol**, **_IsGraphic**, **_NatMsgVer**, **_NatSortVer**,
+**_SetVideoMode**
 
 ## xbase functions
 
