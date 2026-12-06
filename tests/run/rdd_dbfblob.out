@@ -1,0 +1,20 @@
+
+made .T. .F.
+used .T. RBL          1 .dbv U
+pointers       1024       1037       1055       1065          0
+values "hello"5 {[         2],"a"1,.T.} [     12345] d20030102 ""0
+parts "ell"3 "lo"2 "he"2 ""0 "ello"4 "ello"4 ""0 [     12345]
+lengths          5         10          2          4          0
+types C A E E ? U E
+root .T. {[      1024],[      1037],[      1055],[      1065]} .T. .T.
+replaced       1119 "replaced value"14
+export .T. replaced value .T. 03001202000701006119
+import       3177 "replaced value"14 .T. NIL
+root again .T. "root two"8 .T. U .T.
+rbl       3199     395140 466C657846696C65330300006F08000075040000000000004504000001000000
+opened again {[      1119],[      1037],[      1055],[      3177]} "replaced value"14 [     12345]
+reuse eeeTeeeeeeeTeeTeeeeTeTTTeeeT
+rblr1      58980 ALCALALUCCAULUCCCUCACLLC C
+rblr1       6876     316955 466C657846696C6533030000190A00001F060000000000007C04000001000000
+rblr2      61058 ALCALALUCCAULUCCCUCACLLC U
+rblr2       6109     665113 466C657846696C6533030000080A00000E0600000D0200000000000001000000

@@ -12,7 +12,7 @@ ERR DBFNTX         33       1026 Data type error [] [] .F. .F.
 rdd_index_funcs_name Rdd_Index_Funcs_Num rdd_index_funcs_name .ntx .ntx
 N NAME NAME N > 0  .F. .T. .F.
 RDD_INDEX_ RDD_INDEX_ RDD_INDEX_ RDD_INDEX_          1       5
-RDD_INDEX_          0       1
+NIL          0       1
          0         1
 listadd:          1       5
 listadd 2:          1       5

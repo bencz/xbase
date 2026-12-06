@@ -1,6 +1,8 @@
 /* Work areas: the table of each task's areas, aliases, and navigation as the language sees it (see rdd.h). */
 #include "rdd/rdd.h"
 
+#include "rdd/flex.h"
+#include "rdd/memo.h"
 #include "rdd/order.h"
 
 #include "core/file.h"
@@ -18,8 +20,11 @@ static void seed(xb_registry *r) {
   xb_registry_seed(r, "DBF", &xb_rdd_dbf);
   xb_registry_seed(r, xb_rdd_dbf.name, &xb_rdd_dbf);
   xb_registry_seed(r, xb_rdd_dbfndx.name, &xb_rdd_dbfndx);
+  xb_registry_seed(r, xb_rdd_dbfcdx_plain.name, &xb_rdd_dbfcdx_plain);
   xb_registry_seed(r, xb_rdd_dbfcdx.name, &xb_rdd_dbfcdx);
   xb_registry_seed(r, xb_rdd_dbfmdx.name, &xb_rdd_dbfmdx);
+  xb_registry_seed(r, xb_rdd_dbfmemo.name, &xb_rdd_dbfmemo);
+  xb_registry_seed(r, xb_rdd_dbfblob.name, &xb_rdd_dbfblob);
   xb_registry_seed(r, xb_rdd_sdf.name, &xb_rdd_sdf);
   xb_registry_seed(r, xb_rdd_delim.name, &xb_rdd_delim);
 }
@@ -466,6 +471,7 @@ static int area_open_found(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const cha
     alias_error(ctx, alias, aliasLen, 1);
     return 0;
   }
+  rdd = xb_rdd_dbfmemo_now(rdd); /* the driver DBFMEMO's tables get from now */
   xb_area *a = calloc(1, sizeof *a);
   if (!a) xb_gc_fatal("out of memory");
   a->number = n;
@@ -835,17 +841,43 @@ int xb_area_field_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r) {
   return 0;
 }
 
-/* The error of a value a field refuses (XB_PUT_TYPE, XB_PUT_WIDTH): 1 when the error block took the default. */
+xb_memo *xb_area_flex(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f) {
+  if (!xb_dbf_facts_of(ctx, a, f) && !xb_blob_facts_of(a, f)) return NULL;
+  return f->hasMemo && xb_memo_typed(f->memoFormat, f->memo) ? f->memo : NULL;
+}
+
+int xb_area_flex_refused(xb_ctx *ctx, const xb_area *a, const xb_dbf_facts *f) {
+  return xb_error_of(ctx, a->rdd->name, EG_UNSUPPORTED, 1020, "", f->memoPath, 0, XB_ERR_DEFAULT, 0, NULL, 0, NULL) ==
+         1;
+}
+
+/* Whether field `field` is a memo of a FlexFile file (rdd/flex.h), which takes values of every type it holds; its
+ * facts in *f. */
+static int flex_memo(xb_ctx *ctx, const xb_area *a, uint32_t field, xb_dbf_facts *f) {
+  return a->fields[field].type == 'M' && xb_area_flex(ctx, a, f);
+}
+
+/* The error of a value a field refuses (XB_PUT_TYPE, XB_PUT_WIDTH): 1 when the error block took the default. A
+ * FlexFile memo refuses only a value it does not hold. */
 static int put_refused(xb_ctx *ctx, const xb_area *a, uint32_t field, const xb_item *v, int r) {
+  xb_dbf_facts f;
+  if (r == XB_PUT_TYPE && flex_memo(ctx, a, field, &f)) return xb_area_flex_refused(ctx, a, &f);
   int32_t subcode = r == XB_PUT_TYPE ? 1020 : 1021;
   return xb_error_of(ctx, a->rdd->name, r == XB_PUT_TYPE ? EG_DATATYPE : EG_DATAWIDTH, subcode, a->fields[field].name,
                      NULL, 0, XB_ERR_DEFAULT, 1, v, 0, NULL) == 1;
 }
 
 /* Whether field `field` takes `v` (XB_PUT_*), as a record stores it: with `stored`, the value it then holds (a number
- * too wide: the stars; a memo: the string). */
-static int field_stored(const xb_area *a, uint32_t field, const xb_item *v, xb_item *stored) {
+ * too wide: the stars; a memo: the string, or a FlexFile memo's value of another type it holds). */
+static int field_stored(xb_ctx *ctx, const xb_area *a, uint32_t field, const xb_item *v, xb_item *stored) {
   const xb_field_info *fi = &a->fields[field];
+  xb_dbf_facts f;
+  size_t n;
+  if (v->type != XB_T_STRING && flex_memo(ctx, a, field, &f)) {
+    int r = xb_flex_size(v, xb_fpt_room(f.memo), &n) ? XB_PUT_OK : XB_PUT_TYPE;
+    if (stored && r == XB_PUT_OK) *stored = *v;
+    return r;
+  }
   char *scratch = malloc(fi->len ? fi->len : 1);
   if (!scratch) xb_gc_fatal("out of memory");
   int r = xb_field_store(fi, scratch, v);
@@ -863,7 +895,7 @@ static int field_stored(const xb_area *a, uint32_t field, const xb_item *v, xb_i
 static int end_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
   xb_item stored;
   xb_set_nil(&stored);
-  int r = field_stored(a, field, v, &stored);
+  int r = field_stored(ctx, a, field, v, &stored);
   if (r == XB_PUT_TYPE) return put_refused(ctx, a, field, v, r);
   if (r != XB_PUT_OK && !put_refused(ctx, a, field, v, r)) return 0;
   if (a->closed) return 0; /* the error's handler closed it */
@@ -895,6 +927,6 @@ int xb_area_field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v)
 }
 
 int xb_area_field_check(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
-  int r = field_stored(a, field, v, NULL);
+  int r = field_stored(ctx, a, field, v, NULL);
   return r == XB_PUT_OK || put_refused(ctx, a, field, v, r);
 }

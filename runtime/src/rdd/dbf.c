@@ -2,9 +2,9 @@
  * little-endian (core/bytes.h):
  *
  *   header, 32 bytes: 0 version (0x03, 0x83 with memo fields; with another memo format, that format's: 0xF5 FPT, 0x8B
- *     dBASE IV's DBT), 1-3 the date of the last update (year - 1900, month,
- *     day), 4-7 the record count, 8-9 the header's length, 10-11 the record's length, 29 the codepage byte, the rest
- *     zero;
+ *     dBASE IV's DBT), 1-3 the date of the last update (the year's last two digits as Clipper writes them, or dBASE's
+ *     year - 1900 from 100 on; month, day), 4-7 the record count, 8-9 the header's length, 10-11 the record's length,
+ *     29 the codepage byte, the rest zero;
  *   a 32-byte descriptor per field: 0-10 the name (NUL-padded), 11 the type, 16 the length, 17 the decimals (a
  *     character field's length takes both bytes, the decimals byte its high byte), the rest zero;
  *   0x0D and 0x00 after the descriptors (the header's length counts both);
@@ -13,12 +13,14 @@
  *   0x1A after the last record. */
 #include "rdd/rdd.h"
 
+#include "rdd/flex.h"
 #include "rdd/index.h"
 #include "rdd/memo.h"
 #include "rdd/pages.h"
 
 #include "core/bytes.h"
 #include "core/file.h"
+#include "core/grow.h"
 #include "core/shared_file.h"
 
 #include <stdlib.h>
@@ -50,6 +52,7 @@ typedef struct dbf {
   xb_shared *s;
   xb_file f;               /* s's handle */
   char *path;              /* as opened (malloc'ed) */
+  char *memoPath;          /* its memo file's, as opened (malloc'ed; NULL for none) */
   int shared;              /* opened shared: the count and records are read again, the header written on append */
   int readonly;            /* shared READONLY: it writes nothing, its locks are had without the OS */
   uint32_t count;          /* records */
@@ -93,10 +96,12 @@ static int64_t record_pos(const dbf *d, uint32_t recno) {
   return (int64_t)d->headerLen + (int64_t)(recno - 1) * d->recordLen;
 }
 
-static void put_today(unsigned char *p) {
+#define DBF_TWO_DIGITS 100 /* a header's year below it is two digits (Clipper's); from it, years since 1900 (dBASE's) */
+
+void xb_dbf_put_today(unsigned char *p) {
   int y, m, d;
   xb_platform_local_date(&y, &m, &d);
-  p[0] = (unsigned char)(y - 1900);
+  p[0] = (unsigned char)(y % DBF_TWO_DIGITS);
   p[1] = (unsigned char)m;
   p[2] = (unsigned char)d;
 }
@@ -122,10 +127,11 @@ static int field_readable(char type, uint32_t len) {
          (type != 'M' || len == DBF_MEMO_LEN || len == DBF_MEMO_BINARY);
 }
 
-/* The extension of a table's memo file: the format's (".dbt"), or for FPT files the one SET MFILEEXT gives. */
+/* The extension of a table's memo file: the format's (".dbt"), or for FlexFile files (FPT, DBV) the one SET MFILEEXT
+ * gives. */
 static const char *memo_ext(xb_ctx *ctx, const xb_memo_format *mf) {
   const char *chosen = ctx->env->settings->db.memoExt;
-  return mf == &xb_memo_fpt && chosen[0] ? chosen : mf->ext;
+  return mf->write_typed && chosen[0] ? chosen : mf->ext;
 }
 
 /* The path of the memo file of the table at `path` (malloc'ed): its extension (memo_ext, in lower case as the
@@ -147,9 +153,11 @@ static int open_memo(xb_ctx *ctx, dbf *d, const char *path, int readonly, int32_
   return mf->open(*tried, readonly, !d->shared, &d->memo, err);
 }
 
-/* The format of a table's memos by its version byte: a table of plain fields has its driver's; NULL for one of
- * a format not here. */
+/* The format of a table's memos by its version byte: its driver's when the byte is its format's (DBFMEMO's DBV, whose
+ * byte is DBT's), else the format of the byte; a table of plain fields has its driver's; NULL for one of a format not
+ * here. */
 static const xb_memo_format *memo_format_of(const xb_rdd *rdd, unsigned char version) {
+  if (rdd->memo && version == rdd->memo->version) return rdd->memo;
   if (version == xb_memo_dbt.version) return &xb_memo_dbt;
   if (version == xb_memo_dbt4.version) return &xb_memo_dbt4;
   if (version == xb_memo_fpt.version) return &xb_memo_fpt;
@@ -165,7 +173,7 @@ static int has_memo(const xb_field_info *fields, uint32_t count) {
 int xb_dbf_check(xb_ctx *ctx, const xb_rdd *rdd, xb_field_info *fields, uint32_t count) {
   XB_UNUSED(ctx);
   uint32_t recordLen = 1;
-  if (count > DBF_MAX_FIELDS) return 0;
+  if (!count || count > DBF_MAX_FIELDS) return 0;
   for (uint32_t k = 0; k < count; ++k) {
     xb_field_info *fi = &fields[k];
     if (fi->type == 'C' || fi->type == 'D' || fi->type == 'L' || fi->type == 'M') fi->dec = 0;
@@ -201,7 +209,7 @@ static int dbf_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb
   }
   int memo = has_memo(fields, count);
   h[0] = memo ? rdd->memo->version : DBF_VERSION;
-  put_today(h + DBF_UPDATED);
+  xb_dbf_put_today(h + DBF_UPDATED);
   xb_put_le16(h + 8, (uint16_t)headerLen);
   xb_put_le16(h + 10, (uint16_t)recordLen);
   h[headerLen - 2] = DBF_FIELDS_END;
@@ -275,7 +283,7 @@ static int dbf_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int
       why->file = memoPath;
       goto fail;
     }
-    free(memoPath);
+    d->memoPath = memoPath;
     d->hasMemo = 1;
     const char *ext = memo_ext(ctx, d->memoFormat); /* at most XB_MEMO_EXT_MOST bytes; d is calloc'ed */
     memcpy(d->memoExt, ext, strlen(ext));
@@ -309,7 +317,7 @@ fail:
  * and the count alone (an APPEND's), so that what another program changed since the table was opened here (its flags,
  * DBF_FLAGS, which dbf_set_production writes alone; its language byte after them) stays. */
 static int write_header(dbf *d, int32_t *err) {
-  put_today(d->header + DBF_UPDATED);
+  xb_dbf_put_today(d->header + DBF_UPDATED);
   xb_put_le32(d->header + DBF_COUNT, d->count);
   int ok = d->shared ? xb_platform_file_write_at(d->f, DBF_UPDATED, d->header + DBF_UPDATED, DBF_STAMP_LEN, err)
                      : xb_platform_file_write_at(d->f, 0, d->header, DBF_HEADER, err);
@@ -446,6 +454,7 @@ static int dbf_close(xb_ctx *ctx, xb_area *a, int32_t *err) {
   }
   free(d->record);
   free(d->path);
+  free(d->memoPath);
   free(d->ahead);
   free(d->behind);
   if (d->page) {
@@ -714,6 +723,8 @@ static uint32_t memo_block(const char *p, uint32_t len) {
   return n <= UINT32_MAX ? (uint32_t)n : 0;
 }
 
+uint32_t xb_dbf_memo_block(const unsigned char *field, uint32_t len) { return memo_block((const char *)field, len); }
+
 /* Writes `block` as a memo field's text: right-aligned digits, blanks for 0 (4 bytes: the number). */
 static void put_memo_block(char *p, uint32_t len, uint32_t block) {
   if (len == DBF_MEMO_BINARY) {
@@ -725,7 +736,6 @@ static void put_memo_block(char *p, uint32_t len, uint32_t block) {
 }
 
 static int dbf_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r, int32_t *err) {
-  XB_UNUSED(ctx);
   dbf *d = state(a);
   if (!dbf_load(ctx, a, err)) return 0;
   const xb_field_info *fi = &a->fields[field];
@@ -734,13 +744,12 @@ static int dbf_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r, int32_t 
     xb_field_decode(fi, p, r);
     return 1;
   }
-  if (!d->memoFormat->read(d->memo, memo_block(p, fi->len), r, err)) return 0;
+  if (!d->memoFormat->read(ctx, d->memo, memo_block(p, fi->len), r, err)) return 0;
   if (r->type == XB_T_STRING) r->width = XB_STR_MEMO;
   return 1;
 }
 
 static int dbf_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v, int32_t *err) {
-  XB_UNUSED(ctx);
   dbf *d = state(a);
   if (!dbf_load(ctx, a, err)) return XB_PUT_FAILED;
   const xb_field_info *fi = &a->fields[field];
@@ -750,10 +759,18 @@ static int dbf_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v, in
     r = xb_field_encode(fi, p, v);
     if (r == XB_PUT_TYPE) return r;
   } else { /* the memo file is written at once; an empty memo is none */
-    if (v->type != XB_T_STRING) return XB_PUT_TYPE;
-    uint32_t block = 0;
-    if (!d->memoFormat->write(d->memo, memo_block(p, fi->len), xb_str_data(v->v.s), v->v.s->len, &block, err))
-      return XB_PUT_FAILED;
+    uint32_t block = 0, old = memo_block(p, fi->len), type;
+    unsigned char *bytes;
+    size_t n;
+    if (v->type == XB_T_STRING) {
+      if (!d->memoFormat->write(d->memo, old, xb_str_data(v->v.s), v->v.s->len, &block, err)) return XB_PUT_FAILED;
+    } else { /* a FlexFile memo's value of another type (rdd/flex.h); one it does not hold: the area's error */
+      if (!xb_memo_typed(d->memoFormat, d->memo) || !xb_flex_encode(v, xb_fpt_room(d->memo), &type, &bytes, &n))
+        return XB_PUT_TYPE;
+      int ok = d->memoFormat->write_typed(d->memo, old, type, bytes, n, &block, err);
+      free(bytes);
+      if (!ok) return XB_PUT_FAILED;
+    }
     put_memo_block(p, fi->len, block);
   }
   d->dirty = d->changed = 1;
@@ -818,14 +835,31 @@ static void set_memos(xb_area *a, const uint32_t *blocks, uint32_t shift) {
   }
 }
 
+/* The memo blocks of a record's bytes added to the list `*blocks` (`*n` of them, room for `*cap`). */
+static void add_memos(const xb_area *a, const unsigned char *record, uint32_t **blocks, size_t *n, size_t *cap) {
+  for (uint32_t k = 0; k < a->nfields; ++k) {
+    uint32_t block = a->fields[k].type == 'M' ? memo_block((const char *)record + a->fields[k].offset, a->fields[k].len)
+                                              : 0;
+    if (!block) continue;
+    *blocks = xb_grow_for_one(*blocks, *n, cap, sizeof **blocks);
+    (*blocks)[(*n)++] = block;
+  }
+}
+
 /* PACK with memos goes in steps that each leave every record on a whole memo, so that a failure (a full disk) at any
  * of them loses nothing (rdd/memo.h): the memos of the records kept are copied after every older memo; the records
  * kept move to the front with their copies' blocks; the copies move to the first block when they fit before
- * themselves, the records follow, and the older memos are cut. */
+ * themselves, the records follow, and the older memos are cut. A FlexFile file's memos stay where they are, as
+ * Clipper's (values by pointer may be anywhere: in the root, in a table's numbers): the memos of the records removed
+ * are freed once the records are gone. */
 static int pack(xb_area *a, int32_t *err) {
   dbf *d = state(a);
   uint32_t memos = 0, kept = 0, from = 0, shift = 0;
   for (uint32_t k = 0; k < a->nfields; ++k) memos += a->fields[k].type == 'M';
+  int stay = memos && xb_memo_typed(d->memoFormat, d->memo);
+  uint32_t *removed = NULL;
+  size_t nRemoved = 0, capRemoved = 0;
+  if (stay) memos = 0;
   if (memos && d->count > SIZE_MAX / sizeof(uint32_t) / memos) {
     *err = XB_FERR_FAILURE;
     return 0;
@@ -853,7 +887,10 @@ static int pack(xb_area *a, int32_t *err) {
     size_t n = d->count - k + 1 < per ? d->count - k + 1 : per;
     ok = xb_file_read_at(d->f, record_pos(d, k), in, n * len, err);
     for (size_t j = 0; ok && j < n; ++j) {
-      if (in[j * len] == DBF_DELETED) continue;
+      if (in[j * len] == DBF_DELETED) {
+        if (stay) add_memos(a, in + j * len, &removed, &nRemoved, &capRemoved);
+        continue;
+      }
       memcpy(d->record, in + j * len, len);
       if (memos) set_memos(a, blocks + (size_t)kept * memos, 0);
       ++kept;
@@ -872,6 +909,11 @@ static int pack(xb_area *a, int32_t *err) {
     d->count = kept;
     ok = cut(d, err) && (!memos || d->memoFormat->pack_move(d->memo, from, &shift, err));
   }
+  for (size_t k = 0; ok && k < nRemoved; ++k) {
+    uint32_t none;
+    ok = d->memoFormat->write(d->memo, removed[k], NULL, 0, &none, err);
+  }
+  free(removed);
   for (uint32_t k = 1; ok && shift && k <= d->count; k += (uint32_t)per) { /* the memo blocks moved down by `shift` */
     size_t n = d->count - k + 1 < per ? d->count - k + 1 : per;
     ok = xb_file_read_at(d->f, record_pos(d, k), in, n * len, err);
@@ -916,9 +958,18 @@ static int dbf_zap(xb_ctx *ctx, xb_area *a, int32_t *err) {
 static uint32_t dbf_header_size(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); return state(a)->headerLen; }
 static uint32_t dbf_record_size(xb_ctx *ctx, xb_area *a) { XB_UNUSED(ctx); return state(a)->recordLen; }
 
-/* The date of the last update a header tells (0, the empty date, for none that is valid). */
+/* The date of the last update a header tells (0, the empty date, for none that is valid): a year of two digits is the
+ * latest year ending in them that is not past the next one (a file stamped by a clock a little ahead; Clipper reads
+ * 1900 and them: its own 26 of 2026 as 1926). */
 static int64_t header_date(const unsigned char *h) {
-  return xb_date_encode(1900 + h[DBF_UPDATED], h[DBF_UPDATED + 1], h[DBF_UPDATED + 2]);
+  int year = 1900 + h[DBF_UPDATED];
+  if (h[DBF_UPDATED] < DBF_TWO_DIGITS) {
+    int y, m, d;
+    xb_platform_local_date(&y, &m, &d);
+    year = y - y % DBF_TWO_DIGITS + h[DBF_UPDATED];
+    if (year > y + 1) year -= DBF_TWO_DIGITS;
+  }
+  return xb_date_encode(year, h[DBF_UPDATED + 1], h[DBF_UPDATED + 2]);
 }
 
 static int64_t dbf_last_update(xb_ctx *ctx, xb_area *a) {
@@ -975,6 +1026,9 @@ int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f) {
   f->memoExt = d->hasMemo ? d->memoExt : memo_ext(ctx, mf);
   f->hasMemo = d->hasMemo;
   f->memoHandle = d->hasMemo ? mf->handle(d->memo) : 0;
+  f->memo = d->hasMemo ? d->memo : NULL;
+  f->memoPath = d->memoPath;
+  f->memoFormat = mf;
   f->memoBlock = d->hasMemo ? mf->block_size(d->memo) : 0;
   return 1;
 }
@@ -1016,3 +1070,8 @@ const xb_rdd xb_rdd_dbf = DBF_DRIVER("DBFNTX", &xb_memo_dbt, &xb_index_ntx, XB_L
 const xb_rdd xb_rdd_dbfndx = DBF_DRIVER("DBFNDX", &xb_memo_dbt, &xb_index_ndx, XB_LOCKS_CLIPPER);
 const xb_rdd xb_rdd_dbfcdx = DBF_DRIVER("DBFCDX", &xb_memo_fpt, &xb_index_cdx, XB_LOCKS_CLIPPER);
 const xb_rdd xb_rdd_dbfmdx = DBF_DRIVER("DBFMDX", &xb_memo_dbt4, &xb_index_mdx, XB_LOCKS_DBASE);
+/* _DBFCDX, Clipper's DBFCDX without its memos (its DBFCDX is DBFMEMO over it): CDX orders and DBFCDX's locks, the
+ * memos of the tables it creates DBT files, as Clipper's. */
+const xb_rdd xb_rdd_dbfcdx_plain = DBF_DRIVER("_DBFCDX", &xb_memo_dbt, &xb_index_cdx, XB_LOCKS_CLIPPER);
+/* DBFMEMO over DBFNTX, its super driver until MemoSetSuper() names another (rdd/blob.c). */
+const xb_rdd xb_rdd_dbfmemo = DBF_DRIVER("DBFMEMO", &xb_memo_dbv, &xb_index_ntx, XB_LOCKS_CLIPPER);

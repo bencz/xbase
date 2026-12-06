@@ -91,9 +91,10 @@ static void clear_pending(xb_area *a) { xb_order_conditions_clear(&a->pending); 
 /* ordCondSet( [cFor], [bFor], [lAll], [bWhile], [bEval], [nInterval], [nStart], [nNext], [nRecord], [lRest],
  * [lDescend], [lCompound], [lAdditive], [lCurrent], [lCustom], [lNoOptimize] ): the conditions and settings of the
  * next order made in the current area (xb_order_conditions; lAll is the default, lCompound is NTX's one order per
- * file, lCustom makes an empty order whose entries are the program's in a format that keeps such orders: CDX). */
+ * file, lCustom makes an empty order whose entries are the program's in a format that keeps such orders: CDX); NIL, as
+ * Clipper's (its documentation says lSuccess). */
 void xbf_ORDCONDSET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  xb_set_logical(ret, 0);
+  XB_UNUSED(ret);
   xb_area *a = xb_db_used(ctx, "ORDCONDSET");
   if (!a || !orders_free(ctx, a, "ORDCONDSET")) return;
   clear_pending(a);
@@ -112,14 +113,12 @@ void xbf_ORDCONDSET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   c->additive = xb_db_logical_arg(argc, argv, 12);
   c->current = xb_db_logical_arg(argc, argv, 13);
   c->custom = xb_db_logical_arg(argc, argv, 14); /* lNoOptimize, the 16th, asks nothing of an order here */
-  xb_set_logical(ret, 1);
 }
 
 /* _dtxCondSet( cFor, bFor ): ordCondSet( cFor, bFor ), the FOR condition of the next order made; NIL. Clipper's
  * internal function of its first condition settings: further arguments are not taken. */
 void xbf__DTXCONDSET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xbf_ORDCONDSET(ctx, ret, argc < 2 ? argc : 2, argv);
-  xb_set_nil(ret);
 }
 
 /* ordCreate( [cBag], [cOrder], cKey, [bKey], [lUnique] ): builds the order from the records and opens it as the
@@ -345,12 +344,11 @@ void xbf_ORDSETFOCUS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (a && argc > 0 && argv[0].type != XB_T_NIL) a->order = order_or_none(ctx, a, argc, argv);
 }
 
-/* dbSetOrder( nOrder ): as ordSetFocus() with a number. */
+/* dbSetOrder( nOrder ): as ordSetFocus() with a number; NIL, as Clipper's. */
 void xbf_DBSETORDER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ret);
   xb_area *a = xb_db_used(ctx, "DBSETORDER");
   if (!a) return;
-  xb_order *before = xb_area_order(a);
-  set_text(ret, before ? before->name : "");
   if (argc > 0 && xb_is_number(&argv[0])) a->order = order_or_none(ctx, a, argc, argv);
 }
 

@@ -149,9 +149,16 @@ STATIC PROCEDURE FieldInfo()
    TRY dbFieldInfo()
    TRY dbFieldInfo( DBS_NAME, "NAME" )
    TRY dbFieldInfo( 99, 1 )
-   ? "blob", dbFieldInfo( DBS_BLOB_LEN, 3 ), dbFieldInfo( DBS_BLOB_TYPE, 3 ), BLOBGet( 3 ), BLOBGet( 3, 3 ), ;
-     BLOBGet( 3, 3, 2 ), BLOBGet( 3, 9 ), dbFieldInfo( DBS_BLOB_LEN, 1 )
-   ? "pointer", dbFieldInfo( DBS_BLOB_POINTER, 3 ), dbFieldInfo( DBS_BLOB_OFFSET, 3 )
+   // A DBT table's driver has none of the BLOB codes (FlexFile memos: rdd_flex_more.prg).
+   TRY QOut( "blob len", dbFieldInfo( DBS_BLOB_LEN, 3 ) )
+   TRY QOut( "blob type", dbFieldInfo( DBS_BLOB_TYPE, 3 ) )
+   TRY QOut( "blob get", BLOBGet( 3 ) )
+   TRY QOut( "blob from", BLOBGet( 3, 3 ) )
+   TRY QOut( "blob part", BLOBGet( 3, 3, 2 ) )
+   TRY QOut( "blob past", BLOBGet( 3, 9 ) )
+   TRY QOut( "blob pointer", dbFieldInfo( DBS_BLOB_POINTER, 3 ) )
+   TRY QOut( "blob offset", dbFieldInfo( DBS_BLOB_OFFSET, 3 ) )
+   TRY QOut( "blob of a name", dbFieldInfo( DBS_BLOB_LEN, 1 ) )
    CLOSE
 RETURN
 

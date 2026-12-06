@@ -1,0 +1,65 @@
+
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+kept kept
+held      65535          2 U U
+deep A
+numbers 5000000000.00  5000000000          -5000000000.00          -5000000000          7          7 4294967296.00  4294967296     9007199254740992.00  9007199254740992
+error DBFCDX       1010         23 Read error  .F. .F.
+error DBFCDX       1010         23 Read error  .F. .F.
+picture pic C
+field          6 C         16 M te C
+field          9 A         17 A  A
+field          1 E         18 N          7 N
+field          0 C          0 M  C
+error DBFCDX          0         30 Operation not supported  .F. .F.
+error DBFCDX          0         30 Operation not supported  .F. .F.
+error DBFBLOB       1020         30 Operation not supported rfm.dbv .T. .F.
+root nil .T. .T. NIL U
+append .T. .T. abab
+none NIL NIL NIL   NIL
+error DBFBLOB          0         21 Open error rfm_none.txt .T. .T.
+error DBFBLOB       1022         38 Lock required  .F. .F.
+lock .T. .F. .T. shared root
+unlock .T. shared root .T. .T. by pointer
+sound .T.
+damaged .F. NIL .T. .T. second
+records          0       1 .T.          0          0          0 DBFBLOB
+error DBFBLOB          0         30 Operation not supported  .F. .F.
+error DBFBLOB          0         30 Operation not supported  .F. .F.
+error DBFBLOB          0         30 Operation not supported  .F. .F.
+error DBCMD       1014          1 Argument error  .F. .F.
+error DBCMD       1015          1 Argument error  .F. .F.
+error DBCMD       1015          1 Argument error  .F. .F.
+error DBCMD       1015          1 Argument error  .F. .F.
+super DBFNTX DBFCDX
+over cdx DBFMEMO .cdx NUM .T. .T. cdx
+super DBFCDX DBFCDX
+packed          2 ccc kept by pointer .T. .T.
+reused .T.
+at end .T. A          3 b
+at end N         12.5
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+at end N         12.5
+first A a          1
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+twice      53244 leaf
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+error DBFCDX       1020         30 Operation not supported rfm.fpt .T. .F.
+kept A
+error DBFBLOB       1010         23 Read error  .F. .F.
+stale .T. .T. .T.
+zeros .T. .T.
+shared memo          1 .T. .T.
+after .T. .T.
+error DBFCDX       1020         33 Data type error  .T. .F.
+unmarked text NIL
+import NIL .F.
+export .T. .F. exported
+file put .F. .F.
+file get .T. .F. field

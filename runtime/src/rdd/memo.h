@@ -1,12 +1,14 @@
-/* Memo files of the DBF driver's M fields: DBT (dBASE III and Clipper, rdd/dbt.c; dBASE IV, rdd/dbt4.c) and FPT
- * (FoxPro, rdd/fpt.c), one interface. A memo is found by the number of its first block, kept in the record (0:
- * none). */
+/* Memo files of the DBF driver's M fields: DBT (dBASE III and Clipper, rdd/dbt.c; dBASE IV, rdd/dbt4.c), FPT
+ * (FoxPro, rdd/fpt.c) and DBV (Clipper's DBFMEMO and DBFBLOB, FPT's format), one interface. A memo is found by the
+ * number of its first block, kept in the record (0: none). */
 #ifndef XB_MEMO_H
 #define XB_MEMO_H
 
 #include "xbrt_int.h"
 
 typedef struct xb_memo xb_memo;
+
+#define XB_MEMO_DBT_VERSION 0x83 /* a table's version byte with DBT memos, and with DBFMEMO's DBV memos */
 
 typedef struct xb_memo_format {
   const char *ext;        /* ".dbt", ".fpt" */
@@ -22,10 +24,15 @@ typedef struct xb_memo_format {
   xb_file (*handle)(const xb_memo *m);
   /* Has the system write the file to the disk (COMMIT; the memo of a table open for writing). */
   int (*sync)(xb_memo *m, int32_t *err);
-  /* The memo that starts at `block` as a string in `r` (another kind of value the format holds: NIL). */
-  int (*read)(xb_memo *m, uint32_t block, xb_item *r, int32_t *err);
+  /* The value of the memo that starts at `block` in `r`, a root: a string, or in a FlexFile format any value it holds
+   * (rdd/flex.h; SET DECIMALS for a double's decimals). */
+  int (*read)(xb_ctx *ctx, xb_memo *m, uint32_t block, xb_item *r, int32_t *err);
   /* A record's memo becomes `n` bytes (0: none): the memo at `old` (0: none) is replaced, the new block in `block`. */
   int (*write)(xb_memo *m, uint32_t old, const char *p, size_t n, uint32_t *block, int32_t *err);
+  /* A FlexFile format's write of a value of any type it holds (its type and payload: xb_flex_encode); NULL for a
+   * format of text alone. Only the FlexFile formats (FPT, DBV) set it, whose files the xb_fpt_ functions take. */
+  int (*write_typed)(xb_memo *m, uint32_t old, uint32_t type, const unsigned char *p, size_t n, uint32_t *block,
+                     int32_t *err);
   /* Leaves the file with no memo. */
   int (*zap)(xb_memo *m, int32_t *err);
   /* PACK, in steps that each leave every record on a whole memo: copies of the memos kept go after every older one,
@@ -42,5 +49,34 @@ typedef struct xb_memo_format {
 extern const xb_memo_format xb_memo_dbt;
 extern const xb_memo_format xb_memo_dbt4; /* dBASE IV's DBT (DBFMDX) */
 extern const xb_memo_format xb_memo_fpt;
+/* DBV files (Clipper's DBFMEMO and DBFBLOB): FPT files under another extension, their table's version byte DBT's. */
+extern const xb_memo_format xb_memo_dbv;
+
+/* What a FlexFile file (of xb_memo_fpt or xb_memo_dbv, with the FlexFile mark) also keeps: its root (the block of a
+ * value the program put there, 0 for none; read again from the header when shared), the root's lock (its 4 bytes in
+ * the header, not waiting), and its memos by block: their type and length. Each gives 0 on an I/O failure (*err),
+ * xb_fpt_head also for a block that is no memo of the file (XB_FERR_FAILURE). */
+int xb_fpt_flex(const xb_memo *m);
+/* Whether the memo file `m` of format `mf` is a FlexFile one (FPT or DBV with the mark): the one test of a file that
+ * keeps values of every type, values by pointer and a root. */
+int xb_memo_typed(const xb_memo_format *mf, const xb_memo *m);
+/* The payload bytes a new memo of a FlexFile file may still take: what its list's 32-bit offsets reach past its end. */
+uint64_t xb_fpt_room(const xb_memo *m);
+int xb_fpt_root(xb_memo *m, uint32_t *block, int32_t *err);
+/* A value by pointer of `type` and payload replaces the memo at `old` (BLOBDirectPut()); `block` its block. */
+int xb_fpt_put(xb_memo *m, uint32_t old, uint32_t type, const unsigned char *p, size_t n, uint32_t *block,
+               int32_t *err);
+/* The value of `type` and payload becomes the root, the old root's memo freed; `block` its block. */
+int xb_fpt_put_root(xb_memo *m, uint32_t type, const unsigned char *p, size_t n, uint32_t *block, int32_t *err);
+int xb_fpt_lock_root(xb_memo *m, int on, int32_t *err);
+/* Whether the root may be replaced: an exclusive file, or the root's lock held. */
+int xb_fpt_root_held(const xb_memo *m);
+int xb_fpt_head(xb_memo *m, uint32_t block, uint32_t *type, uint32_t *len, int32_t *err);
+/* The type and payload of the memo at `block` (malloc'ed, *len bytes). */
+int xb_fpt_payload(xb_memo *m, uint32_t block, uint32_t *type, unsigned char **p, size_t *len, int32_t *err);
+/* Whether the free list is sound: its areas within the file, apart from each other and from the header
+ * (DBI_BLOB_INTEGRITY); with `repair`, a list that is not is written again with the areas that are sound
+ * (DBI_BLOB_RECOVER). */
+int xb_fpt_sound(xb_memo *m, int repair, int *sound, int32_t *err);
 
 #endif

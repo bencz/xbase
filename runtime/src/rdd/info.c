@@ -3,6 +3,9 @@
  * dbOrderInfo() is with the order functions (rdd/ordcmd.c). */
 #include "rdd/rdd.h"
 
+#include "rdd/flex.h"
+#include "rdd/memo.h"
+
 #include "core/file.h"
 #include "core/shared_file.h"
 
@@ -21,9 +24,9 @@ static void info_arg_error(xb_ctx *ctx, int32_t subcode, const char *fn, uint32_
   xb_error_of(ctx, XB_DBCMD, EG_ARG, subcode, fn, NULL, 0, 0, argc, argv, 0, NULL);
 }
 
-/* A code the driver does not know: its Operation not supported. */
-static void unsupported(xb_ctx *ctx, const xb_area *a, const char *fn) {
-  xb_error_of(ctx, a->rdd->name, EG_UNSUPPORTED, 0, fn, NULL, 0, 0, 0, NULL, 0, NULL);
+/* A code the driver does not know: its Operation not supported (no operation, as Clipper's). */
+static void unsupported(xb_ctx *ctx, const xb_area *a) {
+  xb_error_of(ctx, a->rdd->name, EG_UNSUPPORTED, 0, "", NULL, 0, 0, 0, NULL, 0, NULL);
 }
 
 /* The runtime's version as dbInfo() tells it, with the driver's name when `detailed`. */
@@ -34,10 +37,154 @@ static void version(xb_item *ret, const char *driver, int detailed) {
   set_text(ret, text);
 }
 
+/* A block number (a BLOB pointer) of an argument: 0 for none or what is not one. */
+static uint32_t pointer_of(const xb_item *v) {
+  int64_t n = v && xb_is_number(v) ? xb_num_to_i64(v) : 0;
+  return n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0;
+}
+
+/* A pointer as Clipper gives it: an integer of 10 columns (stored so in an array: rdd/flex.h). */
+static void set_pointer(xb_item *r, uint32_t block) {
+  xb_set_int(r, block);
+  r->width = XB_NUM_WIDTH;
+}
+
+/* Element `k` (0-based) of dbInfo()'s argument array `x`, NULL past it. */
+static const xb_item *element(uint32_t argc, const xb_item *argv, size_t k) {
+  const xb_array *list = argc > 1 && argv[1].type == XB_T_ARRAY ? argv[1].v.p : NULL;
+  return list && k < list->len ? &xb_array_items(list)[k] : NULL;
+}
+
+/* The part of a string BLOBGet() and BLOBDirectGet() give, as Clipper's: from byte `start` (none or 0: the first; a
+ * negative one counted from the end, before the first: nothing), `count` bytes (none, 0 or negative: to the end). */
+static void cut(xb_item *v, const xb_item *start, const xb_item *count) {
+  if (v->type != XB_T_STRING) return;
+  const xb_str *s = v->v.s;
+  int64_t from = start && xb_is_number(start) ? xb_num_to_i64(start) : 0;
+  int64_t n = count && xb_is_number(count) ? xb_num_to_i64(count) : 0;
+  int64_t len = (int64_t)s->len;
+  if (from < 0) from = from < -len ? len : len + from;
+  else if (from > 0) from = from - 1 < len ? from - 1 : len;
+  size_t take = (size_t)(len - from);
+  if (n > 0 && (uint64_t)n < take) take = (size_t)n;
+  if (take != s->len) xb_set_str(v, xb_str_new(xb_str_data(s) + from, take));
+}
+
+/* The value of the memo at `block` into `r` (0: ""), the area's read error raised when it cannot be read. */
+static int value_at(xb_ctx *ctx, const xb_area *a, const xb_dbf_facts *f, uint32_t block, xb_item *r) {
+  int32_t err = 0;
+  if (f->memoFormat->read(ctx, f->memo, block, r, &err)) return 1;
+  xb_set_nil(r);
+  xb_area_error(ctx, a, EG_READ, 1010, "", err);
+  return 0;
+}
+
+/* `v` stored in place of the memo at `old` (a value the format does not hold: the driver's Operation not supported, as
+ * for a memo field), or as the root (`root`); its block in *block. 0 after an error (raised). */
+static int store(xb_ctx *ctx, const xb_area *a, const xb_dbf_facts *f, uint32_t old, const xb_item *v, int root,
+                 uint32_t *block) {
+  uint32_t type;
+  unsigned char *bytes;
+  size_t n;
+  if (!xb_flex_encode(v, xb_fpt_room(f->memo), &type, &bytes, &n)) {
+    xb_area_flex_refused(ctx, a, f);
+    return 0;
+  }
+  int32_t err = 0;
+  int ok = root ? xb_fpt_put_root(f->memo, type, bytes, n, block, &err)
+                : xb_fpt_put(f->memo, old, type, bytes, n, block, &err);
+  free(bytes);
+  if (!ok) xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
+  return ok;
+}
+
+static int write_out(xb_ctx *ctx, const char *driver, const xb_str *name, int append, const void *p, size_t n);
+static xb_str *read_in(xb_ctx *ctx, const char *driver, const xb_str *name, const char *fn);
+
+/* dbInfo()'s DBI_BLOB_ codes (blob.ch's BLOBDirect*() and BLOBRoot*()) on a FlexFile memo file: values by pointer
+ * (block numbers) without a field, and the root, a value the file keeps for the program. NIL for an area without one
+ * (DBT memos), as Clipper's DBFNTX. `a` pinned by the caller: an error's handler may close it. */
+static void blob_info(xb_ctx *ctx, xb_area *a, int64_t info, uint32_t argc, xb_item *argv, xb_item *ret) {
+  xb_dbf_facts f;
+  xb_memo *m = xb_area_flex(ctx, a, &f);
+  if (!m) return;
+  const xb_item *x = argc > 1 ? &argv[1] : NULL;
+  uint32_t block = 0, type = 0, len = 0;
+  int32_t err = 0;
+  switch (info) {
+  case DBI_BLOB_DIRECT_GET: /* { nPointer, [nStart], [nCount] } */
+    if (value_at(ctx, a, &f, pointer_of(element(argc, argv, 0)), ret))
+      cut(ret, element(argc, argv, 1), element(argc, argv, 2));
+    break;
+  case DBI_BLOB_DIRECT_PUT: /* { nOldPointer, xValue }: the new pointer, 0 for "" */
+    if (xb_area_writable(ctx, a) && element(argc, argv, 1) &&
+        store(ctx, a, &f, pointer_of(element(argc, argv, 0)), element(argc, argv, 1), 0, &block))
+      set_pointer(ret, block);
+    break;
+  case DBI_BLOB_DIRECT_EXPORT: { /* { nPointer, cFile, nMode } */
+    const xb_item *file = element(argc, argv, 1), *mode = element(argc, argv, 2);
+    unsigned char *p = NULL;
+    size_t n = 0;
+    if (!file || file->type != XB_T_STRING) break;
+    block = pointer_of(element(argc, argv, 0));
+    if (block && !xb_fpt_payload(m, block, &type, &p, &n, &err)) {
+      xb_area_error(ctx, a, EG_READ, 1010, "", err);
+      break;
+    }
+    int append = mode && xb_is_number(mode) && xb_num_to_i64(mode) == BLOB_EXPORT_APPEND;
+    xb_set_logical(ret, write_out(ctx, a->rdd->name, file->v.s, append, p, n));
+    free(p);
+    break;
+  }
+  case DBI_BLOB_DIRECT_IMPORT: { /* { nOldPointer, cFile }: the new pointer */
+    const xb_item *file = element(argc, argv, 1);
+    if (!file || file->type != XB_T_STRING || !xb_area_writable(ctx, a)) break;
+    xb_item bytes;
+    xb_set_nil(&bytes);
+    xb_gc_root_push(ctx, &bytes);
+    xb_str *s = read_in(ctx, a->rdd->name, file->v.s, "DBINFO");
+    if (s) xb_set_str(&bytes, s);
+    if (s && !a->closed && store(ctx, a, &f, pointer_of(element(argc, argv, 0)), &bytes, 0, &block))
+      set_pointer(ret, block);
+    xb_gc_root_pop(ctx, 1);
+    break;
+  }
+  case DBI_BLOB_ROOT_GET:
+    if (!xb_fpt_root(m, &block, &err)) xb_area_error(ctx, a, EG_READ, 1010, "", err);
+    else if (block) value_at(ctx, a, &f, block, ret);
+    break;
+  case DBI_BLOB_ROOT_PUT: /* shared, under the root's lock (Lock required, as Clipper's) */
+    if (!xb_area_writable(ctx, a)) break;
+    if (!xb_fpt_root_held(m)) xb_area_error(ctx, a, EG_UNLOCKED, 1022, "", 0);
+    else xb_set_logical(ret, x && store(ctx, a, &f, 0, x, 1, &block));
+    break;
+  case DBI_BLOB_ROOT_LOCK:
+  case DBI_BLOB_ROOT_UNLOCK: xb_set_logical(ret, xb_fpt_lock_root(m, info == DBI_BLOB_ROOT_LOCK, &err)); break;
+  case DBI_BLOB_DIRECT_LEN: /* a value's stored length, its type's letter as Clipper's ("?" for none) */
+  case DBI_BLOB_DIRECT_TYPE:
+    block = pointer_of(x);
+    if (block && !xb_fpt_head(m, block, &type, &len, &err)) block = len = 0; /* no memo of the file: none */
+    if (info == DBI_BLOB_DIRECT_LEN) xb_set_int(ret, len);
+    else set_text(ret, block ? xb_flex_type_letter(type) : "?");
+    break;
+  case DBI_BLOB_INTEGRITY:
+  case DBI_BLOB_RECOVER: { /* whether the free list is sound; RECOVER writes it again with its sound areas (NIL) */
+    int sound = 0;
+    int recover = info == DBI_BLOB_RECOVER;
+    if (recover && !xb_area_writable(ctx, a)) break;
+    if (!xb_fpt_sound(m, recover, &sound, &err)) xb_area_error(ctx, a, recover ? EG_WRITE : EG_READ,
+                                                                recover ? 1011 : 1010, "", err);
+    else if (!recover) xb_set_logical(ret, sound);
+    break;
+  }
+  default: break; /* DBI_BLOB_OFFSET: NIL, as Clipper's */
+  }
+}
+
 /* dbInfo( nInfo, [xNew] ): what dbinfo.ch's DBI_ codes tell of the current area's table (xNew changes nothing; it
- * asks for the detailed version of DBI_DB_VERSION and DBI_RDD_VERSION when 1); a code of none, NIL, as are the memo
- * files' objects by pointer (DBI_BLOB_*), which no driver here keeps. What only a DBF table has (its path, handles,
- * memo file) is NIL for a table of another driver. */
+ * asks for the detailed version of DBI_DB_VERSION and DBI_RDD_VERSION when 1), and the values by pointer of a FlexFile
+ * memo file (DBI_BLOB_*: blob_info, xNew their arguments); a code of none, NIL. What only a DBF table has (its path,
+ * handles, memo file) is NIL for a table of another driver, but DBFBLOB's memo file. */
 void xbf_DBINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (argc < 1 || !xb_is_number(&argv[0])) {
     info_arg_error(ctx, 1034, "DBINFO", argc, argv);
@@ -47,6 +194,7 @@ void xbf_DBINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (!a) return;
   xb_dbf_facts f;
   int dbf = xb_dbf_facts_of(ctx, a, &f);
+  int memo = dbf || xb_blob_facts_of(a, &f);
   int64_t info = xb_num_to_i64(&argv[0]);
   int detailed = argc > 1 && xb_is_number(&argv[1]) && xb_num_to_i64(&argv[1]) == 1;
   switch (info) {
@@ -77,17 +225,21 @@ void xbf_DBINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   case DBI_ALIAS: set_text(ret, a->alias); break;
   case DBI_SHARED: xb_set_logical(ret, a->shared); break;
   case DBI_MEMOEXT:
-    if (dbf) set_text(ret, f.memoExt);
+    if (memo) set_text(ret, f.memoExt);
     break;
   case DBI_MEMOHANDLE:
-    if (dbf && f.hasMemo) xb_set_int(ret, (int64_t)f.memoHandle);
+    if (memo && f.hasMemo) xb_set_int(ret, (int64_t)f.memoHandle);
     break;
   case DBI_MEMOBLOCKSIZE:
-    if (dbf && f.hasMemo) xb_set_int(ret, f.memoBlock);
+    if (memo && f.hasMemo) xb_set_int(ret, f.memoBlock);
     break;
   case DBI_DB_VERSION: version(ret, "DBF", detailed); break;
   case DBI_RDD_VERSION: version(ret, a->rdd->name, detailed); break;
-  default: break; /* DBI_GETDELIMITER, DBI_SETDELIMITER, DBI_GETSCOPE, DBI_LOCKOFFSET, DBI_BLOB_* and none */
+  default: /* NIL for the other codes and none */
+    xb_area_pin(a);
+    blob_info(ctx, a, info, argc, argv, ret);
+    xb_area_unpin(a);
+    break;
   }
 }
 
@@ -160,10 +312,11 @@ static int64_t field_of(const xb_area *a, const xb_item *v) {
   return n >= 1 && n <= a->nfields ? n - 1 : -1;
 }
 
-/* dbFieldInfo( nInfo, nField, [xNew] ): what dbstruct.ch's DBS_ codes (the field's name, type, length, decimals) and
- * dbinfo.ch's DBS_BLOB_ codes (a memo's length, its value's type letter, its bytes from nStart, nCount of them, xNew
- * being { [nStart], [nCount] }) tell of the field; NIL for a field of none, a memo code on another field, and the memo
- * files' objects by pointer (DBS_BLOB_POINTER, DBS_BLOB_OFFSET). Another code is Operation not supported. */
+/* dbFieldInfo( nInfo, nField, [xNew] ): what dbstruct.ch's DBS_ codes (the field's name, type, length, decimals; NIL
+ * for a field of none) and dbinfo.ch's DBS_BLOB_ codes tell of the field: of a memo of a FlexFile memo file, its value
+ * (a string's bytes from nStart, nCount of them, xNew being { [nStart], [nCount] }: cut), its stored length, its
+ * type's letter as DBI_BLOB_DIRECT_TYPE gives it and its block (DBS_BLOB_POINTER, which the BLOBDirect*() functions
+ * take). Another code, and a BLOB code of another field, are Operation not supported, as Clipper's. */
 void xbf_DBFIELDINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (argc < 2 || !xb_is_number(&argv[0]) || !xb_is_number(&argv[1])) {
     info_arg_error(ctx, 1031, "DBFIELDINFO", argc, argv);
@@ -189,29 +342,34 @@ void xbf_DBFIELDINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     break;
   case DBS_BLOB_GET:
   case DBS_BLOB_LEN:
-  case DBS_BLOB_TYPE: {
-    if (!memo || !xb_area_field_get(ctx, a, (uint32_t)k, ret) || ret->type != XB_T_STRING) break;
-    const xb_str *s = ret->v.s;
-    if (info == DBS_BLOB_LEN) {
-      xb_set_int(ret, (int64_t)s->len);
-    } else if (info == DBS_BLOB_TYPE) {
-      set_text(ret, "C");
-    } else {
-      const xb_array *range = argc > 2 && argv[2].type == XB_T_ARRAY ? argv[2].v.p : NULL;
-      const xb_item *start = range && range->len > 0 ? &xb_array_items(range)[0] : NULL;
-      const xb_item *count = range && range->len > 1 ? &xb_array_items(range)[1] : NULL;
-      int64_t from = start && xb_is_number(start) ? xb_num_to_i64(start) : 1;
-      int64_t n = count && xb_is_number(count) ? xb_num_to_i64(count) : (int64_t)s->len;
-      if (from < 1) from = 1;
-      size_t at = (uint64_t)from - 1 < s->len ? (size_t)(from - 1) : s->len;
-      size_t len = n < 0 ? 0 : (uint64_t)n < s->len - at ? (size_t)n : s->len - at;
-      xb_set_str(ret, xb_str_new(xb_str_data(s) + at, len));
+  case DBS_BLOB_TYPE:
+  case DBS_BLOB_POINTER: {
+    xb_dbf_facts f;
+    xb_memo *m = memo ? xb_area_flex(ctx, a, &f) : NULL;
+    if (!m) {
+      unsupported(ctx, a);
+      break;
     }
+    if (info == DBS_BLOB_GET) {
+      const xb_array *range = argc > 2 && argv[2].type == XB_T_ARRAY ? argv[2].v.p : NULL;
+      if (xb_area_field_get(ctx, a, (uint32_t)k, ret))
+        cut(ret, range && range->len > 0 ? &xb_array_items(range)[0] : NULL,
+            range && range->len > 1 ? &xb_array_items(range)[1] : NULL);
+      break;
+    }
+    if (!xb_area_load(ctx, a)) break; /* the block the record holds, read from the memo file */
+    uint32_t block = xb_dbf_memo_block(a->rdd->field_bytes(ctx, a, (uint32_t)k), fi->len), type = 0, len = 0;
+    int32_t err = 0;
+    if (block && info != DBS_BLOB_POINTER && !xb_fpt_head(m, block, &type, &len, &err)) {
+      xb_area_error(ctx, a, EG_READ, 1010, "", err);
+      break;
+    }
+    if (info == DBS_BLOB_POINTER) set_pointer(ret, block);
+    else if (info == DBS_BLOB_LEN) xb_set_int(ret, len);
+    else set_text(ret, block ? xb_flex_type_letter(type) : "C");
     break;
   }
-  case DBS_BLOB_POINTER:
-  case DBS_BLOB_OFFSET: break;
-  default: unsupported(ctx, a, "DBFIELDINFO"); break;
+  default: unsupported(ctx, a); break; /* DBS_BLOB_OFFSET too, as Clipper's */
   }
 }
 
@@ -256,16 +414,73 @@ static int64_t file_field(xb_ctx *ctx, xb_area *a, const xb_item *v, const char 
 
 /* Raises the driver's error of a file that could not be opened or made (`gencode`), which may be retried: whether to
  * try again. */
-static int file_error(xb_ctx *ctx, const xb_area *a, int32_t gencode, const char *path, int32_t err, uint16_t tries) {
-  return xb_error_of(ctx, a->rdd->name, gencode, 0, "", path, err, XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries,
+static int file_error(xb_ctx *ctx, const char *driver, int32_t gencode, const char *path, int32_t err,
+                      uint16_t tries) {
+  return xb_error_of(ctx, driver, gencode, 0, "", path, err, XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries,
                      NULL) == 2;
 }
 
+/* Writes `n` bytes into the file `name` (found as SET DEFAULT and SET PATH say, else made in SET DEFAULT's
+ * directory), made anew or added at its end (`append`; the file made when there is none); none writes nothing. 1 when
+ * done, 0 after a file that could not be made (the `driver`'s Create error, which may be retried: its handler may
+ * close the area) or written. */
+static int write_out(xb_ctx *ctx, const char *driver, const xb_str *name, int append, const void *p, size_t n) {
+  if (!n) return 1;
+  char *path = xb_file_found_path(ctx, xb_str_data(name), name->len, NULL);
+  xb_file file = 0;
+  int32_t err = 0;
+  int ok = 1;
+  for (uint16_t tries = 1; ok; ++tries) {
+    err = 0;
+    int opened = append && xb_shared_plain_open(path, FO_WRITE | FO_EXCLUSIVE, &file, &err);
+    if (opened && xb_platform_file_seek(file, 0, FS_END, &err) < 0) {
+      int32_t ignored;
+      xb_shared_plain_close(file, &ignored);
+      opened = 0;
+    }
+    int create = !opened && (!append || err == XB_FERR_NOT_FOUND);
+    if (opened || (create && xb_shared_plain_create(path, FC_NORMAL, &file, &err))) break;
+    ok = file_error(ctx, driver, EG_CREATE, path, err, tries);
+  }
+  if (ok) {
+    ok = xb_platform_file_write(file, p, n, &err);
+    int32_t closeErr = 0;
+    ok = xb_shared_plain_close(file, &closeErr) && ok;
+    if (!ok) xb_error_of(ctx, driver, EG_WRITE, 0, "", path, err ? err : closeErr, 0, 0, NULL, 0, NULL);
+  }
+  free(path);
+  return ok;
+}
+
+/* The bytes of the file `name` (found as SET DEFAULT and SET PATH say) as a new string, NULL after a file that could
+ * not be opened (the `driver`'s Open error, which may be retried: its handler may close the area) or read. */
+static xb_str *read_in(xb_ctx *ctx, const char *driver, const xb_str *name, const char *fn) {
+  char *path = xb_file_found_path(ctx, xb_str_data(name), name->len, NULL);
+  xb_file file = 0;
+  int32_t err = 0;
+  for (uint16_t tries = 1;; ++tries) {
+    err = 0;
+    if (xb_shared_plain_open(path, FO_READ | FO_SHARED, &file, &err)) break;
+    if (!file_error(ctx, driver, EG_OPEN, path, err, tries)) {
+      free(path);
+      return NULL;
+    }
+  }
+  int64_t size = xb_platform_file_seek(file, 0, FS_END, &err);
+  xb_str *bytes = size >= 0 ? xb_str_try_alloc((uint64_t)size) : NULL; /* none: a file larger than the memory */
+  int ok = bytes && xb_file_read_at(file, 0, xb_str_buffer(bytes), bytes->len, &err);
+  int32_t closeErr = 0;
+  xb_shared_plain_close(file, &closeErr);
+  if (!ok && size >= 0 && !bytes) xb_area_memory_error(ctx, fn);
+  else if (!ok)
+    xb_error_of(ctx, driver, EG_READ, 0, "", path, err ? err : XB_FERR_FAILURE, 0, 0, NULL, 0, NULL);
+  free(path);
+  return ok ? bytes : NULL;
+}
+
 /* dbFileGet( nField, cFile, nMode ): writes the current record's value of a character or memo field into the file
- * (found as SET DEFAULT and SET PATH say, else made in SET DEFAULT's directory), made anew (FILEGET_OVERWRITE) or
- * added at its end (FILEGET_APPEND, the file made when there is none); an empty value writes nothing. .T. when done,
- * .F. after a file that could not be made (the driver's Create error, which may be retried) or written. A field that
- * is no text, or none of the table's, is the driver's Data type error (1020). */
+ * (write_out: FILEGET_OVERWRITE, or FILEGET_APPEND); an empty value writes nothing. .T. when done. A field that is no
+ * text, or none of the table's, is the driver's Data type error (1020). */
 void xbf_DBFILEGET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_logical(ret, 0);
   if (argc < 3 || !xb_is_number(&argv[0]) || argv[1].type != XB_T_STRING || !xb_is_number(&argv[2])) {
@@ -283,43 +498,15 @@ void xbf_DBFILEGET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_error_of(ctx, a->rdd->name, EG_DATATYPE, 1020, "DBFILEGET", NULL, 0, 0, 0, NULL, 0, NULL);
     ok = 0;
   }
-  if (ok && v.v.s->len == 0) {
-    xb_gc_root_pop(ctx, 1);
-    xb_set_logical(ret, 1);
-    return;
-  }
-  char *path = xb_file_found_path(ctx, xb_str_data(argv[1].v.s), argv[1].v.s->len, NULL);
-  int append = xb_num_to_i64(&argv[2]) == FILEGET_APPEND;
-  xb_file file = 0;
-  int32_t err = 0;
-  for (uint16_t tries = 1; ok; ++tries) {
-    err = 0;
-    int opened = append && xb_shared_plain_open(path, FO_WRITE | FO_EXCLUSIVE, &file, &err);
-    if (opened && xb_platform_file_seek(file, 0, FS_END, &err) < 0) {
-      int32_t ignored;
-      xb_shared_plain_close(file, &ignored);
-      opened = 0;
-    }
-    int create = !opened && (!append || err == XB_FERR_NOT_FOUND);
-    if (opened || (create && xb_shared_plain_create(path, FC_NORMAL, &file, &err))) break;
-    ok = file_error(ctx, a, EG_CREATE, path, err, tries);
-  }
-  if (ok) {
-    const xb_str *s = v.v.s;
-    ok = xb_platform_file_write(file, xb_str_data(s), s->len, &err);
-    int32_t closeErr = 0;
-    ok = xb_shared_plain_close(file, &closeErr) && ok;
-    if (!ok) xb_error_of(ctx, a->rdd->name, EG_WRITE, 0, "", path, err ? err : closeErr, 0, 0, NULL, 0, NULL);
-  }
-  free(path);
+  ok = ok && write_out(ctx, a->rdd->name, argv[1].v.s, xb_num_to_i64(&argv[2]) == FILEGET_APPEND, xb_str_data(v.v.s),
+                       v.v.s->len);
   xb_gc_root_pop(ctx, 1);
   xb_set_logical(ret, ok);
 }
 
-/* dbFilePut( nField, cFile ): the bytes of the file (found as SET DEFAULT and SET PATH say) become the current record's
- * value of the field, written as an assignment writes it (a character field takes as many as it holds; its errors
- * raised). .T. when done, .F. at the end of the table and after a file that could not be opened (the driver's Open
- * error, which may be retried) or read. */
+/* dbFilePut( nField, cFile ): the bytes of the file (read_in) become the current record's value of the field, written
+ * as an assignment writes it (a character field takes as many as it holds; its errors raised). .T. when done, .F. at
+ * the end of the table and after a file that could not be read. */
 void xbf_DBFILEPUT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_logical(ret, 0);
   if (argc < 2 || !xb_is_number(&argv[0]) || argv[1].type != XB_T_STRING) {
@@ -329,30 +516,14 @@ void xbf_DBFILEPUT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_area *a = xb_db_record(ctx, "DBFILEPUT");
   int64_t k = a ? file_field(ctx, a, &argv[0], "DBFILEPUT") : -1;
   if (k < 0 || a->eof) return;
-  char *path = xb_file_found_path(ctx, xb_str_data(argv[1].v.s), argv[1].v.s->len, NULL);
-  xb_file file = 0;
-  int32_t err = 0;
-  for (uint16_t tries = 1;; ++tries) {
-    err = 0;
-    if (xb_shared_plain_open(path, FO_READ | FO_SHARED, &file, &err)) break;
-    if (!file_error(ctx, a, EG_OPEN, path, err, tries)) {
-      free(path);
-      return;
-    }
+  xb_area_pin(a);
+  xb_str *bytes = read_in(ctx, a->rdd->name, argv[1].v.s, "DBFILEPUT");
+  if (bytes && !a->closed) {
+    xb_item v;
+    xb_set_str(&v, bytes);
+    xb_gc_root_push(ctx, &v);
+    xb_set_logical(ret, xb_area_field_put(ctx, a, (uint32_t)k, &v));
+    xb_gc_root_pop(ctx, 1);
   }
-  int64_t size = xb_platform_file_seek(file, 0, FS_END, &err);
-  xb_str *bytes = size >= 0 ? xb_str_try_alloc((uint64_t)size) : NULL; /* none: a file larger than the memory */
-  int ok = bytes && xb_file_read_at(file, 0, xb_str_buffer(bytes), bytes->len, &err);
-  int32_t closeErr = 0;
-  xb_shared_plain_close(file, &closeErr);
-  if (!ok && size >= 0 && !bytes) xb_area_memory_error(ctx, "DBFILEPUT");
-  else if (!ok)
-    xb_error_of(ctx, a->rdd->name, EG_READ, 0, "", path, err ? err : XB_FERR_FAILURE, 0, 0, NULL, 0, NULL);
-  free(path);
-  if (!ok) return;
-  xb_item v;
-  xb_set_str(&v, bytes);
-  xb_gc_root_push(ctx, &v);
-  xb_set_logical(ret, xb_area_field_put(ctx, a, (uint32_t)k, &v));
-  xb_gc_root_pop(ctx, 1);
+  xb_area_unpin(a);
 }

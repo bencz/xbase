@@ -1,0 +1,12 @@
+
+super DBFNTX DBFNTX DBFNTX
+files .T. .T. .F. .F.
+version        131
+memo file .dbv         32 .ntx
+pointer         36 "dddddddddddddddddddddddddddddddddddddddd"40 .T. {[        36]}
+    1 "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"70
+    2 [         3.50]
+    3 "a memo"6
+    4 .F.
+root {[        36]} "dddddddddddddddddddddddddddddddddddddddd"40
+rdm.dbv       3392     218354 466C657846696C65330300004009000040050000000000002600000000000000

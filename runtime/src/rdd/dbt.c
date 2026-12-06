@@ -189,7 +189,8 @@ static int read_text(xb_memo *m, uint32_t block, char **text, size_t *len, int32
   }
 }
 
-static int dbt_read(xb_memo *m, uint32_t block, xb_item *r, int32_t *err) {
+static int dbt_read(xb_ctx *ctx, xb_memo *m, uint32_t block, xb_item *r, int32_t *err) {
+  XB_UNUSED(ctx);
   char *text;
   size_t len;
   if (!read_text(m, block, &text, &len, err)) return 0;
@@ -329,7 +330,7 @@ static int dbt_sync(xb_memo *m, int32_t *err) { return xb_platform_file_sync(m->
 
 const xb_memo_format xb_memo_dbt = {
     .ext = ".dbt",
-    .version = 0x83,
+    .version = XB_MEMO_DBT_VERSION,
     .create = dbt_create,
     .open = dbt_open,
     .close = dbt_close,

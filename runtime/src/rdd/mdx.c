@@ -899,11 +899,7 @@ static int write_all(xb_bag *b, int32_t *err) {
     t->headerDirty = 0;
   }
   if (!b->headDirty) return 1;
-  int y, m, d;
-  xb_platform_local_date(&y, &m, &d);
-  b->head[MDX_UPDATED] = (unsigned char)(y % 100);
-  b->head[MDX_UPDATED + 1] = (unsigned char)m;
-  b->head[MDX_UPDATED + 2] = (unsigned char)d;
+  xb_dbf_put_today(b->head + MDX_UPDATED);
   if (!xb_platform_file_write_at(b->file.f, 0, b->head, MDX_HEADER, err)) return 0;
   b->headDirty = 0;
   return 1;

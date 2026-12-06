@@ -181,7 +181,8 @@ static int read_text(xb_memo *m, uint32_t block, char **text, size_t *len, int32
   return 1;
 }
 
-static int dbt4_read(xb_memo *m, uint32_t block, xb_item *r, int32_t *err) {
+static int dbt4_read(xb_ctx *ctx, xb_memo *m, uint32_t block, xb_item *r, int32_t *err) {
+  XB_UNUSED(ctx);
   char *text;
   size_t len;
   if (!read_text(m, block, &text, &len, err)) return 0;

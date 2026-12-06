@@ -285,8 +285,9 @@ int xb_db_logical_arg(uint32_t argc, const xb_item *argv, uint32_t k);
 xb_area *xb_db_used(xb_ctx *ctx, const char *fn);
 /* The driver argument `k` names (none or "": the default), NULL for a name of none. */
 const xb_rdd *xb_db_driver_arg(xb_ctx *ctx, uint32_t argc, const xb_item *argv, uint32_t k);
-/* A structure as dbCreate() takes it ({ cName, cType, nLength, [nDecimals] } each, names unique; a name in upper case,
- * the blanks around it left out, as Clipper's): its fields (malloc'ed, not checked by a driver), or 0 when it is none.
+/* A structure as dbCreate() takes it (an array of { cName, cType, nLength, [nDecimals] }, names unique; a name in upper
+ * case, the blanks around it left out, as Clipper's): its fields (malloc'ed, not checked by a driver; none for an empty
+ * array), or 0 when it is none.
  * Creates the file with the driver, the Create error (1004) raised and retried as the error block asks: 1, or 0. */
 int xb_db_struct(const xb_item *spec, xb_field_info **fields, uint32_t *count);
 int xb_db_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb_field_info *fields, uint32_t count);
@@ -310,8 +311,8 @@ void xb_order_conditions_clear(xb_order_conditions *c);
 /* Marks the items of an environment's work areas for the collector. */
 void xb_areas_mark(xb_env *env, int (*mark)(xb_item *));
 
-/* The structures a DBF table can have (completing the lengths of dates, logicals and memos), which text files share:
- * the DBF driver's check. */
+/* The structures a DBF table can have (a field at least; completing the lengths of dates, logicals and memos), which
+ * text files share: the DBF driver's check. */
 int xb_dbf_check(xb_ctx *ctx, const xb_rdd *rdd, xb_field_info *fields, uint32_t count);
 /* Eof() and dbInfo( DBI_EOF ). */
 static inline int xb_area_eof_shown(const xb_area *a) { return a->eof && !a->endHidden; }
@@ -323,7 +324,8 @@ int xb_field_number_text(const char *s, size_t n, uint32_t dec);
 
 /* What dbInfo() tells of a table of the DBF driver (rdd/dbf.c): its path as opened, its file's handle, whether the
  * current record's bytes are read and whether they changed since, the extension of its memo file (or of one its
- * driver would make), and when it has one, that file's handle and block size. 0 for a table of another driver. */
+ * driver would make), and when it has one, that file's handle and block size, the file and its format (rdd/memo.h).
+ * 0 for a table of another driver. */
 typedef struct xb_dbf_facts {
   const char *path;
   xb_file handle;
@@ -332,14 +334,34 @@ typedef struct xb_dbf_facts {
   int hasMemo;
   xb_file memoHandle;
   uint32_t memoBlock;
+  struct xb_memo *memo;
+  const struct xb_memo_format *memoFormat;
+  const char *memoPath;
 } xb_dbf_facts;
 int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f);
+/* The same of a DBFBLOB file (rdd/blob.c): its memo file's facts alone; 0 for an area of another driver. */
+int xb_blob_facts_of(const xb_area *a, xb_dbf_facts *f);
+/* The FlexFile memo file of the area (rdd/memo.h, xb_memo_typed), its facts in *f: its table's FPT or DBV file with
+ * the FlexFile mark, or DBFBLOB's; NULL for none (DBT memos, a file without the mark, no memo file). */
+struct xb_memo *xb_area_flex(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f);
+/* A value such a file does not hold (rdd/flex.h): the driver's Operation not supported (1020), as Clipper's, with the
+ * memo file's name; 1 when the error block took the default. */
+int xb_area_flex_refused(xb_ctx *ctx, const xb_area *a, const xb_dbf_facts *f);
+/* The block number a memo field's bytes (`len` of them, as the table stores them) hold, 0 for none. */
+uint32_t xb_dbf_memo_block(const unsigned char *field, uint32_t len);
+/* Today's date in a header's 3 bytes, as Clipper writes a table's (the year's last two digits, month, day). */
+void xb_dbf_put_today(unsigned char *p);
+/* The driver a table opened by `rdd` gets: DBFMEMO's over the super driver MemoSetSuper() named, else `rdd`. */
+const xb_rdd *xb_rdd_dbfmemo_now(const xb_rdd *rdd);
 
 /* The DBF drivers (rdd/dbf.c), and the text files' drivers. */
 extern const xb_rdd xb_rdd_dbf;    /* DBFNTX: DBT memos, NTX orders */
 extern const xb_rdd xb_rdd_dbfndx; /* DBFNDX: DBT memos, NDX orders */
 extern const xb_rdd xb_rdd_dbfcdx; /* DBFCDX: FPT memos, CDX orders */
 extern const xb_rdd xb_rdd_dbfmdx; /* DBFMDX: dBASE IV's DBT memos, MDX orders */
+extern const xb_rdd xb_rdd_dbfcdx_plain; /* _DBFCDX: DBT memos, CDX orders */
+extern const xb_rdd xb_rdd_dbfmemo; /* DBFMEMO over DBFNTX: DBV memos, NTX orders */
+extern const xb_rdd xb_rdd_dbfblob; /* DBFBLOB: a DBV file alone (rdd/blob.c) */
 extern const xb_rdd xb_rdd_sdf;    /* SDF and DELIM text files (rdd/text.c) */
 extern const xb_rdd xb_rdd_delim;
 

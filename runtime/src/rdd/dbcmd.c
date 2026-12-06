@@ -303,7 +303,7 @@ void xbf_DBSTRUCT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 int xb_db_struct(const xb_item *spec, xb_field_info **out, uint32_t *count) {
   const xb_array *list = spec && spec->type == XB_T_ARRAY ? spec->v.p : NULL;
   size_t n = list ? list->len : 0;
-  int ok = n > 0 && n == (uint32_t)n;
+  int ok = list && n == (uint32_t)n; /* no field: the driver's check decides (DBFBLOB keeps none) */
   xb_field_info *fields = calloc(n ? n : 1, sizeof *fields);
   if (!fields) xb_gc_fatal("out of memory");
   for (size_t k = 0; ok && k < n; ++k) {
@@ -785,8 +785,8 @@ void xbf_RDDNAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (a) xb_set_str(ret, xb_str_new(a->rdd->name, strlen(a->rdd->name)));
 }
 
-/* DBFNTX(), DBFNDX(), DBFCDX(), DBFMDX(), _DBF(), SDF(), DELIM(): the drivers' names as functions, which REQUEST
- * links in as Clipper's programs do; they do nothing (every driver is always there). */
+/* DBFNTX(), DBFNDX(), DBFCDX(), _DBFCDX(), DBFMDX(), DBFMEMO(), DBFBLOB(), _DBF(), SDF(), DELIM(): the drivers' names
+ * as functions, which REQUEST links in as Clipper's programs do; they do nothing (every driver is always there). */
 void xbf_DBFNTX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
   XB_UNUSED(ret);
@@ -797,6 +797,9 @@ void xbf_DBFNTX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 void xbf_DBFNDX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 void xbf_DBFCDX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 void xbf_DBFMDX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
+void xbf__DBFCDX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
+void xbf_DBFMEMO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
+void xbf_DBFBLOB(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 void xbf__DBF(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 /* RDDSYS(): Clipper's module that sets the default driver when a program starts; a program's ANNOUNCE RDDSYS with an
  * INIT procedure of its own takes its place there, and here it does nothing. */

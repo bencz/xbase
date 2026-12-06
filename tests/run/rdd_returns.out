@@ -1,0 +1,37 @@
+
+dbCreate         U 
+dbUseArea        U 
+dbAppend         U 
+dbCommit         U 
+dbCommitAll      U 
+dbCreateIndex    U 
+dbClearIndex     U 
+dbSetIndex       U 
+dbSetOrder       U 
+dbReindex        U 
+dbGoTop          U 
+dbGoBottom       U 
+dbGoto           U 
+dbSkip           U 
+dbDelete         U 
+dbRecall         U 
+dbEval           U 
+dbSetFilter      U 
+dbClearFilter    U 
+dbSeek           L .T.
+dbUnlock         U 
+dbUnlockAll      U 
+dbRLock          L .T.
+dbRUnlock        U 
+dbSelectArea     U 
+dbClearRelation  U 
+dbSetRelation    U 
+dbSetDriver      C DBFNTX
+ordListClear     U 
+ordSetFocus      C 
+ordListRebuild   U 
+ordCondSet       U 
+ordCondSet for   U 
+ordSetRelation   U 
+ordScope         U 
+dbCloseAll       U 

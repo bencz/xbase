@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 358 of 559 done. Commands (`std.ch` families): 136 of 157 done.
+Functions: 362 of 562 done. Commands (`std.ch` families): 136 of 157 done.
 
 ## Statements (grammar)
 
@@ -58,32 +58,32 @@ constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDA
 arrays of the functions over a browse), `button.ch` (partial: the codes of `hitTest()`), `ord.ch` (provided:
 `ordScope()`'s bounds and `dbOrderInfo()`'s codes; its commands are `std.ch`'s), `dbinfo.ch` and `rddsys.ch` (provided),
 `assert.ch` (provided: `ASSERT`, nothing with `NDEBUG`), `simpleio.ch` (provided: `?`, `??` through `OutStd()`, `ACCEPT`
-from the standard input), `blob.ch` (provided: `BLOBGet()`, `BLOBExport()`, `BLOBImport()`; the others give `NIL`,
+from the standard input), `blob.ch` (provided: values by pointer and the root of FlexFile memo files too,
 [rdd.md](rdd.md#information-functions)); xbase's own `terminal.ch` (provided: what a terminal driver uses,
 [terminal.md](terminal.md#drivers-written-in-xbase)).
 
 ## Functions
 
-### Databases (RDD core) (108 of 118 done)
+### Databases (RDD core) (112 of 121 done)
 
 **AFields**, **Alias**, **Bof**, **dbAppend**, **dbClearFilter** (**dbClearFil**, the name Clipper documents),
 **dbClearIndex** (**dbClearInd**, the name Clipper documents), **dbClearRelation** (**dbClearRel**, the name Clipper
 documents), **dbCloseAll**, **dbCloseArea**, **dbCommit**, **dbCommitAll**, **dbCreate**, **dbCreateIndex**
-(**dbCreateInd**, the name Clipper documents), **dbDelete**, **dbEval**, **Dbf**, *DBFBLOB*, *DBFDBT* (Harbour's),
-**dbFieldInfo**, **dbFileGet**, **dbFilePut**, **dbFilter**, *DBFSMT* (Harbour's), **dbGoBottom**, **dbGoto**,
-**dbGoTop**, **dbInfo**, **dbOrderInfo**, **dbRecall**, **dbRecordInfo**, **dbReindex**, **dbRelation**, **dbRLock**,
-**dbRLockList**, **dbRSelect**, **dbRUnlock**, **dbSeek**, **dbSelectArea** (**dbSelectAr**, the name Clipper
-documents), **dbSetDriver**, **dbSetFilter**, **dbSetIndex**, **dbSetOrder**, **dbSetRelation** (**dbSetRelat**, the
-name Clipper documents), **dbSkip**, **dbStruct**, **dbTableExt**, **dbUnlock**, **dbUnlockAll**, **dbUseArea**,
+(**dbCreateInd**, the name Clipper documents), **dbDelete**, **dbEval**, **Dbf**, **DBFBLOB**, *DBFDBT* (Harbour's),
+**dbFieldInfo**, **dbFileGet**, **dbFilePut**, **dbFilter**, **DBFMEMO**, *DBFSMT* (Harbour's), **dbGoBottom**,
+**dbGoto**, **dbGoTop**, **dbInfo**, **dbOrderInfo**, **dbRecall**, **dbRecordInfo**, **dbReindex**, **dbRelation**,
+**dbRLock**, **dbRLockList**, **dbRSelect**, **dbRUnlock**, **dbSeek**, **dbSelectArea** (**dbSelectAr**, the name
+Clipper documents), **dbSetDriver**, **dbSetFilter**, **dbSetIndex**, **dbSetOrder**, **dbSetRelation** (**dbSetRelat**,
+the name Clipper documents), **dbSkip**, **dbStruct**, **dbTableExt**, **dbUnlock**, **dbUnlockAll**, **dbUseArea**,
 **Deleted**, **Delim**, **Eof**, **FCount**, **FieldGet**, **FieldName**, **FieldPos**, **FieldPut**, **FLock**,
-**Found**, **Header**, **IndexExt**, **IndexKey**, **IndexOrd**, **LastRec**, **Lock**, **LUpdate**, **NetErr**,
-*ordBagClear* (Harbour's), **ordBagExt**, **ordBagName**, **ordCondSet**, **ordCount**, **ordCreate**, *ordCustom*
-(Harbour's), **ordDescend**, **ordDestroy**, *ordFindRec* (Harbour's), **ordFor**, **ordIsUnique**, **ordKey**,
-**ordKeyAdd**, **ordKeyCount**, **ordKeyDel**, **ordKeyGoto**, **ordKeyNo**, *ordKeyRelPos* (Harbour's), **ordKeyVal**,
-**ordListAdd**, **ordListClear**, **ordListRebuild**, **ordName**, **ordNumber**, **ordScope**, **ordSetFocus**,
-**ordSetRelation**, *ordSkipRaw* (Harbour's), **ordSkipUnique**, *ordWildSeek* (Harbour's), **rddList**, **rddName**,
-*rddRegister*, **rddSetDefault**, **RDDSYS**, **RecCount**, **RecNo**, **RecSize**, **RLock**, **SDF**, **Select**,
-**Used**, **_DBF**, **_dtxCondSet**
+**Found**, **Header**, **IndexExt**, **IndexKey**, **IndexOrd**, **LastRec**, **Lock**, **LUpdate**, **MemoSetSuper**,
+**NetErr**, *ordBagClear* (Harbour's), **ordBagExt**, **ordBagName**, **ordCondSet**, **ordCount**, **ordCreate**,
+*ordCustom* (Harbour's), **ordDescend**, **ordDestroy**, *ordFindRec* (Harbour's), **ordFor**, **ordIsUnique**,
+**ordKey**, **ordKeyAdd**, **ordKeyCount**, **ordKeyDel**, **ordKeyGoto**, **ordKeyNo**, *ordKeyRelPos* (Harbour's),
+**ordKeyVal**, **ordListAdd**, **ordListClear**, **ordListRebuild**, **ordName**, **ordNumber**, **ordScope**,
+**ordSetFocus**, **ordSetRelation**, *ordSkipRaw* (Harbour's), **ordSkipUnique**, *ordWildSeek* (Harbour's),
+**rddList**, **rddName**, *rddRegister*, **rddSetDefault**, **RDDSYS**, **RecCount**, **RecNo**, **RecSize**, **RLock**,
+**SDF**, **Select**, **Used**, **_DBF**, **_DBFCDX**, **_dtxCondSet**
 
 ### Databases (SIx/HiPer-SEEK extensions) (0 of 115 done)
 

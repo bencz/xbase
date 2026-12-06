@@ -1,0 +1,5 @@
+
+_dbfcdx .T. .F.
+used _DBFCDX .cdx NUM .T. a dbt memo
+super DBFNTX _DBFCDX _DBFCDX _DBFCDX
+over .cdx NUM .T. .T. cdx

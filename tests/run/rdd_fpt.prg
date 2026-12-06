@@ -4,9 +4,9 @@
 // that fits, then the old blocks freed), emptied; a memo field 4 bytes wide; PACK; more free areas than the list's page
 // holds; ZAP; two areas writing memos of one shared table; an FPT table opened by DBFNTX and a DBT table by DBFCDX (the
 // memo format comes from the table's version byte); a file without the FlexFile mark; memos around the length written
-// at once. xbase's own (docs/rdd.md): the 4-byte field (Clipper's is 10 bytes), PACK, which gives the memos kept the
-// start of the file (Clipper's leaves the file as it is), and with it the steps up to ZAP, and DBFNTX reading the FPT
-// table (Clipper's reads no memo there). The files start with "rdd_fpt", deleted at the end.
+// at once. xbase's own (docs/rdd.md): the 4-byte field (Clipper's is 10 bytes), the steps from PACK (its memos left
+// where they are, as Clipper's: rdd_flex_pack.prg) up to ZAP, and DBFNTX reading the FPT table (Clipper's reads no
+// memo there). The files start with "rdd_fpt", deleted at the end.
 REQUEST DBFCDX
 FIELD M, M4
 PROCEDURE Main()
