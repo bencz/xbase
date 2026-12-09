@@ -147,7 +147,8 @@ bool readAsNumberInLoop(const Instruction &i, const Loops &loops, size_t least) 
   if (!l) return false;
   size_t uses = 0;
   for (const Instruction *u : i.users())
-    if (l->contains(u->parent) && numericUse(*u)) ++uses;
+    if (l->contains(u->parent) && (numericUse(*u) || (least == 1 && u->op == Op::Binary && u->binop == BinOp::Add)))
+      ++uses; // with the one type known, `+` adds numbers too
   return uses >= least;
 }
 

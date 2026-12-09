@@ -449,35 +449,36 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   of the loop take as a number twice or more: one guard where it is read, and those operations typed with no check after
   each (a single use keeps its operation's check: the guard would only move it, and give `LoopSplit` a nest without a
   call where it found one; `linpack`'s, split whole, ran 1.5 times the instructions). An element read that the loop
-  takes as a number once or more is guarded against one number type alone when the function stores elements of that type
-  only where it reads, into an array of its own (`ElementEvidence`, computed once on the function as it comes; a hint:
-  another value takes the generic copy). A location is an array's root (a variable's values and the joins of them taken
-  as one) with the depth of its elements (`a[i, j]` and `aRow[j]` after `aRow := a[i]` are the same). Only a root the
-  function makes (an array literal, `Array()`) has evidence, none whose values also come from elsewhere (a parameter, a
-  call, an element, a variable shared, captured or `STATIC`), and none at the depths where its elements reach code that
-  may store into them: as an operand that is not the array read from or stored into, computed with, stored into a
-  `LOCAL`, returned, or passed to `Len()`, `ValType()`, `Empty()` or to a function of the module that keeps that
-  parameter's elements (`keepsElements`: the same rules in it, nothing returned, no `PValue()` nor `PCount()`; a
-  function whose own summary is being found keeps none), the elements below the operand's depth leave the function's; a
-  value stored as an element or made one of a literal lets those below it be reached through it too, and an element
-  passed to a block parameter (an alias the roots do not follow) takes those below it. An object's operator method and
-  an error block given the array (its `args`) may still store into it unseen: a wrong hint costs only the generic copy.
-  Its types are those of the array literals' elements made there and of the values stored there (a value read from the
-  same location, a swap of rows, adds none). Stores computed from reads (`x[i] += dt * v[i]`) are typed with the reads
-  first assumed of the one number type stored there by values that may be numbers, and a location whose stores then give
-  another type too loses its assumption, until none does. The operations then take one type, not the numbers' together
-  (`n_body`, `gaussian_elimination` 0.6 of the instructions; `dgemm` 0.73). An array of integers that the loop changes
-  with `+`, `-` or `*` has none: their overflow gives a double. The guarded value itself keeps a home the collector sees
-  (`TypeInfo::guardNeedsHome`) when until its check it may hold a heap object across a pending test that may collect (a
-  value read from memory, a call of the program's function); the result of an operation whose error may substitute it
-  does not, as for a check after it (its pending test never collects while the result waits in a home the collector does
-  not see). A block parameter is guarded the same way, first in its block (a value carried into loops, a region's join);
-  its home is its types' (nothing runs between the branch and the check, and the check reads the tag the item holds),
-  and its `subst.value` has the types the branches pass (`TypeInfo::passed`). It also speculates: in a loop, `+`, `-`
-  and `*` of two values that are integers once the speculations hold (the greatest set of the loops' values that are
-  integers, `+ - *` or `Int( x / k )` of such, or block parameters all of whose arguments are) and whose ranges may
-  overflow get a guard against the integers alone (`subst.check` with the integer mask; an overflow's double goes on in
-  the copy), so the loop computes with integers in registers; one whose ranges cannot overflow (`fits`) needs none.
+  takes as a number once or more (`+` too, which adds numbers then) is guarded against one number type alone when the
+  function stores elements of that type only where it reads, into an array of its own (`ElementEvidence`, computed once
+  on the function as it comes; a hint: another value takes the generic copy). A location is an array's root (a
+  variable's values and the joins of them taken as one) with the depth of its elements (`a[i, j]` and `aRow[j]` after
+  `aRow := a[i]` are the same). Only a root the function makes (an array literal, `Array()`) has evidence, none whose
+  values also come from elsewhere (a parameter, a call, an element, a variable shared, captured or `STATIC`), and none
+  at the depths where its elements reach code that may store into them: as an operand that is not the array read from or
+  stored into, computed with, stored into a `LOCAL`, returned, or passed to `Len()`, `ValType()`, `Empty()` or to a
+  function of the module that keeps that parameter's elements (`keepsElements`: the same rules in it, nothing returned,
+  no `PValue()` nor `PCount()`; a function whose own summary is being found keeps none), the elements below the
+  operand's depth leave the function's; a value stored as an element or made one of a literal lets those below it be
+  reached through it too, and an element passed to a block parameter (an alias the roots do not follow) takes those
+  below it. An object's operator method and an error block given the array (its `args`) may still store into it unseen:
+  a wrong hint costs only the generic copy. Its types are those of the array literals' elements made there and of the
+  values stored there (a value read from the same location, a swap of rows, adds none). Stores computed from reads
+  (`x[i] += dt * v[i]`) are typed with the reads first assumed of the one number type stored there by values that may be
+  numbers, and a location whose stores then give another type too loses its assumption, until none does. The operations
+  then take one type, not the numbers' together (`n_body`, `gaussian_elimination` 0.6 of the instructions; `dgemm`
+  0.73). An array of integers that the loop changes with `+`, `-` or `*` has none: their overflow gives a double. The
+  guarded value itself keeps a home the collector sees (`TypeInfo::guardNeedsHome`) when until its check it may hold a
+  heap object across a pending test that may collect (a value read from memory, a call of the program's function); the
+  result of an operation whose error may substitute it does not, as for a check after it (its pending test never
+  collects while the result waits in a home the collector does not see). A block parameter is guarded the same way,
+  first in its block (a value carried into loops, a region's join); its home is its types' (nothing runs between the
+  branch and the check, and the check reads the tag the item holds), and its `subst.value` has the types the branches
+  pass (`TypeInfo::passed`). It also speculates: in a loop, `+`, `-` and `*` of two values that are integers once the
+  speculations hold (the greatest set of the loops' values that are integers, `+ - *` or `Int( x / k )` of such, or
+  block parameters all of whose arguments are) and whose ranges may overflow get a guard against the integers alone
+  (`subst.check` with the integer mask; an overflow's double goes on in the copy), so the loop computes with integers in
+  registers; one whose ranges cannot overflow (`fits`) needs none.
 - `resolve-sends`, after `fold-constants`: a `send` (without `...`, not one an AWAIT fuses) to an object whose class
   `ClassInfo` knows there (also from an `object.is` that dominates it), and a `Super` send of a method to its own `Self`
   that reaches a method (its parameter 0, which only loads read, `onlyLoaded`: the runtime finds a `Super` member from

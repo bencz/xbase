@@ -1,10 +1,10 @@
 // Element reads guarded by the one number type a function stores into its own arrays (docs/xir.md, typed
 // continuations): a hint, every value that breaks it takes the generic copy with the same results. Arrays of doubles
 // and of integers made by literals and Array(), flat and nested (rows read through a variable, also one a loop carries,
-// rows swapped); an object's operator method that stores a string, an integer or a double into the array it is given (a
-// way the hint does not see, as an error block's own arguments are); the ways that take the evidence away (FOR EACH,
-// AFill(), @, a codeblock, a function called through a macro, a parameter); an error in the loop that an error block
-// substitutes. -O0 gives the same output, as does the reference.
+// rows swapped), read by + alone; an object's operator method that stores a string, an integer or a double into the
+// array it is given (a way the hint does not see, as an error block's own arguments are); the ways that take the
+// evidence away (FOR EACH, AFill(), @, a codeblock, a function called through a macro, a parameter); an error in the
+// loop that an error block substitutes. -O0 gives the same output, as does the reference.
 #define NL Chr( 10 )
 
 PROCEDURE Main()
@@ -61,6 +61,20 @@ PROCEDURE Main()
       s += w[ i ] * 3
    NEXT
    OutStd( "int guard", s, NL )
+   w := { 1, 2, 3, 4 }       // read by + alone: numbers once their one type is known
+   o:xValue := "x"
+   o := o + w
+   bOld := ErrorBlock( {| e | Break( e ) } )
+   BEGIN SEQUENCE
+      s := 0
+      FOR i := 1 TO 4
+         s += w[ i ]
+      NEXT
+   RECOVER USING oErr
+      s := "error " + oErr:operation + " " + LTrim( Str( i ) )
+   END SEQUENCE
+   ErrorBlock( bOld )
+   OutStd( "add", s, NL )
    w := { 1, 2, 3, 4 }
    ErrorBlock( {| e | e:args[ 1 ][ 3 ] := 0.5, 0 } )
    s := w - 1                // the error block stores a double into w[ 3 ] through its arguments
