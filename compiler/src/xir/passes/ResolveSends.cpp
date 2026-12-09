@@ -208,7 +208,8 @@ void version(Function &f, BasicBlock *b, size_t k, const std::vector<int32_t> &c
   joinDefinitions(f, {{{region, s}, {direct, copy.values.at(s)}}}, {region, direct});
 }
 
-// A loop versioned whole is at most this many instructions: its copy doubles them.
+// A loop versioned whole is at most this many instructions, with those of the methods its sends to the receiver reach
+// (which the copy may inline): its copy doubles them.
 constexpr size_t kMaxVersionedLoop = 500;
 
 // Whether instruction `k` of block `b` is a send an AWAIT right before it fuses with: the runtime hands the AWAIT the
@@ -237,6 +238,8 @@ bool versionLoop(Function &f, const ClassModel &model, const Loop &l, Value *rec
       if (i->hasRest() || fusedWithAwait(*b, k)) return false;
       std::optional<xb_member> member = model.resolve(c, i->classIndex, false, i->message);
       if (!member || !resolved(model, c, *member, *i, b)) return false;
+      if (const Function *method = member->kind == XB_MK_METHOD ? model.method(*member) : nullptr)
+        count += instructionCount(*method); // what inlining may bring into the copy
       sends.push_back({i, *member});
     }
   }

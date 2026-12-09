@@ -535,20 +535,21 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   `object.get` or `object.set`), the other the send (`dispatched`), its value joined after (`joinDefinitions`). In a
   loop, a send to a value from outside it is versioned instead on the one class that answers every message the loop
   sends that value (`loopClass`; none when no class or more than one does), whatever members they reach: the loop (the
-  innermost one around the send, with the loops inside it), when it is at most `kMaxVersionedLoop` (500) instructions,
-  does not unwind and keeps no send dispatched already, is versioned whole (`versionLoop`), one `object.is` before it
-  leading to a copy of the loop where every send to the value is resolved, and the original keeping them (`dispatched`),
-  the values the loop leaves joined after the two (`joinDefinitions`); only the copy is versioned again, on another
-  value it sends to, so the copies grow with the values, one each; the copy is reached only when the test holds, so the
-  sends of the methods inlined there to `Self` reach their members too, and the values the loop computes from them are
-  typed (`inheritance_depth` 0.67 of the cycles, `method_call_overhead` 0.51, `property_access` 0.82;
-  `tests/run/send_loop_version.prg`). Another loop gets each send's test, the same one on a value the loop does not
-  change, which the loop passes on LLVM take out of the fast loop (`tests/run/send_loop_class.prg`). A class's members
-  are fixed once it is prepared, so an object of one of those classes, exactly, reaches that member whatever made it;
-  any other value (an object of another module's class, of a class whose line the compiler does not know, a value that
-  is no object) gets what the runtime finds. A method's sends to its own `Self` are left alone (`readsOwnSelf`): its
-  body stays small enough to be inlined where its class is known, and the sends of a body inlined where it is not are
-  the caller's, which this versions. `method_call_overhead`: 180 to 47 ms (its sends to an object a macro made).
+  innermost one around the send, with the loops inside it), when it is at most `kMaxVersionedLoop` (500) instructions
+  with those of the methods its sends to the value reach (which the copy may inline), does not unwind and keeps no send
+  dispatched already, is versioned whole (`versionLoop`), one `object.is` before it leading to a copy of the loop where
+  every send to the value is resolved, and the original keeping them (`dispatched`), the values the loop leaves joined
+  after the two (`joinDefinitions`); only the copy is versioned again, on another value it sends to, so the copies grow
+  with the values, one each; the copy is reached only when the test holds, so the sends of the methods inlined there to
+  `Self` reach their members too, and the values the loop computes from them are typed (`inheritance_depth` 0.67 of the
+  cycles, `method_call_overhead` 0.51, `property_access` 0.82; `tests/run/send_loop_version.prg`). Another loop gets
+  each send's test, the same one on a value the loop does not change, which the loop passes on LLVM take out of the fast
+  loop (`tests/run/send_loop_class.prg`). A class's members are fixed once it is prepared, so an object of one of those
+  classes, exactly, reaches that member whatever made it; any other value (an object of another module's class, of a
+  class whose line the compiler does not know, a value that is no object) gets what the runtime finds. A method's sends
+  to its own `Self` are left alone (`readsOwnSelf`): its body stays small enough to be inlined where its class is known,
+  and the sends of a body inlined where it is not are the caller's, which this versions. `method_call_overhead`: 180 to
+  47 ms (its sends to an object a macro made).
 - `merge-reads` (`MergeReads.cpp`), after `speculate-sends`, and again right after `typed-continuations`, whose guards
   leave operators that cannot fail between reads: a read repeated with nothing between that could change what it reads
   gives the first one's value, and so does an operator that cannot fail (`TypeInfo::cannotFail`) repeated on the same
