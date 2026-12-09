@@ -72,19 +72,18 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
 
 ### Runtime library
 
-307 of 557 functions are done ([coverage.md](coverage.md#functions)). By area, in the planned order:
+419 of 562 functions are done ([coverage.md](coverage.md#functions)); the rest are the add-on drivers' below and the
+few that coverage.md gives a reason for leaving out. By area:
 
 1. Files and directories: done ([runtime.md](runtime.md#files)).
-2. The terminal layer ([terminal.md](terminal.md)): screen, cursor, colors, keyboard, mouse, the console's
-   destinations, `@ ... GET` and `READ` done, with drivers for plain standard output, tests and terminals (xbase's own,
-   not ncurses, and the Windows console's), `Alert`, `@ PROMPT` and `MENU TO`, `TBrowse`, `MemoEdit`, the printer;
-   planned: `AChoice`, `dbEdit`, CA-Clipper 5.3's GUI controls and menus (`CheckBox`, `ListBox`, `PushButton`,
-   `RadioGroup`, `ScrollBar`, `TopBar`, `Popup`, `MenuItem`) and its functions over a browse (`TBCreate`, `TBModal`,
-   ...), the Window driver.
+2. The terminal layer ([terminal.md](terminal.md)): done, with drivers for plain standard output, tests and terminals
+   (xbase's own, not ncurses, and the Windows console's): screen, cursor, colors, keyboard, mouse, the console's
+   destinations, `@ ... GET` and `READ`, `Alert`, `@ PROMPT` and `MENU TO`, `AChoice`, `TBrowse` and its functions,
+   `dbEdit`, `MemoEdit`, CA-Clipper 5.3's GUI controls and menus, the printer. Planned: the Window driver.
 3. The RDD layer and the database functions and commands ([rdd.md](rdd.md)): done but the SQL engines.
 
-The SIx Driver and HiPer-SEEK functions (`sx_*`, `hs_*`, `cfts*`) belong to add-on database drivers; whether xbase
-provides them is still to be decided.
+The SIx Driver and HiPer-SEEK functions (`sx_*`, `hs_*`, `cfts*`) belong to add-on database drivers that CA-Clipper
+5.3 does not include; whether xbase provides them is still to be decided.
 
 ## Extensions
 
