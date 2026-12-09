@@ -1,10 +1,12 @@
-// Element reads guarded by the one number type a function stores into its own arrays (docs/xir.md, typed
-// continuations): a hint, every value that breaks it takes the generic copy with the same results. Arrays of doubles
-// and of integers made by literals and Array(), flat and nested (rows read through a variable, also one a loop carries,
-// rows swapped), read by + alone; an object's operator method that stores a string, an integer or a double into the
-// array it is given (a way the hint does not see, as an error block's own arguments are); the ways that take the
-// evidence away (FOR EACH, AFill(), @, a codeblock, a function called through a macro, a parameter); an error in the
-// loop that an error block substitutes. -O0 gives the same output, as does the reference.
+// Element reads guarded by the one number type the module's code stores into the arrays it makes (docs/xir.md, element
+// hints): a hint, every value that breaks it takes the generic copy with the same results. Arrays of doubles and of
+// integers made by literals and Array(), flat and nested (rows read through a variable, also one a loop carries, rows
+// swapped), read by + alone; an array filled by one STATIC function and read by another (also recursive ones), one
+// whose elements AFill() sets, one AClone() copies; an object's operator method that stores a string, an integer or a
+// double into the array it is given (a way the hint does not see, as an error block's own arguments are), also into an
+// array the callees take as doubles; the ways that take the evidence away (FOR EACH, AFill() of another type, @, a
+// codeblock, a function called through a macro, a parameter of callers of mixed types); an error in the loop that an
+// error block substitutes. -O0 gives the same output, as does the reference.
 #define NL Chr( 10 )
 
 PROCEDURE Main()
@@ -110,6 +112,23 @@ PROCEDURE Main()
    OutStd( "macro", Sum( w ), NL )
    w := { 1, 2, 3, 4 }
    OutStd( "parameter", Scale( w ), NL )
+   x := Array( 6 )
+   FillHalves( x )
+   OutStd( "across calls", Total( x ), Total( AClone( x ) ), NL )
+   x := Array( 6 )
+   AFill( x, 0.25 )
+   FOR i := 1 TO 6
+      x[ i ] += i
+   NEXT
+   OutStd( "afill store", Total( x ), NL )
+   x := Array( 6 )
+   FillHalves( x )
+   o:xValue := 4                 // an integer into an array the callees take as doubles
+   o := o + x
+   OutStd( "across calls broken", Total( x ), NL )
+   x := Array( 8 )
+   FillDeep( x, 1 )               // recursive: not inlined, its parameter joined to the calls' arguments
+   OutStd( "across recursive calls", TotalDeep( x, 1 ), NL )
 
    n := 4
    a := Array( n, n )
@@ -157,6 +176,37 @@ STATIC FUNCTION Sum( a )
    FOR i := 1 TO Len( a )
       s += a[ i ] * 1.0
    NEXT
+   RETURN s
+
+STATIC PROCEDURE FillHalves( a )
+   LOCAL i
+   FOR i := 1 TO Len( a )
+      a[ i ] := i * 0.5
+   NEXT
+   RETURN
+
+STATIC FUNCTION Total( a )
+   LOCAL i, s := 0
+   FOR i := 1 TO Len( a )
+      s += a[ i ] * 2
+   NEXT
+   RETURN s
+
+STATIC PROCEDURE FillDeep( a, i )
+   IF i <= Len( a )
+      a[ i ] := i * 0.75
+      FillDeep( a, i + 1 )
+   ENDIF
+   RETURN
+
+STATIC FUNCTION TotalDeep( a, i )
+   LOCAL s := 0, j
+   FOR j := i TO Len( a )
+      s += a[ j ] * 2
+   NEXT
+   IF i < 3
+      s += TotalDeep( a, i + 1 )
+   ENDIF
    RETURN s
 
 STATIC FUNCTION Scale( a )

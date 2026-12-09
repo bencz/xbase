@@ -114,6 +114,7 @@ void Instruction::copyData(const Instruction &from) {
   classIndex = from.classIndex;
   superSend = from.superSend;
   dispatched = from.dispatched;
+  hint = from.hint;
   blockFn = from.blockFn;
   captures = from.captures;
   valueCells = from.valueCells;

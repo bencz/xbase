@@ -161,6 +161,7 @@ std::string optimize(Module &m, bool final) {
 
 std::string finishOptimizing(Module &m) {
   std::string bad;
+  inferElementHints(m); // on the code the typed continuations take
   for (auto &f : m.functions) // on the functions inlining copied in too (optimized where they come from)
     for (const Pass &p : kFinal)
       if (bad.empty() && p.run(m, *f))

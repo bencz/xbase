@@ -162,6 +162,36 @@ bool CFG::dominates(const BasicBlock *a, const BasicBlock *b) const {
   return enter_[ia] <= enter_[ib] && leave_[ib] <= leave_[ia];
 }
 
+std::unordered_set<const Function *> reachableFunctions(const Module &m,
+                                                       const std::function<bool(const Function &)> &root) {
+  std::unordered_set<const Function *> reached;
+  std::vector<const Function *> work;
+  auto reach = [&](const Function *g) {
+    if (g && reached.insert(g).second) work.push_back(g);
+  };
+  for (auto &g : m.functions)
+    if (root(*g)) reach(g.get());
+  reach(m.init);
+  reach(firstProgramFunction(m));
+  for (const Function *g : m.initProcs) reach(g);
+  for (const Function *g : m.exitProcs) reach(g);
+  for (auto &c : m.classes) {
+    reach(c.init);
+    reach(c.destructor);
+    for (auto &method : c.methods) reach(method.fn);
+  }
+  while (!work.empty()) {
+    const Function *g = work.back();
+    work.pop_back();
+    for (auto &b : g->blocks)
+      for (auto &i : b->insts) {
+        reach(i->callee.function);
+        reach(i->blockFn);
+      }
+  }
+  return reached;
+}
+
 Predecessors predecessorTerminators(const Function &f) {
   Predecessors preds;
   for (auto &b : f.blocks) {

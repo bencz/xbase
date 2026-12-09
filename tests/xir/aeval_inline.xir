@@ -32,44 +32,44 @@ for.body.inline:
   cond_br %24, seq.exit.5.inline, endif.4.inline
 endif.4.inline:
   %26 = index %0, %18
-  inline.enter MAIN.block1 %26, %18
-  %28 = binary add.grow %19, %26
-  %29 = subst.check %28
-  cond_br %29, endif.4.inline.subst, endif.4.inline.3
+  %27 = subst.check guard 4 %26
+  cond_br %27, endif.4.inline.subst, endif.4.inline.3
 seq.exit.5.inline:
   inline.leave
   br entry.2(%19)
 endif.4.inline.3:
+  inline.enter MAIN.block1 %26, %18
+  %32 = binary add.grow %19, %26
   inline.leave
   %34 = binary add.one %18, 1:w0
   %35 = subst.check guard 4 %34
-  cond_br %35, endif.4.inline.3.subst, for.test.inline(%34, %28)
+  cond_br %35, endif.4.inline.3.subst, for.test.inline(%34, %32)
 for.body.inline.any:
-  %37 = call LEN native %54
-  %38 = binary gt %57, %37
+  %37 = call LEN native %55
+  %38 = binary gt %58, %37
   %39 = truth %38
   cond_br %39, seq.exit.5.inline.any, endif.4.inline.any
 endif.4.inline.any:
-  %41 = index %54, %57
-  inline.enter MAIN.block1 %41, %57
-  %43 = binary add.grow %56, %41
-  br endif.4.inline.3.any(%57, %54, %55, %43)
+  %41 = index %55, %58
+  br endif.4.inline.3.any(%58, %57, %55, %56, %41)
 seq.exit.5.inline.any:
   inline.leave
-  ret %56
-endif.4.inline.3.any(%47: item, %48: item, %49: item, %50: item):
+  ret %57
+endif.4.inline.3.any(%45: item, %46: item, %47: item, %48: item, %49: item):
+  inline.enter MAIN.block1 %49, %45
+  %51 = binary add.grow %46, %49
   inline.leave
-  %52 = binary add.one %47, 1:w0
-  br endif.4.inline.3.any.2(%48, %49, %50, %52)
-endif.4.inline.3.any.2(%54: item, %55: item, %56: item, %57: item):
-  %58 = for.test %57, %55, 1:w0
-  cond_br %58, for.body.inline.any, seq.exit.5.inline.any
+  %53 = binary add.one %45, 1:w0
+  br endif.4.inline.3.any.2(%47, %48, %51, %53)
+endif.4.inline.3.any.2(%55: item, %56: item, %57: item, %58: item):
+  %59 = for.test %58, %56, 1:w0
+  cond_br %59, for.body.inline.any, seq.exit.5.inline.any
 endif.4.inline.subst:
-  %60 = subst.value %28
-  br endif.4.inline.3.any(%18, %0, %14, %60)
+  %61 = subst.value %26
+  br endif.4.inline.3.any(%18, %19, %0, %14, %61)
 endif.4.inline.3.subst:
-  %62 = subst.value %34
-  br endif.4.inline.3.any.2(%0, %14, %28, %62)
+  %63 = subst.value %34
+  br endif.4.inline.3.any.2(%0, %14, %32, %63)
 }
 
 block MAIN.block1 internal params 1 {

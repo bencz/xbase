@@ -38,7 +38,6 @@
 #include <algorithm>
 #include <functional>
 #include <map>
-#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -135,7 +134,7 @@ bool worthChecking(const Instruction &i, const TypeInfo &types, const TypeInfo &
 // number `least` times or more: guarded once where it is made, those operations are typed (cannotFail), with no check
 // after each. One such use only would move its check to the value, for nothing (and give LoopSplit a nest without a
 // call where it found one: linpack's, split whole, ran 1.5 times the instructions), unless the guard lets one type on
-// (an element of one stored type, ElementEvidence): the operation is then one type's, not the numbers' together.
+// (an element of one stored type, Instruction::hint): the operation is then one type's, not the numbers' together.
 bool readAsNumberInLoop(const Instruction &i, const Loops &loops, size_t least) {
   switch (i.op) {
   case Op::Index: case Op::TableIndex: case Op::ObjectGet: case Op::Load: case Op::Call: case Op::Send:
@@ -152,261 +151,11 @@ bool readAsNumberInLoop(const Instruction &i, const Loops &loops, size_t least) 
   return uses >= least;
 }
 
-// What the function stores into its own arrays' elements, as evidence of what an element read gives: a hint, since a
-// guard against those types alone sends a value of another type to the generic copy. A location is an array's root (a
-// value that is no element: a variable's values and the joins of them taken as one) with the depth of its elements
-// (`a[i]` 1; `a[i, j]` and `aRow[j]` after `aRow := a[i]` 2). Only a root the function makes (an array literal, an
-// Array() call) that stays its own has evidence: none whose values also come from elsewhere (a parameter, a call, an
-// element, a variable shared, captured or STATIC), and none at the depths its elements reach code that may store into
-// them (Roots). Its types are those of the elements of the array literals made there and of the values stored there
-// (as if checked: an error's substitute is the generic copy's); a value read from the same location (a swap of rows)
-// adds none. What is stored often comes from what is read (`x[i] += dt * v[i]`): the reads of each location are first
-// assumed of the one number type stored there by values that may be numbers, then a location whose stores, typed with
-// those assumptions, give other types too loses its own, until none does.
-class ElementEvidence {
-public:
-  ElementEvidence(const Function &f, const CFG &cfg, const TypeInfo &types) : roots_(f, summaries_) {
-    for (auto &b : f.blocks)
-      for (auto &i : b->insts)
-        if (i->op == Op::Index && roots_.owns(roots_.locate(i.get()))) reads_.push_back(i.get());
-    if (reads_.empty()) return;
-    std::map<Roots::Location, TypeSet> one = locations(f, types, true);
-    for (bool changed = true; changed && !one.empty();) {
-      TypeInfo::Guards assumed;
-      for (const Instruction *r : reads_)
-        if (auto it = one.find(roots_.locate(r)); it != one.end()) assumed[r] = it->second;
-      std::map<Roots::Location, TypeSet> now =
-          locations(f, TypeInfo(cfg, Substitution::None, nullptr, &assumed), false);
-      changed = false;
-      for (auto it = one.begin(); it != one.end();)
-        if (auto n = now.find(it->first); n == now.end() || n->second != it->second) {
-          it = one.erase(it);
-          changed = true;
-        } else {
-          ++it;
-        }
-    }
-    for (const Instruction *r : reads_)
-      if (auto it = one.find(roots_.locate(r)); it != one.end()) single_[r] = it->second;
-  }
-
-  // The one number type stored where element read `read` reads (the integers', or the double's), 0 for none.
-  TypeSet single(const Instruction &read) const {
-    auto it = single_.find(&read);
-    return it == single_.end() ? 0 : it->second;
-  }
-
-private:
-  // Of each function of the module asked about, whether each parameter keeps its elements (Roots::keepsElements); an
-  // empty list while its own are being found (a call back into it keeps none).
-  using Summaries = std::unordered_map<const Function *, std::vector<bool>>;
-
-  // The roots of a function's arrays, which of them it owns, and the depths from which its elements reach code that may
-  // store into them.
-  class Roots {
-  public:
-    using Location = std::pair<const void *, uint32_t>;
-
-    Roots(const Function &f, Summaries &summaries) {
-      for (auto &[block, terms] : predecessorTerminators(f))
-        for (const Instruction *t : terms)
-          for (const Target &tg : t->targets)
-            for (size_t k = 0; k < tg.args.size() && k < tg.block->params.size(); ++k)
-              join(tg.block->params[k].get(), tg.args[k]);
-      for (auto &b : f.blocks)
-        for (auto &i : b->insts)
-          if (i->op == Op::Store && i->var && localVar(*i->var) && !i->operands().empty())
-            join(i->var, i->operand(0));
-      escapes(f, summaries);
-      for (const void *k : made_) owned_.insert(find(k));
-      for (const void *k : foreign_) owned_.erase(find(k));
-    }
-
-    Location locate(const Value *v) const {
-      uint32_t depth = 0;
-      v = rootOf(v, depth);
-      return {find(keyOf(v)), depth};
-    }
-    bool owns(Location at) const {
-      if (!owned_.count(at.first)) return false;
-      auto t = tainted_.find(at.first);
-      return t == tainted_.end() || at.second < t->second;
-    }
-    // Whether parameter `k` of `f` keeps its elements: nothing `f` does stores into them (at any depth) nor lets them
-    // go to code that may, nor returns them; `f` reads its parameters only as they are named (no PValue(), PCount()).
-    static bool keepsElements(const Function &f, uint32_t k, Summaries &summaries) {
-      if (k >= f.numParams || k >= f.vars.size() || f.readsArgs || f.readsParams) return false;
-      auto [it, first] = summaries.try_emplace(&f);
-      if (first) {
-        Roots r(f, summaries);
-        std::vector<bool> keeps(f.numParams);
-        for (uint32_t p = 0; p < f.numParams && p < f.vars.size(); ++p) {
-          const void *root = r.find(f.vars[p].get());
-          keeps[p] = !r.stored_.count(root) && !r.tainted_.count(root) && !r.returned_.count(root);
-        }
-        summaries[&f] = std::move(keeps); // `it` may be stale: the callees' summaries were added meanwhile
-      }
-      const std::vector<bool> &keeps = summaries[&f];
-      return k < keeps.size() && keeps[k];
-    }
-
-  private:
-    static bool localVar(const Var &v) { return v.kind == Var::Kind::Frame && !v.param && !v.shared; }
-    static const void *keyOf(const Value *v) {
-      const Instruction *load = asInstruction(v, Op::Load);
-      return load && load->var ? static_cast<const void *>(load->var) : static_cast<const void *>(v);
-    }
-    static const Value *rootOf(const Value *v, uint32_t &depth) {
-      while (const Instruction *i = asInstruction(v, Op::Index)) {
-        v = i->operand(0);
-        ++depth;
-      }
-      return v;
-    }
-    // Located like locate(), noting whether its root's value is made here or comes from elsewhere.
-    Location note(const Value *v) {
-      uint32_t depth = 0;
-      v = rootOf(v, depth);
-      const Instruction *i = dynamic_cast<const Instruction *>(v);
-      const void *k = keyOf(v);
-      if (i && i->op == Op::Load && i->var) {
-        if (!localVar(*i->var)) foreign_.insert(k);
-      } else if (i && (i->op == Op::ArrayLit || (i->op == Op::Call && i->callee.native && i->callee.name == "ARRAY"))) {
-        made_.insert(k);
-      } else if (v->kind() != Value::Kind::Param) {
-        foreign_.insert(k);
-      }
-      return {find(k), depth};
-    }
-    // `to` (a block parameter, a LOCAL) holds what `v` gives: the same root, or an element (its root then not only
-    // the function's).
-    void join(const void *to, const Value *v) {
-      if (asInstruction(v, Op::Index)) {
-        foreign_.insert(to);
-        return;
-      }
-      note(v);
-      const void *a = find(to), *b = find(keyOf(v));
-      if (a != b) parent_[a] = b;
-    }
-    const void *find(const void *k) const {
-      for (auto it = parent_.find(k); it != parent_.end() && it->second != k; it = parent_.find(k)) k = it->second;
-      return k;
-    }
-    void taint(Location at, uint32_t from) {
-      auto [it, first] = tainted_.emplace(at.first, from);
-      if (!first) it->second = std::min(it->second, from);
-    }
-    // The ways the elements of a root's arrays go to code that may store into them: as an operand that is not the
-    // array an element is read from or stored into, computed with, stored into a LOCAL, returned, or passed to Len(),
-    // ValType(), Empty() or to a function of the module that keeps its elements, they are no longer the function's
-    // own from the depth below the operand's (`tainted_`: a number read from an array taints nothing read). A value
-    // stored as an element, or made one of a literal, lets the elements below it be reached through it too; an element
-    // passed to a block parameter, an alias the roots do not follow, takes those below it. Stores (`stored_`) and the
-    // roots returned (`returned_`) count for the parameters' summary. An object's operator method and an error block
-    // given the array (its `args`) may still store into it unseen: a wrong hint costs only the generic copy.
-    void escapes(const Function &f, Summaries &summaries) {
-      for (auto &b : f.blocks)
-        for (auto &i : b->insts) {
-          const Instruction &u = *i;
-          for (size_t k = 0; k < u.operands().size(); ++k) {
-            const Value *v = u.operand(k);
-            if (v->type() != Type::Item || asConstant(v)) continue;
-            Location at = note(v);
-            switch (u.op) {
-            case Op::Index:
-              if (k == 0) continue;
-              break;
-            case Op::IndexSet:
-              if (k == 0) {
-                stored_.insert(at.first);
-                continue;
-              }
-              if (k == 2) {
-                Location to = locate(u.operand(0));
-                if (asInstruction(v, Op::Index) && locate(v).first == to.first) continue; // a swap of rows
-                taint(to, to.second + 2); // reached through the value too
-              }
-              break;
-            case Op::ArrayLit:
-              taint(note(&u), 2);
-              break;
-            case Op::Ret:
-              returned_.insert(at.first);
-              continue;
-            case Op::Binary: case Op::Unary: case Op::Truth: case Op::ForTest: case Op::SubstCheck:
-              continue;
-            case Op::Store:
-              if (u.var && localVar(*u.var)) continue;
-              break;
-            case Op::Call:
-              if (u.callee.native && (u.callee.name == "LEN" || u.callee.name == "VALTYPE" || u.callee.name == "EMPTY"))
-                continue;
-              if (u.callee.function && !u.callee.native && keepsElements(*u.callee.function, uint32_t(k), summaries))
-                continue;
-              break;
-            default:
-              break;
-            }
-            taint(at, at.second + 1);
-          }
-          for (const Target &tg : u.targets)
-            for (const Value *v : tg.args)
-              if (asInstruction(v, Op::Index)) taint(note(v), note(v).second + 1);
-        }
-    }
-
-    std::unordered_map<const void *, const void *> parent_;
-    std::set<const void *> made_, foreign_, owned_, stored_, returned_;
-    std::unordered_map<const void *, uint32_t> tainted_;
-  };
-
-  // The locations of one number type, by `types`; `numbers`: of what each value stored may give, its numbers only
-  // (the first assumption).
-  std::map<Roots::Location, TypeSet> locations(const Function &f, const TypeInfo &types, bool numbers) const {
-    std::map<Roots::Location, TypeSet> stored;
-    auto add = [&](Roots::Location at, const Value *v) {
-      TypeSet t = types.of(v);
-      stored[at] |= numbers && (t & kNumberTypes) ? t & kNumberTypes : t;
-    };
-    std::function<void(const Instruction &, Roots::Location)> literal = [&](const Instruction &lit,
-                                                                           Roots::Location at) {
-      ++at.second;
-      for (const Value *e : lit.operands()) {
-        add(at, e);
-        if (const auto *inner = asInstruction(e, Op::ArrayLit)) literal(*inner, at);
-      }
-    };
-    for (auto &b : f.blocks)
-      for (auto &i : b->insts) {
-        if (i->op == Op::ArrayLit) {
-          literal(*i, roots_.locate(i.get()));
-        } else if (i->op == Op::IndexSet) {
-          Roots::Location at = roots_.locate(i->operand(0));
-          ++at.second;
-          const Value *v = i->operand(2);
-          if (asInstruction(v, Op::Index) && roots_.locate(v) == at) continue;
-          add(at, v);
-          if (const auto *lit = asInstruction(v, Op::ArrayLit)) literal(*lit, at);
-        }
-      }
-    std::map<Roots::Location, TypeSet> one;
-    for (auto &[at, t] : stored)
-      if (roots_.owns(at) && (t == kIntType || t == typeBit(XB_T_DOUBLE))) one[at] = t;
-    return one;
-  }
-
-  Summaries summaries_;
-  Roots roots_;
-  std::vector<const Instruction *> reads_;
-  std::unordered_map<const Instruction *, TypeSet> single_;
-};
-
 // A value worth a guard (`types` as code generation sees them: what an error may substitute counts), of a type the
 // code would not know there, which may be a number: made outside an innermost loop that takes it as a number (an
 // operation's result, or a block parameter: where the ways out of a region copied before join), or read inside one
 // that does (readAsNumberInLoop), or an element read inside one that takes it as a number once or more, when the
-// function stores elements of one number type there (`evidence`, ElementEvidence): its guard is against that type.
+// module stores elements of one number type there (`evidence`, Instruction::hint): its guard is against that type.
 bool worthGuarding(const Value &v, const TypeInfo &types, const Loops &loops, TypeSet evidence = 0) {
   TypeSet t = types.of(&v);
   if (v.type() != Type::Item || (t & ~kNumberTypes) == 0 || (t & kNumberTypes) == 0) return false;
@@ -557,8 +306,7 @@ struct Region {
 
 // The checks worth making in the blocks not in `done` (those already copied, and their copies); `joins` those of
 // the regions copied.
-std::vector<Check> chooseChecks(Function &f, const std::unordered_set<const BasicBlock *> &done, const Joins &joins,
-                                const ElementEvidence &elements) {
+std::vector<Check> chooseChecks(Function &f, const std::unordered_set<const BasicBlock *> &done, const Joins &joins) {
   CFG cfg(f);
   TypeInfo types(cfg, Substitution::None), seen(cfg);
   Loops loops(cfg);
@@ -579,7 +327,7 @@ std::vector<Check> chooseChecks(Function &f, const std::unordered_set<const Basi
     for (auto &i : b->insts) {
       if (worthSpeculating(*i, seen, ints)) { // a guard against fewer types than a check's
         checks.push_back({i.get(), b, nullptr, kIntType});
-      } else if (TypeSet one = elements.single(*i); one && worthGuarding(*i, seen, loops, one)) { // an element's type
+      } else if (TypeSet one = i->op == Op::Index ? i->hint : 0; one && worthGuarding(*i, seen, loops, one)) { // hinted
         checks.push_back({i.get(), b, nullptr, one});
       } else if (worthGuarding(*i, seen, loops)) { // against the numbers it gives itself (Max() of integers: one)
         TypeSet own = types.of(i.get()) & kNumberTypes;
@@ -853,10 +601,8 @@ bool typedContinuations(Function &f) {
   std::unordered_set<const BasicBlock *> done;
   Joins joins;
   bool changed = false;
-  CFG cfg(f); // the evidence of the function as it comes, whose reads its regions' copies keep
-  const ElementEvidence elements(f, cfg, TypeInfo(cfg, Substitution::None));
   for (;;) {
-    std::vector<Check> checks = chooseChecks(f, done, joins, elements);
+    std::vector<Check> checks = chooseChecks(f, done, joins);
     if (checks.empty()) break;
     std::vector<Region> regions = regionsOf(f, checks, done);
     if (regions.empty()) break;

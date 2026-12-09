@@ -403,33 +403,9 @@ bool dropCopiedFunctions(Module &m, const TypedCopies &copies) {
     if (const Instruction *test = versioning(*g))
       if (const Function *byRef = referenceBody(*test)) candidates.insert(byRef);
   }
-  // What the other functions reach, through calls, references and codeblocks, from the roots: every function not a
-  // candidate, the module's initialization and procedures, the classes' methods.
-  std::unordered_set<const Function *> reached{m.init, firstProgramFunction(m)};
-  std::vector<const Function *> work;
-  auto reach = [&](const Function *g) {
-    if (g && reached.insert(g).second) work.push_back(g);
-  };
-  for (auto &g : m.functions)
-    if (!candidates.count(g.get())) reach(g.get());
-  for (const Function *g : m.initProcs) reach(g);
-  for (const Function *g : m.exitProcs) reach(g);
-  for (auto &c : m.classes) {
-    reach(c.init);
-    reach(c.destructor);
-    for (auto &method : c.methods) reach(method.fn);
-  }
-  for (const Function *root : {static_cast<const Function *>(m.init), firstProgramFunction(m)})
-    if (root) work.push_back(root);
-  while (!work.empty()) {
-    const Function *g = work.back();
-    work.pop_back();
-    for (auto &b : g->blocks)
-      for (auto &i : b->insts) {
-        reach(i->callee.function);
-        reach(i->blockFn);
-      }
-  }
+  // What the other functions reach from the roots: every function not a candidate, and the module's own roots.
+  std::unordered_set<const Function *> reached =
+      reachableFunctions(m, [&](const Function &g) { return !candidates.count(&g); });
   return std::erase_if(m.functions, [&](const std::unique_ptr<Function> &g) {
            return candidates.count(g.get()) && !reached.count(g.get());
          }) > 0;

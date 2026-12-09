@@ -11,6 +11,10 @@ afill          5.00
 block          6.1250 
 macro         10.750 
 parameter         10.00 
+across calls         21.0         21.0 
+afill store         45.00 
+across calls broken         27.0 
+across recursive calls        156.00 
 rows         32.000          5 
 row guard         94.000 
 substituted          0.00 

@@ -2,6 +2,7 @@
 
 #include "xir/IR.h"
 
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -93,6 +94,12 @@ bool removeUnreachableBlocks(Function &f); // true when it removed some
 // of its edges go there; a pass that redirects edges keeps it up to date.
 using Predecessors = std::unordered_map<const BasicBlock *, std::vector<Instruction *>>;
 Predecessors predecessorTerminators(const Function &f);
+
+// The module's functions that may run: those reached, through calls, references (a func.ref's callee) and the
+// codeblocks they make, from the roots: each function `root` keeps, the module's initialization, its first program
+// function (the program's entry), its INIT and EXIT procedures, and its classes' INIT values, destructors and methods.
+std::unordered_set<const Function *> reachableFunctions(const Module &m,
+                                                       const std::function<bool(const Function &)> &root);
 
 // The functions of the inlined bodies open where each reachable block starts, outermost first: an inlined body is
 // entered at its start (inline.enter) and left at its end (inline.leave). False when they do not nest so (a leave

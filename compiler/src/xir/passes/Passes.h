@@ -86,6 +86,10 @@ bool simplifyCFG(Function &f);
 // Effect), and block parameters nothing uses.
 bool removeDeadCode(Function &f);
 
+// The element reads' hints (Instruction::hint): the one number type the module's code stores into the arrays it makes
+// where each reads (ElementHints.cpp).
+void inferElementHints(Module &m);
+
 // Checks the result of an operation whose error may substitute it, where the
 // types it gives itself hold no heap reference: a substituted value of another
 // type continues in a generic copy of the rest of the function
