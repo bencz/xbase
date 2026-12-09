@@ -3,9 +3,16 @@
 
 #include "core/file.h"
 #include "core/numeric.h"
+#include "rdd/ifile.h"
 
 #include <stdlib.h>
 #include <string.h>
+
+/* The locks of the area's order files, its lock scheme's (rdd.h), in `*l`. */
+static const xb_ifile_locks *scheme_locks(const xb_area *a, xb_ifile_locks *l) {
+  xb_lock_scheme_index(a->scheme, l);
+  return l;
+}
 
 static char type_of(const xb_item *v) {
   switch (v->type) {
@@ -284,8 +291,10 @@ static int write_sorted(xb_ctx *ctx, xb_area *a, xb_order *o, collected *c, int 
     }
     free(kept);
   }
+  xb_ifile_locks locks;
   int ok = o->format->build(&o->bag->bag, o->bag->path, o->name, fresh, &o->info, keys, recnos, n,
-                            a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH), a->readonly, !a->shared, &o->tag, err);
+                            a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH), a->readonly, !a->shared, scheme_locks(a, &locks),
+                            &o->tag, err);
   free(order);
   free(keys);
   free(recnos);
@@ -530,9 +539,10 @@ xb_order *xb_order_create(xb_ctx *ctx, xb_area *a, const char *path, const char 
 uint32_t xb_order_open(xb_ctx *ctx, xb_area *a, const char *path, xb_order ***out) {
   const xb_index_format *format = a->rdd->index;
   xb_bag *file = NULL;
+  xb_ifile_locks locks;
   for (uint16_t tries = 1;; ++tries) {
     int32_t err = 0;
-    if (format->open(path, a->readonly, !a->shared, &file, &err)) break;
+    if (format->open(path, a->readonly, !a->shared, scheme_locks(a, &locks), &file, &err)) break;
     if (xb_error_of(ctx, a->rdd->name, EG_OPEN, 1003, "", path, err, XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries,
                     NULL) != 2)
       return 0;
@@ -1151,10 +1161,11 @@ int xb_area_cold(xb_ctx *ctx, xb_area *a) {
 }
 
 int xb_area_orders_commit(xb_ctx *ctx, xb_area *a) {
+  int hard = ctx->env->settings->db.hardCommit;
   for (uint32_t k = 0; k < a->norders; ++k) {
     int32_t err = 0;
     const xb_order *o = a->orders[k];
-    if (o->bag->bag && (!o->format->flush(o->bag->bag, &err) || !o->format->sync(o->bag->bag, &err))) {
+    if (o->bag->bag && (!o->format->flush(o->bag->bag, &err) || (hard && !o->format->sync(o->bag->bag, &err)))) {
       order_error(ctx, a, a->orders[k], EG_WRITE, 1011, err);
       return 0;
     }

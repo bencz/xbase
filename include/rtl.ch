@@ -426,6 +426,7 @@ EXTERN FUNCTION ordScope( nScope, [xValue] ) NATIVE
 EXTERN FUNCTION ordSetRelation( xArea, bKey, [cKey] ) NATIVE
 EXTERN FUNCTION ordSetFocus( [xOrder] ) NATIVE
 EXTERN FUNCTION ordSkipUnique( [nDirection] ) NATIVE
+EXTERN FUNCTION rddInfo( nInfo, [xNew], [cDriver] ) NATIVE
 EXTERN FUNCTION rddList( [nType] ) NATIVE
 EXTERN FUNCTION RddName() NATIVE
 EXTERN FUNCTION RddSetDefault( [cDriver] ) NATIVE

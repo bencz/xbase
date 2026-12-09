@@ -200,7 +200,8 @@ static void set_pages(xb_tag *x, const unsigned char *h, int64_t end) {
   if (x->next <= x->root || x->next > pages) x->next = pages;
 }
 
-static int open_tag(const char *path, int readonly, int exclusive, xb_tag **out, int32_t *err) {
+static int open_tag(const char *path, int readonly, int exclusive, const xb_ifile_locks *locks, xb_tag **out,
+                    int32_t *err) {
   xb_shared *sf;
   if (!xb_shared_open(path, readonly, exclusive, 0, &sf, err)) return 0;
   xb_file f = xb_shared_handle(sf);
@@ -225,7 +226,7 @@ static int open_tag(const char *path, int readonly, int exclusive, xb_tag **out,
   x->buf = NDX_COUNT + (x->max + NDX_SLACK) * x->esz;
   set_pages(x, h, end);
   xb_ifile_init(&x->file, &ndx_file, x, sf, !exclusive, exclusive ? XB_IFILE_CACHE : XB_IFILE_CACHE_SHARED,
-                sizeof(page) + x->buf);
+                sizeof(page) + x->buf, locks);
   *out = x;
   return 1;
 }
@@ -821,9 +822,6 @@ static int write_page(xb_ifile *f, xb_ipage *p, int32_t *err) {
 
 static const xb_ifile_ops ndx_file = {
     .min = XB_IFILE_CACHE_MIN,
-    .readPos = XB_DB_LOCK,
-    .writePos = XB_DB_LOCK,
-    .writeLen = 1,
     .write = write_page,
     .refresh = refresh,
     .commit = commit,
@@ -924,9 +922,10 @@ static int ndx_hold(xb_bag *b, int write, int32_t *err) { return xb_ifile_hold(&
 
 static int ndx_let_go(xb_bag *b, int32_t *err) { return xb_ifile_let_go(&b->tag->file, err); }
 
-static int ndx_open(const char *path, int readonly, int exclusive, xb_bag **out, int32_t *err) {
+static int ndx_open(const char *path, int readonly, int exclusive, const xb_ifile_locks *locks, xb_bag **out,
+                    int32_t *err) {
   xb_tag *t;
-  if (!open_tag(path, readonly, exclusive, &t, err)) return 0;
+  if (!open_tag(path, readonly, exclusive, locks, &t, err)) return 0;
   xb_bag *b = malloc(sizeof *b);
   if (!b) xb_gc_fatal("out of memory");
   b->tag = t;
@@ -950,7 +949,7 @@ static xb_tag *ndx_tag_at(xb_bag *b, uint32_t i, xb_index_info *info, const char
  * then the entries added one by one, in the order given. */
 static int ndx_build(xb_bag **bag, const char *path, const char *name, int fresh, const xb_index_info *info,
                      const unsigned char *keys, const uint32_t *recnos, uint32_t n, uint32_t records, int readonly,
-                     int exclusive, xb_tag **tag, int32_t *err) {
+                     int exclusive, const xb_ifile_locks *locks, xb_tag **tag, int32_t *err) {
   (void)name;
   (void)fresh;
   (void)records;
@@ -968,12 +967,12 @@ static int ndx_build(xb_bag **bag, const char *path, const char *name, int fresh
     ok = 0;
   }
   xb_tag *x = NULL;
-  if (!ok || !open_tag(path, 0, 1, &x, err)) return 0;
+  if (!ok || !open_tag(path, 0, 1, locks, &x, err)) return 0;
   x->info.type = info->type;
   for (uint32_t i = 0; ok && i < n; ++i) ok = insert_entry(x, keys + (size_t)i * info->keyLen, recnos[i], err);
   int32_t ignored;
   if (!close_tag(x, ok ? err : &ignored) || !ok) return 0;
-  if (!ndx_open(path, readonly, exclusive, bag, err)) return 0;
+  if (!ndx_open(path, readonly, exclusive, locks, bag, err)) return 0;
   (*bag)->tag->info.type = info->type;
   *tag = (*bag)->tag;
   return 1;
@@ -1013,6 +1012,7 @@ static int ndx_stored_descending(const xb_index_info *info) {
 
 const xb_index_format xb_index_ndx = {
     .ext = ".ndx",
+    .lockScheme = 1,
     .tagged = 0,
     .keyMax = XB_INDEX_KEY_MAX,
     .tiesByRecord = 0,

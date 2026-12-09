@@ -170,6 +170,10 @@
 #command SET AUTOPEN (<x>)             => Set( _SET_AUTOPEN, <x> )
 #command SET AUTORDER TO <x>           => Set( _SET_AUTORDER, <x> )
 #command SET AUTOSHARE TO <x>          => Set( _SET_AUTOSHARE, <x> )
+#command SET HARDCOMMIT <x:ON,OFF,&>   => Set( _SET_HARDCOMMIT, <(x)> )
+#command SET HARDCOMMIT (<x>)          => Set( _SET_HARDCOMMIT, <x> )
+#command SET DBFLOCKSCHEME TO <x>      => Set( _SET_DBFLOCKSCHEME, <x> )
+#command SET DBFLOCKSCHEME TO          => Set( _SET_DBFLOCKSCHEME, 0 )
 #command SET RELATION TO               => dbClearRelation()
 #command SET RELATION [<add:ADDITIVE>] [TO <exp1> INTO <(alias1)> [<scp1:SCOPED>] ;
             [, [TO] <expN> INTO <(aliasN)> [<scpN:SCOPED>]]] => ;

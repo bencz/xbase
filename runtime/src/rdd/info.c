@@ -4,6 +4,7 @@
 #include "rdd/rdd.h"
 
 #include "rdd/flex.h"
+#include "rdd/index.h"
 #include "rdd/memo.h"
 
 #include "core/file.h"
@@ -12,6 +13,7 @@
 #include "dbinfo.ch"
 #include "dbstruct.ch"
 #include "fileio.ch"
+#include "set.ch"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -232,6 +234,9 @@ void xbf_DBINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     break;
   case DBI_MEMOBLOCKSIZE:
     if (memo && f.hasMemo) xb_set_int(ret, f.memoBlock);
+    break;
+  case DBI_LOCKSCHEME:
+    if (dbf) xb_set_int(ret, a->scheme ? a->scheme->number : xb_lock_scheme_default(a->rdd));
     break;
   case DBI_DB_VERSION: version(ret, "DBF", detailed); break;
   case DBI_RDD_VERSION: version(ret, a->rdd->name, detailed); break;
@@ -526,4 +531,66 @@ void xbf_DBFILEPUT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_gc_root_pop(ctx, 1);
   }
   xb_area_unpin(a);
+}
+
+/* rddInfo( nInfo, [xNew], [cDriver] ): what the driver (the default one without cDriver) tells, by the reference's
+ * codes (RDDI_*, dbinfo.ch). The settings among them (STRICTREAD, OPTIMIZE, AUTOOPEN, AUTOORDER, AUTOSHARE, a FlexFile
+ * driver's MEMOBLOCKSIZE) are Set()'s, for every driver, and xNew sets them; the others are the driver's and read only.
+ * A code of none, or one a driver has nothing for, NIL; a driver of no name, DBCMD/2019 (the reference's). */
+void xbf_RDDINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  if (argc < 1 || !xb_is_number(&argv[0])) {
+    info_arg_error(ctx, 2019, "RDDINFO", argc, argv);
+    return;
+  }
+  const xb_rdd *rdd = xb_db_driver_arg(ctx, argc, argv, 2);
+  if (!rdd) {
+    info_arg_error(ctx, 2019, "RDDINFO", argc, argv);
+    return;
+  }
+  rdd = xb_rdd_dbfmemo_now(rdd);
+  const xb_memo_format *mf = rdd->memo;
+  const xb_index_format *ix = rdd->index;
+  int dbf = !rdd->text && strcmp(rdd->ext, ".dbf") == 0;
+  const xb_item *xnew = argc > 1 ? &argv[1] : NULL;
+  switch (xb_num_to_i64(&argv[0])) {
+  case RDDI_ISDBF:
+  case RDDI_CANPUTREC: xb_set_logical(ret, dbf); break;
+  case RDDI_DELIMITER: set_text(ret, rdd->delimited ? "\"" : ""); break;
+  case RDDI_SEPARATOR: set_text(ret, rdd->delimited ? "," : ""); break;
+  case RDDI_TABLEEXT: set_text(ret, rdd->ext ? rdd->ext : ""); break;
+  case RDDI_MEMOEXT: set_text(ret, mf ? xb_dbf_memo_ext(ctx, mf) : ""); break;
+  case RDDI_ORDBAGEXT:
+  case RDDI_ORDEREXT: set_text(ret, ix ? ix->ext : ""); break;
+  case RDDI_ORDSTRUCTEXT: set_text(ret, ix && ix->tagged ? ix->ext : ""); break;
+  case RDDI_LOCAL: xb_set_logical(ret, 1); break;
+  case RDDI_REMOTE:
+  case RDDI_LARGEFILE: xb_set_logical(ret, 0); break;
+  case RDDI_TABLETYPE:
+    if (dbf) xb_set_int(ret, DB_DBF_STD);
+    break;
+  case RDDI_MEMOTYPE: xb_set_int(ret, !mf ? DB_MEMO_NONE : mf->write_typed ? DB_MEMO_FPT : DB_MEMO_DBT); break;
+  case RDDI_MEMOVERSION:
+    if (mf) xb_set_int(ret, mf->write_typed ? DB_MEMOVER_FLEX : DB_MEMOVER_STD);
+    break;
+  case RDDI_MEMOBLOCKSIZE:
+    if (rdd == &xb_rdd_dbfblob) xb_set_int(ret, XB_BLOB_BLOCK);
+    else if (mf && !mf->newBlock) xb_db_setting(ctx, _SET_MBLOCKSIZE, xnew, ret);
+    else if (mf) xb_set_int(ret, mf->newBlock);
+    break;
+  case RDDI_MEMOREUSE: xb_set_logical(ret, mf != NULL); break;
+  case RDDI_LOCKSCHEME:
+    if (dbf) xb_set_int(ret, xb_lock_scheme_default(rdd));
+    break;
+  case RDDI_STRUCTORD:
+  case RDDI_MULTITAG: xb_set_logical(ret, ix && ix->tagged); break;
+  case RDDI_SORTRECNO: xb_set_logical(ret, ix && ix->tiesByRecord); break;
+  case RDDI_MULTIKEY: xb_set_logical(ret, ix && ix->custom); break;
+  case RDDI_BLOB_SUPPORT: xb_set_logical(ret, rdd == &xb_rdd_dbfblob); break;
+  case RDDI_STRICTREAD: xb_db_setting(ctx, _SET_STRICTREAD, xnew, ret); break;
+  case RDDI_OPTIMIZE: xb_db_setting(ctx, _SET_OPTIMIZE, xnew, ret); break;
+  case RDDI_AUTOOPEN: xb_db_setting(ctx, _SET_AUTOPEN, xnew, ret); break;
+  case RDDI_AUTOORDER: xb_db_setting(ctx, _SET_AUTORDER, xnew, ret); break;
+  case RDDI_AUTOSHARE: xb_db_setting(ctx, _SET_AUTOSHARE, xnew, ret); break;
+  default: break;
+  }
 }

@@ -13,6 +13,7 @@ typedef struct xb_memo xb_memo;
 typedef struct xb_memo_format {
   const char *ext;        /* ".dbt", ".fpt" */
   unsigned char version;  /* the version byte of a table with memo fields in this format */
+  uint32_t newBlock;      /* the block size of a new file (0: SET MBLOCKSIZE's, a FlexFile format's) */
   /* Creates an empty memo file (emptying one of the name nobody uses), of blocks of `blockSize` bytes where the format
    * lets the program choose (FPT; SET MBLOCKSIZE). */
   int (*create)(const char *path, uint32_t blockSize, int32_t *err);

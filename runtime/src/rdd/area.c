@@ -478,6 +478,8 @@ static int area_open_found(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const cha
   a->rdd = rdd;
   a->readonly = readonly;
   a->shared = !exclusive;
+  a->scheme = xb_lock_scheme_of(ctx->env->settings->db.lockScheme); /* SET DBFLOCKSCHEME's, else the driver's own */
+  if (!a->scheme) a->scheme = xb_lock_scheme_of(xb_lock_scheme_default(rdd));
   a->generation = xb_atomic_add64(&generations, 1, XB_RELAXED) + 1;
   xb_order_conditions_clear(&a->pending);
   for (uint16_t tries = 1;; ++tries) {

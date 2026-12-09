@@ -612,8 +612,7 @@ void xbf_ORDKEYDEL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv);
 
-/* A setting of Set() for dbOrderInfo(): its value into `ret`, the new one set when given. */
-static void setting(xb_ctx *ctx, int which, const xb_item *v, xb_item *ret) {
+void xb_db_setting(xb_ctx *ctx, int which, const xb_item *v, xb_item *ret) {
   xb_item args[2];
   xb_set_int(&args[0], which);
   if (v) args[1] = *v;
@@ -710,11 +709,11 @@ void xbf_DBORDERINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     break;
   case DBOI_KEYSINCLUDED: xb_set_int(ret, a->keysIncluded); break;
   case DBOI_OPTLEVEL: xb_set_int(ret, 0); break;
-  case DBOI_STRICTREAD: setting(ctx, _SET_STRICTREAD, v, ret); break;
-  case DBOI_OPTIMIZE: setting(ctx, _SET_OPTIMIZE, v, ret); break;
-  case DBOI_AUTOOPEN: setting(ctx, _SET_AUTOPEN, v, ret); break;
-  case DBOI_AUTOORDER: setting(ctx, _SET_AUTORDER, v, ret); break;
-  case DBOI_AUTOSHARE: setting(ctx, _SET_AUTOSHARE, v, ret); break;
+  case DBOI_STRICTREAD: xb_db_setting(ctx, _SET_STRICTREAD, v, ret); break;
+  case DBOI_OPTIMIZE: xb_db_setting(ctx, _SET_OPTIMIZE, v, ret); break;
+  case DBOI_AUTOOPEN: xb_db_setting(ctx, _SET_AUTOPEN, v, ret); break;
+  case DBOI_AUTOORDER: xb_db_setting(ctx, _SET_AUTORDER, v, ret); break;
+  case DBOI_AUTOSHARE: xb_db_setting(ctx, _SET_AUTOSHARE, v, ret); break;
   default: break; /* DBOI_LOCKOFFSET and the codes of none */
   }
 }

@@ -1579,7 +1579,8 @@ Conventions:
   settings (`xb_db_settings`, [rdd.md](rdd.md#settings)): `_SET_MBLOCKSIZE` (64) a number from 1 to 65535,
   `_SET_MFILEEXT` (`""`) a string (its first 31 bytes), `_SET_STRICTREAD`, `_SET_OPTIMIZE` (`.T.`) and `_SET_AUTOPEN`
   (`.T.`) a logical or `ON`/`OFF`, `_SET_AUTORDER` (0) a number of 0 or more (a negative one is error 2020) and
-  `_SET_AUTOSHARE` (0) any number. Other values change nothing.
+  `_SET_AUTOSHARE` (0) any number; the reference's `_SET_HARDCOMMIT` (106, `.T.`) a logical or `ON`/`OFF` and
+  `_SET_DBFLOCKSCHEME` (108, 0) a number of 0 or more (a negative one is error 2020). Other values change nothing.
 - `__GcCollect( [lYoung] )`, `__GcMemory()`: see [Garbage collector](#garbage-collector). `__MemNamesInUse( [lLetGo] )`:
   see [Memory variables](#memory-variables). `__dbPageCache( [nBudget] )`: see [rdd.md](rdd.md#performance).
 - `AScan( a, xSearch, [nStart], [nCount] )` returns the position of the first element of the range equal to `xSearch`

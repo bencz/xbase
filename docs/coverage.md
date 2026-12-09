@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 406 of 562 done. Commands (`std.ch` families): 151 of 157 done.
+Functions: 407 of 562 done. Commands (`std.ch` families): 153 of 157 done.
 
 ## Statements (grammar)
 
@@ -36,11 +36,12 @@ Grouped by their leading words; each group covers every variant of the command.
 **RENAME**, **REPLACE**, **REPORT FORM**, **REQUEST**, **RESTORE**, **RESTORE SCREEN**, **RUN**, **SAVE**, **SAVE ALL**,
 **SAVE SCREEN**, **SAVE TO**, **SEEK**, **SELECT**, **SET ALTERNATE**, **SET AUTOPEN**, **SET AUTORDER**, **SET
 AUTOSHARE**, **SET BELL**, **SET CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET
-CONFIRM**, **SET CONSOLE**, **SET CURSOR**, **SET DATE**, *SET DBFLOCKSCHEME* (Harbour's), **SET DECIMALS**, **SET
-DEFAULT**, **SET DELETED**, **SET DELIMITERS**, **SET DESCENDING**, **SET DEVICE**, *SET DIRCASE* (Harbour's), *SET
-DIRSEPARATOR* (Harbour's), **SET ECHO**, **SET EOL**, **SET EPOCH**, **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**,
-**SET EXCLUSIVE**, *SET FILECASE* (Harbour's), **SET FILTER**, **SET FIXED**, **SET FORMAT**, **SET FUNCTION**, *SET
-HARDCOMMIT* (Harbour's), **SET HEADING**, **SET INDEX**, **SET INTENSITY**, **SET KEY**, **SET LANGUAGE** (an xbase
+CONFIRM**, **SET CONSOLE**, **SET CURSOR**, **SET DATE**, **SET DBFLOCKSCHEME** (an extension of Harbour's:
+[rdd.md](rdd.md#the-file-protocol)), **SET DECIMALS**, **SET DEFAULT**, **SET DELETED**, **SET DELIMITERS**, **SET
+DESCENDING**, **SET DEVICE**, *SET DIRCASE* (Harbour's), *SET DIRSEPARATOR* (Harbour's), **SET ECHO**, **SET EOL**,
+**SET EPOCH**, **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, *SET FILECASE* (Harbour's), **SET
+FILTER**, **SET FIXED**, **SET FORMAT**, **SET FUNCTION**, **SET HARDCOMMIT** (an extension of Harbour's:
+[rdd.md](rdd.md#settings)), **SET HEADING**, **SET INDEX**, **SET INTENSITY**, **SET KEY**, **SET LANGUAGE** (an xbase
 command), **SET MARGIN**, **SET MBLOCKSIZE**, **SET MEMOBLOCK**, **SET MENU**, **SET MESSAGE**, **SET MFILEEXT**, **SET
 OPTIMIZE**, **SET ORDER**, **SET PATH**, **SET PRINTER**, **SET PROCEDURE**, **SET RELATION**, **SET SAFETY**, **SET
 SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**, **SET STATUS**, **SET STEP**,
@@ -161,7 +162,7 @@ runtime switch on the command line, never by an environment variable.
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
 **Stuff**, **Upper**, **Word**
 
-### Language, settings and runtime (71 of 96 done)
+### Language, settings and runtime (72 of 96 done)
 
 **AltD**, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
 *cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers* (HiPer-SEEK's, not Clipper 5.3's), *CLIPPER520*
@@ -174,10 +175,11 @@ extension of Harbour's: [rdd.md](rdd.md#a-tables-files)), **dbExists** (an exten
 **FieldType**, **FieldWBlock**, **FKLabel**, **FKMax**, **Get**, **GetE**, *IOUSR_Register* (Harbour's),
 *IOUSR_SetError* (Harbour's), **IsAffirm**, **IsColor**, **IsDefColor**, **IsNegative**, **MakeDir**, **Memory**,
 **MemVarBlock**, *MMiddleDown* (Harbour's), **NationMsg**, **NetName**, **NoSnow**, **OS**, **Pad**, **PCount**,
-**ProcFile**, **ProcLine**, **ProcName**, **PValue**, *rddInfo*, **ReadKey**, **RestScreen**, **SaveScreen**, **Secs**,
-**Set**, **SetCancel**, **SetMode**, **SetTypeahead**, *SIXCDX*, *sx_ClearOrder*, *sx_FindRec*, *SYMBOL* (no function of
-Clipper 5.3), **SYSINIT**, **TBColumn**, **TBrowse**, **TBrowseDB**, **Tone**, **TopBar**, **Trim**, **TString**,
-**Type**, **ValType**, **Version**, **_eInstVar**, **_GetNumCol**, **_IsGraphic**, **_NatMsgVer**, **_NatSortVer**,
+**ProcFile**, **ProcLine**, **ProcName**, **PValue**, **rddInfo** (an extension of Harbour's:
+[rdd.md](rdd.md#information-functions)), **ReadKey**, **RestScreen**, **SaveScreen**, **Secs**, **Set**, **SetCancel**,
+**SetMode**, **SetTypeahead**, *SIXCDX*, *sx_ClearOrder*, *sx_FindRec*, *SYMBOL* (no function of Clipper 5.3),
+**SYSINIT**, **TBColumn**, **TBrowse**, **TBrowseDB**, **Tone**, **TopBar**, **Trim**, **TString**, **Type**,
+**ValType**, **Version**, **_eInstVar**, **_GetNumCol**, **_IsGraphic**, **_NatMsgVer**, **_NatSortVer**,
 **_SetVideoMode**
 
 ## xbase functions

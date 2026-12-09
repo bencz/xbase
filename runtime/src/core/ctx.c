@@ -59,7 +59,7 @@ static xb_settings *settings_new(const xb_settings *from, const char *const text
     s->get.escape = s->get.intensity = s->get.scoreboard = 1; /* Clipper's: the others off, no message row */
     memcpy(s->get.delimchars, "::", 3);
     s->db.memoBlock = XB_MEMO_BLOCK_DEFAULT; /* the database's: OPTIMIZE and AUTOPEN on, the others off or 0 */
-    s->db.optimize = s->db.autoOpen = 1;
+    s->db.optimize = s->db.autoOpen = s->db.hardCommit = 1;
     memcpy(s->eol, initialEol, sizeof initialEol);
     s->videoMode = -1;
   }

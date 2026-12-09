@@ -40,11 +40,13 @@ typedef struct xb_get_settings {
 /* The database settings (Set( _SET_MBLOCKSIZE ) to Set( _SET_AUTOSHARE ), set.ch; docs/rdd.md#settings): the block
  * size of new FPT memo files, their extension (NUL-terminated; "": the format's), whether USE opens the production
  * order file and which of its orders it makes controlling (0: none); STRICTREAD, OPTIMIZE and AUTOSHARE are kept for
- * Set() alone. */
+ * Set() alone; and the reference's HARDCOMMIT (on) and DBFLOCKSCHEME (0). */
 typedef struct xb_db_settings {
   uint32_t memoBlock;
   char memoExt[XB_MEMO_EXT_MOST + 1];
   int strictRead, optimize, autoOpen;
+  int hardCommit;    /* SET HARDCOMMIT: COMMIT has the system write the files to the disk */
+  int64_t lockScheme; /* SET DBFLOCKSCHEME: the lock scheme of the tables opened next (rdd/rdd.h; 0: the drivers') */
   int64_t autoOrder, autoShare;
 } xb_db_settings;
 

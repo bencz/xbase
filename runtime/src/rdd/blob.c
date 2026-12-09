@@ -10,7 +10,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BLOB_BLOCK 1 /* a DBFBLOB file's block size, whatever SET MBLOCKSIZE says */
 
 /* An area's state: the file, and its path as opened (malloc'ed). */
 typedef struct blob {
@@ -34,7 +33,7 @@ static int blob_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const x
   XB_UNUSED(ctx);
   XB_UNUSED(fields);
   XB_UNUSED(count);
-  return rdd->memo->create(path, BLOB_BLOCK, err);
+  return rdd->memo->create(path, XB_BLOB_BLOCK, err);
 }
 
 static int blob_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int exclusive, xb_open_failure *why) {

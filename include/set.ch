@@ -51,6 +51,8 @@
 #define _SET_AUTOPEN    45
 #define _SET_AUTORDER   46
 #define _SET_AUTOSHARE  47
+#define _SET_HARDCOMMIT    106 /* the reference's: COMMIT has the system write the files to the disk (docs/rdd.md) */
+#define _SET_DBFLOCKSCHEME 108 /* the reference's: the lock scheme of tables opened next (DB_DBFLOCK_*, dbinfo.ch) */
 
 #define _SET_LANGUAGE   200 /* the language of the runtime's texts: "EN" (the default), "PT", "ES" */
 #define _SET_CODEPAGE   201 /* how the text functions read strings: "UTF8" (the default), "CP437", "CP850", "CP1252",

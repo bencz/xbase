@@ -411,9 +411,6 @@ static int write_node(xb_ifile *f, xb_ipage *p, int32_t *err) {
 
 static const xb_ifile_ops mdx_file = {
     .min = XB_IFILE_CACHE_MIN,
-    .readPos = XB_DBASE_LOCK,
-    .writePos = XB_DBASE_LOCK,
-    .writeLen = 1,
     .write = write_node,
     .refresh = reread,
     .commit = commit,
@@ -1055,11 +1052,11 @@ static void bag_free(xb_bag *b) {
   free(b);
 }
 
-static xb_bag *bag_new(xb_shared *s, int readonly, int exclusive) {
+static xb_bag *bag_new(xb_shared *s, int readonly, int exclusive, const xb_ifile_locks *locks) {
   xb_bag *b = calloc(1, sizeof *b);
   if (!b) xb_gc_fatal("out of memory");
   xb_ifile_init(&b->file, &mdx_file, b, s, !exclusive, exclusive ? XB_IFILE_CACHE : XB_IFILE_CACHE_SHARED,
-                sizeof(node));
+                sizeof(node), locks);
   b->readonly = readonly;
   b->exclusive = exclusive;
   return b;
@@ -1149,10 +1146,11 @@ static int load(xb_bag *b, int32_t *err) {
   return 1;
 }
 
-static int mdx_open(const char *path, int readonly, int exclusive, xb_bag **out, int32_t *err) {
+static int mdx_open(const char *path, int readonly, int exclusive, const xb_ifile_locks *locks, xb_bag **out,
+                    int32_t *err) {
   xb_shared *s;
   if (!xb_shared_open(path, readonly, exclusive, 0, &s, err)) return 0;
-  xb_bag *b = bag_new(s, readonly, exclusive);
+  xb_bag *b = bag_new(s, readonly, exclusive, locks);
   int ok = begin(b, XB_LOCK_READ, err);
   if (ok) {
     ok = load(b, err);
@@ -1344,7 +1342,7 @@ static int mdx_close(xb_bag *b, int32_t *err) {
  * out. A file made here is made exclusive, then opened as asked. */
 static int mdx_build(xb_bag **bag, const char *path, const char *name, int fresh, const xb_index_info *info,
                      const unsigned char *keys, const uint32_t *recnos, uint32_t count, uint32_t records, int readonly,
-                     int exclusive, xb_tag **tag, int32_t *err) {
+                     int exclusive, const xb_ifile_locks *locks, xb_tag **tag, int32_t *err) {
   XB_UNUSED(records);
   /* A key's text past its room is refused: Clipper's DBFMDX keeps its first 221 bytes, which it then cannot read */
   if (strlen(name) > XB_INDEX_NAME_MAX || info->keyLen > MDX_KEY_MAX || strlen(info->key) > MDX_T_KEY_MAX ||
@@ -1369,7 +1367,7 @@ static int mdx_build(xb_bag **bag, const char *path, const char *name, int fresh
     made = fresh || !exists;
     xb_shared *s;
     if (!xb_shared_open(path, 0, made || exclusive, made, &s, err)) return 0;
-    b = bag_new(s, 0, made || exclusive);
+    b = bag_new(s, 0, made || exclusive, locks);
   } else {
     for (uint32_t i = b->rebuildFrom; b->rebuilding && !fresh && !again && i < b->ndead; ++i)
       again = strcmp(b->dead[i]->name, name) == 0; /* a tag the REINDEX makes again */
@@ -1438,7 +1436,7 @@ static int mdx_build(xb_bag **bag, const char *path, const char *name, int fresh
       return 0;
     }
     if (made && !exclusive) { /* made exclusive: opened again shared */
-      if (!mdx_close(b, err) || !mdx_open(path, 0, 0, &b, err)) return 0;
+      if (!mdx_close(b, err) || !mdx_open(path, 0, 0, locks, &b, err)) return 0;
       if (!(t = find_tag(b, name))) {
         mdx_close(b, &ignored);
         *err = XB_FERR_FAILURE;
@@ -1557,6 +1555,7 @@ static int mdx_replace(xb_tag *t, const unsigned char *old, const unsigned char 
 
 const xb_index_format xb_index_mdx = {
     .ext = ".mdx",
+    .lockScheme = 7,
     .tagged = 1,
     .keyMax = MDX_KEY_MAX,
     .tiesByRecord = 0,

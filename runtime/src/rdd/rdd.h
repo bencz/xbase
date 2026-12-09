@@ -41,6 +41,39 @@ typedef struct xb_relation {
 #define XB_DBASE_FILE 2u                     /* the file lock's bytes, from XB_DBASE_LOCK */
 #define XB_DBASE_TRIES 22                    /* tries at the header's lock of a record or file lock, back to back
                                                 (Clipper's DBFMDX, seen in its system calls) */
+/* Clipper 5.3's CDX order files (and the reference's scheme 2): a writer's gate, and the XB_CDX_READERS bytes after it,
+ * one of them a reader's. */
+#define XB_CDX_GATE 0xFFFEFFFFu
+#define XB_CDX_READERS 0x10000u
+/* The reference's schemes past 32 bits of records (its numbers 4 and 6): record n's lock at XB_HIGH_LOCK + n, the file
+ * lock the XB_HIGH_FILE bytes after it; and of 64-bit files (5): record n's at XB_WIDE_LOCK + n, the file lock the
+ * XB_WIDE_FILE bytes after it, its order files' gate XB_WIDE_INDEX. */
+#define XB_HIGH_LOCK 4000000000u
+#define XB_HIGH_FILE 294967295u
+#define XB_WIDE_LOCK UINT64_C(0x7F00000000000000)
+#define XB_WIDE_FILE 0xFFFFFFFEu
+#define XB_WIDE_INDEX UINT64_C(0x7FFFFFFF00000001)
+
+/* A lock scheme a table opened in an area follows (SET DBFLOCKSCHEME, docs/rdd.md#sharing-locks-and-concurrency), by
+ * the numbers dbinfo.ch gives them (DB_DBFLOCK_*, as the reference numbers them; 7 dBASE IV's): the table's `kind`
+ * (XB_LOCKS_CLIPPER: record n's lock the byte `base` + n, the file lock the `fileLen` bytes after `base`, the append
+ * lock `base` itself; FoxPro's and dBASE IV's have offsets of their own, above), and its order files' lock: with no
+ * `pool`, the byte `indexPos`, read and written under it; else a writer's gate at `indexPos` and the `pool` bytes
+ * after it, one of them a reader's. */
+typedef struct xb_lock_scheme {
+  int number;
+  int kind;
+  uint64_t base, fileLen;
+  uint64_t indexPos, pool;
+} xb_lock_scheme;
+enum { XB_LOCK_SCHEME_DEFAULT = 0, XB_LOCK_SCHEME_MOST = 7 };
+/* Scheme `number` (1 to XB_LOCK_SCHEME_MOST), NULL for another number. */
+const xb_lock_scheme *xb_lock_scheme_of(int64_t number);
+/* The scheme `rdd`'s tables follow by default: its table locks' kind, its order format's lock. */
+int xb_lock_scheme_default(const xb_rdd *rdd);
+/* The order file locks a scheme gives (rdd/ifile.h). */
+struct xb_ifile_locks;
+void xb_lock_scheme_index(const xb_lock_scheme *s, struct xb_ifile_locks *l);
 
 /* ordCondSet()'s settings for the next order made in an area: the condition (block and text), WHILE, the EVAL block
  * and its interval (roots), the record to start at, NEXT, RECORD (0: none), REST, DESCENDING, ADDITIVE, USECURRENT
@@ -55,6 +88,8 @@ struct xb_area {
   uint32_t number;          /* in the task's table of areas, from 1 */
   char *alias;              /* upper case, malloc'ed */
   const xb_rdd *rdd;
+  const xb_lock_scheme *scheme; /* the lock scheme of its table and order files: SET DBFLOCKSCHEME's when the table
+                                  opened, else its driver's own */
   void *state;              /* the driver's */
   xb_field_info *fields;    /* the driver's */
   uint32_t nfields;
@@ -349,6 +384,12 @@ struct xb_memo *xb_area_flex(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f);
 int xb_area_flex_refused(xb_ctx *ctx, const xb_area *a, const xb_dbf_facts *f);
 /* The block number a memo field's bytes (`len` of them, as the table stores them) hold, 0 for none. */
 uint32_t xb_dbf_memo_block(const unsigned char *field, uint32_t len);
+/* A setting of Set() for the information functions (dbOrderInfo(), rddInfo()): its value into `ret`, `v` set when
+ * given (NULL: none). */
+void xb_db_setting(xb_ctx *ctx, int which, const xb_item *v, xb_item *ret);
+/* The extension of a table's memo file of format `mf`: the format's (".dbt"), or for FlexFile files (FPT, DBV) the one
+ * SET MFILEEXT gives. */
+const char *xb_dbf_memo_ext(xb_ctx *ctx, const struct xb_memo_format *mf);
 /* The path of the memo file of format `mf` of the table at `path` (malloc'ed): its extension (the format's; SET
  * MFILEEXT's for FlexFile files), in lower case as the formats' are, in the name's case (core/file.h). */
 char *xb_dbf_memo_path(xb_ctx *ctx, const char *path, const struct xb_memo_format *mf);
@@ -365,6 +406,7 @@ extern const xb_rdd xb_rdd_dbfmdx; /* DBFMDX: dBASE IV's DBT memos, MDX orders *
 extern const xb_rdd xb_rdd_dbfcdx_plain; /* _DBFCDX: DBT memos, CDX orders */
 extern const xb_rdd xb_rdd_dbfmemo; /* DBFMEMO over DBFNTX: DBV memos, NTX orders */
 extern const xb_rdd xb_rdd_dbfblob; /* DBFBLOB: a DBV file alone (rdd/blob.c) */
+#define XB_BLOB_BLOCK 1                     /* a DBFBLOB file's block size, whatever SET MBLOCKSIZE says */
 extern const xb_rdd xb_rdd_sdf;    /* SDF and DELIM text files (rdd/text.c) */
 extern const xb_rdd xb_rdd_delim;
 

@@ -25,13 +25,16 @@ typedef struct xb_ipage {
 
 typedef struct xb_ifile xb_ifile;
 
+/* Shared, the locks of an operation: a reader's read lock on readPos; a writer's write lock on writeGate (when not 0),
+ * then on the writeLen bytes at writePos, which hold the readers' bytes. */
+typedef struct xb_ifile_locks {
+  uint64_t readPos, writeGate, writePos, writeLen;
+} xb_ifile_locks;
+
 /* A format's part. */
 typedef struct xb_ifile_ops {
   uint32_t min;     /* slots made whatever the process's budget (rdd/pages.h) */
   size_t byteCap;   /* past `min`, slots are made only while the pages take less than this (0: no such cap) */
-  /* Shared, the locks of an operation: a reader's read lock on readPos; a writer's write lock on writeGate (when not
-   * 0), then on the writeLen bytes at writePos, which hold the readers' bytes. */
-  uint64_t readPos, writeGate, writePos, writeLen;
   /* Writes a changed page. */
   int (*write)(xb_ifile *f, xb_ipage *p, int32_t *err);
   /* A page leaves its slot (NULL: nothing to do). */
@@ -50,6 +53,7 @@ struct xb_ifile {
   void *owner;       /* the format's state */
   xb_shared *s;
   xb_file f;         /* s's handle */
+  xb_ifile_locks locks; /* its table's lock scheme's (rdd.h) */
   int shared;        /* each operation under the lock */
   xb_pages pages;
   xb_ipage **cache;  /* each slot's page, by its number - 1 (NULL until the slot is made) */
@@ -60,9 +64,9 @@ struct xb_ifile {
   int locked;        /* the kind of the lock held (XB_LOCK_READ, XB_LOCK_WRITE; XB_LOCK_NONE) */
 };
 
-/* At most `max` slots, of `pageSize` bytes each. */
+/* At most `max` slots, of `pageSize` bytes each; `locks` the file's shared locks, its table's lock scheme's (rdd.h). */
 void xb_ifile_init(xb_ifile *f, const xb_ifile_ops *ops, void *owner, xb_shared *s, int shared, uint32_t max,
-                   size_t pageSize);
+                   size_t pageSize, const xb_ifile_locks *locks);
 /* Frees the pages (written or not). */
 void xb_ifile_free(xb_ifile *f);
 

@@ -73,10 +73,6 @@
 #define CDX_OPT_CUSTOM 0x04
 #define CDX_TEXT_ROOM 510         /* the key's and the FOR condition's texts together */
 #define CDX_DEPTH 64              /* the most levels a tree is followed down */
-/* Clipper 5.3's DBFCDX: each reader locks a byte of the CDX_READERS bytes from CDX_READ_LOCK */
-#define CDX_READ_LOCK 0xFFFF0000u
-#define CDX_READERS 0x10000u
-#define CDX_WRITE_GATE 0xFFFEFFFFu /* a writer locks it, then every reader's byte */
 #define CDX_BALANCE 3             /* the pages a balancing works on around the one that changed */
 #define CDX_WINDOW 8              /* the most pages one balancing handles */
 
@@ -841,10 +837,6 @@ static int write_node(xb_ifile *f, xb_ipage *page, int32_t *err) {
 static const xb_ifile_ops cdx_file = {
     .min = CDX_CACHE_MIN,
     .byteCap = CDX_CACHE_BYTES,
-    .readPos = CDX_READ_LOCK,
-    .writeGate = CDX_WRITE_GATE,
-    .writePos = CDX_READ_LOCK,
-    .writeLen = CDX_READERS,
     .write = write_node,
     .leave = leave,
     .refresh = refresh,
@@ -1985,10 +1977,10 @@ static int add_tag(xb_bag *b, const char *name, const xb_index_info *info, const
   return 1;
 }
 
-static xb_bag *bag_new(xb_shared *s, int readonly, int exclusive) {
+static xb_bag *bag_new(xb_shared *s, int readonly, int exclusive, const xb_ifile_locks *locks) {
   xb_bag *b = calloc(1, sizeof *b);
   if (!b) xb_gc_fatal("out of memory");
-  xb_ifile_init(&b->file, &cdx_file, b, s, !exclusive, CDX_CACHE, sizeof(node));
+  xb_ifile_init(&b->file, &cdx_file, b, s, !exclusive, CDX_CACHE, sizeof(node), locks);
   b->readonly = readonly;
   b->exclusive = exclusive;
   b->stale = !exclusive;
@@ -2014,10 +2006,11 @@ static int load(xb_bag *b, int32_t *err) {
   return read_directory(b, err);
 }
 
-static int cdx_open(const char *path, int readonly, int exclusive, xb_bag **out, int32_t *err) {
+static int cdx_open(const char *path, int readonly, int exclusive, const xb_ifile_locks *locks, xb_bag **out,
+                    int32_t *err) {
   xb_shared *s;
   if (!xb_shared_open(path, readonly, exclusive, 0, &s, err)) return 0;
-  xb_bag *b = bag_new(s, readonly, exclusive);
+  xb_bag *b = bag_new(s, readonly, exclusive, locks);
   int ok = begin(b, XB_LOCK_READ, err);
   if (ok) {
     ok = load(b, err);
@@ -2040,7 +2033,7 @@ static int cdx_open(const char *path, int readonly, int exclusive, xb_bag **out,
  * replaced. A file made here is made exclusive, then opened as asked. */
 static int cdx_build(xb_bag **bag, const char *path, const char *name, int fresh, const xb_index_info *info,
                      const unsigned char *keys, const uint32_t *recnos, uint32_t count, uint32_t records, int readonly,
-                     int exclusive, xb_tag **tag, int32_t *err) {
+                     int exclusive, const xb_ifile_locks *locks, xb_tag **tag, int32_t *err) {
   if (strlen(name) > CDX_NAME) {
     *err = XB_FERR_FAILURE;
     return 0;
@@ -2057,7 +2050,7 @@ static int cdx_build(xb_bag **bag, const char *path, const char *name, int fresh
     made = fresh || !xb_platform_path_id(path, &id, &ignored);
     xb_shared *s;
     if (!xb_shared_open(path, 0, made || exclusive, made, &s, err)) return 0;
-    b = bag_new(s, 0, exclusive);
+    b = bag_new(s, 0, exclusive, locks);
   }
   if (made) { /* nobody else has the file: no lock to take */
     b->file.held = 1;
@@ -2095,7 +2088,7 @@ static int cdx_build(xb_bag **bag, const char *path, const char *name, int fresh
       return 0;
     }
     if (made && !exclusive) { /* made exclusive: opened again shared */
-      if (!cdx_close(b, err) || !cdx_open(path, 0, 0, &b, err)) return 0;
+      if (!cdx_close(b, err) || !cdx_open(path, 0, 0, locks, &b, err)) return 0;
       if (!(t = find_tag(b, name))) {
         cdx_close(b, &ignored);
         *err = XB_FERR_FAILURE;
@@ -2112,6 +2105,7 @@ static int cdx_build(xb_bag **bag, const char *path, const char *name, int fresh
 
 const xb_index_format xb_index_cdx = {
     .ext = ".cdx",
+    .lockScheme = 2,
     .tagged = 1,
     .keyMax = CDX_KEY_MAX,
     .tiesByRecord = 1,

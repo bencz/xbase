@@ -6,12 +6,13 @@
 #include <stdlib.h>
 
 void xb_ifile_init(xb_ifile *f, const xb_ifile_ops *ops, void *owner, xb_shared *s, int shared, uint32_t max,
-                   size_t pageSize) {
+                   size_t pageSize, const xb_ifile_locks *locks) {
   f->ops = ops;
   f->pageSize = pageSize;
   f->owner = owner;
   f->s = s;
   f->f = xb_shared_handle(s);
+  f->locks = *locks;
   f->shared = shared;
   f->held = 0;
   f->heldOk = f->heldWrote = f->wrote = 0;
@@ -106,14 +107,13 @@ void xb_ifile_forget(xb_ifile *f) {
 /* Lets go of the lock held (`ok`: the operation's result so far, which an error here makes 0, the first error kept).
  * Every byte held is let go, whatever an earlier release gave: a writer's gate is never left held. */
 static int unlock(xb_ifile *f, int ok, int32_t *err) {
-  const xb_ifile_ops *ops = f->ops;
   int32_t first = 0, e = 0;
   int done;
   if (f->locked == XB_LOCK_READ) {
-    done = xb_shared_unlock(f->s, ops->readPos, 1, &first);
+    done = xb_shared_unlock(f->s, f->locks.readPos, 1, &first);
   } else {
-    done = xb_shared_unlock(f->s, ops->writePos, ops->writeLen, &first);
-    if (ops->writeGate && !xb_shared_unlock(f->s, ops->writeGate, 1, &e) && done) {
+    done = xb_shared_unlock(f->s, f->locks.writePos, f->locks.writeLen, &first);
+    if (f->locks.writeGate && !xb_shared_unlock(f->s, f->locks.writeGate, 1, &e) && done) {
       done = 0;
       first = e;
     }
@@ -128,14 +128,13 @@ static int unlock(xb_ifile *f, int ok, int32_t *err) {
 
 /* The lock of an operation of kind `kind`, waiting for other users. */
 static int lock(xb_ifile *f, int kind, int32_t *err) {
-  const xb_ifile_ops *ops = f->ops;
   if (kind == XB_LOCK_READ) {
-    if (!xb_shared_lock(f->s, ops->readPos, 1, XB_LOCK_READ, 1, err)) return 0;
+    if (!xb_shared_lock(f->s, f->locks.readPos, 1, XB_LOCK_READ, 1, err)) return 0;
   } else {
-    if (ops->writeGate && !xb_shared_lock(f->s, ops->writeGate, 1, XB_LOCK_WRITE, 1, err)) return 0;
-    if (!xb_shared_lock(f->s, ops->writePos, ops->writeLen, XB_LOCK_WRITE, 1, err)) {
+    if (f->locks.writeGate && !xb_shared_lock(f->s, f->locks.writeGate, 1, XB_LOCK_WRITE, 1, err)) return 0;
+    if (!xb_shared_lock(f->s, f->locks.writePos, f->locks.writeLen, XB_LOCK_WRITE, 1, err)) {
       int32_t ignored;
-      if (ops->writeGate) xb_shared_unlock(f->s, ops->writeGate, 1, &ignored);
+      if (f->locks.writeGate) xb_shared_unlock(f->s, f->locks.writeGate, 1, &ignored);
       return 0;
     }
   }

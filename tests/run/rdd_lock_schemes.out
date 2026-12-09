@@ -1,0 +1,36 @@
+
+defaults          0 .T.
+         0          0 schemes          1          1 same record .F. another .T. file .F. after .T. then .F.
+         1          2 schemes          1          2 same record .F. another .T. file .F. after .T. then .F.
+         1          4 schemes          1          4 same record .T. another .T. file .T. after .T. then .T.
+         4          6 schemes          4          6 same record .F. another .T. file .F. after .T. then .F.
+         4          5 schemes          4          5 same record .T. another .T. file .T. after .T. then .T.
+         1          3 schemes          1          3 same record .T. another .T. file .T. after .T. then .T.
+         1          7 schemes          1          7 same record .T. another .T. file .T. after .T. then .T.
+         3          3 schemes          3          3 same record .F. another .T. file .F. after .T. then .F.
+         5          5 schemes          5          5 same record .F. another .T. file .F. after .T. then .F.
+         7          7 schemes          7          7 same record .F. another .T. file .F. after .T. then .F.
+         2          9 schemes          2          1 same record .F. another .T. file .F. after .T. then .F.
+reset          0
+negative: BASE       2020          0
+commit without the disk   7 .F.
+commit to the disk   8 .T.
+order locks:          1 .T.          1          4 .T.          2          5 .T.          3          6 .T.          4
+DBFCDX's own scheme          2
+         3          3 orders record .F. key changed .T. found in the other .T.          4 and back .T. .T.
+         2          4 orders record .T. key changed .T. found in the other .T.          4 and back .T. .T.
+         1          2 orders record .F. key changed .T. found in the other .T.          4 and back .T. .T.
+DBFMDX's own scheme          7
+
+DBFNTX 1=.T. 2=.T. 3="" 4="" 5=".dbf" 6=".dbt" 7=".ntx" 8=".ntx" 9="" 10=.T. 11=.F. 13=1 14=1 15=.F. 16=1 21=.F. 22=.F. 24=.T. 26=.T. 27=0 28=0 29=.F. 30=.F. 31=.F. 32=512 33=1 36=.T. 37=.F. 99=NIL
+DBFCDX 1=.T. 2=.T. 3="" 4="" 5=".dbf" 6=".fpt" 7=".cdx" 8=".cdx" 9=".cdx" 10=.T. 11=.F. 13=1 14=2 15=.F. 16=2 21=.T. 22=.F. 24=.T. 26=.T. 27=0 28=0 29=.T. 30=.T. 31=.T. 32=64 33=3 36=.T. 37=.F. 99=NIL
+DBFNDX 1=.T. 2=.T. 3="" 4="" 5=".dbf" 6=".dbt" 7=".ndx" 8=".ndx" 9="" 10=.T. 11=.F. 13=1 14=1 15=.F. 16=1 21=.F. 22=.F. 24=.T. 26=.T. 27=0 28=0 29=.F. 30=.F. 31=.F. 32=512 33=1 36=.T. 37=.F. 99=NIL
+DBFMDX 1=.T. 2=.T. 3="" 4="" 5=".dbf" 6=".dbt" 7=".mdx" 8=".mdx" 9=".mdx" 10=.T. 11=.F. 13=1 14=1 15=.F. 16=7 21=.T. 22=.F. 24=.T. 26=.T. 27=0 28=0 29=.T. 30=.F. 31=.F. 32=512 33=1 36=.T. 37=.F. 99=NIL
+_DBFCDX 1=.T. 2=.T. 3="" 4="" 5=".dbf" 6=".dbt" 7=".cdx" 8=".cdx" 9=".cdx" 10=.T. 11=.F. 13=1 14=1 15=.F. 16=2 21=.T. 22=.F. 24=.T. 26=.T. 27=0 28=0 29=.T. 30=.T. 31=.T. 32=512 33=1 36=.T. 37=.F. 99=NIL
+DBFMEMO 1=.T. 2=.T. 3="" 4="" 5=".dbf" 6=".dbv" 7=".ntx" 8=".ntx" 9="" 10=.T. 11=.F. 13=1 14=2 15=.F. 16=1 21=.F. 22=.F. 24=.T. 26=.T. 27=0 28=0 29=.F. 30=.F. 31=.F. 32=64 33=3 36=.T. 37=.F. 99=NIL
+DBFBLOB 1=.F. 2=.F. 3="" 4="" 5=".dbv" 6=".dbv" 7="" 8="" 9="" 10=.T. 11=.F. 13=NIL 14=2 15=.F. 16=NIL 21=.F. 22=.F. 24=.T. 26=.T. 27=0 28=0 29=.F. 30=.F. 31=.F. 32=1 33=3 36=.T. 37=.T. 99=NIL
+SDF 1=.F. 2=.F. 3="" 4="" 5=".txt" 6="" 7="" 8="" 9="" 10=.T. 11=.F. 13=NIL 14=0 15=.F. 16=NIL 21=.F. 22=.F. 24=.T. 26=.T. 27=0 28=0 29=.F. 30=.F. 31=.F. 32=NIL 33=NIL 36=.F. 37=.F. 99=NIL
+DELIM 1=.F. 2=.F. 3=""" 4="," 5=".txt" 6="" 7="" 8="" 9="" 10=.T. 11=.F. 13=NIL 14=0 15=.F. 16=NIL 21=.F. 22=.F. 24=.T. 26=.T. 27=0 28=0 29=.F. 30=.F. 31=.F. 32=NIL 33=NIL 36=.F. 37=.F. 99=NIL
+set through it .T. .F. .F.
+memo block         64         32        512
+unknown driver: DBCMD       2019

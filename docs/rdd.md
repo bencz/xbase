@@ -1004,6 +1004,26 @@ code of none gives `NIL`.
   (another record's read from the table, the current record's change written first, the area staying where it is;
   none past the last: `.F.`), whether the area may change it (an exclusive table, the file lock or the record's lock),
   the record's length, its number, whether the current record has changes not yet written.
+- `dbInfo( DBI_LOCKSCHEME )` (the reference's code): the lock scheme the table follows ([The file
+  protocol](#the-file-protocol)), read only.
+- `rddInfo( nInfo, [xNew], [cDriver] )` (the reference's, its `RDDI_` codes in `dbinfo.ch`; `cDriver` the default one
+  without it, `DBFMEMO` as `MemoSetSuper()` made it; one of no name `DBCMD/2019`): what a driver's tables are, read
+  only: whether they are `DBF` files and their records can be written, a text driver's delimiter and separator, the
+  table, memo and order files' extensions (`RDDI_MEMOEXT` as `SET MFILEEXT` makes it; the production order file's, `""`
+  without one), local files (`.T.`, not remote, not past 4 GiB), the table type (`DB_DBF_STD`), the memo type
+  (`DB_MEMO_DBT`, `DB_MEMO_FPT` for FlexFile files, `DB_MEMO_NONE`) and version, the block size of new memo files (512
+  for `DBT`), whether freed memo blocks are used again, production and multi-order files, equal keys kept in record
+  order, custom orders, BLOB files of its own (`DBFBLOB`), and the lock scheme of its tables (the driver's: the
+  reference gives 0 unless a program set one for the driver, which xbase does not keep). The settings among the codes
+  (`RDDI_STRICTREAD`, `RDDI_OPTIMIZE`, `RDDI_AUTOOPEN`, `RDDI_AUTOORDER`, `RDDI_AUTOSHARE`, a FlexFile driver's
+  `RDDI_MEMOBLOCKSIZE`) are `Set()`'s, one for every driver, and `xNew` sets them as `Set()` does. Where the
+  reference answers otherwise, xbase tells its own files: the reference keeps the settings per driver
+  (`RDDI_AUTOSHARE` a logical there, Clipper 5.3's number here); its `NTX` orders may be several in a file (Clipper's
+  and xbase's one); its `DBT` files report a block of 64 and FlexFile's memo version (xbase's: 512, `DB_MEMOVER_STD`);
+  its text drivers report records written, no delimiter and separator, 0 or 64 where they have no table type, lock
+  scheme or memo (xbase: `.F.`, `DELIM`'s `"` and `,`, `NIL`); its `DBFBLOB` reports `.dbf` tables (xbase: its `.dbv`
+  file, not a `DBF` one, of blocks of 1 byte); its default `DBFCDX` scheme is FoxPro's, 3 (Clipper 5.3's, 2, here). A
+  code of none: `NIL`.
 - `dbFieldInfo( nInfo, nField, [xNew] )` (`DBS_` of `dbstruct.ch`: the field's name, type, length and decimals; `NIL`
   for a field of none) and, for a memo field of a FlexFile memo file, the `DBS_BLOB_` codes below; another code, and a
   `DBS_BLOB_` code of another field (a `DBT` table's memo too, a field of none), are the driver's `0` `Operation not
@@ -1078,7 +1098,7 @@ order and removes another entry of the record when the key is not there).
 ## Settings
 
 The database settings (`xb_db_settings`, an environment's as every `SET`; `Set( _SET_MBLOCKSIZE )` to `Set(
-_SET_AUTOSHARE )`, [runtime.md](runtime.md#functions)), checked against Clipper 5.3:
+_SET_AUTOSHARE )`, [runtime.md](runtime.md#functions)), checked against Clipper 5.3, and two of the reference's:
 
 - `SET MBLOCKSIZE TO <n>`, `SET MEMOBLOCK TO <n>` (64): the block size of the `FPT` and `DBFMEMO`'s `DBV` files
   `dbCreate()` makes (`DBFBLOB`'s have blocks of one byte), 1 to 65535 (Clipper keeps any number's low 16 bits, 0 too,
@@ -1093,6 +1113,12 @@ _SET_AUTOSHARE )`, [runtime.md](runtime.md#functions)), checked against Clipper 
   always built from the records as the driver reads them, there is no optimizer of filters to turn on, and the sharing
   of a table is the program's (`SET EXCLUSIVE`, `USE ... SHARED`) on every system.
 - `SET DESCENDING` ([Orders](#orders)) turns the controlling order.
+- The reference's `SET HARDCOMMIT` (`Set( _SET_HARDCOMMIT )`, 106; on): whether `COMMIT` (`dbCommit()`,
+  `dbCommitAll()`) has the system write the table, its memo file and its order files to the disk after writing them
+  (`fsync`; `FlushFileBuffers` on Windows), or leaves them in the system's cache. The reference also writes them to the
+  disk at every close with it on; xbase's close does not, as Clipper's.
+- The reference's `SET DBFLOCKSCHEME TO <n>` (`Set( _SET_DBFLOCKSCHEME )`, 108; 0): the lock scheme of the tables
+  opened afterwards ([The file protocol](#the-file-protocol)); a negative number is `BASE/2020`.
 
 ## Performance
 
@@ -1236,7 +1262,8 @@ Offsets are bytes of the file; POSIX takes them with `fcntl` locks, Windows with
   the file and appends are locked at other bytes there (a Clipper file lock alone meets FoxPro's locks: its record and
   append locks while the production file is closed), and FoxPro's index locks are not CDX's above: such a program and an
   xbase one changing one table or index at the same time can lose updates and damage the index. Tables shared with them
-  need a driver that takes FoxPro's scheme (`XB_LOCKS_FOXPRO`, `tests/run/rdd_fox_locks.prg`).
+  are opened under FoxPro's scheme: `SET DBFLOCKSCHEME TO 3` (below), its table and order locks both, as the reference
+  numbers it (whose `DBFCDX` takes it by default; xbase's takes Clipper 5.3's, 2).
 - Writing a record in shared mode needs its lock or the file lock: otherwise `DBFNTX/1022` `Lock required`. A changed
   record is written when the record changes, is unlocked, or at `COMMIT`; its index entries then change under the
   index write lock.
@@ -1249,6 +1276,23 @@ Offsets are bytes of the file; POSIX takes them with `fcntl` locks, Windows with
   when `USE` says neither `SHARED` nor `EXCLUSIVE`.
 - In exclusive mode nothing of this costs anything: no locks, the record count kept in memory, pages and records
   read ahead and written lazily.
+- Lock schemes (`SET DBFLOCKSCHEME TO <n>`, `rdd/locks.c`, the numbers of `DB_DBFLOCK_*` in `dbinfo.ch`, the
+  reference's): a table follows the one set when it opened (`dbInfo( DBI_LOCKSCHEME )`), its order files too; 0 (the
+  default) and a number of no scheme are its driver's own (`rddInfo( RDDI_LOCKSCHEME )`): 1 for `DBFNTX` and `DBFNDX`, 2
+  for `DBFCDX`, 7 for `DBFMDX`, 3 for a driver written in C that takes FoxPro's (`XB_LOCKS_FOXPRO`, its order files too:
+  `tests/run/rdd_fox_locks.prg`). The reference keeps a number of no scheme and then locks nothing. Programs on one
+  table must follow one scheme, xbase's areas too: two areas of the program lock each other out only where their
+  schemes' bytes meet (`tests/run/rdd_lock_schemes.prg`).
+
+  | n | record n's lock, file lock, append lock | order files |
+  |---|---|---|
+  | 1 | 1,000,000,000 + n; the 1,000,000,000 bytes after it; 1,000,000,000 | byte 1,000,000,000 |
+  | 2 | as 1 | gate `0xFFFEFFFF`, readers' bytes from `0xFFFF0000` (65,536), as `DBFCDX` above |
+  | 3 | FoxPro's, above | byte `0x7FFFFFFE` |
+  | 4 | 4,000,000,000 + n; the 294,967,295 bytes after it; 4,000,000,000 | as 2 |
+  | 5 | `0x7F00000000000000` + n; `0xFFFFFFFE` bytes after it; `0x7F00000000000000` | gate `0x7FFFFFFF00000001`, as 2 |
+  | 6 | as 4 | as 1 |
+  | 7 | dBASE IV's, above (`DBFMDX`) | byte `0xEFFFFFFE` |
 
 ### Inside the process
 

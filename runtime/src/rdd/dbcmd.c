@@ -462,7 +462,7 @@ static void commit(xb_ctx *ctx, xb_area *a) {
   int32_t err = 0;
   xb_area_pin(a);
   if (xb_area_cold(ctx, a) && !a->closed && xb_area_orders_commit(ctx, a) &&
-      (!a->rdd->flush(ctx, a, 1, &err) || !a->rdd->sync(ctx, a, &err)))
+      (!a->rdd->flush(ctx, a, 1, &err) || (ctx->env->settings->db.hardCommit && !a->rdd->sync(ctx, a, &err))))
     xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
   xb_area_unpin(a);
 }

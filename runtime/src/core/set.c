@@ -48,6 +48,7 @@ static int *db_flag(xb_settings *s, int64_t which) {
   switch (which) {
   case _SET_STRICTREAD: return &s->db.strictRead;
   case _SET_OPTIMIZE: return &s->db.optimize;
+  case _SET_HARDCOMMIT: return &s->db.hardCommit;
   default: return &s->db.autoOpen;
   }
 }
@@ -258,12 +259,21 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     }
     case _SET_STRICTREAD:
     case _SET_OPTIMIZE:
+    case _SET_HARDCOMMIT:
     case _SET_AUTOPEN: {
       int was = *db_flag(ctx->env->settings, which);
       xb_set_logical(ret, was);
       if (value && set_logical(value, was) != was) *db_flag(xb_settings_own(ctx), which) = !was;
       break;
     }
+    case _SET_DBFLOCKSCHEME: /* a number (rdd/rdd.h; one of no scheme: the drivers' own); a negative one is an error */
+      xb_set_int(ret, ctx->env->settings->db.lockScheme);
+      if (value && xb_is_number(value)) {
+        int64_t v = xb_num_to_i64(value);
+        if (v < 0) xb_error_in(ctx, "SET", NULL, EG_ARG, 2020, "SET", 0, argc, argv);
+        else xb_settings_own(ctx)->db.lockScheme = v;
+      }
+      break;
     case _SET_AUTORDER: /* an order's position (0: none); a negative number is an error, as for _SET_DECIMALS */
     case _SET_AUTOSHARE: {
       int64_t *n = which == _SET_AUTORDER ? &ctx->env->settings->db.autoOrder : &ctx->env->settings->db.autoShare;

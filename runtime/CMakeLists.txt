@@ -45,6 +45,7 @@ add_library(xbrt STATIC
   src/rdd/dbt4.c
   src/rdd/fpt.c
   src/rdd/ifile.c
+  src/rdd/locks.c
   src/rdd/index.c
   src/rdd/mdx.c
   src/rdd/flex.c

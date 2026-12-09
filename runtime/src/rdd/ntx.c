@@ -426,7 +426,8 @@ static int create_file(const char *path, const xb_index_info *info, const unsign
   return ok;
 }
 
-static int open_tag(const char *path, int readonly, int exclusive, xb_tag **out, xb_index_info *info, int32_t *err) {
+static int open_tag(const char *path, int readonly, int exclusive, const xb_ifile_locks *locks, xb_tag **out,
+                    xb_index_info *info, int32_t *err) {
   xb_shared *sf;
   if (!xb_shared_open(path, readonly, exclusive, 0, &sf, err)) return 0;
   xb_file f = xb_shared_handle(sf);
@@ -459,7 +460,7 @@ static int open_tag(const char *path, int readonly, int exclusive, xb_tag **out,
   x->freeList = xb_get_le32(h + NTX_FREE);
   x->end = (uint32_t)(end / NTX_PAGE * NTX_PAGE);
   xb_ifile_init(&x->file, &ntx_file, x, sf, !exclusive, exclusive ? XB_IFILE_CACHE : XB_IFILE_CACHE_SHARED,
-                sizeof(page));
+                sizeof(page), locks);
   x->scratch = malloc((size_t)(2 * max + 4) * entrySize);
   if (!x->scratch) xb_gc_fatal("out of memory");
   *info = x->info;
@@ -1115,9 +1116,6 @@ static int write_page(xb_ifile *f, xb_ipage *p, int32_t *err) {
 
 static const xb_ifile_ops ntx_file = {
     .min = XB_IFILE_CACHE_MIN,
-    .readPos = XB_DB_LOCK,
-    .writePos = XB_DB_LOCK,
-    .writeLen = 1,
     .write = write_page,
     .refresh = refresh,
     .commit = commit,
@@ -1210,10 +1208,11 @@ static int ntx_hold(xb_bag *b, int write, int32_t *err) { return xb_ifile_hold(&
 
 static int ntx_let_go(xb_bag *b, int32_t *err) { return xb_ifile_let_go(&b->tag->file, err); }
 
-static int ntx_open(const char *path, int readonly, int exclusive, xb_bag **out, int32_t *err) {
+static int ntx_open(const char *path, int readonly, int exclusive, const xb_ifile_locks *locks, xb_bag **out,
+                    int32_t *err) {
   xb_index_info info;
   xb_tag *t;
-  if (!open_tag(path, readonly, exclusive, &t, &info, err)) return 0;
+  if (!open_tag(path, readonly, exclusive, locks, &t, &info, err)) return 0;
   xb_bag *b = malloc(sizeof *b);
   if (!b) xb_gc_fatal("out of memory");
   b->tag = t;
@@ -1236,11 +1235,12 @@ static xb_tag *ntx_tag_at(xb_bag *b, uint32_t i, xb_index_info *info, const char
 /* A new file each time (one order per file: the caller closed one of the name). */
 static int ntx_build(xb_bag **bag, const char *path, const char *name, int fresh, const xb_index_info *info,
                      const unsigned char *keys, const uint32_t *recnos, uint32_t count, uint32_t records,
-                     int readonly, int exclusive, xb_tag **tag, int32_t *err) {
+                     int readonly, int exclusive, const xb_ifile_locks *locks, xb_tag **tag, int32_t *err) {
   (void)name;
   (void)fresh;
   (void)records;
-  if (!create_file(path, info, keys, recnos, count, err) || !ntx_open(path, readonly, exclusive, bag, err)) return 0;
+  if (!create_file(path, info, keys, recnos, count, err) || !ntx_open(path, readonly, exclusive, locks, bag, err))
+    return 0;
   *tag = (*bag)->tag;
   return 1;
 }
@@ -1354,6 +1354,7 @@ static int ntx_stored_descending(const xb_index_info *info) { return info->desce
 
 const xb_index_format xb_index_ntx = {
     .ext = ".ntx",
+    .lockScheme = 1,
     .tagged = 0,
     .keyMax = XB_INDEX_KEY_MAX,
     .tiesByRecord = 0,

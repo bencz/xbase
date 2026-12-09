@@ -37,8 +37,11 @@ typedef struct xb_index_bound {
   int whole, past;
 } xb_index_bound;
 
+struct xb_ifile_locks; /* rdd/ifile.h */
+
 typedef struct xb_index_format {
   const char *ext;    /* ".ntx" */
+  int lockScheme;     /* the lock scheme (rdd.h) of its files and tables by default: its number */
   int tagged;         /* a file holds several orders, named: REINDEX makes the file anew with all of them */
   uint32_t keyMax;    /* the longest key */
   int tiesByRecord;   /* a bulk build orders equal keys by record number, not in the order they were collected */
@@ -70,13 +73,14 @@ typedef struct xb_index_format {
    * keys kept), of a table of `records` records: in `*bag` when it is open,
    * else in the file at `path`, opened (`fresh`: made anew, else the tag is added or replaced); the tag in `*tag`.
    * Removing takes a tag out of its bag (ordDestroy()); a bag left without tags, and an untagged format's, is the
-   * caller's to erase once closed. */
-  int (*open)(const char *path, int readonly, int exclusive, xb_bag **out, int32_t *err);
+   * caller's to erase once closed. `locks`: the file's shared locks, its table's lock scheme's (rdd.h). */
+  int (*open)(const char *path, int readonly, int exclusive, const struct xb_ifile_locks *locks, xb_bag **out,
+              int32_t *err);
   uint32_t (*tag_count)(const xb_bag *b);
   xb_tag *(*tag_at)(xb_bag *b, uint32_t i, xb_index_info *info, const char **name);
   int (*build)(xb_bag **bag, const char *path, const char *name, int fresh, const xb_index_info *info,
                const unsigned char *keys, const uint32_t *recnos, uint32_t count, uint32_t records, int readonly,
-               int exclusive, xb_tag **tag, int32_t *err);
+               int exclusive, const struct xb_ifile_locks *locks, xb_tag **tag, int32_t *err);
   int (*remove)(xb_bag *b, xb_tag *t, int32_t *err);
   /* Makes the tag custom or not (info.custom) in its file, under the write lock; a format without custom orders has
    * none. */

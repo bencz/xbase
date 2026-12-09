@@ -330,6 +330,7 @@ static int dbt_sync(xb_memo *m, int32_t *err) { return xb_platform_file_sync(m->
 
 const xb_memo_format xb_memo_dbt = {
     .ext = ".dbt",
+    .newBlock = DBT_BLOCK,
     .version = XB_MEMO_DBT_VERSION,
     .create = dbt_create,
     .open = dbt_open,

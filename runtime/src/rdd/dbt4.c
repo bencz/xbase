@@ -306,6 +306,7 @@ static int dbt4_pack_end(xb_memo *m, uint32_t from, uint32_t shift, int32_t *err
 
 const xb_memo_format xb_memo_dbt4 = {
     .ext = ".dbt",
+    .newBlock = DBT4_BLOCK,
     .version = 0x8B,
     .create = dbt4_create,
     .open = dbt4_open,

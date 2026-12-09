@@ -127,16 +127,14 @@ static int field_readable(char type, uint32_t len) {
          (type != 'M' || len == DBF_MEMO_LEN || len == DBF_MEMO_BINARY);
 }
 
-/* The extension of a table's memo file: the format's (".dbt"), or for FlexFile files (FPT, DBV) the one SET MFILEEXT
- * gives. */
-static const char *memo_ext(xb_ctx *ctx, const xb_memo_format *mf) {
+const char *xb_dbf_memo_ext(xb_ctx *ctx, const xb_memo_format *mf) {
   const char *chosen = ctx->env->settings->db.memoExt;
   return mf->write_typed && chosen[0] ? chosen : mf->ext;
 }
 
 char *xb_dbf_memo_path(xb_ctx *ctx, const char *path, const xb_memo_format *mf) {
   char ext[XB_MEMO_EXT_MOST + 1];
-  const char *chosen = memo_ext(ctx, mf);
+  const char *chosen = xb_dbf_memo_ext(ctx, mf);
   size_t n = 0;
   for (; chosen[n] && n < XB_MEMO_EXT_MOST; ++n) ext[n] = xb_ascii_lower(chosen[n]);
   ext[n] = '\0';
@@ -283,7 +281,7 @@ static int dbf_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int
     }
     d->memoPath = memoPath;
     d->hasMemo = 1;
-    const char *ext = memo_ext(ctx, d->memoFormat); /* at most XB_MEMO_EXT_MOST bytes; d is calloc'ed */
+    const char *ext = xb_dbf_memo_ext(ctx, d->memoFormat); /* at most XB_MEMO_EXT_MOST bytes; d is calloc'ed */
     memcpy(d->memoExt, ext, strlen(ext));
   }
   d->record = malloc(d->recordLen + 1u);
@@ -552,30 +550,32 @@ static int dbf_load(xb_ctx *ctx, xb_area *a, int32_t *err) {
   return 1;
 }
 
-/* The bytes of record `recno`'s lock (0: the file lock's) and of the append lock, by the driver's scheme. */
+/* The bytes of record `recno`'s lock (0: the file lock's) and of the append lock, by the area's scheme. */
 static void lock_range(const xb_area *a, const dbf *d, uint32_t recno, int high, uint64_t *pos, uint64_t *len) {
-  if (a->rdd->lockScheme == XB_LOCKS_DBASE) {
+  const xb_lock_scheme *s = a->scheme;
+  if (s->kind == XB_LOCKS_DBASE) {
     *pos = !recno ? XB_DBASE_LOCK : recno < XB_DBASE_LOCK ? XB_DBASE_LOCK - recno : 0u;
     *len = recno ? 1 : XB_DBASE_FILE;
     return;
   }
-  if (a->rdd->lockScheme == XB_LOCKS_FOXPRO && high) {
+  if (s->kind == XB_LOCKS_FOXPRO && high) {
     *pos = (uint64_t)XB_FOX_HIGH_LOCK - (recno ? recno : XB_FOX_HIGH_FILE);
     *len = recno ? 1 : XB_FOX_HIGH_FILE;
     return;
   }
-  if (a->rdd->lockScheme == XB_LOCKS_FOXPRO) {
+  if (s->kind == XB_LOCKS_FOXPRO) {
     *pos = recno ? XB_FOX_LOCK + (uint64_t)(recno - 1) * d->recordLen + d->headerLen : XB_FOX_LOCK + 1u;
     *len = recno ? 1 : XB_FOX_LOCK - 3u;
     return;
   }
-  *pos = (uint64_t)XB_DB_LOCK + (recno ? recno : 1u);
-  *len = recno ? 1 : XB_DB_LOCK;
+  *pos = s->base + (recno ? recno : 1u);
+  *len = recno ? 1 : s->fileLen;
 }
 
 static uint64_t append_lock(const xb_area *a) {
-  if (a->rdd->lockScheme == XB_LOCKS_DBASE) return XB_DBASE_APPEND;
-  if (a->rdd->lockScheme != XB_LOCKS_FOXPRO) return XB_DB_LOCK;
+  const xb_lock_scheme *s = a->scheme;
+  if (s->kind == XB_LOCKS_DBASE) return XB_DBASE_APPEND;
+  if (s->kind != XB_LOCKS_FOXPRO) return s->base;
   return xb_area_production_open(a) ? XB_FOX_HIGH_LOCK : XB_FOX_LOCK;
 }
 
@@ -592,7 +592,7 @@ static int dbase_header(dbf *d, uint64_t len, int32_t *err) {
  * lock (not waiting: another program's file lock holds it, and Clipper's DBFMDX then reports NetErr()) and header lock
  * after it. dBASE IV's file lock holds both: nothing to take or release under it. */
 static int header_locks(const xb_area *a, dbf *d, int on, int32_t *err) {
-  int dbase = a->rdd->lockScheme == XB_LOCKS_DBASE;
+  int dbase = a->scheme->kind == XB_LOCKS_DBASE;
   if (dbase && a->flocked) return 1;
   if (!on) {
     int32_t ignored = 0;
@@ -693,7 +693,7 @@ static int dbf_lock(xb_ctx *ctx, xb_area *a, uint32_t recno, int on, int32_t *er
   int high = xb_area_production_open(a);
   lock_range(a, d, recno, high, &pos, &len);
   if (!recno) d->aheadCount = 0;
-  if (on && a->rdd->lockScheme == XB_LOCKS_DBASE) {
+  if (on && a->scheme->kind == XB_LOCKS_DBASE) {
     int ok = dbase_lock(a, d, recno, err);
     if (ok && (!recno || recno == d->recno) && d->recno <= d->count) d->loaded = 0;
     return ok;
@@ -701,7 +701,7 @@ static int dbf_lock(xb_ctx *ctx, xb_area *a, uint32_t recno, int on, int32_t *er
   if (!on) { /* FoxPro's: the production file may have opened or closed since the lock was taken; a range not held is
                 nothing to release */
     int ok = xb_shared_unlock(d->s, pos, len, err);
-    if (a->rdd->lockScheme != XB_LOCKS_FOXPRO) return ok;
+    if (a->scheme->kind != XB_LOCKS_FOXPRO) return ok;
     lock_range(a, d, recno, !high, &pos, &len);
     return xb_shared_unlock(d->s, pos, len, err) && ok;
   }
@@ -1021,7 +1021,7 @@ int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f) {
   f->handle = d->f;
   f->loaded = d->loaded;
   f->dirty = d->dirty;
-  f->memoExt = d->hasMemo ? d->memoExt : memo_ext(ctx, mf);
+  f->memoExt = d->hasMemo ? d->memoExt : xb_dbf_memo_ext(ctx, mf);
   f->hasMemo = d->hasMemo;
   f->memoHandle = d->hasMemo ? mf->handle(d->memo) : 0;
   f->memo = d->hasMemo ? d->memo : NULL;
