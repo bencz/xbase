@@ -191,12 +191,22 @@ int32_t ClassInfo::compute(const Function &f, const Instruction &i) const {
 
 int32_t ClassInfo::at(const Value *v, const BasicBlock *b) const {
   if (int32_t c = of(v); c != kNoClass) return c;
-  // Up the dominator tree, not to the entry (which the function's start reaches too): a block whose one way in is the
-  // true way of the test (not also its predecessor's unwind).
+  // Up the dominator tree, not to the entry (which the function's start reaches too): a block whose one way in from
+  // outside it is the true way of the test (not also its predecessor's unwind), its other ways in coming back from
+  // blocks it dominates (a loop's header).
   for (const BasicBlock *d = b; d && cfg_.idom(d); d = cfg_.idom(d)) {
-    const std::vector<BasicBlock *> &preds = cfg_.preds(d);
-    if (preds.size() != 1 || preds.front()->unwind == d) continue;
-    const Instruction *t = preds.front()->terminator();
+    const BasicBlock *from = nullptr;
+    bool one = true;
+    for (const BasicBlock *p : cfg_.preds(d)) {
+      if (p->unwind == d) {
+        one = false;
+      } else if (!cfg_.dominates(d, p)) {
+        one = one && !from;
+        from = p;
+      }
+    }
+    if (!one || !from) continue;
+    const Instruction *t = from->terminator();
     const Instruction *is = t->op == Op::CondBr ? asInstruction(t->operand(0), Op::ObjectIs) : nullptr;
     bool taken = is && is->operand(0) == v && t->targets[0].block == d && t->targets[1].block != d;
     if (taken && model_.line(is->classIndex)) return is->classIndex;

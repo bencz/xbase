@@ -81,7 +81,8 @@ public:
     return it == classes_.end() ? kNoClass : it->second;
   }
   // The class of `v` where block `b` runs: its own, or the one a test reaching `b` only when it holds (the way taken
-  // when `object.is` of `v` is true, which dominates `b`) tells.
+  // when `object.is` of `v` is true, which dominates `b`; or leads to a loop's header that dominates `b`, the header's
+  // other ways in coming back from the loop) tells.
   int32_t at(const Value *v, const BasicBlock *b) const;
 
 private:
