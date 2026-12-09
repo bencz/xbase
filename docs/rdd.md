@@ -245,6 +245,29 @@ file is raised once the lock is let go, so that its handler may do anything, clo
   which keeps none, with `SET DECIMALS`; a date, a logical; `NIL` when it has no entry). `ordSkipUnique( [nDirection] )`
   goes to the next key's first record, or back to the previous key's last one (back from the first key: the first record
   with `Bof()`). With no order they are `LastRec()`, `RecNo()`, `GO n`, `NIL` and `SKIP n`.
+- The reference's order functions (`ordcmd.c`; every format; `tests/run/rdd_order_extras.prg`, checked against the
+  reference on NTX and CDX):
+  - `ordKeyRelPos( [nNewPos] )`: the current record's place as a fraction, (`ordKeyNo()` - 0.5) / `ordKeyCount()` (1
+    at the end, 0 with no entries; no order: `RecNo()` among `LastRec()`); with nNewPos, first to the entry that
+    fraction of them falls on (the first for 0 or less, the last for 1 or more), then forward to the first record that
+    shows, else back to the last that does, giving the place after. Better than the reference, whose fraction is an
+    estimate from the index's pages: the place is exact, by the same rule in a scope (the reference's maps the scope's
+    first and last entries to 0 and 1, and gives 0 after a move).
+  - `ordWildSeek( cPattern, [lContinue], [lBackward] )`: to the first record (the last) that shows whose entry's key
+    starts with a match of cPattern (`*` any run, `?` one character, letter case kept: `xb_wild_match`'s prefix rule,
+    `core/text.c`; so `"ban"` and `"*na"` find `banana`), from the top (bottom), or after the current record with
+    lContinue; `.F.` at the end (back: on the first record with `Bof()`) when none does. It walks the order's entries
+    (`xb_order_wild`, `rdd/order.c`: a custom order's keys are the program's), from the keys that start as the pattern
+    does before its first `*` or `?` and up to past them. No order, or one whose keys are not strings, is `.F.` and no
+    move (the reference's skips one record there).
+  - `ordFindRec( nRecord, [lContinue] )`: to the record when the order has an entry for it in its scope (with
+    lContinue, after the current record's entry, which must have one), else to the end (`.F.`; also without an order).
+  - `ordSkipRaw( [nRecords] )` moves as `SKIP` does with the filter and `SET DELETED` aside.
+  - `ordBagClear( xBag )` closes the orders of order file xBag (a name, or the file of the order at a position), `.T.`
+    when there were some (the reference gives `.T.` and closes nothing when the file is the production one or not
+    open).
+  - `ordCustom( [xOrder], [cBag], [lNew] )` is `dbOrderInfo( DBOI_CUSTOM )`, an argument of another type taken as not
+    given: the flag before the call, turned both ways (the reference's gives it after, and only turns it on).
 - `SEEK <value> [SOFTSEEK] [LAST]` (`dbSeek( xKey, [lSoft], [lLast] )`, `FIND`): the first record whose key starts
   with the value's key (a string is compared for its own length: a partial key; `SET EXACT` does not change that), the
   last one with `LAST`, skipping records that do not show (`SET DELETED`, the filter); `Found()` tells whether it is
@@ -255,9 +278,9 @@ file is raised once the lock is let go, so that its handler may do anything, clo
   `xb_area_cold` compares them with the keys after, before the record is written, before any navigation, on `COMMIT`
   and at closing): a key that did not change costs nothing more than its evaluation; an appended record enters with its
   keys; a record that stops meeting a condition leaves that order. `SKIP` after a change goes on from where the record
-  is now. While an order's key, condition, `WHILE`, `EVAL` or scope block runs, the area's orders may not change:
-  making, opening, closing them or `ordCondSet()` there is `DBCMD/1050` `Operation not supported` (closing the area
-  stops what the block was for).
+  is now. While an order's key, condition, `WHILE`, `EVAL` or scope block, or the area's filter, runs, the area's
+  orders may not change: making, opening, closing them or `ordCondSet()` there is `DBCMD/1050` `Operation not
+  supported` (closing the area stops what the block was for).
 - Names: an order's name (`ordName()`, `ordSetFocus()`) is its tag's name, or its file's without directories and
   extension: upper case, its first 10 characters, without trailing blanks (`XB_INDEX_NAME_MAX`), and so are the names
   functions take; `ordBagName()` is the file's name as given. `IndexKey()`, `ordKey()`, `ordFor()`, `IndexOrd()`,

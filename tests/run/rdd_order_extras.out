@@ -1,0 +1,112 @@
+
+DBFNTX
+positions 0.071 0.214 0.357 0.500 0.643 0.786 0.929 end          1.00
+set          0.50 date              0.07 apple             0.93 grape             0.93 grape   
+wild .T. banana   .F. .T. .T. banana   .F. .T.
+back .T. grape    .T. elder    .F. .T.       1
+findrec .T. elder    .F. .T. .F.         
+number keys .F.       8
+raw       2 NIL       3 NIL       4 NIL       2 .F. NIL       1 .F. NIL .T.
+in a scope          0.13 banana            0.88 elder    .F. .T.
+turned .T. grape             0.07 .T. banana  
+custom .F. .F. .F. .F. .F.
+bag .F.          2 .T.          1 .T.          0
+DBFNTX edges
+prefix .T.       2 .T.       2 .T.       2 .T.       1 .T.       7 .F. .T.
+prefix more .T.       3 .T. .F. .T.       6 .F. .T.
+findrec cont .F. .T.       8
+findrec self .F. .T.
+findrec after .T.       5
+findrec none .F. .T. .F. .T.
+skipraw NIL .T.       1 NIL .F.       2
+skipraw from the end .T. .T. NIL .F. .F.       7
+wild in a scope .F. .T. .T.       4 .T.       5 .F. .T. .T.       6 .F. .T.       3
+relpos last hidden          0.79 fig               0.79 fig     
+relpos filter          0.21 banana            0.21 banana            0.07 apple             0.07 apple   
+filter clears .T.       1       1050          1
+bag stale .T.          0
+after .T.       1 .F.
+DBFNDX
+positions 0.071 0.214 0.357 0.500 0.643 0.786 0.929 end          1.00
+set          0.50 date              0.07 apple             0.93 grape             0.93 grape   
+wild .T. banana   .F. .T. .T. banana   .F. .T.
+back .T. grape    .T. elder    .F. .T.       1
+findrec .T. elder    .F. .T. .F.         
+number keys .F.       8
+raw       2 NIL       3 NIL       4 NIL       2 .F. NIL       1 .F. NIL .T.
+in a scope          0.13 banana            0.88 elder    .F. .T.
+turned .T. grape             0.07 .T. banana  
+custom .F. .F. .F. .F. .F.
+bag .F.          2 .T.          1 .T.          0
+DBFNDX edges
+prefix .T.       2 .T.       2 .T.       2 .T.       1 .T.       7 .F. .T.
+prefix more .T.       3 .T. .F. .T.       6 .F. .T.
+findrec cont .F. .T.       8
+findrec self .F. .T.
+findrec after .T.       5
+findrec none .F. .T. .F. .T.
+skipraw NIL .T.       1 NIL .F.       2
+skipraw from the end .T. .T. NIL .F. .F.       7
+wild in a scope .F. .T. .T.       4 .T.       5 .F. .T. .T.       6 .F. .T.       3
+relpos last hidden          0.79 fig               0.79 fig     
+relpos filter          0.21 banana            0.21 banana            0.07 apple             0.07 apple   
+filter clears .T.       1       1050          1
+bag stale .T.          0
+after .T.       1 .F.
+DBFCDX
+positions 0.071 0.214 0.357 0.500 0.643 0.786 0.929 end          1.00
+set          0.50 date              0.07 apple             0.93 grape             0.93 grape   
+wild .T. banana   .F. .T. .T. banana   .F. .T.
+back .T. grape    .T. elder    .F. .T.       1
+findrec .T. elder    .F. .T. .F.         
+number keys .F.       8
+raw       2 NIL       3 NIL       4 NIL       2 .F. NIL       1 .F. NIL .T.
+in a scope          0.13 banana            0.88 elder    .F. .T.
+turned .T. grape             0.07 .T. banana  
+custom .F. .F. .T. .T. .F.
+bag .F.          2 .T.          0 .F.          0
+DBFCDX edges
+prefix .T.       2 .T.       2 .T.       2 .T.       1 .T.       7 .F. .T.
+prefix more .T.       3 .T. .F. .T.       6 .F. .T.
+findrec cont .F. .T.       8
+findrec self .F. .T.
+findrec after .T.       5
+findrec none .F. .T. .F. .T.
+skipraw NIL .T.       1 NIL .F.       2
+skipraw from the end .T. .T. NIL .F. .F.       7
+wild in a scope .F. .T. .T.       4 .T.       5 .F. .T. .T.       6 .F. .T.       3
+relpos last hidden          0.79 fig               0.79 fig     
+relpos filter          0.21 banana            0.21 banana            0.07 apple             0.07 apple   
+filter clears .T.       1       1050          1
+bag stale .T.          0
+after .T.       1 .F.
+custom          2 .T.       2 .F. .T.
+custom pos          2 .T.       2 .T.       4 .T. .F.
+custom skip       4          1       2 .F.
+DBFMDX
+positions 0.071 0.214 0.357 0.500 0.643 0.786 0.929 end          1.00
+set          0.50 date              0.07 apple             0.93 grape             0.93 grape   
+wild .T. banana   .F. .T. .T. banana   .F. .T.
+back .T. grape    .T. elder    .F. .T.       1
+findrec .T. elder    .F. .T. .F.         
+number keys .F.       8
+raw       2 NIL       3 NIL       4 NIL       2 .F. NIL       1 .F. NIL .T.
+in a scope          0.13 banana            0.88 elder    .F. .T.
+turned .T. grape             0.07 .T. banana  
+custom .F. .F. .F. .F. .F.
+bag .F.          2 .T.          0 .F.          0
+DBFMDX edges
+prefix .T.       2 .T.       2 .T.       2 .T.       1 .T.       7 .F. .T.
+prefix more .T.       3 .T. .F. .T.       6 .F. .T.
+findrec cont .F. .T.       8
+findrec self .F. .T.
+findrec after .T.       5
+findrec none .F. .T. .F. .T.
+skipraw NIL .T.       1 NIL .F.       2
+skipraw from the end .T. .T. NIL .F. .F.       7
+wild in a scope .F. .T. .T.       4 .T.       5 .F. .T. .T.       6 .F. .T.       3
+relpos last hidden          0.79 fig               0.79 fig     
+relpos filter          0.21 banana            0.21 banana            0.07 apple             0.07 apple   
+filter clears .T.       1       1050          1
+bag stale .T.          0
+after .T.       1 .F.

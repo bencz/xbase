@@ -1580,7 +1580,8 @@ Conventions:
   `_SET_MFILEEXT` (`""`) a string (its first 31 bytes), `_SET_STRICTREAD`, `_SET_OPTIMIZE` (`.T.`) and `_SET_AUTOPEN`
   (`.T.`) a logical or `ON`/`OFF`, `_SET_AUTORDER` (0) a number of 0 or more (a negative one is error 2020) and
   `_SET_AUTOSHARE` (0) any number; the reference's `_SET_HARDCOMMIT` (106, `.T.`) a logical or `ON`/`OFF` and
-  `_SET_DBFLOCKSCHEME` (108, 0) a number of 0 or more (a negative one is error 2020). Other values change nothing.
+  `_SET_DBFLOCKSCHEME` (108, 0) a number of 0 or more (a negative one is error 2020). Other values change nothing. The
+  reference's `_SET_FILECASE` (102), `_SET_DIRCASE` (103) and `_SET_DIRSEPARATOR` (104): see [Files](#files).
 - `__GcCollect( [lYoung] )`, `__GcMemory()`: see [Garbage collector](#garbage-collector). `__MemNamesInUse( [lLetGo] )`:
   see [Memory variables](#memory-variables). `__dbPageCache( [nBudget] )`: see [rdd.md](rdd.md#performance).
 - `AScan( a, xSearch, [nStart], [nCount] )` returns the position of the first element of the range equal to `xSearch`
@@ -1861,6 +1862,17 @@ name files as DOS names them, so that programs written for it run unchanged wher
   case; to another file's name otherwise spelled is `5`, the name being taken. Windows never looks: its file systems
   do not tell cases apart.
 
+The reference's `SET FILECASE`, `SET DIRCASE` (`Set( _SET_FILECASE )`, 102, `Set( _SET_DIRCASE )`, 103: 0 `MIXED`, as
+given, the default; 1 `LOWER`; 2 `UPPER`; set by those names in any case or the numbers, another value is error 2020)
+and `SET DIRSEPARATOR` (`Set( _SET_DIRSEPARATOR )`, 104: the system's separator by default; a string's first character,
+an ASCII one, sets it, another value changes nothing; `SET DIRSEPARATOR TO <x>` is xbase's form too) are the flow's
+settings (`xb_file_settings`). They change a name before it reaches the system (`xb_file_name` in `core/file.c`): the
+separator set stands for the system's (`SET DIRSEPARATOR "\"` runs a DOS program's `data\clients` on Linux), and the
+ASCII letters of the name's last part (its extension too) take `FILECASE`'s case, those of its directories `DIRCASE`'s.
+Every name the program gives takes them: the places of `SET DEFAULT` and `SET PATH` below (a table's memo and order
+files follow its name), and the names given as they are. A name so changed is still found apart from letter case, which
+the reference does not do.
+
 `SET DEFAULT` and `SET PATH` (`Set( _SET_DEFAULT )`, `Set( _SET_PATH )`: strings kept as given, in the flow's settings)
 place the files the runtime makes and opens by name, as Clipper 5.3 does, through one helper (`core/file.c`:
 `xb_file_place`, `xb_file_new_path`, `xb_file_found_path`). A name with a directory of its own (a separator in it, the
@@ -1927,9 +1939,9 @@ variables](#memory-variables)) use this layer too.
   nowhere is listed as the link itself. On POSIX systems a name starting with a dot (but `.` and `..`) is hidden (`H`);
   on Windows the attribute is the file system's. `MakeDir( cDirectory )` and `DirRemove( cDirectory )` give 0, the
   error's code, or -1 for a name that is not a string, and leave `FError()` alone, as `DirChange` does. `DefPath()` is
-  `SET DEFAULT`'s directory with a separator after it (`""` when none is set); `__FilePlaces( cName, [cExt] )` the
-  paths where a file of the name (`cExt` added to a name without an extension, in the name's case) is looked for, the
-  first where one is made. `NetName()` is the computer's name (`gethostname`,
+  `SET DEFAULT`'s directory with a separator after it (`""` when none is set), as the file name SETs take it;
+  `__FilePlaces( cName, [cExt] )` the paths where a file of the name (`cExt` added to a name without an extension, in
+  the name's case) is looked for, the first where one is made. `NetName()` is the computer's name (`gethostname`,
   `GetComputerNameW`), `""` without one (Clipper gives the station's name on an IBM PC Network). `FSetDevMod( nHandle,
   nMode )` gives `FD_RAW`: the runtime reads and writes the bytes of every handle as they are on every system, so no
   handle is ever cooked (DOS's console was) and nothing changes. `DosError( [nNewOsCode] )` is the `osCode` of the last
@@ -1938,8 +1950,8 @@ variables](#memory-variables)) use this layer too.
   `__CopyFile( cSource, cTarget )` (`COPY FILE`) copies the bytes to a new file, replacing one there: NIL, or `.F.`
   after an error defaulted. A source that cannot be opened is `Open error` (`EG_OPEN` 2012), a target that cannot be
   made `Create error` (`EG_CREATE` 2012; the source's own file, which making would empty, is 5; a file the console
-  writes to, the alternate, printer or a `TO FILE` file, is the sharing violation 32, where Clipper writes over it
-  under the console), both with the path and retried while the block returns `.T.`; names that are not strings are
+  writes to, the alternate, printer or a `TO FILE` file, is the sharing violation 32, where Clipper writes over it under
+  the console), both with the path and retried while the block returns `.T.`; names that are not strings are
   `BASE/2010`.
 - `rtl/files.prg`: `Directory( [cSpec], [cAttributes] )` lists the files without the attributes D, H and S, and those
   whose such attributes `cAttributes` all names (`V`, the volume label, gives none); `ADir` fills its arrays from it

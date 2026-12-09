@@ -46,12 +46,17 @@ char *xb_file_path_with_ext(const char *name, size_t len, const char *ext);
  * takes the case of the name, or of the extension replaced when the name has no letters (123.DBF gives 123.DBT). */
 char *xb_file_path_replace_ext(const char *path, const char *ext);
 
+/* `len` bytes of a file's name as SET DIRSEPARATOR, SET FILECASE and SET DIRCASE take it (docs/runtime.md#files): the
+ * separator set changed into the system's, the ASCII letters of its last part in FILECASE's case and of its directories
+ * in DIRCASE's. Malloc'ed, NUL ended. */
+char *xb_file_name(xb_ctx *ctx, const char *name, size_t len);
+
 /* SET DEFAULT and SET PATH (docs/runtime.md#files). A name with a directory of its own (a separator in it) is the
  * path itself. Another one is made in SET DEFAULT's directory, and an existing one is looked for there first, then in
  * each directory of SET PATH's list (apart by ',' or ';'); blanks around a directory are not part of it. */
 
-/* The `i`th place (from 0) `len` bytes of `name` with `ext` (xb_file_path_with_ext; NULL: none) are looked for in:
- * malloc'ed, NULL past the last. The first is where such a file is made. */
+/* The `i`th place (from 0) `len` bytes of `name` with `ext` (xb_file_path_with_ext; NULL: none) are looked for in, as
+ * xb_file_name takes it: malloc'ed, NULL past the last. The first is where such a file is made. */
 char *xb_file_place(xb_ctx *ctx, const char *name, size_t len, const char *ext, uint32_t i);
 /* The path of a file to make (the first place), and of an existing one: the first place where it is, else where it
  * would be made. Malloc'ed. */

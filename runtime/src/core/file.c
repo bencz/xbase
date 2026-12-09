@@ -126,14 +126,42 @@ static int path_dir(const char *list, uint32_t i, const char **dir, size_t *len)
   }
 }
 
+static char name_case(char c, int how) {
+  return how == XB_CASE_LOWER ? xb_ascii_lower(c) : how == XB_CASE_UPPER ? xb_ascii_upper(c) : c;
+}
+
+char *xb_file_name(xb_ctx *ctx, const char *name, size_t len) {
+  const xb_file_settings *f = &ctx->env->settings->file;
+  char *out = malloc(len + 1);
+  if (!out) xb_gc_fatal("out of memory");
+  memcpy(out, name, len);
+  out[len] = '\0';
+  char sep = xb_platform_dir_separator();
+  if (f->dirSep && f->dirSep != sep)
+    for (size_t i = 0; i < len; ++i)
+      if (out[i] == f->dirSep) out[i] = sep;
+  if (f->fileCase != XB_CASE_MIXED || f->dirCase != XB_CASE_MIXED) {
+    size_t start, ext;
+    xb_file_name_parts(out, len, &start, &ext);
+    for (size_t i = 0; i < len; ++i) out[i] = name_case(out[i], i < start ? f->dirCase : f->fileCase);
+  }
+  return out;
+}
+
 char *xb_file_place(xb_ctx *ctx, const char *name, size_t len, const char *ext, uint32_t i) {
-  char *file = xb_file_path_with_ext(name, len, ext ? ext : "");
+  char *given = xb_file_name(ctx, name, len); /* its separators: whether it has a directory of its own */
+  char *file = xb_file_path_with_ext(given, len, ext ? ext : "");
+  free(given);
   size_t fileLen = strlen(file), start, stem;
   xb_file_name_parts(file, fileLen, &start, &stem);
   if (start) { /* a directory of its own */
-    if (i == 0) return file;
+    if (i > 0) {
+      free(file);
+      return NULL;
+    }
+    char *named = xb_file_name(ctx, file, fileLen);
     free(file);
-    return NULL;
+    return named;
   }
   const xb_settings *s = ctx->env->settings;
   const char *dir = xb_settings_text(s, XB_SET_TEXT_DEFAULT);
@@ -146,7 +174,9 @@ char *xb_file_place(xb_ctx *ctx, const char *name, size_t len, const char *ext, 
   }
   char *path = join(dir, dirLen, file, fileLen);
   free(file);
-  return path;
+  char *named = xb_file_name(ctx, path, strlen(path));
+  free(path);
+  return named;
 }
 
 char *xb_file_new_path(xb_ctx *ctx, const char *name, size_t len, const char *ext) {

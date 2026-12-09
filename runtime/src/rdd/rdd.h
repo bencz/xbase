@@ -117,7 +117,7 @@ struct xb_area {
   int hot;                  /* the current record changes: the orders keep its keys from before (xb_area_hot) */
   uint32_t hotRecno;
   xb_order_conditions pending; /* ordCondSet()'s, for the next order made */
-  uint32_t keying;          /* key or condition blocks running: the orders may not change meanwhile */
+  uint32_t keying;          /* key, condition or filter blocks running: the orders may not change meanwhile */
   uint32_t keysIncluded;    /* the keys the order being made has taken so far (DBOI_KEYSINCLUDED), 0 otherwise */
   char *production;         /* a tagged order format's: the table's production order file, named as the table and
                                opened with it (malloc'ed); NULL for none */

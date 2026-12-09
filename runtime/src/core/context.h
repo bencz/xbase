@@ -50,6 +50,15 @@ typedef struct xb_db_settings {
   int64_t autoOrder, autoShare;
 } xb_db_settings;
 
+/* How the names of files are taken (Set( _SET_FILECASE ) to Set( _SET_DIRSEPARATOR ), set.ch; docs/runtime.md#files):
+ * the case of the ASCII letters of a name's last part and of its directories (XB_CASE_*), and the separator that stands
+ * for the system's in them (0: the system's own). */
+enum { XB_CASE_MIXED, XB_CASE_LOWER, XB_CASE_UPPER };
+typedef struct xb_file_settings {
+  int fileCase, dirCase;
+  char dirSep;
+} xb_file_settings;
+
 typedef struct xb_settings {
   uint32_t refs;            /* the environments using it (atomic: they may end on other threads) */
   int      set_exact;
@@ -64,6 +73,7 @@ typedef struct xb_settings {
   const struct xb_rdd *rddDefault; /* the default driver (NULL: DBFNTX) */
   xb_get_settings get;
   xb_db_settings db;
+  xb_file_settings file;
   char     eol[XB_EOL_MOST + 1]; /* SET EOL: the line end the text drivers write, NUL-terminated ("": the system's) */
   int32_t  videoMode;       /* SET VIDEOMODE's mode, kept for Set() alone (-1: none) */
   /* The settings' texts, one after the other, each NUL-terminated (xb_settings_text, in the order of XB_SET_TEXT_*):

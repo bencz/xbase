@@ -3,6 +3,7 @@
 
 #include "core/file.h"
 #include "core/numeric.h"
+#include "core/text.h"
 #include "rdd/ifile.h"
 
 #include <stdlib.h>
@@ -823,7 +824,7 @@ static int cur_compare(const xb_order *o, const unsigned char *a, const unsigned
 static int sync(xb_ctx *ctx, xb_area *a, xb_order *o, uint32_t *found) {
   *found = a->recno;
   int at = o->format->at(o->tag, a->recno);
-  if (at && !a->shared) return 1;
+  if (at && (!a->shared || o->info.custom)) return 1; /* a custom order's keys do not follow the record's */
   if (a->shared) a->rdd->refresh(ctx, a); /* the key as the record is now */
   unsigned char key[XB_INDEX_KEY_MAX];
   int in;
@@ -832,6 +833,13 @@ static int sync(xb_ctx *ctx, xb_area *a, xb_order *o, uint32_t *found) {
   if (k && o->format->compare(&o->info, k, key, o->info.keyLen) == 0) return 1;
   int32_t err = 0;
   int r = cur_find(o, key, a->recno, found, &err);
+  if (r >= 0 && o->info.custom && (r == 0 || *found != a->recno)) { /* the program's entry may have any key */
+    uint32_t rec;
+    int w = o->format->first(o->tag, &rec, &err);
+    while (w > 0 && rec != a->recno) w = o->format->next(o->tag, &rec, &err);
+    if (w > 0) *found = rec;
+    r = w != 0 ? w : cur_find(o, key, a->recno, found, &err); /* none: where its key would be */
+  }
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   return r;
 }
@@ -947,6 +955,47 @@ int xb_order_seek(xb_ctx *ctx, xb_area *a, xb_order *o, const unsigned char *key
   if (place) return place < 0 ? edge(ctx, a, o, 1, recno) : 0; /* before the scope: its first entry; past it: none */
   *match = r > 0 && xb_order_cursor_matches(o, key, used);
   return r;
+}
+
+/* The cursor's step going `dir` in the scope: 1 on an entry (its record in `recno`), 0 for none, -1 after an error
+ * (raised). */
+static int scoped_step(xb_ctx *ctx, xb_area *a, xb_order *o, int dir, uint32_t *recno) {
+  int32_t err = 0;
+  int r = cur_step(o, dir, recno, &err);
+  if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
+  return r > 0 ? in_scope(ctx, a, o, dir, recno) : r;
+}
+
+int xb_order_wild(xb_ctx *ctx, xb_area *a, xb_order *o, const char *mask, size_t maskLen, int dir, int inclusive,
+                  uint32_t *recno) {
+  if (!refresh_scope(ctx, a, o)) return -1;
+  int r;
+  if (a->eof) {
+    r = dir < 0 ? edge(ctx, a, o, -1, recno) : 0;
+  } else {
+    uint32_t found;
+    r = sync(ctx, a, o, &found);
+    *recno = found;
+    if (r == 0) r = dir < 0 ? edge(ctx, a, o, -1, recno) : 0; /* after every entry */
+    else if (r > 0 && (found != a->recno ? dir < 0 : !inclusive)) r = scoped_step(ctx, a, o, dir, recno);
+    else if (r > 0) r = in_scope(ctx, a, o, dir, recno); /* on the entry, or (forward) on the one after it */
+  }
+  size_t fixed = 0;
+  while (fixed < maskLen && fixed < o->info.keyLen && mask[fixed] != '*' && mask[fixed] != '?') ++fixed;
+  const unsigned char *lead = (const unsigned char *)mask;
+  const unsigned char *k = r > 0 ? o->format->key(o->tag) : NULL;
+  if (k && fixed && cur_compare(o, k, lead, fixed) * dir < 0) { /* before the keys that start so */
+    int32_t err = 0;
+    r = cur_seek(o, lead, fixed, dir < 0, recno, &err);
+    if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
+    if (r > 0) r = in_scope(ctx, a, o, dir, recno);
+  }
+  while (r > 0 && (k = o->format->key(o->tag)) != NULL) {
+    if (xb_wild_match((const char *)k, o->info.keyLen, mask, maskLen, XB_WILD_PREFIX)) return 1;
+    if (fixed && cur_compare(o, k, lead, fixed) * dir > 0) return 0; /* past them */
+    r = scoped_step(ctx, a, o, dir, recno);
+  }
+  return r > 0 ? 0 : r;
 }
 
 /* Keys are equal by their format's comparison: MDX keeps a number's digits as the value had them (7 and 7.00 are

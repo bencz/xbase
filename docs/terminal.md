@@ -582,12 +582,13 @@ one down), from any driver's input, so tests give them to the Dump driver. The s
   less than `MDblClk()` milliseconds (168 at the start, as Clipper's) after the first, is `K_LDBLCLK` or `K_RDBLCLK`,
   and a third a press again; the time is when the program read the reports (a terminal tells no other), so two
   presses that waited unread while the program was busy count as close together. The middle button, the wheel and the
-  buttons past the fifth make no event (the mouse moves to their cell).
-- `MRow()` and `MCol()`: the cell of the mouse event `Inkey()` or `NextKey()` returned last, or of the report read
-  after it, within the bounds. `MLeftDown()` and `MRightDown()`: whether the button is down, as the last report read
-  says; they read a terminal first, without waiting, all it has (the events past the typeahead lost, as keys typed
-  past it are), so a loop over them follows a drag (and `MRow()` and `MCol()` with it) whatever is typed meanwhile. A
-  stream (a pipe, a file) is not read ahead so, which would pass the events the program took.
+  buttons past the fifth make no event (the mouse moves to their cell); the middle button's state is kept for the
+  reference's `MMiddleDown()`.
+- `MRow()` and `MCol()`: the cell of the mouse event `Inkey()` or `NextKey()` returned last, or of the report read after
+  it, within the bounds. `MLeftDown()`, `MRightDown()` and `MMiddleDown()`: whether the button is down, as the last
+  report read says; they read a terminal first, without waiting, all it has (the events past the typeahead lost, as keys
+  typed past it are), so a loop over them follows a drag (and `MRow()` and `MCol()` with it) whatever is typed
+  meanwhile. A stream (a pipe, a file) is not read ahead so, which would pass the events the program took.
 - `MPresent()`: whether the driver has a mouse (the VT driver; the Dump driver, whose input may hold reports).
 - `MSetPos( nRow, nCol )` sets the cell `MRow()` and `MCol()` give, within the bounds (NIL). `MSetBounds( [nTop],
   [nLeft], [nBottom], [nRight] )` keeps the mouse in a part of the screen (NIL): the position is brought within it,
@@ -757,6 +758,17 @@ checked against CA-Clipper 5.3, key by key (`tests/run/get_*.prg`).
   run `MenuModal()` from that item and its shortcuts run their item. A left click on the menu's bar runs the menu; on
   the GET read, in a text GET, moves the cursor to that column; on another GET that may be edited, leaves for it
   (`GE_MOUSEHIT`), the reader of a control or a browse acting on the place clicked.
+- The reference's `ReadStats( nItem, [xNew] )` (`rtl/getsys.prg`): the state of the `READ` that runs by the reference's
+  numbers (`NIL` outside one): 1 `Updated()`, 2 `SET FORMAT`'s block, 3 `ReadKill()`, 4 and 5 whether the moves came
+  past the first and the last GET, 6 the last move's direction (`GE_UP`, `GE_DOWN`), 7 the last GET read, 8 the active
+  Get, 9 `ReadVar()`, 10 and 11 the function and line `READ` was called from, 12 the GET an accelerator or a click sends
+  it to (0: none) and 13 where the click was on it, 14 the position of the GET read now, 15 the screen under the message
+  row; 16 and 17, the reference's menu id and saved cursor, are `NIL`. `xNew` sets items 1 to 5, 10 and 11 when it has
+  their type (3 ends the `READ` as `ReadKill( .T. )`); the reference's sets any item to any value, so that a `READ`
+  could be sent to a GET that is not there. `ShowGetMsg( [oGet], [aMsg] )` shows the message of `oGet` (the active GET)
+  on the message row of `aMsg` (`{ lShown, nRow, nLeft, nRight, cColor }`; the `READ`'s), and `EraseGetMsg( [oGet],
+  [aMsg] )` gives that row back as it was under the `READ`'s messages, both leaving the cursor where it is and doing
+  nothing outside a `READ`; `ShowMsg()` is `.F.`, as the reference's.
 - Planned: the quick Home and End (pressed twice in a row).
 
 ### The GETs of controls
@@ -895,7 +907,8 @@ Clipper's; each rule was checked against CA-Clipper 5.3, screen by screen (`test
   can be selected (enabled, not separators); `hitTest()` the box's sides and corners, the item of the row
   (`HTSEPARATOR` on a separator).
 - `IsShortcut( oMenu, nKey, [@nId] )`: the first item of the menu or of a submenu within it whose shortcut is the key
-  is selected and its block run (given the item); `nId` takes its id.
+  is selected and its block run (given the item); `nId` takes its id. The reference's `IsQuick()` is the same but
+  looks only into enabled submenus.
 - `MenuModal( oTopBar, nSelection, [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] )` runs the menu until an item is
   chosen: its submenus close, the top bar shows with its item, the block runs (given the item), and the item's id is
   returned. It starts at item `nSelection` (its submenu open with the first item selected); with 0 it waits for a top

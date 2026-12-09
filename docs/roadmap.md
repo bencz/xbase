@@ -63,9 +63,8 @@ Done: skipped arguments, `PARAMETERS`, and `DO &name [WITH args]`, the procedure
 
 ### Commands, statements and headers
 
-- `std.ch` has 150 of 157 command families ([coverage.md](coverage.md#commands-stdch)). Missing: the GUI controls of
-  `@ ... GET` (`CHECKBOX`, `LISTBOX`, `PUSHBUTTON`, `RADIOGROUP`, `TBROWSE`); `SET DIRCASE`, `SET FILECASE`, `SET
-  DIRSEPARATOR`, `SET DBFLOCKSCHEME`, `SET HARDCOMMIT` and `SET TIME` are Harbour's, not Clipper 5.3's.
+- `std.ch` has 156 of 157 command families ([coverage.md](coverage.md#commands-stdch)). Missing: the reference's `SET
+  TIME`, whose time format xbase has no value for.
 - `TEXT ... ENDTEXT`, `TEXT TO FILE` and `TEXT TO PRINTER` are done ([preprocessor.md](preprocessor.md#text-blocks),
   [terminal.md](terminal.md#the-consoles-destinations)).
 - Standard headers still to provide: `color.ch`, `achoice.ch`, `dbedit.ch`, `ord.ch`, `blob.ch`, and the rest of

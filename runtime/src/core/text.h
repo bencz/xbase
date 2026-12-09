@@ -27,4 +27,11 @@ int xb_name_is(const char *a, size_t len, const char *upper);
 char *xb_text_dup(const char *p, size_t len);
 char *xb_upper_dup(const char *p, size_t len);
 
+/* Whether the `len` bytes of `s` match `mask` (`maskLen` bytes: `*` any run of bytes, `?` one byte, another byte
+ * itself): all of them, or with XB_WILD_PREFIX the bytes up to where the mask is used up (ordWildSeek()'s keys);
+ * ASCII letters' case aside with XB_WILD_NOCASE (DOS names). */
+#define XB_WILD_NOCASE 1
+#define XB_WILD_PREFIX 2
+int xb_wild_match(const char *s, size_t len, const char *mask, size_t maskLen, int how);
+
 #endif

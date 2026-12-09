@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 407 of 562 done. Commands (`std.ch` families): 153 of 157 done.
+Functions: 419 of 562 done. Commands (`std.ch` families): 156 of 157 done.
 
 ## Statements (grammar)
 
@@ -38,17 +38,19 @@ Grouped by their leading words; each group covers every variant of the command.
 AUTOSHARE**, **SET BELL**, **SET CENTURY**, **SET CODEPAGE** (an xbase command), **SET COLOR**, **SET COLOUR**, **SET
 CONFIRM**, **SET CONSOLE**, **SET CURSOR**, **SET DATE**, **SET DBFLOCKSCHEME** (an extension of Harbour's:
 [rdd.md](rdd.md#the-file-protocol)), **SET DECIMALS**, **SET DEFAULT**, **SET DELETED**, **SET DELIMITERS**, **SET
-DESCENDING**, **SET DEVICE**, *SET DIRCASE* (Harbour's), *SET DIRSEPARATOR* (Harbour's), **SET ECHO**, **SET EOL**,
-**SET EPOCH**, **SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, *SET FILECASE* (Harbour's), **SET
-FILTER**, **SET FIXED**, **SET FORMAT**, **SET FUNCTION**, **SET HARDCOMMIT** (an extension of Harbour's:
-[rdd.md](rdd.md#settings)), **SET HEADING**, **SET INDEX**, **SET INTENSITY**, **SET KEY**, **SET LANGUAGE** (an xbase
-command), **SET MARGIN**, **SET MBLOCKSIZE**, **SET MEMOBLOCK**, **SET MENU**, **SET MESSAGE**, **SET MFILEEXT**, **SET
-OPTIMIZE**, **SET ORDER**, **SET PATH**, **SET PRINTER**, **SET PROCEDURE**, **SET RELATION**, **SET SAFETY**, **SET
-SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**, **SET STATUS**, **SET STEP**,
-**SET STRICTREAD**, **SET TALK**, *SET TIME* (Harbour's), **SET TYPEAHEAD**, **SET UNIQUE**, **SET VIDEOMODE**, **SET
-WRAP**, **SKIP**, **SORT**, **STORE**, **SUM**, **TEXT**, **TEXTBLOCK**, **TOTAL**, **TYPE**, **UNLOCK**, **UPDATE**,
-**USE**, **WAIT**, **ZAP**; xbase's own: **SET WINDOW** ([terminal.md](terminal.md#settings-without-a-clipper-form)),
-**SYNCHRONIZED**, **AWAIT SYNCHRONIZED** ([concurrency.md](concurrency.md#threads))
+DESCENDING**, **SET DEVICE**, **SET DIRCASE** (an extension of Harbour's: [runtime.md](runtime.md#files)), **SET
+DIRSEPARATOR** (an extension of Harbour's: [runtime.md](runtime.md#files)), **SET ECHO**, **SET EOL**, **SET EPOCH**,
+**SET ESCAPE**, **SET EVENTMASK**, **SET EXACT**, **SET EXCLUSIVE**, **SET FILECASE** (an extension of Harbour's:
+[runtime.md](runtime.md#files)), **SET FILTER**, **SET FIXED**, **SET FORMAT**, **SET FUNCTION**, **SET HARDCOMMIT** (an
+extension of Harbour's: [rdd.md](rdd.md#settings)), **SET HEADING**, **SET INDEX**, **SET INTENSITY**, **SET KEY**,
+**SET LANGUAGE** (an xbase command), **SET MARGIN**, **SET MBLOCKSIZE**, **SET MEMOBLOCK**, **SET MENU**, **SET
+MESSAGE**, **SET MFILEEXT**, **SET OPTIMIZE**, **SET ORDER**, **SET PATH**, **SET PRINTER**, **SET PROCEDURE**, **SET
+RELATION**, **SET SAFETY**, **SET SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**, **SET SCOREBOARD**, **SET SOFTSEEK**,
+**SET STATUS**, **SET STEP**, **SET STRICTREAD**, **SET TALK**, *SET TIME* (Harbour's), **SET TYPEAHEAD**, **SET
+UNIQUE**, **SET VIDEOMODE**, **SET WRAP**, **SKIP**, **SORT**, **STORE**, **SUM**, **TEXT**, **TEXTBLOCK**, **TOTAL**,
+**TYPE**, **UNLOCK**, **UPDATE**, **USE**, **WAIT**, **ZAP**; xbase's own: **SET WINDOW**
+([terminal.md](terminal.md#settings-without-a-clipper-form)), **SYNCHRONIZED**, **AWAIT SYNCHRONIZED**
+([concurrency.md](concurrency.md#threads))
 
 Other standard headers, each to be provided with the matching runtime support: `common.ch` (provided: the logical
 constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDATE ... IF ... TO`), `inkey.ch`
@@ -64,7 +66,7 @@ from the standard input), `blob.ch` (provided: values by pointer and the root of
 
 ## Functions
 
-### Databases (RDD core) (112 of 121 done)
+### Databases (RDD core) (118 of 121 done)
 
 **AFields**, **Alias**, **Bof**, **dbAppend**, **dbClearFilter** (**dbClearFil**, the name Clipper documents),
 **dbClearIndex** (**dbClearInd**, the name Clipper documents), **dbClearRelation** (**dbClearRel**, the name Clipper
@@ -77,13 +79,15 @@ Clipper documents), **dbSetDriver**, **dbSetFilter**, **dbSetIndex**, **dbSetOrd
 the name Clipper documents), **dbSkip**, **dbStruct**, **dbTableExt**, **dbUnlock**, **dbUnlockAll**, **dbUseArea**,
 **Deleted**, **Delim**, **Eof**, **FCount**, **FieldGet**, **FieldName**, **FieldPos**, **FieldPut**, **FLock**,
 **Found**, **Header**, **IndexExt**, **IndexKey**, **IndexOrd**, **LastRec**, **Lock**, **LUpdate**, **MemoSetSuper**,
-**NetErr**, *ordBagClear* (Harbour's), **ordBagExt**, **ordBagName**, **ordCondSet**, **ordCount**, **ordCreate**,
-*ordCustom* (Harbour's), **ordDescend**, **ordDestroy**, *ordFindRec* (Harbour's), **ordFor**, **ordIsUnique**,
-**ordKey**, **ordKeyAdd**, **ordKeyCount**, **ordKeyDel**, **ordKeyGoto**, **ordKeyNo**, *ordKeyRelPos* (Harbour's),
-**ordKeyVal**, **ordListAdd**, **ordListClear**, **ordListRebuild**, **ordName**, **ordNumber**, **ordScope**,
-**ordSetFocus**, **ordSetRelation**, *ordSkipRaw* (Harbour's), **ordSkipUnique**, *ordWildSeek* (Harbour's),
-**rddList**, **rddName**, *rddRegister*, **rddSetDefault**, **RDDSYS**, **RecCount**, **RecNo**, **RecSize**, **RLock**,
-**SDF**, **Select**, **Used**, **_DBF**, **_DBFCDX**, **_dtxCondSet**
+**NetErr**, **ordBagClear** (an extension of Harbour's: [rdd.md](rdd.md#orders)), **ordBagExt**, **ordBagName**,
+**ordCondSet**, **ordCount**, **ordCreate**, **ordCustom** (an extension of Harbour's: [rdd.md](rdd.md#orders)),
+**ordDescend**, **ordDestroy**, **ordFindRec** (an extension of Harbour's: [rdd.md](rdd.md#orders)), **ordFor**,
+**ordIsUnique**, **ordKey**, **ordKeyAdd**, **ordKeyCount**, **ordKeyDel**, **ordKeyGoto**, **ordKeyNo**,
+**ordKeyRelPos** (an extension of Harbour's: [rdd.md](rdd.md#orders)), **ordKeyVal**, **ordListAdd**, **ordListClear**,
+**ordListRebuild**, **ordName**, **ordNumber**, **ordScope**, **ordSetFocus**, **ordSetRelation**, **ordSkipRaw** (an
+extension of Harbour's: [rdd.md](rdd.md#orders)), **ordSkipUnique**, **ordWildSeek** (an extension of Harbour's:
+[rdd.md](rdd.md#orders)), **rddList**, **rddName**, *rddRegister*, **rddSetDefault**, **RDDSYS**, **RecCount**,
+**RecNo**, **RecSize**, **RLock**, **SDF**, **Select**, **Used**, **_DBF**, **_DBFCDX**, **_dtxCondSet**
 
 ### Databases (SIx/HiPer-SEEK extensions) (0 of 115 done)
 
@@ -119,7 +123,7 @@ the name Clipper documents), **dbSkip**, **dbStruct**, **dbTableExt**, **dbUnloc
 **FCreate**, **FErase**, **FError**, **File**, **FOpen**, **FRead**, **FReadStr**, **FRename**, **FSeek**,
 **FSetDevMod**, **FWrite**, **GetEnv**, **IsDisk**, **MemoRead**, **MemoWrit** ([runtime.md](runtime.md#files))
 
-### Screen, keyboard, mouse and UI (117 of 124 done)
+### Screen, keyboard, mouse and UI (122 of 124 done)
 
 Built on one terminal interface (screen model of character and color cells, cursor; the keyboard's queue) with drivers
 ([terminal.md](terminal.md)): plain standard output (pipes, tests, servers), a dump of the screen for tests, xbase's
@@ -129,22 +133,24 @@ runtime switch on the command line, never by an environment variable.
 *Accelerator* (Harbour's: Clipper 5.3's GET system keeps it to itself, as xbase's, for READ's accelerators),
 **AChoice**, **Alert**, **ApplyDefau**, **Browse**, **ButtnDefCo**, **CheckBox**, **CheckDefCo**, **Col**,
 **ColorSelect**, **ComboDefCo**, **dbEdit**, **DevOut**, **DevOutPict**, **DevPos**, **DispBegin**, **DispBox**,
-**DispCount**, **DispEnd**, **DispOut**, **DispOutAt**, *EraseGetMsg* (Harbour's), **GetActive**, **GetApplyKey**,
-**GetClrBack**, **GetClrFore**, **GetClrPair**, **GetDoSetKey**, **GetNew**, **GetPairLen**, **GetPairPos**,
-**GetPostValidate**, **GetPreValidate**, **GetReader**, **GUIApplyKey**, **GUIPostValidate**, **GUIPreValidate**,
-**GUIReader**, *HitTest* (Harbour's: Clipper 5.3's GET system keeps it to itself, as xbase's, for READ's clicks),
-**Inkey**, *IsQuick* (Harbour's), **IsShortcut**, **LastKey**, **ListBDefCo**, **ListBox**, **MaxCol**, **MaxRow**,
+**DispCount**, **DispEnd**, **DispOut**, **DispOutAt**, **EraseGetMsg** (Harbour's:
+[terminal.md](terminal.md#get-and-read)), **GetActive**, **GetApplyKey**, **GetClrBack**, **GetClrFore**,
+**GetClrPair**, **GetDoSetKey**, **GetNew**, **GetPairLen**, **GetPairPos**, **GetPostValidate**, **GetPreValidate**,
+**GetReader**, **GUIApplyKey**, **GUIPostValidate**, **GUIPreValidate**, **GUIReader**, *HitTest* (Harbour's: Clipper
+5.3's GET system keeps it to itself, as xbase's, for READ's clicks), **Inkey**, **IsQuick** (Harbour's:
+[terminal.md](terminal.md#menus)), **IsShortcut**, **LastKey**, **ListBDefCo**, **ListBox**, **MaxCol**, **MaxRow**,
 **MCol**, **MDblClk**, **MemoEdit**, **MenuDefCol**, **MenuItem**, **MenuModal**, **MHide**, **MLeftDown**,
 **MPresent**, **MRestState**, **MRightDown**, **MRow**, **MSaveState**, **MSetBounds**, **MSetCursor**, **MSetPos**,
 **MShow**, **NextKey**, **OutErr**, **OutStd**, **PCol**, **Popup**, **PRow**, **PushButton**, **QOut**, **QQOut**,
 **RadGrDefCo**, **RadioButton** (**RadioButto**, the name Clipper documents), **RadioGroup**, **RadItDefCo**,
-**RangeCheck**, **ReadExit**, **ReadFormat**, **ReadInsert**, **ReadKill**, **ReadModal**, *ReadStats* (Harbour's),
-**ReadUpdated**, **ReadVar**, **Row**, **Scroll**, **ScrollBar**, **SetBlink**, **SetClrPair**, **SetColor**,
-**SetCursor**, **SetKey**, **SetPos**, **SetPosBS**, **SetPRC**, *ShowGetMsg* (Harbour's), *ShowMsg* (Harbour's),
-**TApplyKey**, **TBAddCol**, **TBApplyKey**, **TBBBlock**, **TBClose**, **TBColumnNew**, **TBCreate**, **TBDelCol**,
-**TBDisplay**, **TBEditCell**, **TBFBlock**, **TBGoBot**, **TBGoTop**, **TBInsCol**, **TBModal**, **TBMouse**,
-**TBReader**, **TBrowseNew**, **TBSBlock**, **TBSkip**, **Updated**, **_CHECKBOX_**, **_LISTBOX_**, **_PUSHBUTT_**,
-**_RADIOGRP_**
+**RangeCheck**, **ReadExit**, **ReadFormat**, **ReadInsert**, **ReadKill**, **ReadModal**, **ReadStats** (Harbour's, set
+more safely: [terminal.md](terminal.md#get-and-read)), **ReadUpdated**, **ReadVar**, **Row**, **Scroll**, **ScrollBar**,
+**SetBlink**, **SetClrPair**, **SetColor**, **SetCursor**, **SetKey**, **SetPos**, **SetPosBS**, **SetPRC**,
+**ShowGetMsg** (Harbour's: [terminal.md](terminal.md#get-and-read)), **ShowMsg** (Harbour's:
+[terminal.md](terminal.md#get-and-read)), **TApplyKey**, **TBAddCol**, **TBApplyKey**, **TBBBlock**, **TBClose**,
+**TBColumnNew**, **TBCreate**, **TBDelCol**, **TBDisplay**, **TBEditCell**, **TBFBlock**, **TBGoBot**, **TBGoTop**,
+**TBInsCol**, **TBModal**, **TBMouse**, **TBReader**, **TBrowseNew**, **TBSBlock**, **TBSkip**, **Updated**,
+**_CHECKBOX_**, **_LISTBOX_**, **_PUSHBUTT_**, **_RADIOGRP_**
 
 ### Errors (4 of 4 done)
 
@@ -162,7 +168,7 @@ runtime switch on the command line, never by an environment variable.
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
 **Stuff**, **Upper**, **Word**
 
-### Language, settings and runtime (72 of 96 done)
+### Language, settings and runtime (73 of 96 done)
 
 **AltD**, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
 *cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers* (HiPer-SEEK's, not Clipper 5.3's), *CLIPPER520*
@@ -174,11 +180,11 @@ extension of Harbour's: [rdd.md](rdd.md#a-tables-files)), **dbExists** (an exten
 **ElapTime**, **Empty**, **ErrorInHandler**, **ErrorLevel**, **Eval**, **FieldBlock**, **FieldDec**, **FieldLen**,
 **FieldType**, **FieldWBlock**, **FKLabel**, **FKMax**, **Get**, **GetE**, *IOUSR_Register* (Harbour's),
 *IOUSR_SetError* (Harbour's), **IsAffirm**, **IsColor**, **IsDefColor**, **IsNegative**, **MakeDir**, **Memory**,
-**MemVarBlock**, *MMiddleDown* (Harbour's), **NationMsg**, **NetName**, **NoSnow**, **OS**, **Pad**, **PCount**,
-**ProcFile**, **ProcLine**, **ProcName**, **PValue**, **rddInfo** (an extension of Harbour's:
-[rdd.md](rdd.md#information-functions)), **ReadKey**, **RestScreen**, **SaveScreen**, **Secs**, **Set**, **SetCancel**,
-**SetMode**, **SetTypeahead**, *SIXCDX*, *sx_ClearOrder*, *sx_FindRec*, *SYMBOL* (no function of Clipper 5.3),
-**SYSINIT**, **TBColumn**, **TBrowse**, **TBrowseDB**, **Tone**, **TopBar**, **Trim**, **TString**, **Type**,
+**MemVarBlock**, **MMiddleDown** (Harbour's: [terminal.md](terminal.md#the-mouse)), **NationMsg**, **NetName**,
+**NoSnow**, **OS**, **Pad**, **PCount**, **ProcFile**, **ProcLine**, **ProcName**, **PValue**, **rddInfo** (an extension
+of Harbour's: [rdd.md](rdd.md#information-functions)), **ReadKey**, **RestScreen**, **SaveScreen**, **Secs**, **Set**,
+**SetCancel**, **SetMode**, **SetTypeahead**, *SIXCDX*, *sx_ClearOrder*, *sx_FindRec*, *SYMBOL* (no function of Clipper
+5.3), **SYSINIT**, **TBColumn**, **TBrowse**, **TBrowseDB**, **Tone**, **TopBar**, **Trim**, **TString**, **Type**,
 **ValType**, **Version**, **_eInstVar**, **_GetNumCol**, **_IsGraphic**, **_NatMsgVer**, **_NatSortVer**,
 **_SetVideoMode**
 

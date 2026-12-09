@@ -161,6 +161,7 @@ typedef struct env_sets {
   const struct xb_rdd *rddDefault;
   xb_get_settings get;
   xb_db_settings db;
+  xb_file_settings file;
   char eol[XB_EOL_MOST + 1];
   int32_t videoMode;
 } env_sets;
@@ -174,7 +175,7 @@ void xb_env_capture(xb_ctx *ctx, xb_item *r) {
   xb_set_array(r, a);
   env_sets sets = {ctx->set_decimals, st->epoch,       st->set_exact,    st->set_fixed, st->century,
                    st->set_deleted,  st->set_shared,  st->set_softseek, st->set_unique, st->codepage,
-                   st->rddDefault, st->get, st->db, {0}, st->videoMode};
+                   st->rddDefault, st->get, st->db, st->file, {0}, st->videoMode};
   memcpy(sets.eol, st->eol, sizeof sets.eol);
   xb_set_str(&xb_array_items(a)[SNAP_SETS], xb_str_new((const char *)&sets, sizeof sets));
   xb_gc_write(a);
@@ -224,6 +225,7 @@ static void restore_settings(xb_ctx *ctx, xb_env *env, const xb_item *snapshot) 
   st->rddDefault = sets.rddDefault;
   st->get = sets.get;
   st->db = sets.db;
+  st->file = sets.file;
   memcpy(st->eol, sets.eol, sizeof st->eol);
   st->videoMode = sets.videoMode;
 }

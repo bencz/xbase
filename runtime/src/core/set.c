@@ -5,6 +5,7 @@
 
 #include "core/codepage.h"
 #include "core/numeric.h"
+#include "core/text.h"
 #include "term/console.h"
 #include "term/keys.h"
 #include "rtl/language.ch"
@@ -68,6 +69,18 @@ static void set_delimiters(xb_ctx *ctx, const char *text, size_t len) {
     memcpy(d, text, two);
     d[two] = '\0';
   }
+}
+
+/* _SET_FILECASE's and _SET_DIRCASE's value (XB_CASE_*), -1 for none. */
+static int case_setting(const xb_item *v) {
+  static const char *const names[] = {"MIXED", "LOWER", "UPPER"};
+  if (v->type == XB_T_STRING) {
+    for (int k = 0; k < 3; ++k)
+      if (xb_name_is(xb_str_data(v->v.s), v->v.s->len, names[k])) return k;
+    return -1;
+  }
+  int64_t n = xb_is_number(v) ? xb_num_to_i64(v) : -1;
+  return n >= XB_CASE_MIXED && n <= XB_CASE_UPPER ? (int)n : -1;
 }
 
 static int is_year(char c) { return xb_ascii_lower(c) == 'y'; }
@@ -274,6 +287,24 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
         else xb_settings_own(ctx)->db.lockScheme = v;
       }
       break;
+    case _SET_FILECASE: /* "MIXED", "LOWER", "UPPER" (any case) or their numbers 0 to 2; another value is an error */
+    case _SET_DIRCASE: {
+      int *c = which == _SET_FILECASE ? &ctx->env->settings->file.fileCase : &ctx->env->settings->file.dirCase;
+      xb_set_int(ret, *c);
+      if (!value) break;
+      int to = case_setting(value);
+      if (to < 0) xb_error_in(ctx, "SET", NULL, EG_ARG, 2020, "SET", 0, argc, argv);
+      else if (to != *c) *(which == _SET_FILECASE ? &xb_settings_own(ctx)->file.fileCase
+                                                  : &xb_settings_own(ctx)->file.dirCase) = to;
+      break;
+    }
+    case _SET_DIRSEPARATOR: { /* a string's first character, an ASCII one but NUL; another value leaves it */
+      char sep = ctx->env->settings->file.dirSep ? ctx->env->settings->file.dirSep : xb_platform_dir_separator();
+      xb_set_str(ret, xb_str_new(&sep, 1));
+      char to = value && value->type == XB_T_STRING && value->v.s->len ? xb_str_data(value->v.s)[0] : 0;
+      if (to > 0 && (unsigned char)to < 0x80) xb_settings_own(ctx)->file.dirSep = to;
+      break;
+    }
     case _SET_AUTORDER: /* an order's position (0: none); a negative number is an error, as for _SET_DECIMALS */
     case _SET_AUTOSHARE: {
       int64_t *n = which == _SET_AUTORDER ? &ctx->env->settings->db.autoOrder : &ctx->env->settings->db.autoShare;

@@ -400,14 +400,17 @@ EXTERN FUNCTION Lock() NATIVE RESERVED CHECKED ABBREV 4
 EXTERN FUNCTION LUpdate() NATIVE
 EXTERN FUNCTION MemoSetSuper( [cDriver] ) NATIVE
 EXTERN FUNCTION NetErr( [lNewError] ) NATIVE
+EXTERN FUNCTION ordBagClear( xBag ) NATIVE
 EXTERN FUNCTION ordBagExt() NATIVE
 EXTERN FUNCTION ordBagName( [xOrder] ) NATIVE
 EXTERN FUNCTION ordCondSet( [cFor], [bFor], [lAll], [bWhile], [bEval], [nInterval], [nStart], [nNext], [nRecord], ;
    [lRest], [lDescend], [lCompound], [lAdditive], [lCurrent], [lCustom], [lNoOptimize] ) NATIVE
 EXTERN FUNCTION ordCount( [cBag] ) NATIVE
 EXTERN FUNCTION ordCreate( [cBag], [cOrder], [cKey], [bKey], [lUnique] ) NATIVE
+EXTERN FUNCTION ordCustom( [xOrder], [cBag], [lNew] ) NATIVE
 EXTERN FUNCTION ordDescend( [xOrder], [cBag], [lDescend] ) NATIVE
 EXTERN FUNCTION ordDestroy( xOrder, [cBag] ) NATIVE
+EXTERN FUNCTION ordFindRec( nRecord, [lContinue] ) NATIVE
 EXTERN FUNCTION ordFor( [xOrder] ) NATIVE
 EXTERN FUNCTION ordIsUnique( [xOrder] ) NATIVE
 EXTERN FUNCTION ordKey( [xOrder] ) NATIVE
@@ -416,6 +419,7 @@ EXTERN FUNCTION ordKeyCount( [xOrder] ) NATIVE
 EXTERN FUNCTION ordKeyDel( [xOrder], [cBag], [xKey] ) NATIVE
 EXTERN FUNCTION ordKeyGoto( nKeyNo ) NATIVE
 EXTERN FUNCTION ordKeyNo( [xOrder] ) NATIVE
+EXTERN FUNCTION ordKeyRelPos( [nNewPos] ) NATIVE
 EXTERN FUNCTION ordKeyVal() NATIVE
 EXTERN FUNCTION ordListAdd( cBag ) NATIVE
 EXTERN FUNCTION ordListClear() NATIVE
@@ -425,7 +429,9 @@ EXTERN FUNCTION ordNumber( cOrder ) NATIVE
 EXTERN FUNCTION ordScope( nScope, [xValue] ) NATIVE
 EXTERN FUNCTION ordSetRelation( xArea, bKey, [cKey] ) NATIVE
 EXTERN FUNCTION ordSetFocus( [xOrder] ) NATIVE
+EXTERN FUNCTION ordSkipRaw( [nRecords] ) NATIVE
 EXTERN FUNCTION ordSkipUnique( [nDirection] ) NATIVE
+EXTERN FUNCTION ordWildSeek( cPattern, [lContinue], [lBackward] ) NATIVE
 EXTERN FUNCTION rddInfo( nInfo, [xNew], [cDriver] ) NATIVE
 EXTERN FUNCTION rddList( [nType] ) NATIVE
 EXTERN FUNCTION RddName() NATIVE
@@ -548,6 +554,7 @@ EXTERN FUNCTION _GetNumCol( cColor ) NATIVE
 EXTERN FUNCTION _IsGraphic() NATIVE
 
 // GET and READ (docs/terminal.md#get-and-read); Get() is the class of GET's objects
+EXTERN FUNCTION EraseGetMsg( [oGet], [aMsg] ) NATIVE
 EXTERN FUNCTION Get() NATIVE
 EXTERN FUNCTION GetActive( [oGet] ) NATIVE
 EXTERN FUNCTION GetApplyKey( oGet, nKey, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ) NATIVE
@@ -568,8 +575,11 @@ EXTERN FUNCTION ReadInsert( [lInsert] ) NATIVE
 EXTERN FUNCTION ReadKill( [lKill] ) NATIVE
 EXTERN FUNCTION ReadKey() NATIVE
 EXTERN FUNCTION ReadModal( aGetList, [nPos], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ) NATIVE
+EXTERN FUNCTION ReadStats( nItem, [xNew] ) NATIVE
 EXTERN FUNCTION ReadUpdated( [lUpdated] ) NATIVE
 EXTERN FUNCTION ReadVar() NATIVE
+EXTERN FUNCTION ShowGetMsg( [oGet], [aMsg] ) NATIVE
+EXTERN FUNCTION ShowMsg( [aMsg], [lMode] ) NATIVE
 EXTERN FUNCTION TBApplyKey( oGet, oBrowse, aGetList, nKey, [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], ;
                            [cMsgColor] ) NATIVE
 EXTERN FUNCTION TBReader( oGet, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ) NATIVE
@@ -627,6 +637,7 @@ EXTERN FUNCTION CheckBox( nRow, nCol, [cCaption] ) NATIVE
 EXTERN FUNCTION CheckBoxControl() NATIVE
 EXTERN FUNCTION CheckDefCo( cColor ) NATIVE
 EXTERN FUNCTION ComboDefCo( cColor ) NATIVE
+EXTERN FUNCTION IsQuick( oMenu, nKey, [@nId] ) NATIVE
 EXTERN FUNCTION IsShortcut( oMenu, nKey, [@nId] ) NATIVE
 EXTERN FUNCTION ListBDefCo( cColor ) NATIVE
 EXTERN FUNCTION ListBox( nTop, nLeft, nBottom, nRight, [lDropDown] ) NATIVE
@@ -674,6 +685,7 @@ EXTERN FUNCTION MCol() NATIVE
 EXTERN FUNCTION MDblClk( [nMilliseconds] ) NATIVE RESULT INTEGER TOTAL
 EXTERN FUNCTION MHide() NATIVE
 EXTERN FUNCTION MLeftDown() NATIVE
+EXTERN FUNCTION MMiddleDown() NATIVE
 EXTERN FUNCTION MPresent() NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION MRestState( cState ) NATIVE
 EXTERN FUNCTION MRightDown() NATIVE

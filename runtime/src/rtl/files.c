@@ -20,6 +20,12 @@ static const char *path_arg(uint32_t argc, xb_item *argv, uint32_t k) {
   return memchr(xb_str_data(s), '\0', s->len) ? NULL : xb_item_cstr(&argv[k]);
 }
 
+/* A string argument as a file's name as the file name SETs take it (xb_file_name; malloc'ed), or NULL as path_arg(). */
+static char *file_arg(xb_ctx *ctx, uint32_t argc, xb_item *argv, uint32_t k) {
+  const char *path = path_arg(argc, argv, k);
+  return path ? xb_file_name(ctx, path, strlen(path)) : NULL;
+}
+
 /* A handle argument: one closed and kept by the registry of shared files is not open for the program. */
 static int handle_arg(uint32_t argc, const xb_item *argv, uint32_t k, xb_file *f) {
   if (argc <= k || !xb_is_number(&argv[k])) return 0;
@@ -48,11 +54,12 @@ void xbf_FOPEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_fn_arg_error(ctx, ret, 2021, "FOPEN", argc, argv);
     return;
   }
-  const char *path = path_arg(argc, argv, 0);
+  char *path = file_arg(ctx, argc, argv, 0);
   int32_t mode = (int32_t)num_or(argc, argv, 1, FO_READ);
   xb_file f = 0;
   int32_t err = (mode & 3) == 3 ? 5 : 2; /* access 3 is none of FO_READ, FO_WRITE and FO_READWRITE */
   int ok = path && (mode & 3) != 3 && xb_shared_plain_open(path, mode, &f, &err);
+  free(path);
   set_error(ctx, ok, err);
   xb_set_int(ret, ok ? (int64_t)f : -1);
 }
@@ -62,10 +69,11 @@ void xbf_FOPEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 void xbf_FCREATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_int(ret, -1);
   if (argc < 1 || argv[0].type != XB_T_STRING) return;
-  const char *path = path_arg(argc, argv, 0);
+  char *path = file_arg(ctx, argc, argv, 0);
   xb_file f = 0;
   int32_t err = 2;
   int ok = path && xb_shared_plain_create(path, (int32_t)num_or(argc, argv, 1, FC_NORMAL), &f, &err);
+  free(path);
   set_error(ctx, ok, err);
   if (ok) xb_set_int(ret, (int64_t)f);
 }
@@ -153,9 +161,10 @@ void xbf_FSEEK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 void xbf_FERASE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_int(ret, -1);
   if (argc < 1 || argv[0].type != XB_T_STRING) return;
-  const char *path = path_arg(argc, argv, 0);
+  char *path = file_arg(ctx, argc, argv, 0);
   int32_t err = 2;
   int ok = path && xb_shared_plain_erase(path, &err);
+  free(path);
   set_error(ctx, ok, err);
   if (ok) xb_set_int(ret, 0);
 }
@@ -165,9 +174,11 @@ void xbf_FERASE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 void xbf_FRENAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_int(ret, -1);
   if (argc < 2 || argv[0].type != XB_T_STRING || argv[1].type != XB_T_STRING) return;
-  const char *from = path_arg(argc, argv, 0), *to = path_arg(argc, argv, 1);
+  char *from = file_arg(ctx, argc, argv, 0), *to = file_arg(ctx, argc, argv, 1);
   int32_t err = 2;
   int ok = from && to && xb_shared_plain_rename(from, to, &err);
+  free(from);
+  free(to);
   set_error(ctx, ok, err);
   if (ok) xb_set_int(ret, 0);
 }
@@ -190,12 +201,12 @@ void xbf_CURDIR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 /* DirChange( cDirectory ): 0 when it became the current directory, else the error's code (-1 for a name that is not a
  * string). */
 void xbf_DIRCHANGE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   xb_set_int(ret, -1);
   if (argc < 1 || argv[0].type != XB_T_STRING) return;
-  const char *path = path_arg(argc, argv, 0);
+  char *path = file_arg(ctx, argc, argv, 0);
   int32_t err = 2;
   xb_set_int(ret, path && xb_platform_chdir(path, &err) ? 0 : err);
+  free(path);
 }
 
 /* DiskSpace( [nDrive] ): the bytes free on the drive (0 or none: the current one), 0 when it cannot be told. */
@@ -230,37 +241,13 @@ void xbf___RUN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_term_suspend(ctx, 0);
 }
 
-/* Whether `name` matches `mask` (`*` any run of characters, `?` one character), letter case aside, as DOS matches
- * names (platform.h). */
-static int wildcards_match(const char *name, const char *mask, size_t maskLen) {
-  const char *n = name, *afterStar = NULL;
-  size_t m = 0, starAt = 0;
-  int star = 0;
-  while (*n) {
-    if (m < maskLen && mask[m] == '*') {
-      star = 1;
-      starAt = ++m;
-      afterStar = n;
-    } else if (m < maskLen && (mask[m] == '?' || xb_ascii_upper(*n) == xb_ascii_upper(mask[m]))) {
-      ++m;
-      ++n;
-    } else if (star) {
-      m = starAt;
-      n = ++afterStar;
-    } else {
-      return 0;
-    }
-  }
-  while (m < maskLen && mask[m] == '*') ++m;
-  return m == maskLen;
-}
-
 /* Whether `name` matches the DOS mask `mask`: a mask ending in ".*" also takes names without a dot, so "*.*" takes
  * every name. */
 static int mask_matches(const char *name, const char *mask, size_t maskLen) {
-  if (wildcards_match(name, mask, maskLen)) return 1;
+  size_t len = strlen(name);
+  if (xb_wild_match(name, len, mask, maskLen, XB_WILD_NOCASE)) return 1;
   return maskLen >= 2 && mask[maskLen - 2] == '.' && mask[maskLen - 1] == '*' && !strchr(name, '.') &&
-         wildcards_match(name, mask, maskLen - 2);
+         xb_wild_match(name, len, mask, maskLen - 2, XB_WILD_NOCASE);
 }
 
 /* Appends { cName, nSize, dDate, cTime, cAttributes } for `e` to the array in `out` (a root): the attributes as
@@ -294,14 +281,8 @@ static void add_entry(xb_item *out, const xb_dir_entry *e) {
   xb_gc_write_item(entry, 4);
 }
 
-/* __DirScan( [cSpec] ): { cName, nSize, dDate, cTime, cAttributes } for each entry, of any attributes, whose name
- * matches the mask of cSpec (its last part; none, as for "" or "dir/": every entry) in its directory; a mask without
- * wildcards names one entry. For Directory() (rtl/files.prg). */
-void xbf___DIRSCAN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
-  xb_set_array(ret, xb_array_alloc(0));
-  const char *spec = argc > 0 && argv[0].type == XB_T_STRING ? path_arg(argc, argv, 0) : "";
-  if (!spec) return;
+/* __DirScan()'s entries of `spec` into the array in `ret`. */
+static void scan(xb_item *ret, const char *spec) {
   size_t len = strlen(spec), maskAt = 0;
   for (size_t i = 0; i < len; ++i)
     if (xb_platform_path_separator(spec[i])) maskAt = i + 1;
@@ -330,6 +311,17 @@ void xbf___DIRSCAN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_platform_dir_close(d);
 }
 
+/* __DirScan( [cSpec] ): { cName, nSize, dDate, cTime, cAttributes } for each entry, of any attributes, whose name
+ * matches the mask of cSpec (its last part; none, as for "" or "dir/": every entry) in its directory; a mask without
+ * wildcards names one entry. For Directory() (rtl/files.prg). */
+void xbf___DIRSCAN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_array(ret, xb_array_alloc(0));
+  char *spec = argc > 0 && argv[0].type == XB_T_STRING ? file_arg(ctx, argc, argv, 0) : xb_file_name(ctx, "", 0);
+  if (!spec) return;
+  scan(ret, spec);
+  free(spec);
+}
+
 /* DosError( [nNewOsCode] ): the osCode of the last error raised (0 for one without; 16 bits, as Clipper keeps it),
  * set to nNewOsCode when it is a number. FError() is the low-level file functions' own. */
 void xbf_DOSERROR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -340,21 +332,21 @@ void xbf_DOSERROR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 /* MakeDir( cDirectory ), DirRemove( cDirectory ): 0 when the directory was made (removed), else the error's code (-1
  * for a name that is not a string); FError() is left alone. */
 void xbf_MAKEDIR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   xb_set_int(ret, -1);
   if (argc < 1 || argv[0].type != XB_T_STRING) return;
-  const char *path = path_arg(argc, argv, 0);
+  char *path = file_arg(ctx, argc, argv, 0);
   int32_t err = XB_FERR_PATH;
   xb_set_int(ret, path && xb_platform_dir_make(path, &err) ? 0 : err);
+  free(path);
 }
 
 void xbf_DIRREMOVE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ctx);
   xb_set_int(ret, -1);
   if (argc < 1 || argv[0].type != XB_T_STRING) return;
-  const char *path = path_arg(argc, argv, 0);
+  char *path = file_arg(ctx, argc, argv, 0);
   int32_t err = XB_FERR_PATH;
   xb_set_int(ret, path && xb_platform_dir_remove(path, &err) ? 0 : err);
+  free(path);
 }
 
 /* The drive letter a string argument starts with (upper case), 0 for none. */

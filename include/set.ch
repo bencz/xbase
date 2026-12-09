@@ -51,6 +51,9 @@
 #define _SET_AUTOPEN    45
 #define _SET_AUTORDER   46
 #define _SET_AUTOSHARE  47
+#define _SET_FILECASE      102 /* the reference's: the case of files' names: "MIXED" (as given), "LOWER", "UPPER" */
+#define _SET_DIRCASE       103 /* the reference's: the case of their directories, as _SET_FILECASE */
+#define _SET_DIRSEPARATOR  104 /* the reference's: the separator standing for the system's in them (docs/runtime.md) */
 #define _SET_HARDCOMMIT    106 /* the reference's: COMMIT has the system write the files to the disk (docs/rdd.md) */
 #define _SET_DBFLOCKSCHEME 108 /* the reference's: the lock scheme of tables opened next (DB_DBFLOCK_*, dbinfo.ch) */
 

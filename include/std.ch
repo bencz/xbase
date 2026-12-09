@@ -36,12 +36,12 @@
  * waiting for it on its worker, and holds it across the AWAITs of the body. */
 #xcommand AWAIT SYNCHRONIZED <m>       => using AWAIT <m>:HoldAsync()
 
-/* Queries (docs/data.md#query-syntax): FROM x IN source [JOIN y IN source ON key EQUALS key] [LEFT JOIN ...]
- * [WHERE condition] [GROUP BY key INTO g] [ORDER BY key [DESCENDING], ...] SELECT expression, an expression that is
- * the chain of Queryable's methods. Clause by clause, left to right: __QueryWithoutSelect( { range variables }, query so
- * far ) stands for what is read (__OrderedQueryWithoutSelect after ORDER BY, whose keys a comma continues), and every
- * block takes the range variables (a GROUP BY's group replaces them). A query that ends without SELECT is left a call
- * of those, which take no arguments: a compile error. The rules tried first are the last ones: ... DESCENDING before the
+/* Queries (docs/data.md#query-syntax): FROM x IN source [JOIN y IN source ON key EQUALS key] [LEFT JOIN ...] [WHERE
+ * condition] [GROUP BY key INTO g] [ORDER BY key [DESCENDING], ...] SELECT expression, an expression that is the chain
+ * of Queryable's methods. Clause by clause, left to right: __QueryWithoutSelect( { range variables }, query so far )
+ * stands for what is read (__OrderedQueryWithoutSelect after ORDER BY, whose keys a comma continues), and every block
+ * takes the range variables (a GROUP BY's group replaces them). A query that ends without SELECT is left a call of
+ * those, which take no arguments: a compile error. The rules tried first are the last ones: ... DESCENDING before the
  * key alone. */
 #xtranslate FROM <!x!> IN <s> => __QueryWithoutSelect( { <x> }, ( <s> ):AsQueryable() )
 #xtranslate __QueryWithoutSelect( { <v,...> }, <q> ) JOIN <!y!> IN <s> ON <k> EQUALS <ik> => ;
@@ -170,6 +170,12 @@
 #command SET AUTOPEN (<x>)             => Set( _SET_AUTOPEN, <x> )
 #command SET AUTORDER TO <x>           => Set( _SET_AUTORDER, <x> )
 #command SET AUTOSHARE TO <x>          => Set( _SET_AUTOSHARE, <x> )
+#command SET FILECASE <(x)>            => Set( _SET_FILECASE, <(x)> )
+#command SET FILECASE (<x>)            => Set( _SET_FILECASE, <x> )
+#command SET DIRCASE <(x)>             => Set( _SET_DIRCASE, <(x)> )
+#command SET DIRCASE (<x>)             => Set( _SET_DIRCASE, <x> )
+#command SET DIRSEPARATOR <x>          => Set( _SET_DIRSEPARATOR, <x> )
+#command SET DIRSEPARATOR TO <x>       => Set( _SET_DIRSEPARATOR, <x> )
 #command SET HARDCOMMIT <x:ON,OFF,&>   => Set( _SET_HARDCOMMIT, <(x)> )
 #command SET HARDCOMMIT (<x>)          => Set( _SET_HARDCOMMIT, <x> )
 #command SET DBFLOCKSCHEME TO <x>      => Set( _SET_DBFLOCKSCHEME, <x> )

@@ -200,7 +200,10 @@ static void mouse(const run *r, int64_t b, int64_t row, int64_t col, int release
     xb_mouse_state s;
     xb_mouse_get(&s);
     what = TERM_MOUSE_RELEASE;
-    button = s.leftDown ? TERM_MOUSE_LEFT : s.rightDown ? TERM_MOUSE_RIGHT : TERM_MOUSE_OTHER;
+    button = s.leftDown     ? TERM_MOUSE_LEFT
+             : s.rightDown  ? TERM_MOUSE_RIGHT
+             : s.middleDown ? TERM_MOUSE_MIDDLE
+                            : TERM_MOUSE_OTHER;
   }
   int32_t atRow, atCol;
   int32_t code = xb_mouse_report(what, button, row < 0 ? 0 : row > INT32_MAX ? INT32_MAX : (int32_t)row,

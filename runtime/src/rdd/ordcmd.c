@@ -3,6 +3,7 @@
 #include "rdd/order.h"
 
 #include "core/file.h"
+#include "core/numeric.h"
 
 #include "ord.ch"
 #include "set.ch"
@@ -716,4 +717,181 @@ void xbf_DBORDERINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   case DBOI_AUTOSHARE: xb_db_setting(ctx, _SET_AUTOSHARE, v, ret); break;
   default: break; /* DBOI_LOCKOFFSET and the codes of none */
   }
+}
+
+/* ordKeyRelPos( [nNewPos] ) (the reference's): the current record's place among the controlling order's entries in
+ * its scope as a fraction ((ordKeyNo() - 0.5) / ordKeyCount(); 1 at the end, 0 with no entries); with nNewPos, first
+ * to the entry that fraction of them falls on (the first for 0 or less, the last for 1 or more), then forward to the
+ * first record that shows, else back to the last that does; the place after. No order: RecNo() among LastRec(). */
+void xbf_ORDKEYRELPOS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_double(ret, 0, 2);
+  xb_area *a = xb_db_record(ctx, "ORDKEYRELPOS");
+  if (!a) return;
+  xb_area_pin(a);
+  int ok = xb_area_cold(ctx, a) && !a->closed;
+  if (ok && argc > 0 && xb_is_number(&argv[0])) {
+    double f = xb_num_value(&argv[0]);
+    xb_order *o = xb_area_order(a);
+    uint64_t count = o ? 0 : a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH);
+    uint32_t recno = 0;
+    ok = !o || (xb_order_count(ctx, a, o, &count) && !a->closed);
+    if (ok && count) {
+      uint64_t n = f >= 1 ? count : f > 0 ? (uint64_t)(f * (double)count) + 1 : 1; /* NaN: the first */
+      if (n > count) n = count;
+      ok = o ? xb_order_nth(ctx, a, o, n, &recno) && !a->closed : (recno = (uint32_t)n, 1);
+    }
+    ok = ok && xb_area_arrive(ctx, a, recno, 1) && !a->closed;
+    if (ok && a->eof && count) ok = xb_area_bottom(ctx, a) && !a->closed; /* none shows from there on */
+  }
+  xb_order *o = ok ? xb_area_order(a) : NULL; /* the filter may have changed the focus */
+  uint64_t count = 0, at = 0;
+  if (ok) {
+    count = o ? 0 : a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH);
+    ok = !o || (xb_order_count(ctx, a, o, &count) && !a->closed);
+  }
+  if (ok && !a->eof) {
+    at = a->recno;
+    ok = !o || xb_order_position(ctx, a, o, &at);
+  }
+  xb_area_unpin(a);
+  if (!ok || !count) return;
+  xb_set_double(ret, a->eof ? 1.0 : at ? ((double)at - 0.5) / (double)count : 0.0, 2);
+}
+
+/* ordWildSeek( cPattern, [lContinue], [lBackward] ) (the reference's): to the first record (lBackward: the last) that
+ * shows whose entry in the controlling order has a key that starts with a match of cPattern (`*` any run of
+ * characters, `?` one, letter case kept), from the top (bottom), or after the current record with lContinue; .F. at
+ * the end (back: on the first record with Bof()) when none does. No order, or one whose keys are not strings: .F., no
+ * move. A pattern that is not a string is DBCMD/1001. */
+void xbf_ORDWILDSEEK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_logical(ret, 0);
+  xb_area *a = xb_db_record(ctx, "ORDWILDSEEK");
+  if (!a) return;
+  if (argc < 1 || argv[0].type != XB_T_STRING) {
+    xb_error_of(ctx, XB_DBCMD, EG_ARG, 1001, "ORDWILDSEEK", NULL, 0, 0, argc, argv, 0, NULL);
+    return;
+  }
+  xb_order *o = xb_area_order(a);
+  if (!o || o->info.type != 'C') return;
+  xb_item pattern = argv[0];
+  int cont = xb_db_logical_arg(argc, argv, 1), dir = xb_db_logical_arg(argc, argv, 2) ? -1 : 1, found = 0;
+  xb_gc_root_push(ctx, &pattern);
+  xb_area_pin(a);
+  int ok = (cont || (dir > 0 ? xb_area_top(ctx, a) : xb_area_bottom(ctx, a))) && !a->closed && xb_area_cold(ctx, a) &&
+           !a->closed;
+  int inclusive = !cont; /* the record arrived at is tried too */
+  while (ok && (o = xb_area_order(a)) != NULL && o->info.type == 'C') {
+    uint32_t recno;
+    int r = xb_order_wild(ctx, a, o, xb_str_data(pattern.v.s), pattern.v.s->len, dir, inclusive, &recno);
+    ok = r >= 0;
+    if (r <= 0) break;
+    ok = xb_area_arrive(ctx, a, recno, dir) && !a->closed;
+    if (!ok || a->eof || a->bof) break;
+    if (a->recno == recno) {
+      found = 1;
+      break;
+    }
+    inclusive = 1;
+  }
+  if (ok && !found && !a->closed) {
+    if (dir > 0) {
+      xb_area_goto(ctx, a, 0);
+    } else if (xb_area_top(ctx, a) && !a->closed) {
+      a->bof = 1;
+    }
+  }
+  xb_area_unpin(a);
+  xb_gc_root_pop(ctx, 1);
+  xb_set_logical(ret, found);
+}
+
+/* ordFindRec( nRecord, [lContinue] ) (the reference's): to record nRecord when the controlling order has an entry for
+ * it in its scope (.T.; with lContinue, one after the current record's entry); else to the end (.F.; also without an
+ * order). The filter and SET DELETED do not count, as for GO. */
+void xbf_ORDFINDREC(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_logical(ret, 0);
+  xb_area *a = xb_db_record(ctx, "ORDFINDREC");
+  if (!a) return;
+  int64_t n = argc > 0 && xb_is_number(&argv[0]) ? xb_num_to_i64(&argv[0]) : 0;
+  int cont = xb_db_logical_arg(argc, argv, 1), found = 0;
+  xb_order *o = xb_area_order(a);
+  xb_area_pin(a);
+  int ok = xb_area_cold(ctx, a) && !a->closed;
+  if (ok && o && n > 0 && n <= UINT32_MAX) {
+    uint64_t from = 0, at = 0;
+    ok = !cont || (xb_order_position(ctx, a, o, &from) && !a->closed);
+    if (ok && (from || !cont)) {
+      ok = xb_area_goto(ctx, a, (uint32_t)n) && !a->closed;
+      if (ok && !a->eof) ok = xb_order_position(ctx, a, o, &at) && !a->closed;
+      found = ok && at > from;
+    }
+  }
+  if (ok && !found) xb_area_goto(ctx, a, 0);
+  xb_area_unpin(a);
+  xb_set_logical(ret, found);
+}
+
+/* ordSkipRaw( [nRecords] ) (the reference's): moves nRecords (1 without it; back below 0) in the controlling order,
+ * the filter and SET DELETED aside, to the end (Eof()) past the last, to the first with Bof() before it. NIL. */
+void xbf_ORDSKIPRAW(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ret);
+  xb_area *a = xb_db_record(ctx, "ORDSKIPRAW");
+  if (!a) return;
+  int64_t n = argc > 0 && xb_is_number(&argv[0]) ? xb_num_to_i64(&argv[0]) : 1;
+  int dir = n < 0 ? -1 : 1;
+  xb_area_pin(a);
+  int ok = xb_area_settle(ctx, a) && !a->closed; /* a pending relational move first, as SKIP does */
+  for (uint64_t left = n < 0 ? 0 - (uint64_t)n : (uint64_t)n; ok && left > 0 && !a->closed; --left) {
+    if (a->eof && dir > 0) break;
+    int r = xb_area_step_raw(ctx, a, dir);
+    if (r < 0) break;
+    if (r > 0) a->bof = 0;
+    if (r == 0 && dir < 0) { /* before the first: on it, at the start */
+      if (xb_area_edge_raw(ctx, a, 1) >= 0) a->bof = 1;
+      break;
+    }
+    if (r == 0) break;
+  }
+  xb_area_unpin(a);
+}
+
+/* ordBagClear( cBag ) (the reference's): closes the orders of order file cBag (found as ordListAdd() finds it; a
+ * number: the file of the order of that position); .T. when some were open and are closed, .F. when none was. */
+void xbf_ORDBAGCLEAR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_logical(ret, 0);
+  xb_area *a = xb_area_current(ctx);
+  if (!a || !a->rdd->index || argc < 1 || !orders_free(ctx, a, "ORDBAGCLEAR")) return;
+  char *path = NULL;
+  if (argv[0].type == XB_T_STRING && argv[0].v.s->len) {
+    path = bag_path(ctx, a, argv[0].v.s, 0);
+  } else if (xb_is_number(&argv[0])) {
+    xb_order *o = order_at(a, order_arg(a, argc, argv, 0));
+    if (o) path = xb_text_dup(o->bag->path, strlen(o->bag->path));
+  }
+  if (!path) return;
+  int closed = 0;
+  xb_area_pin(a);
+  int ok = xb_area_cold(ctx, a) && !a->closed; /* the current record's keys before its orders go */
+  for (uint32_t n = a->norders; n > 0 && ok && !a->closed; --n)
+    if (strcmp(a->orders[n - 1]->bag->path, path) == 0) {
+      ok = close_order(ctx, a, n);
+      closed = 1;
+    }
+  xb_area_unpin(a);
+  free(path);
+  xb_set_logical(ret, closed && ok);
+}
+
+/* ordCustom( [xOrder], [cBag], [lNew] ) (the reference's): dbOrderInfo( DBOI_CUSTOM, cBag, xOrder, lNew ), each
+ * argument of another type taken as not given. */
+void xbf_ORDCUSTOM(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_logical(ret, 0);
+  if (!xb_db_used(ctx, "ORDCUSTOM")) return;
+  xb_item args[4];
+  xb_set_int(&args[0], DBOI_CUSTOM);
+  for (uint32_t k = 1; k < 4; ++k) xb_set_nil(&args[k]);
+  if (argc > 0 && (argv[0].type == XB_T_STRING || xb_is_number(&argv[0]))) args[2] = argv[0];
+  if (argc > 1 && argv[1].type == XB_T_STRING) args[1] = argv[1];
+  if (argc > 2 && argv[2].type == XB_T_LOGICAL) args[3] = argv[2];
+  xbf_DBORDERINFO(ctx, ret, 4, args);
 }

@@ -387,11 +387,19 @@ RETURN HTNOWHERE
 // shortcut and was run: the menu's first such item (else a submenu's), when it opens no submenu and is enabled, is
 // selected and its block run (given the item), and nId takes its id.
 FUNCTION IsShortcut( oMenu, nKey, nId )
+RETURN RunShortcut( oMenu, nKey, @nId, .F. )
+
+// IsQuick( oMenu, nKey, [@nId] ) (the reference's): IsShortcut() with only the enabled submenus searched.
+FUNCTION IsQuick( oMenu, nKey, nId )
+RETURN RunShortcut( oMenu, nKey, @nId, .T. )
+
+STATIC FUNCTION RunShortcut( oMenu, nKey, nId, lEnabledOnly )
    LOCAL nPos := oMenu:getShortct( nKey ), oItem, i
    IF nPos == 0
       FOR i := 1 TO oMenu:itemCount
          oItem := oMenu:getItem( i )
-         IF oItem:isPopUp() .AND. IsShortcut( oItem:data, nKey, @nId )
+         IF oItem:isPopUp() .AND. ( oItem:enabled .OR. ! lEnabledOnly ) .AND. ;
+            RunShortcut( oItem:data, nKey, @nId, lEnabledOnly )
             RETURN .T.
          ENDIF
       NEXT

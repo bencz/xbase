@@ -93,6 +93,13 @@ int xb_order_step_raw(xb_ctx *ctx, xb_area *a, xb_order *o, int dir, uint32_t *r
  * none. 1 with it, 0 for none, -1 after an error (raised); `*match` whether its key starts so. */
 int xb_order_seek(xb_ctx *ctx, xb_area *a, xb_order *o, const unsigned char *key, size_t used, int last,
                   uint32_t *recno, int *match);
+/* ordWildSeek()'s walk: from the current record's entry (`inclusive`: that entry too; a record without one: from
+ * where it would be; the end: none forward, the last entry back) to the first entry going `dir` in the scope whose
+ * key starts with a match of `mask` (xb_wild_match's XB_WILD_PREFIX), the entries' keys as they are in the order (a
+ * custom order's, the program's). The mask's bytes before its first `*` or `?` take the walk straight to the keys
+ * that start so, and end it past them. 1 with its record in `recno`, 0 for none, -1 after an error (raised). */
+int xb_order_wild(xb_ctx *ctx, xb_area *a, xb_order *o, const char *mask, size_t maskLen, int dir, int inclusive,
+                  uint32_t *recno);
 /* Whether the key of the entry the cursor is on (the current record's) starts with `key`. */
 int xb_order_cursor_matches(xb_order *o, const unsigned char *key, size_t used);
 

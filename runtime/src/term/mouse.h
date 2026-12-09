@@ -24,7 +24,7 @@ void xb_mouse_at(int32_t row, int32_t col);
 typedef struct xb_mouse_state {
   int32_t row, col;
   int32_t top, left, bottom, right; /* the bounds, within the screen */
-  int visible, leftDown, rightDown;
+  int visible, leftDown, rightDown, middleDown;
 } xb_mouse_state;
 
 void xb_mouse_get(xb_mouse_state *s);

@@ -615,7 +615,9 @@ int xb_area_visible(xb_ctx *ctx, xb_area *a) {
   xb_set_nil(&r);
   xb_gc_root_push(ctx, &r);
   xb_gc_root_push(ctx, &block);
+  ++a->keying; /* the navigation that asks holds the controlling order */
   xb_block_call(ctx, &r, &block, 0, &r); /* no arguments; argv stays a valid address */
+  --a->keying;
   xb_gc_root_pop(ctx, 2);
   if ((xb_pending_get(ctx) && xb_pending(ctx)) || a->closed) return -1;
   return r.type != XB_T_LOGICAL || r.v.l;

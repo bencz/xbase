@@ -34,6 +34,9 @@ STATIC s_aJump
 STATIC s_bFormat, s_nMessage := 0
 // The name of the variable of the MENU TO that runs (NIL: none, or a READ runs inside it), ReadVar()'s then.
 STATIC s_cMenuVar
+// The position of the GET read now, and the READ's message row: { .T., nRow, nLeft, nRight, cColor } (the first
+// element .F. without one, as the reference's ShowGetMsg() takes it) with the screen it covered.
+STATIC s_nPos := 0, s_aMsg, s_cMsgSaved
 
 // GetList: the list @ ... GET adds to and READ reads, the program's PUBLIC one where no variable of that name is
 // declared or created, as Clipper predefines it.
@@ -57,7 +60,7 @@ FUNCTION ReadModal( aGetList, nPos, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgCol
       RETURN .F.
    ENDIF
    aOuter := { s_oActive, s_lKill, s_lUpdated, s_cProc, s_nLine, s_nDirection, s_nLast, s_lPastTop, s_lPastBottom, ;
-               s_cMenuVar, s_aJump }
+               s_cMenuVar, s_aJump, s_nPos, s_aMsg, s_cMsgSaved }
    s_cMenuVar := NIL
    s_lKill := .F.
    s_lUpdated := .F.
@@ -70,12 +73,16 @@ FUNCTION ReadModal( aGetList, nPos, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgCol
    s_nLast := nPos
    s_lPastTop := s_lPastBottom := .F.
    lMessages := ValType( nMsgRow ) == "N" .AND. ValType( nMsgLeft ) == "N" .AND. ValType( nMsgRight ) == "N"
+   s_aMsg := { lMessages, nMsgRow, nMsgLeft, nMsgRight, cMsgColor }
+   s_cMsgSaved := NIL
    IF lMessages
       cMsgSaved := SaveScreen( nMsgRow, nMsgLeft, nMsgRow, nMsgRight )
+      s_cMsgSaved := cMsgSaved
    ENDIF
    DO WHILE nPos != 0
       oGet := aGetList[ nPos ]
       s_oActive := oGet
+      s_nPos := nPos
       IF lMessages
          ShowGetMessage( oGet, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
       ENDIF
@@ -101,6 +108,9 @@ FUNCTION ReadModal( aGetList, nPos, oMenu, nMsgRow, nMsgLeft, nMsgRight, cMsgCol
    s_lPastTop := aOuter[ 8 ]
    s_lPastBottom := aOuter[ 9 ]
    s_cMenuVar := aOuter[ 10 ]
+   s_nPos := aOuter[ 12 ]
+   s_aMsg := aOuter[ 13 ]
+   s_cMsgSaved := aOuter[ 14 ]
    SetPos( MaxRow() - 1, 0 )
 RETURN lUpdated
 
@@ -885,3 +895,90 @@ FUNCTION __Scoreboard( cText, nCol, lMove )
       SetPos( nRow, nWas )
    ENDIF
 RETURN .T.
+
+// ReadStats( nItem, [xNew] ) (the reference's): the state of the READ that runs, by the reference's numbers: 1
+// whether a GET was changed, 2 SET FORMAT's block, 3 whether CLEAR GETS ended it, 4 and 5 whether the moves came past
+// the first GET and the last one, 6 the last move's direction (an exit state), 7 the last GET read, 8 the active Get,
+// 9 ReadVar(), 10 and 11 the function and line READ was called from, 12 the GET an accelerator or a click sends it to
+// (0: none) and 13 where the click was on it, 14 the position of the GET read now, 15 the screen under the message
+// row. xNew, of the item's type, sets 1 to 5, 10 and 11 (the reference's sets any item to any value; the READ's own
+// positions and moves are not set from outside here, so that it cannot be sent to a GET that is not there). NIL outside
+// a READ, and for 16 and 17 (the reference's menu id and saved cursor, which xbase's READ keeps no copy of).
+FUNCTION ReadStats( nItem, xNew )
+   LOCAL xWas
+   IF s_oActive == NIL .OR. ValType( nItem ) != "N"
+      RETURN NIL
+   ENDIF
+   SWITCH nItem
+   CASE 1 ; xWas := s_lUpdated ; EXIT
+   CASE 2 ; xWas := s_bFormat ; EXIT
+   CASE 3 ; xWas := s_lKill ; EXIT
+   CASE 4 ; xWas := s_lPastTop ; EXIT
+   CASE 5 ; xWas := s_lPastBottom ; EXIT
+   CASE 6 ; xWas := s_nDirection ; EXIT
+   CASE 7 ; xWas := s_nLast ; EXIT
+   CASE 8 ; xWas := s_oActive ; EXIT
+   CASE 9 ; xWas := ReadVar() ; EXIT
+   CASE 10 ; xWas := s_cProc ; EXIT
+   CASE 11 ; xWas := s_nLine ; EXIT
+   CASE 12 ; xWas := IIf( s_aJump == NIL, 0, s_aJump[ JUMP_GET ] ) ; EXIT
+   CASE 13 ; xWas := IIf( s_aJump == NIL, 0, s_aJump[ JUMP_HIT ] ) ; EXIT
+   CASE 14 ; xWas := s_nPos ; EXIT
+   CASE 15 ; xWas := s_cMsgSaved ; EXIT
+   ENDSWITCH
+   IF PCount() > 1
+      DO CASE
+      CASE ValType( xNew ) == "L" .AND. nItem == 1
+         s_lUpdated := xNew
+      CASE ( xNew == NIL .OR. ValType( xNew ) == "B" ) .AND. nItem == 2
+         s_bFormat := xNew
+      CASE ValType( xNew ) == "L" .AND. nItem == 3
+         s_lKill := xNew
+      CASE ValType( xNew ) == "L" .AND. nItem == 4
+         s_lPastTop := xNew
+      CASE ValType( xNew ) == "L" .AND. nItem == 5
+         s_lPastBottom := xNew
+      CASE ValType( xNew ) $ "CM" .AND. nItem == 10
+         s_cProc := xNew
+      CASE ValType( xNew ) == "N" .AND. nItem == 11
+         s_nLine := xNew
+      ENDCASE
+   ENDIF
+RETURN xWas
+
+// ShowGetMsg( [oGet], [aMsg] ) (the reference's): in a READ, oGet's message (the active GET's without it) centered on
+// the message row of aMsg ({ lShown, nRow, nLeft, nRight, cColor }; the READ's without it), when the row is shown, the
+// cursor where it is; NIL.
+PROCEDURE ShowGetMsg( oGet, aMsg )
+   LOCAL nRow := Row(), nCol := Col()
+   IF s_oActive == NIL
+      RETURN
+   ENDIF
+   IF ValType( aMsg ) != "A"
+      aMsg := s_aMsg
+   ENDIF
+   IF ValType( oGet ) != "O"
+      oGet := s_oActive
+   ENDIF
+   IF oGet != NIL .AND. ValType( aMsg ) == "A" .AND. Len( aMsg ) >= 5 .AND. aMsg[ 1 ] == .T.
+      ShowGetMessage( oGet, aMsg[ 2 ], aMsg[ 3 ], aMsg[ 4 ], aMsg[ 5 ] )
+   ENDIF
+   SetPos( nRow, nCol )
+RETURN
+
+// EraseGetMsg( [oGet], [aMsg] ) (the reference's): the message row of aMsg (the READ's without it) as it was before
+// the READ showed messages there, the cursor where it is; NIL. Outside a READ with messages nothing changes.
+PROCEDURE EraseGetMsg( oGet, aMsg )
+   LOCAL nRow := Row(), nCol := Col()
+   IF ValType( aMsg ) != "A"
+      aMsg := s_aMsg
+   ENDIF
+   IF s_cMsgSaved != NIL .AND. ValType( aMsg ) == "A" .AND. Len( aMsg ) >= 4 .AND. aMsg[ 1 ] == .T.
+      RestScreen( aMsg[ 2 ], aMsg[ 3 ], aMsg[ 2 ], aMsg[ 4 ], s_cMsgSaved )
+   ENDIF
+   SetPos( nRow, nCol )
+RETURN
+
+// ShowMsg( aMsg, lMode ) (the reference's): .F., as the reference's gives (its menus show their messages themselves).
+FUNCTION ShowMsg( aMsg, lMode )
+RETURN .F.

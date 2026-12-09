@@ -1,6 +1,7 @@
 /* terminal.ch - what a terminal driver written in xBase (a class that inherits TerminalDriver) or in C (xbrt.h) uses
- * besides inkey.ch (docs/terminal.md#drivers): where a key it posts came from, the mouse's reports a driver posts, the elements of the screen's frame
- * (TerminalDriver:Frame(), :Changes()), and the devices' modes and events (TerminalDevice, ConsoleDevice).
+ * besides inkey.ch (docs/terminal.md#drivers): where a key it posts came from, the mouse's reports a driver posts, the
+ * elements of the screen's frame (TerminalDriver:Frame(), :Changes()), and the devices' modes and events
+ * (TerminalDevice, ConsoleDevice).
  *
  * Only #define lines and C comments: the runtime (C) includes this same file, so the values are defined once. */
 

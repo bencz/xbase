@@ -1,0 +1,12 @@
+
+defaults          0          0 .T.          1
+set          0          1          1          2          2          0 error          1       2020          0 error       2020          0
+separator kept .T. .T.
+lower [fnsets_one.txt] .T. one
+table [fnsets_tab.dbf fnsets_tab.dbt]
+makedir          0 [FNSUB]
+separator \ [TWO.TXT] .T.
+default [Three.dbf]
+erase          0          0          0 []
+dirremove          0 []
+back          0          0 /

@@ -61,6 +61,8 @@ int32_t xb_mouse_report(int what, int button, int32_t row, int32_t col, int64_t 
   int b = button == TERM_MOUSE_LEFT ? 0 : button == TERM_MOUSE_RIGHT ? 1 : -1;
   if (what == TERM_MOUSE_MOVE) {
     code = K_MOUSEMOVE;
+  } else if (button == TERM_MOUSE_MIDDLE) { /* MMiddleDown() alone: Clipper's keys have no middle button's */
+    mouse.s.middleDown = what == TERM_MOUSE_PRESS;
   } else if (b >= 0) {
     int *down = b ? &mouse.s.rightDown : &mouse.s.leftDown;
     *down = what == TERM_MOUSE_PRESS;

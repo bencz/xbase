@@ -37,7 +37,8 @@ void xbf_MCOL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_int(ret, s.col);
 }
 
-/* MLeftDown(), MRightDown(): whether the button is down, as the device last reported it. */
+/* MLeftDown(), MRightDown(), the reference's MMiddleDown(): whether the button is down, as the device last reported
+ * it. */
 void xbf_MLEFTDOWN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
@@ -52,6 +53,14 @@ void xbf_MRIGHTDOWN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_mouse_state s;
   state(ctx, &s, 1);
   xb_set_logical(ret, s.rightDown);
+}
+
+void xbf_MMIDDLEDOWN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_mouse_state s;
+  state(ctx, &s, 1);
+  xb_set_logical(ret, s.middleDown);
 }
 
 /* MPresent(): whether the driver has a mouse (the VT driver's terminal; the Dump driver's input, for tests). */
@@ -158,6 +167,6 @@ void xbf_MRESTSTATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (!argc || argv[0].type != XB_T_STRING || !saved_numbers(xb_str_data(argv[0].v.s), argv[0].v.s->len, v, 7) ||
       (v[6] != 0 && v[6] != 1))
     return;
-  xb_mouse_state s = {v[0], v[1], v[2], v[3], v[4], v[5], v[6], 0, 0};
+  xb_mouse_state s = {v[0], v[1], v[2], v[3], v[4], v[5], v[6], 0, 0, 0};
   xb_mouse_restore(&s);
 }

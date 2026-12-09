@@ -1,0 +1,58 @@
+outside NIL NIL NIL NIL NIL 
+24| 
+stats .T. U .F. .F. .F.          2          1 a A MAIN .T.          0          0          1 C NIL NIL NIL 
+set .T. .T.          1          1 .T. MAIN ELSEWHERE ELSEWHERE 
+22|         first message 
+22|under the message row 
+22|         first message 
+23|         first message 
+24| 
+showmsg .F. .F. cursor kept .T. 
+inner          1 C NIL 
+inner read .F. 
+outer again          1 A C 
+22|under the message row 
+22|         first message 
+read .T. Xa bb 
+22|under the message row 
+23|         first message 
+kill .F. .F. .T. 
+killed Xa bb cc 
+NEW 
+DEEP 
+quick .T.        101 .T.        201 
+DEEP 
+disabled .F.          0 .T.        201 
+screen 25 x 80, cursor 23, 0
+ 0|
+ 1|
+ 2|  Xa
+ 3|  bb
+ 4|
+ 5|  Xa
+ 6|  cc
+ 7|  bb
+ 8|
+ 9|
+10|  cc
+11|
+12|
+13|
+14|
+15|
+16|
+17|
+18|
+19|
+20|
+21|
+22|under the message row
+23|         first message
+24|
+colors
+ 2|07*2 70*2 07*76
+ 3|07*2 70*2 07*76
+ 5|07*2 70*2 07*76
+ 6|07*2 70*2 07*76
+ 7|07*2 70*2 07*76
+10|07*2 70*2 07*76

@@ -43,3 +43,28 @@ int xb_name_is(const char *a, size_t len, const char *upper) {
     if (xb_ascii_upper(a[i]) != upper[i] || !upper[i]) return 0;
   return upper[len] == '\0';
 }
+
+int xb_wild_match(const char *s, size_t len, const char *mask, size_t maskLen, int how) {
+  size_t n = 0, m = 0, starAt = 0, afterStar = 0;
+  int star = 0, nocase = how & XB_WILD_NOCASE;
+  while (n < len) {
+    if (m == maskLen && (how & XB_WILD_PREFIX)) return 1;
+    char want = m < maskLen ? mask[m] : 0;
+    if (m < maskLen && want == '*') {
+      star = 1;
+      starAt = ++m;
+      afterStar = n;
+    } else if (m < maskLen &&
+               (want == '?' || s[n] == want || (nocase && xb_ascii_upper(s[n]) == xb_ascii_upper(want)))) {
+      ++m;
+      ++n;
+    } else if (star) {
+      m = starAt;
+      n = ++afterStar;
+    } else {
+      return 0;
+    }
+  }
+  while (m < maskLen && mask[m] == '*') ++m;
+  return m == maskLen;
+}
