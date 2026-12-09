@@ -167,6 +167,18 @@ int xb_seq_int_step(xb_item *it, xb_int_step next, const int64_t *args, int64_t 
   return 1;
 }
 
+int xb_seq_int_add(xb_item *it, int64_t delta, int64_t *was) {
+  if (!wide) return 0;
+  *was = (int64_t)xb_atomic_add64((uint64_t *)(void *)&it->v.i, (uint64_t)delta, XB_SEQ_CST);
+  return 1;
+}
+
+int xb_seq_int_get(const xb_item *it, int64_t *value) {
+  if (!wide) return 0;
+  *value = (int64_t)xb_atomic_load64((uint64_t *)(void *)&it->v.i, XB_ACQUIRE);
+  return 1;
+}
+
 /* The walk of xb_share: objects whose bit it set, still to visit; in `local`, on the stack, until they outgrow it. */
 #define WALK_LOCAL 64u
 typedef struct walk {

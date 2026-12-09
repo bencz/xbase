@@ -992,7 +992,10 @@ static int store(int64_t value, const int64_t *args, int64_t *out) {
 static void atomic_value(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
   XB_UNUSED(argc);
-  xb_object_get(argv[0].v.p, A_VALUE, r);
+  xb_object *o = argv[0].v.p;
+  int64_t value;
+  if (xb_is_shared(o) && xb_seq_int_get(&o->vars[A_VALUE], &value)) xb_set_int(r, value);
+  else xb_object_get(o, A_VALUE, r);
 }
 
 /* oAtomic:Value := n: stores n (an integer). */
@@ -1009,7 +1012,10 @@ static void atomic_add(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *argv) {
   int64_t n[1];
   xb_set_nil(r);
   if (!xb_integer_arg(ctx, "ATOMICINT:ADD", XB_CODE_ATOMICINT, 1, argc, argv, &n[0])) return;
-  xb_set_int(r, (int64_t)((uint64_t)atomic_step(&argv[0], add, n) + (uint64_t)n[0]));
+  xb_object *o = argv[0].v.p;
+  int64_t was;
+  if (!xb_is_shared(o) || !xb_seq_int_add(&o->vars[A_VALUE], n[0], &was)) was = atomic_step(&argv[0], add, n);
+  xb_set_int(r, (int64_t)((uint64_t)was + (uint64_t)n[0]));
 }
 
 /* oAtomic:CompareExchange( nExpected, nNew ): nNew stored when the value is nExpected: whether it was. */

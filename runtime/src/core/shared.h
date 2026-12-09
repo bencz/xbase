@@ -49,6 +49,13 @@ void     xb_seq_put(const void *obj, xb_item *dst, const xb_item *src);
  * in *was. */
 typedef int (*xb_int_step)(int64_t value, const int64_t *args, int64_t *changed);
 int      xb_seq_int_step(xb_item *it, xb_int_step next, const int64_t *args, int64_t *was);
+/* The integer `it` holds plus `delta` (wrapping, as two's complement does), in one atomic add: no compare-and-swap to
+ * try again when other threads change it meanwhile. Returns 0, nothing done, where words are 4 bytes, as
+ * xb_seq_int_step; else 1, the value it had in *was. */
+int      xb_seq_int_add(xb_item *it, int64_t delta, int64_t *was);
+/* The integer `it` holds, in one atomic load of its value word (no stripe to read before and after). Returns 0,
+ * nothing done, where words are 4 bytes, as xb_seq_int_step; else 1, the value in *value. */
+int      xb_seq_int_get(const xb_item *it, int64_t *value);
 
 /* The program's storage (docs/concurrency.md, publication): once a second thread attaches (xb_storage_shared), what
  * the STATICs, the class variables and the memory variables then visible hold is shared, and a STATIC's own item is
