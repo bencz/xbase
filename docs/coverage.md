@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 403 of 562 done. Commands (`std.ch` families): 151 of 157 done.
+Functions: 406 of 562 done. Commands (`std.ch` families): 151 of 157 done.
 
 ## Statements (grammar)
 
@@ -161,16 +161,17 @@ runtime switch on the command line, never by an environment variable.
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
 **Stuff**, **Upper**, **Word**
 
-### Language, settings and runtime (68 of 96 done)
+### Language, settings and runtime (71 of 96 done)
 
 **AltD**, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
-*cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers* (HiPer-SEEK's, not Clipper 5.3's),
-*CLIPPER520* (not Clipper 5.3's), *CLIPPER530* (a mark Clipper's libraries link against, no function), **Days**,
-*dbDrop* (Harbour's), *dbExists* (Harbour's), **DBFCDX**, **DBFMDX** (the driver and its MDX orders:
-[rdd.md](rdd.md#drivers)), *DBFFPT*, **DBFNDX** (the driver and its NDX orders: [rdd.md](rdd.md#drivers)), *DBFNSX*,
-**DBFNTX**, **DbgShadow**, *dbRename* (Harbour's), **DefPath**, **DirRemove**,
-**Do**, **ElapTime**, **Empty**, **ErrorInHandler**, **ErrorLevel**, **Eval**, **FieldBlock**, **FieldDec**,
-**FieldLen**, **FieldType**, **FieldWBlock**, **FKLabel**, **FKMax**, **Get**, **GetE**, *IOUSR_Register* (Harbour's),
+*cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers* (HiPer-SEEK's, not Clipper 5.3's), *CLIPPER520*
+(not Clipper 5.3's), *CLIPPER530* (a mark Clipper's libraries link against, no function), **Days**, **dbDrop** (an
+extension of Harbour's: [rdd.md](rdd.md#a-tables-files)), **dbExists** (an extension of Harbour's:
+[rdd.md](rdd.md#a-tables-files)), **DBFCDX**, **DBFMDX** (the driver and its MDX orders: [rdd.md](rdd.md#drivers)),
+*DBFFPT*, **DBFNDX** (the driver and its NDX orders: [rdd.md](rdd.md#drivers)), *DBFNSX*, **DBFNTX**, **DbgShadow**,
+**dbRename** (an extension of Harbour's: [rdd.md](rdd.md#a-tables-files)), **DefPath**, **DirRemove**, **Do**,
+**ElapTime**, **Empty**, **ErrorInHandler**, **ErrorLevel**, **Eval**, **FieldBlock**, **FieldDec**, **FieldLen**,
+**FieldType**, **FieldWBlock**, **FKLabel**, **FKMax**, **Get**, **GetE**, *IOUSR_Register* (Harbour's),
 *IOUSR_SetError* (Harbour's), **IsAffirm**, **IsColor**, **IsDefColor**, **IsNegative**, **MakeDir**, **Memory**,
 **MemVarBlock**, *MMiddleDown* (Harbour's), **NationMsg**, **NetName**, **NoSnow**, **OS**, **Pad**, **PCount**,
 **ProcFile**, **ProcLine**, **ProcName**, **PValue**, *rddInfo*, **ReadKey**, **RestScreen**, **SaveScreen**, **Secs**,
@@ -220,7 +221,7 @@ makes no objects) and its classes **LambdaExpr**, **ParameterExpr**, **ConstantE
 `IGrouping`; the common layer: **Database** (`Open`, `Register`), **Table**, **DbfDatabase**, **DbfTable**,
 **WorkArea**, **AreaQueryProvider**, **dbArea()**, drivers written in xBase (**DatabaseDriver**, the abstract
 `DriverTable`, `__RddRegister()`: [rdd.md](rdd.md#drivers-written-in-xbase)), `__DataUnsupported()`, `__AreaObject()`,
-`__AreaGeneration()`, `__AreaCheck()`, `__DataNotOpen()`, `__dbOpenOwn()`, `__dbRow()`, `__dbFieldsFit()`, `__dbDrop()`;
+`__AreaGeneration()`, `__AreaCheck()`, `__DataNotOpen()`, `__dbOpenOwn()`, `__dbRow()`, `__dbFieldsFit()`;
 **Queryable** (`From`, its operators and values, their `...Async` forms), **OrderedQueryable**, the abstract
 `QueryProvider`, **MemoryQueryProvider**, **Grouping**, **SourceExpr**, **QueryExpr**, **ValueLookup** (keys equal by
 value), `__ValueKey()`, `__ValueEqual()`, `__ValueKeys()`, `__ValuePosition()`; `Row` objects; `Enumerable`'s

@@ -66,6 +66,7 @@ touching the rest (SQL engines later), each as a library when it needs one.
   `forms.prg`: `REPORT FORM` and `LABEL FORM` ([REPORT FORM and LABEL FORM](#report-form-and-label-form)).
 - `drivers.prg`, `objdriver.c`: drivers written in xBase ([Drivers written in xBase](#drivers-written-in-xbase)).
 - `tables.prg`, `query.c`: the `DBF` engine of the common data layer and an alias as an object ([data.md](data.md)).
+- `tablefiles.c`: a table's files as files, `dbExists`, `dbDrop`, `dbRename` ([A table's files](#a-tables-files)).
 
 Names: `dbUseArea` and `dbCreate` take the table's name with `.dbf` added when it has no extension (`.DBF` to a name in
 upper case, and found in any letter case: [runtime.md](runtime.md#files)), and its alias is the file name without
@@ -747,7 +748,7 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   that fits the blocks of the memo it replaces is written over it; a longer one goes where the chain ends and the old
   memo's run joins the chain's head; an empty value leaves the old memo in the file. Shared, a value always goes where
   the chain ends, the old memo left as it is (Clipper writes over one that fits), under the memo lock (the byte
-  `0x3FFFFFFE`), the chain read again. ZAP leaves the 24-byte header; PACK moves the memos kept down as for dBASE III's
+  `0xEFFFFFFE`), the chain read again. ZAP leaves the 24-byte header; PACK moves the memos kept down as for dBASE III's
   (Clipper's leaves the memo file as it is). A block without a memo's mark, or a length past the file, is a read error,
   and a value written over such a memo goes where the chain ends (the memos after it kept); a chain that does not end (a
   loop, a run that is a memo) ends at the end of the file. Clipper writes leftovers of its memory in the header after
@@ -958,6 +959,31 @@ the files are the same bytes (but the date of the last update). `tests/run/rdd_f
 `rdd_index_format.prg`, `rdd_cdx_format.prg` and `rdd_ndx_format.prg` keep files the reference wrote and check both
 ways (the NDX files against Clipper 5.3's, as above).
 
+## A table's files
+
+`dbExists( cTable, [cIndex], [cDriver] )`, `dbDrop( cTable, [cIndex], [cDriver] )` and `dbRename( cTable, [cIndex],
+cNewName, [cDriver] )` (`tablefiles.c`, extensions of Harbour's, its arguments and results) work on a table with its
+memo file and production order file, those its driver has (`cDriver`, the default one without it; `DBFMEMO`'s as
+`MemoSetSuper()` made it; `DBFBLOB`'s table is its memo file), or with `cIndex` on that order bag alone. Each name is
+found as `USE` and `SET INDEX` find it (`SET DEFAULT`, `SET PATH`, the case-blind lookup:
+[runtime.md](runtime.md#files)), with the driver's table or bag extension added when it has none; the memo file is the
+one the table would open (`SET MFILEEXT` for FlexFile memos), and both companions are beside the table. Without
+cNewName, `dbRename`'s second argument is the new name and the table is renamed (cDriver stays the fourth); a new name
+without a directory stays in the table's. `.T.` sets `FError()` to 0; after a failure `FError()` tells why. An empty
+name, a driver whose tables are no files (one written in xBase) and a bag named for a driver without orders (`SDF`,
+`DELIM`, `DBFBLOB`; never its table) give `.F.` and leave `FError()` as it was; a table that is not a name is
+`DBCMD/2019`. Safer than the reference:
+- The files of a table are erased or renamed under the lock of the program's registry of open files
+  (`xb_shared_erase_all`, `xb_shared_rename_all`, `core/shared_file.h`), so no flow opens one meanwhile: when an area
+  of the program has one open (in any flow), none is touched, `.F.` with 32 (the reference erases or renames it under
+  the area where the system lets it). `FErase` and `FRename` refuse such a file the same way. The table is erased last:
+  a companion that cannot be erased leaves it.
+- `dbRename` never replaces a file of a new name, the table's or a companion's (one the table does not have included):
+  `.F.` with 5, nothing renamed (the reference overwrites it); a rename that fails midway renames back those done, as
+  far as the system lets it.
+- A directory is no table (`dbExists` `.F.`).
+- `tests/run/table_files.prg`.
+
 ## Information functions
 
 `rdd/info.c` and `ordcmd.c`, with Clipper's codes in `dbinfo.ch` and `ord.ch` (C reads the same files). Each works on
@@ -1153,15 +1179,16 @@ Offsets are bytes of the file; POSIX takes them with `fcntl` locks, Windows with
   the free list read again under it; a read lock on it while the header is read at opening (Clipper's DBFCDX takes the
   write lock there). Both as Clipper 5.3's calls traced under dosemu (`strace` of its file locks). The root of a
   FlexFile file (`BLOBRootLock()`): a write lock on bytes `0x218` to `0x21B` of the memo file (its block), not waiting.
-- `DBFMDX` locks a table by dBASE IV's scheme, as Clipper's DBFMDX does (seen in the system calls of its run): record
-  r's lock is the byte `0x3FFFFFFE - r`, taken while the header's lock, the byte `0x3FFFFFFE`, is held for a moment
-  (tried 22 times at once, as Clipper does, while another program holds it); the file lock holds `0x3FFFFFFE` and
-  `0x3FFFFFFF`, taken when the bytes of every record's lock can be taken and let go (no other user holds one); an append
-  holds `0x3FFFFFFF`, tried once (another program's file lock holds it: the append fails with `NetErr()` at once, as
+- `DBFMDX` locks a table by dBASE IV's scheme, as Clipper's DBFMDX does (its offsets read from its driver's code, its
+  order of calls seen in the system calls of its run): record
+  r's lock is the byte `0xEFFFFFFE - r`, taken while the header's lock, the byte `0xEFFFFFFE`, is held for a moment
+  (tried 22 times at once, as Clipper does, while another program holds it); the file lock holds `0xEFFFFFFE` and
+  `0xEFFFFFFF`, taken when the bytes of every record's lock can be taken and let go (no other user holds one); an append
+  holds `0xEFFFFFFF`, tried once (another program's file lock holds it: the append fails with `NetErr()` at once, as
   Clipper's does, `tests/run/rdd_mdx_locks.prg`), then the header's lock, while the record is added; the header's flag
-  of a production file is written under both. An MDX file's changes hold a write lock on its byte `0x3FFFFFFE`
+  of a production file is written under both. An MDX file's changes hold a write lock on its byte `0xEFFFFFFE`
   (waiting), and xbase reads under a read lock on it (Clipper's reads take none); a dBASE IV memo file's writes hold its
-  byte `0x3FFFFFFE`.
+  byte `0xEFFFFFFE`.
 - `DBFCDX` locks a table by the same scheme, as Clipper 5.3's DBFCDX does whether its production file is open or not
   (its calls traced under dosemu: records, the file lock and the append lock at the bytes above). FoxPro's scheme
   (record r's lock at byte `0x40000000 + (r-1) * record length + header length`, the file lock on `0x40000001` to
@@ -1172,11 +1199,14 @@ Offsets are bytes of the file; POSIX takes them with `fcntl` locks, Windows with
   file is written under the append lock in a shared table, alone; an append there writes the header's date and record
   count alone (bytes 1 to 7), so that the flags and the language byte another program changed meanwhile stay
   (`tests/run/rdd_append_header`).
-- Index read and change (CDX), as Clipper 5.3's DBFCDX: each reader locks one byte of the 65,536 from `0x3FFF0000`
+- Index read and change (CDX), as Clipper 5.3's DBFCDX: each reader locks one byte of the 65,536 from `0xFFFF0000`
   (Clipper's a byte it draws, with a write lock; xbase's the first, with a read lock, which its readers share), a writer
-  `0x3FFEFFFF` (its gate among writers) and then all 65,536 bytes (waiting for the readers to go). The traces of
-  Clipper's calls under dosemu show its readers' bytes and its writers' gate; its writers' lock of the readers' bytes,
-  which dosemu does not complete (the program waits there), is taken as its scheme implies. Under the lock (waiting),
+  `0xFFFEFFFF` (its gate among writers) and then all 65,536 bytes (waiting for the readers to go). The traces of
+  Clipper's calls under dosemu show the order of its readers' and writers' locks, and its driver's code the offsets; its
+  writers' lock of the readers' bytes, which dosemu does not complete (the program waits there), is taken as its scheme
+  implies. dosemu moves a lock past the first GiB of a file onto lower bytes (0xFFFEFFFF becomes 0x3FFEFFFF, 0xEFFFFFFE
+  and 0x7FFFFFFE both 0x3FFFFFFE, as small DOS programs locking those bytes show), so its traces give only the offsets
+  below that. Under the lock (waiting),
   the free list's head and the change counter (8 bytes at offset 4) read: either changed, the pages kept are stale and
   the end of the file is found again. A change is written before the write lock goes, with the head and the counter plus
   one. The tags themselves are read at opening: a tag another program adds, removes or makes anew meanwhile is not seen

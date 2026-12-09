@@ -1,0 +1,44 @@
+
+exists .T. .T. .F.
+bag exists .T. .F.
+before: tbla.cdx tbla.dbf tbla.fpt
+rename .T.          0
+renamed: tblb.cdx tblb.dbf tblb.fpt
+rename onto a file there .F. .T.
+rename onto a companion there .F. .T.
+kept: tblb.cdx tblb.dbf tblb.fpt
+rename missing .F.          2
+two arguments .T. .T.
+two arguments: tbld.cdx tbld.dbf tbld.fpt
+back .T.
+drop while open .F.         32
+rename while open .F.         32
+FErase while open         -1         32 FRename while open         -1         32
+opened TBLB one        a note NAME
+after the refusals: tblb.cdx tblb.dbf tblb.fpt
+drop .T.          0
+dropped:
+drop missing .F.          2
+empty names .F. .F. .F.
+bag .T. .T. .F. table stays .T.
+drop ntx .T.
+a companion of the new name there .F.          5 .T.
+onto an open table .F.         32
+another flow has it open 32 32
+letter case only .T. .T. .T. .T.
+ndx .T. .T.
+mdx: tblf.dbf tblf.dbt tblf.mdx
+mdx .T. .T.
+mdx renamed: tblg.dbf tblg.dbt tblg.mdx
+mdx drop .T.
+sdf .T. a bag of a driver without orders .F. .T. .T. .F.
+into a directory .T. .T. .T. .T.
+a directory is no table .F. .F.
+default .F. .T.
+found there .T.
+found on the path .T. .T. .T. .T. .F.
+memo and blob: tblp.dbf tblp.tbx tblv.dbv tblv.tbx
+blob .T. .T. .T.
+dbfmemo .T. .T. .T.
+dbfmemo drop .T.
+end:

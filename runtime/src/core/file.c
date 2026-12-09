@@ -153,22 +153,28 @@ char *xb_file_new_path(xb_ctx *ctx, const char *name, size_t len, const char *ex
   return xb_file_place(ctx, name, len, ext, 0);
 }
 
-/* Whether something is at `path`, spelled so or otherwise. */
-static int there(const char *path) {
-  xb_file_id id;
+int xb_file_exists(const char *path) {
+  size_t len = strlen(path), start, ext;
+  xb_file_name_parts(path, len, &start, &ext);
+  char *name = malloc(len - start + 1); /* the name's spelling found is written over it */
+  if (!name) xb_gc_fatal("out of memory");
+  memcpy(name, path + start, len - start + 1);
+  xb_dir_entry e;
   int32_t err;
-  return xb_platform_path_id(path, &id, &err);
+  int there = xb_platform_file_info(path, name, &e, &err) && !(e.attrs & XB_FA_DIRECTORY);
+  free(name);
+  return there;
 }
 
 char *xb_file_found_path(xb_ctx *ctx, const char *name, size_t len, const char *ext) {
   char *first = xb_file_place(ctx, name, len, ext, 0), *path;
   /* the first place is looked at only when there are others */
   for (uint32_t i = 1; (path = xb_file_place(ctx, name, len, ext, i)) != NULL; ++i) {
-    if (i == 1 && there(first)) {
+    if (i == 1 && xb_file_exists(first)) {
       free(path);
       return first;
     }
-    if (there(path)) break;
+    if (xb_file_exists(path)) break;
     free(path);
   }
   if (!path) return first;

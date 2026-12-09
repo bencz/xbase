@@ -36,7 +36,7 @@ typedef struct xb_relation {
 #define XB_FOX_LOCK 0x40000000u
 #define XB_FOX_HIGH_LOCK 0x7FFFFFFEu
 #define XB_FOX_HIGH_FILE 0x07FFFFFFu
-#define XB_DBASE_LOCK 0x3FFFFFFEu
+#define XB_DBASE_LOCK 0xEFFFFFFEu
 #define XB_DBASE_APPEND (XB_DBASE_LOCK + 1u) /* the byte after it: the append lock */
 #define XB_DBASE_FILE 2u                     /* the file lock's bytes, from XB_DBASE_LOCK */
 #define XB_DBASE_TRIES 22                    /* tries at the header's lock of a record or file lock, back to back
@@ -349,6 +349,9 @@ struct xb_memo *xb_area_flex(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f);
 int xb_area_flex_refused(xb_ctx *ctx, const xb_area *a, const xb_dbf_facts *f);
 /* The block number a memo field's bytes (`len` of them, as the table stores them) hold, 0 for none. */
 uint32_t xb_dbf_memo_block(const unsigned char *field, uint32_t len);
+/* The path of the memo file of format `mf` of the table at `path` (malloc'ed): its extension (the format's; SET
+ * MFILEEXT's for FlexFile files), in lower case as the formats' are, in the name's case (core/file.h). */
+char *xb_dbf_memo_path(xb_ctx *ctx, const char *path, const struct xb_memo_format *mf);
 /* Today's date in a header's 3 bytes, as Clipper writes a table's (the year's last two digits, month, day). */
 void xb_dbf_put_today(unsigned char *p);
 /* The driver a table opened by `rdd` gets: DBFMEMO's over the super driver MemoSetSuper() named, else `rdd`. */

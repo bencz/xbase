@@ -1873,11 +1873,11 @@ empty ones skipped); when none has it, the path is the first place's, which an e
   targets), order files (`INDEX ON`, `ordCreate`), `.mem` files (`SAVE`), the alternate and printer files (`SET
   ALTERNATE TO`, `SET PRINTER TO`), the files of `TO FILE` (`TEXT`, `LIST`, `DISPLAY`) and `COPY FILE`'s
   target (so `TYPE ... TO FILE`'s too).
-- Looked for there, then in `SET PATH`'s: `USE`, `SET INDEX` and `ordListAdd` (and the order files `ordCount`
-  and `ordDestroy` name), `APPEND FROM` and the copies' sources, `RESTORE`, `TYPE`, `COPY FILE`'s source and `File()`
-  (each place's mask in turn), the tables the data layer opens and drops (`__dbOpenOwn`, `__dbDrop`; a `DbfDatabase`
-  of no directory names its tables as given, [data.md](data.md)). A table's memo and production order files are beside
-  the table, wherever it was found.
+- Looked for there, then in `SET PATH`'s: `USE`, `SET INDEX` and `ordListAdd` (and the order files `ordCount` and
+  `ordDestroy` name), `APPEND FROM` and the copies' sources, `RESTORE`, `TYPE`, `COPY FILE`'s source and `File()` (each
+  place's mask in turn), the tables the data layer opens (`__dbOpenOwn`), `dbExists`, `dbDrop` and `dbRename` (a
+  `DbfDatabase` of no directory names its tables as given, [data.md](data.md)). A table's memo and production order
+  files are beside the table, wherever it was found.
 - As given (the current directory for a name without one): the low-level functions (`FOpen`, `FCreate`, `FErase`,
   `FRename`, so `ERASE`, `DELETE FILE` and `RENAME`), `MemoRead`, `MemoWrit`, `Directory()`, `ADir()`, `MakeDir`,
   `DirRemove`, `DirChange`, `RUN`.
@@ -1954,7 +1954,8 @@ variables](#memory-variables)) use this layer too.
   (`Chr( 26 )`) that ends it, `MemoWrit` writes the text and that mark; `FReadStr` reads and stops at the first NUL (the
   file position past all the bytes read).
 - Safer than the reference on POSIX systems, as DOS and Windows behave: a directory cannot be opened (`FOpen`) or
-  deleted (`FErase`): 5; `FRename` never replaces another existing file: 5; reading a handle opened `FO_WRITE`, or
+  deleted (`FErase`): 5; `FRename` never replaces another existing file: 5; neither erases nor renames a file an area
+  has open (a table, a memo or order file, in any flow): 32; reading a handle opened `FO_WRITE`, or
   writing one opened `FO_READ`, is 5 (access denied), not 6; a read-only file shows `R`. POSIX systems
   have no sharing modes (the sharing bits of `FOpen()` are ignored there), and they mark names starting with a dot
   hidden, which `Directory()` lists only with `H`, whatever the mask. `MemoRead` and `MemoWrit` leave the failure's code

@@ -149,24 +149,25 @@ void xbf_FSEEK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_int(ret, pos < 0 ? 0 : pos);
 }
 
-/* FErase( cFile ): 0 when the file was deleted, else -1. */
+/* FErase( cFile ): 0 when the file was deleted, else -1 (a file an area has open: 32, core/shared_file.h). */
 void xbf_FERASE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_int(ret, -1);
   if (argc < 1 || argv[0].type != XB_T_STRING) return;
   const char *path = path_arg(argc, argv, 0);
   int32_t err = 2;
-  int ok = path && xb_platform_file_erase(path, &err);
+  int ok = path && xb_shared_plain_erase(path, &err);
   set_error(ctx, ok, err);
   if (ok) xb_set_int(ret, 0);
 }
 
-/* FRename( cOld, cNew ): 0 when the file was renamed, else -1; nothing is replaced. */
+/* FRename( cOld, cNew ): 0 when the file was renamed, else -1; nothing is replaced, and neither file may be one an area
+ * has open (32, core/shared_file.h). */
 void xbf_FRENAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_int(ret, -1);
   if (argc < 2 || argv[0].type != XB_T_STRING || argv[1].type != XB_T_STRING) return;
   const char *from = path_arg(argc, argv, 0), *to = path_arg(argc, argv, 1);
   int32_t err = 2;
-  int ok = from && to && xb_platform_file_rename(from, to, &err);
+  int ok = from && to && xb_shared_plain_rename(from, to, &err);
   set_error(ctx, ok, err);
   if (ok) xb_set_int(ret, 0);
 }

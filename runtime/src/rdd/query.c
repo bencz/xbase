@@ -1,5 +1,5 @@
 /* What the DBF engine of the data layer (rdd/tables.prg, docs/data.md#the-common-layer) does in C: the areas it opens
- * for itself, a record as a row, values checked against the fields, a table's files erased. */
+ * for itself, a record as a row, values checked against the fields. */
 #include "rdd/rdd.h"
 
 #include "core/file.h"
@@ -79,38 +79,4 @@ void xbf___DBFIELDSFIT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
     if (!xb_area_field_check(ctx, a, (uint32_t)field, &value) || (a = xb_area_current(ctx)) == NULL) return;
   }
   xb_set_logical(ret, 1);
-}
-
-/* Erases `base` (a path without its extension) with `ext`, when it is there: 0 after an error other than its absence
- * (the FError() code in `err`). */
-static int erase_with(const char *base, size_t len, const char *ext, int32_t *err) {
-  char *path = xb_file_path_with_ext(base, len, ext);
-  int32_t e = 0;
-  int ok = xb_platform_file_erase(path, &e) || e == 2;
-  free(path);
-  if (!ok) *err = e;
-  return ok;
-}
-
-/* __dbDrop( cFile, [cDriver] ): erases the table (found as USE finds it: core/file.h) and its memo file and production
- * order file of the driver's formats (cDriver's, the default's without it); .T. when the table was there and is gone,
- * which sets FError() to 0. */
-void xbf___DBDROP(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  xb_set_logical(ret, 0);
-  const xb_str *name = xb_db_str_arg(argc, argv, 0);
-  const xb_rdd *rdd = xb_db_driver_arg(ctx, argc, argv, 1);
-  if (!name || !rdd) {
-    if (!xb_pending(ctx)) xb_fn_arg_error(ctx, ret, 0, "__DBDROP", argc, argv);
-    return;
-  }
-  char *table = xb_file_found_path(ctx, xb_str_data(name), name->len, rdd->ext);
-  size_t start, ext;
-  xb_file_name_parts(table, strlen(table), &start, &ext);
-  int32_t err = 0;
-  int gone = xb_platform_file_erase(table, &err);
-  if (gone && rdd->memo) gone = erase_with(table, ext, rdd->memo->ext, &err);
-  if (gone && rdd->index && rdd->index->tagged) gone = erase_with(table, ext, rdd->index->ext, &err);
-  free(table);
-  ctx->env->file_error = gone ? 0 : err;
-  xb_set_logical(ret, gone);
 }

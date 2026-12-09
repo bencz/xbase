@@ -200,15 +200,15 @@ that every program has them; libraries add engines by name.
 
 The `DBF` engine: `DbfDatabase` is a directory (`cWhere`; `""`: its tables' names as given, so `SET DEFAULT` and `SET
 PATH` place them as `USE` and `dbCreate` do, and `Tables()` lists `SET DEFAULT`'s directory,
-[runtime.md](runtime.md#files); `"."` the current one; `hOptions`: `"DRIVER"`, the
-driver of its tables, without it the default one when that is a driver of `.dbf` tables, else `DBFNTX`; `"SHARED"`, .T.
-without it; `"READONLY"`, .F.). `Tables()` gives the names of its tables (upper case, sorted; `dbTableExt( cDriver )`),
-`Drop()` erases a table with its memo file and production order file (`__dbDrop()`). A `DbfTable` opens its table for
-each query and each change in an area of its own, without an alias, never the current area's number (`__dbOpenOwn()`:
-read-only to read, shared as the database says to write, the file locked first while `Update` and `Delete` change it),
-closed when it ends however it ends; a table that cannot be opened, its open error handled (`NetErr()`), is `DATA/1002`
-`Table not open`. `Insert` and `Update` check every value against its field first (`__dbFieldsFit()`: the errors of a
-field's read and write, nothing written).
+[runtime.md](runtime.md#files); `"."` the current one; `hOptions`: `"DRIVER"`, the driver of its tables, without it the
+default one when that is a driver of `.dbf` tables, else `DBFNTX`; `"SHARED"`, .T. without it; `"READONLY"`, .F.).
+`Tables()` gives the names of its tables (upper case, sorted; `dbTableExt( cDriver )`), `Drop()` erases a table with its
+memo file and production order file (`dbDrop()`; not while an area of the program has one of them open). A `DbfTable`
+opens its table for each query and each change in an area of its own, without an alias, never the current area's number
+(`__dbOpenOwn()`: read-only to read, shared as the database says to write, the file locked first while `Update` and
+`Delete` change it), closed when it ends however it ends; a table that cannot be opened, its open error handled
+(`NetErr()`), is `DATA/1002` `Table not open`. `Insert` and `Update` check every value against its field first
+(`__dbFieldsFit()`: the errors of a field's read and write, nothing written).
 
 `AreaQueryProvider`, the provider of a `DbfTable` and of a `WorkArea`, runs a query's leading `Where`s (each of one
 parameter) on the table's rows and the operators after them in memory on the rows kept: each record the table's

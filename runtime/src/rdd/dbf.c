@@ -134,9 +134,7 @@ static const char *memo_ext(xb_ctx *ctx, const xb_memo_format *mf) {
   return mf->write_typed && chosen[0] ? chosen : mf->ext;
 }
 
-/* The path of the memo file of the table at `path` (malloc'ed): its extension (memo_ext, in lower case as the
- * formats' are) in the name's case (core/file.h). */
-static char *memo_path(xb_ctx *ctx, const char *path, const xb_memo_format *mf) {
+char *xb_dbf_memo_path(xb_ctx *ctx, const char *path, const xb_memo_format *mf) {
   char ext[XB_MEMO_EXT_MOST + 1];
   const char *chosen = memo_ext(ctx, mf);
   size_t n = 0;
@@ -145,11 +143,11 @@ static char *memo_path(xb_ctx *ctx, const char *path, const xb_memo_format *mf) 
   return xb_file_path_replace_ext(path, ext);
 }
 
-/* Opens the memo file of the table at `path` (memo_path), found in another letter case too, as every file. Its name
- * in `*tried` (malloc'ed) when it fails. */
+/* Opens the memo file of the table at `path` (xb_dbf_memo_path), found in another letter case too, as every file. Its
+ * name in `*tried` (malloc'ed) when it fails. */
 static int open_memo(xb_ctx *ctx, dbf *d, const char *path, int readonly, int32_t *err, char **tried) {
   const xb_memo_format *mf = d->memoFormat;
-  *tried = memo_path(ctx, path, mf);
+  *tried = xb_dbf_memo_path(ctx, path, mf);
   return mf->open(*tried, readonly, !d->shared, &d->memo, err);
 }
 
@@ -226,7 +224,7 @@ static int dbf_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb
   }
   free(h);
   if (ok && memo) {
-    char *memoPath = memo_path(ctx, path, rdd->memo);
+    char *memoPath = xb_dbf_memo_path(ctx, path, rdd->memo);
     ok = rdd->memo->create(memoPath, ctx->env->settings->db.memoBlock, err);
     free(memoPath);
   }

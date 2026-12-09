@@ -47,5 +47,17 @@ int xb_shared_plain_open(const char *path, int32_t mode, xb_file *f, int32_t *er
 int xb_shared_plain_create(const char *path, int32_t attr, xb_file *f, int32_t *err);
 int xb_shared_plain_close(xb_file f, int32_t *err);
 xb_file xb_shared_plain_live(xb_file f);
+/* Erases the files at `paths` (`n` of them: a table with its memo and order files), or renames each `from[i]` to
+ * `to[i]`, all under the registry's lock, so that no flow opens one meanwhile. When the first is not there, the
+ * system's erase or rename of it alone answers (2, or 3 without its directory; a symbolic link to nothing goes); a
+ * later one that is not there is skipped. None is touched when one has users (an area of the program has it open, in
+ * any flow): 32, as a system that keeps an open file from going refuses it; nor, renaming, when a target is there that
+ * is not its source in another letter case: 5 (nothing is replaced). The first is erased last, so a failure leaves it;
+ * a rename that fails renames back those done, as far as the system lets it. xb_shared_plain_erase and _rename do it
+ * for one file (FErase, FRename). */
+int xb_shared_erase_all(const char *const *paths, uint32_t n, int32_t *err);
+int xb_shared_rename_all(const char *const *from, const char *const *to, uint32_t n, int32_t *err);
+int xb_shared_plain_erase(const char *path, int32_t *err);
+int xb_shared_plain_rename(const char *from, const char *to, int32_t *err);
 
 #endif

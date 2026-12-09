@@ -58,6 +58,8 @@ char *xb_file_place(xb_ctx *ctx, const char *name, size_t len, const char *ext, 
 char *xb_file_new_path(xb_ctx *ctx, const char *name, size_t len, const char *ext);
 char *xb_file_found_path(xb_ctx *ctx, const char *name, size_t len, const char *ext);
 
+/* Whether a file (not a directory) is at `path`, spelled so or otherwise. */
+int xb_file_exists(const char *path);
 /* Whether `path` names the file open as `f` (the same identity). */
 int xb_file_is(xb_file f, const char *path);
 

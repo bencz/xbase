@@ -532,6 +532,86 @@ int xb_shared_plain_create(const char *path, int32_t attr, xb_file *f, int32_t *
   return ok;
 }
 
+/* Whether a file is at `path`, spelled so or otherwise; its identity in `*id`. */
+static int file_there(const char *path, xb_file_id *id) {
+  int32_t ignored;
+  return xb_platform_path_id(path, id, &ignored);
+}
+
+int xb_shared_erase_all(const char *const *paths, uint32_t n, int32_t *err) {
+  if (n == 0) {
+    *err = XB_FERR_FAILURE;
+    return 0;
+  }
+  registry_lock();
+  xb_file_id id;
+  int ok;
+  if (!file_there(paths[0], &id)) { /* the system tells: not there (2; 3 without its directory), or a link to nothing */
+    ok = xb_platform_file_erase(paths[0], err);
+  } else {
+    ok = 1;
+    for (uint32_t i = 0; i < n && ok; ++i)
+      if (in_use(paths[i], 0)) {
+        *err = XB_FERR_SHARING;
+        ok = 0;
+      }
+    for (uint32_t i = n; i-- > 0 && ok;) { /* the first (a table) last: a failure before leaves it */
+      int32_t e = 0;
+      if (!xb_platform_file_erase(paths[i], &e) && (i == 0 || e != 2)) { /* a later one not there is gone already */
+        *err = e;
+        ok = 0;
+      }
+    }
+  }
+  xb_mutex_unlock(&registry.lock);
+  return ok;
+}
+
+int xb_shared_rename_all(const char *const *from, const char *const *to, uint32_t n, int32_t *err) {
+  enum { MOST = 32 };
+  if (n == 0 || n > MOST) {
+    *err = XB_FERR_FAILURE;
+    return 0;
+  }
+  registry_lock();
+  xb_file_id source, target;
+  uint32_t present = 0, done = 0;
+  int ok = 1;
+  if (!file_there(from[0], &source)) { /* the system tells, as erasing (a link to nothing is renamed) */
+    ok = xb_platform_file_rename(from[0], to[0], err);
+    xb_mutex_unlock(&registry.lock);
+    return ok;
+  }
+  for (uint32_t i = 0; i < n && ok; ++i) {
+    int has = file_there(from[i], &source);
+    if (has) present |= 1u << i;
+    if (in_use(from[i], 0) || in_use(to[i], 0)) {
+      *err = XB_FERR_SHARING;
+      ok = 0;
+    } else if (file_there(to[i], &target) && !(has && xb_file_id_same(&source, &target))) {
+      *err = XB_FERR_ACCESS; /* nothing is replaced (but a file's own name in another letter case) */
+      ok = 0;
+    }
+  }
+  for (uint32_t i = 0; i < n && ok; ++i)
+    if (present & (1u << i)) {
+      if (xb_platform_file_rename(from[i], to[i], err)) done |= 1u << i;
+      else ok = 0;
+    }
+  for (uint32_t i = 0; !ok && i < n; ++i) {
+    int32_t ignored;
+    if (done & (1u << i)) xb_platform_file_rename(to[i], from[i], &ignored);
+  }
+  xb_mutex_unlock(&registry.lock);
+  return ok;
+}
+
+int xb_shared_plain_erase(const char *path, int32_t *err) { return xb_shared_erase_all(&path, 1, err); }
+
+int xb_shared_plain_rename(const char *from, const char *to, int32_t *err) {
+  return xb_shared_rename_all(&from, &to, 1, err);
+}
+
 int xb_shared_plain_close(xb_file f, int32_t *err) {
   if (xb_platform_locks_per_handle()) return xb_platform_file_close(f, err);
   registry_lock();

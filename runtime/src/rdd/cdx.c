@@ -74,9 +74,9 @@
 #define CDX_TEXT_ROOM 510         /* the key's and the FOR condition's texts together */
 #define CDX_DEPTH 64              /* the most levels a tree is followed down */
 /* Clipper 5.3's DBFCDX: each reader locks a byte of the CDX_READERS bytes from CDX_READ_LOCK */
-#define CDX_READ_LOCK 0x3FFF0000u
+#define CDX_READ_LOCK 0xFFFF0000u
 #define CDX_READERS 0x10000u
-#define CDX_WRITE_GATE 0x3FFEFFFFu /* a writer locks it, then every reader's byte */
+#define CDX_WRITE_GATE 0xFFFEFFFFu /* a writer locks it, then every reader's byte */
 #define CDX_BALANCE 3             /* the pages a balancing works on around the one that changed */
 #define CDX_WINDOW 8              /* the most pages one balancing handles */
 

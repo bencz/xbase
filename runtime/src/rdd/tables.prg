@@ -24,7 +24,7 @@ CLASS DbfDatabase INHERIT Database
    METHOD Table( cName ) INLINE DbfTable():New( Self, cName )
    METHOD Tables()
    METHOD Create( cName, aStruct ) INLINE dbCreate( ::Path( cName ), aStruct, ::cDriver ), ::Table( cName )
-   METHOD Drop( cName ) INLINE __dbDrop( ::Path( cName ), ::cDriver )
+   METHOD Drop( cName ) INLINE dbDrop( ::Path( cName ), , ::cDriver )
    METHOD Exists( cName ) INLINE File( ::Path( cName ) + IIF( "." $ cName, "", dbTableExt( ::cDriver ) ) )
    METHOD Supports( cFeature )
 ENDCLASS

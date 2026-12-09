@@ -124,7 +124,6 @@ EXTERN FUNCTION __AreaObject( [xArea] ) NATIVE
 EXTERN FUNCTION __AreaGeneration( nArea ) NATIVE
 EXTERN FUNCTION __dbOpenOwn( cFile, cDriver, lReadonly, lExclusive ) NATIVE
 EXTERN FUNCTION __dbRow( oTemplate ) NATIVE
-EXTERN FUNCTION __dbDrop( cFile, [cDriver] ) NATIVE
 // Drivers written in xBase (rdd/drivers.prg, rdd/objdriver.c)
 EXTERN FUNCTION DatabaseDriver() NATIVE
 EXTERN FUNCTION __RddRegister( oDriver, cName, lDefault, lKeep ) NATIVE
@@ -336,6 +335,8 @@ EXTERN FUNCTION dbCreate( cFile, aStruct, [cDriver], [lNewArea], [cAlias] ) NATI
 EXTERN FUNCTION dbCreateIndex( cFile, cKey, [bKey], [lUnique] ) NATIVE
 EXTERN FUNCTION dbCreateInd( cFile, cKey, [bKey], [lUnique] ) NATIVE
 EXTERN FUNCTION dbDelete() NATIVE
+EXTERN FUNCTION dbDrop( cTable, [cIndex], [cDriver] ) NATIVE
+EXTERN FUNCTION dbExists( cTable, [cIndex], [cDriver] ) NATIVE
 EXTERN FUNCTION dbEval( bBlock, [bFor], [bWhile], [nNext], [nRecord], [lRest] ) NATIVE
 EXTERN FUNCTION Dbf() NATIVE
 EXTERN FUNCTION DBFBLOB() NATIVE
@@ -357,6 +358,7 @@ EXTERN FUNCTION dbRecall() NATIVE
 EXTERN FUNCTION dbRecordInfo( nInfo, [nRecord], [xNew] ) NATIVE
 EXTERN FUNCTION dbReindex() NATIVE
 EXTERN FUNCTION dbRelation( [nRelation] ) NATIVE
+EXTERN FUNCTION dbRename( cTable, [cIndex], [cNewName], [cDriver] ) NATIVE
 EXTERN FUNCTION dbRLock( [nRecord] ) NATIVE
 EXTERN FUNCTION dbRLockList() NATIVE
 EXTERN FUNCTION dbRSelect( [nRelation] ) NATIVE
