@@ -97,7 +97,8 @@ enum class Op : uint8_t {
                   // runtime answers its messages, no class of the program before it (xb_scalar_replaced): a method of
                   // that class may be called directly
   ObjectIs,       // Item; classIndex: a class the module names -> Bool: the value is an object of that class exactly,
-                  // whose messages are resolved when compiling (speculate-sends)
+                  // seen as itself (no cast), whose messages are resolved when compiling (speculate-sends); index 1:
+                  // a test of a chain, no likelier than the next
   IntAdd,         // I64, I64 -> I64
   IntSub,         // I64, I64 -> I64
   IntCmp,         // pred; I64, I64 -> Bool

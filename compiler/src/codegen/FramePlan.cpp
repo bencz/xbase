@@ -100,11 +100,11 @@ void FramePlan::findUnwritten() {
 // The loads, stores and barriers of a shared LOCAL that find it in its cell for sure. A LOCAL (no parameter, whose
 // caller may have passed an element by reference; no table) moves into its cell when a codeblock captures it or a
 // reference to it is made (xb_cell_of), and stays there: only a direct store puts a value in its item again (an inlined
-// body's variables, on entry and on leaving), and only a FOR EACH puts a loop's reference there. So in a function that reaches
-// the variable through nothing but loads, stores and barriers that test for the cell, an access that a capture or a
-// reference dominates needs no test (CodeGen::varTarget, writeBarrier). A capture in a block that unwinds dominates
-// only what follows it there: its handler is entered from before it too. Not in a resumable function, whose frame
-// lives between its steps.
+// body's variables, on entry and on leaving), and only a FOR EACH puts a loop's reference there. So in a function that
+// reaches the variable through nothing but loads, stores and barriers that test for the cell, an access that a capture
+// or a reference dominates needs no test (CodeGen::varTarget, writeBarrier). A capture in a block that unwinds
+// dominates only what follows it there: its handler is entered from before it too. Not in a resumable function, whose
+// frame lives between its steps.
 void FramePlan::findCellAccesses() {
   if (isResumable(f_)) return;
   std::unordered_map<const Var *, std::vector<const Instruction *>> makers, accesses;

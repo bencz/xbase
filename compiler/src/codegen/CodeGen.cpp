@@ -1340,6 +1340,11 @@ Value *CodeGen::loadHeader(Value *item) {
   return tag(b_.CreateAlignedLoad(i64_, item, itemAlign_, "header"), itemMemory(item));
 }
 
+Value *CodeGen::objectAsItself(Value *item) {
+  Value *mask = ConstantInt::get(i64_, (0xFFFFFFFFull << headerShift(FType)) | (0xFFFFull << headerShift(FWidth)));
+  return b_.CreateICmpEQ(b_.CreateAnd(loadHeader(item), mask), b_.CreateAnd(headerWord(XB_T_OBJECT, 0, 0), mask));
+}
+
 // Right after the definition of `v` (or at the start of the block of a
 // parameter): the words of its slot, for the reads of it (Words in CodeGen.h).
 // Unused ones go away in LLVM.

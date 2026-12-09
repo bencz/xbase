@@ -232,6 +232,8 @@ private:
   }
   llvm::LoadInst *loadFrom(llvm::Type *t, llvm::Value *addr, Mem m, const llvm::Twine &name = "");
   llvm::Value *loadHeader(llvm::Value *item);
+  // Whether the item at `item` is an object seen as itself: of type XB_T_OBJECT, its width 0 (no cast).
+  llvm::Value *objectAsItself(llvm::Value *item);
   llvm::Value *itemType(llvm::Value *item);
   llvm::Value *typeOf(const xir::Value *v, llvm::Value *item);
   llvm::Value *payloadWord(llvm::Value *v);

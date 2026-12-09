@@ -532,24 +532,32 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   of them (or one class reaches an instance variable, read or assigned with one value that is no reference), is
   versioned on the object's class: `object.is` of those classes (their "or": `not( and( not a, not b ) )`) right before
   it, and the copy that runs then holds what `resolve-sends` makes of it (a call, inlined in later rounds; an
-  `object.get` or `object.set`), the other the send (`dispatched`), its value joined after (`joinDefinitions`). In a
-  loop, a send to a value from outside it is versioned instead on the one class that answers every message the loop
-  sends that value (`loopClass`; none when no class or more than one does), whatever members they reach: the loop (the
-  innermost one around the send, with the loops inside it), when it is at most `kMaxVersionedLoop` (500) instructions
-  with those of the methods its sends to the value reach (which the copy may inline), does not unwind and keeps no send
-  dispatched already, is versioned whole (`versionLoop`), one `object.is` before it leading to a copy of the loop where
-  every send to the value is resolved, and the original keeping them (`dispatched`), the values the loop leaves joined
-  after the two (`joinDefinitions`); only the copy is versioned again, on another value it sends to, so the copies grow
-  with the values, one each; the copy is reached only when the test holds, so the sends of the methods inlined there to
-  `Self` reach their members too, and the values the loop computes from them are typed (`inheritance_depth` 0.67 of the
-  cycles, `method_call_overhead` 0.51, `property_access` 0.82; `tests/run/send_loop_version.prg`). Another loop gets
-  each send's test, the same one on a value the loop does not change, which the loop passes on LLVM take out of the fast
-  loop (`tests/run/send_loop_class.prg`). A class's members are fixed once it is prepared, so an object of one of those
-  classes, exactly, reaches that member whatever made it; any other value (an object of another module's class, of a
-  class whose line the compiler does not know, a value that is no object) gets what the runtime finds. A method's sends
-  to its own `Self` are left alone (`readsOwnSelf`): its body stays small enough to be inlined where its class is known,
-  and the sends of a body inlined where it is not are the caller's, which this versions. `method_call_overhead`: 180 to
-  47 ms (its sends to an object a macro made).
+  `object.get` or `object.set`), the other the send (`dispatched`), its value joined after (`joinDefinitions`). When
+  those classes reach methods of their own instead, at most `kMaxSpeculated` methods, each at most
+  `kMaxInlinedInstructions` (30) instructions (small enough for `inline-functions`, which inlines them as far as its
+  budget for the caller goes), the send is versioned on each method's classes in turn (`answeringEach`: the classes that
+  reach one method share its test, their "or", and its copy), the next test in the version that keeps the send, which
+  the last leaves `dispatched`: a chain of tests made in one round, none weighted likelier than the next (`object.is`
+  `index` 1; one test alone is weighted likely: the classes it chose are the ones its objects have), each leading to its
+  method (`virtual_dispatch`, six classes overriding `Area()` and `Perimeter()`: 0.46 of the cycles). The sends a loop's
+  class versions (below) are taken first, so that a chain made before in the loop does not keep it from being versioned
+  whole. In a loop, a send to a value from outside it is versioned instead on the one class that answers every message
+  the loop sends that value (`loopClass`; none when no class or more than one does), whatever members they reach: the
+  loop (the innermost one around the send, with the loops inside it), when it is at most `kMaxVersionedLoop` (500)
+  instructions with those of the methods its sends to the value reach (which the copy may inline), does not unwind and
+  keeps no send dispatched already, is versioned whole (`versionLoop`), one `object.is` before it leading to a copy of
+  the loop where every send to the value is resolved, and the original keeping them (`dispatched`), the values the loop
+  leaves joined after the two (`joinDefinitions`); only the copy is versioned again, on another value it sends to, so
+  the copies grow with the values, one each; the copy is reached only when the test holds, so the sends of the methods
+  inlined there to `Self` reach their members too, and the values the loop computes from them are typed
+  (`inheritance_depth` 0.67 of the cycles, `method_call_overhead` 0.51, `property_access` 0.82;
+  `tests/run/send_loop_version.prg`). Another loop gets each send's test, the same one on a value the loop does not
+  change, which the loop passes on LLVM take out of the fast loop (`tests/run/send_loop_class.prg`). A class's members
+  are fixed once it is prepared, so an object of one of those classes, exactly, reaches that member whatever made it;
+  any other value (an object of another module's class, of a class whose line the compiler does not know, a value that
+  is no object) gets what the runtime finds. A method's sends to its own `Self` are left alone (`readsOwnSelf`): its
+  body stays small enough to be inlined where its class is known, and the sends of a body inlined where it is not are
+  the caller's, which this versions. `method_call_overhead`: 180 to 47 ms (its sends to an object a macro made).
 - `merge-reads` (`MergeReads.cpp`), after `speculate-sends`, and again right after `typed-continuations`, whose guards
   leave operators that cannot fail between reads: a read repeated with nothing between that could change what it reads
   gives the first one's value, and so does an operator that cannot fail (`TypeInfo::cannotFail`) repeated on the same
@@ -757,19 +765,19 @@ Phase 1 replaced the code generator without changing behavior or speed; the late
   `await.fuse`, `await.fused`, the terminators `async.suspend` and `async.yield`), the objects of classes (`class.new`,
   `object.get`, `object.set`: [Classes](#classes)), `append` (`var := var + value`, `xb_op_append`), `scalar.plain` (a
   value of one of the types of a mask whose classes of the runtime answer its messages: `resolve-scalar-sends`),
-  `object.is` (an object of a class the module names, exactly: `speculate-sends`), `has.operator` (an object whose class
-  overloads an operator: the left side of `.AND.` and `.OR.`, `Generator::genLogic`, which gives the operator the right
-  side's value, evaluated in a block both ways share; `fold-constants` makes it false where the value cannot be an
-  object, and the plain logic is then all that is left), `subst.check` and `subst.value` for typed continuations (the
-  verifier keeps the check right after its operation, or first in the block whose parameter a guard tests, and the value
-  first in the block only the check leads to), and for parameter versioning `params.ref` (whether parameters hold
-  references their caller passed) and `call.forward` (a call with the function's own arguments, as received),
-  `inline.enter` (naming a function or block function) and `inline.leave`, around an inlined body: the call stack shows
-  that function in between, and `frame.release`, right after `x := NIL` to a local or a parameter: the frame slots of
-  the values dead there are set to `NIL` (the store itself may go as a dead store, but the program let go of what x
-  held); after the `LOCAL` standing for a parameter (`frame.release param k of NAME`), also the parameter's own slot, or
-  in the body of NAME inlined, the argument its `inline.enter` holds, which nothing else lets go of before the function
-  returns.
+  `object.is` (an object of a class the module names, exactly, seen as itself: a cast, `o:TParent`, which answers what
+  its ancestor answers, is not; `speculate-sends`), `has.operator` (an object whose class overloads an operator: the
+  left side of `.AND.` and `.OR.`, `Generator::genLogic`, which gives the operator the right side's value, evaluated in
+  a block both ways share; `fold-constants` makes it false where the value cannot be an object, and the plain logic is
+  then all that is left), `subst.check` and `subst.value` for typed continuations (the verifier keeps the check right
+  after its operation, or first in the block whose parameter a guard tests, and the value first in the block only the
+  check leads to), and for parameter versioning `params.ref` (whether parameters hold references their caller passed)
+  and `call.forward` (a call with the function's own arguments, as received), `inline.enter` (naming a function or block
+  function) and `inline.leave`, around an inlined body: the call stack shows that function in between, and
+  `frame.release`, right after `x := NIL` to a local or a parameter: the frame slots of the values dead there are set to
+  `NIL` (the store itself may go as a dead store, but the program let go of what x held); after the `LOCAL` standing for
+  a parameter (`frame.release param k of NAME`), also the parameter's own slot, or in the body of NAME inlined, the
+  argument its `inline.enter` holds, which nothing else lets go of before the function returns.
 - An operation that fails, or leaves another pending request that asks to unwind, goes to its block's unwind block,
   or makes the function return (see [Control flow for errors and exceptions](#control-flow-for-errors-and-exceptions)).
 - Terminators: `br`, `cond_br` (with block arguments), `gen.yield`, `async.suspend`, `async.yield`, `ret`.

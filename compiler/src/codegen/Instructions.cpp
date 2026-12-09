@@ -322,9 +322,10 @@ void CodeGen::emitBranch(const xir::Target &t) {
   }
 }
 
-// A test speculate-sends makes: object.is, or the "or" of several (not( and( not a, not b ) )).
+// A test speculate-sends makes, of the classes its objects are expected to have: object.is, or the "or" of several
+// (not( and( not a, not b ) )); not one of a chain (`index` 1), whose tests are each no likelier than the next.
 static bool classTest(const xir::Instruction &i) {
-  if (i.op == xir::Op::ObjectIs) return true;
+  if (i.op == xir::Op::ObjectIs) return i.index != 1;
   const auto *a = i.op == xir::Op::BoolNot ? xir::asInstruction(i.operand(0), xir::Op::BoolAnd) : nullptr;
   if (!a) return false;
   for (const xir::Value *v : a->operands()) {
@@ -776,9 +777,9 @@ void CodeGen::emit(const xir::Instruction &i) {
     values_[&i] = phi;
     break;
   }
-  case Op::ObjectIs: { // an object whose class is class `classIndex` (classDef): its xb_class_def's `runtime`
+  case Op::ObjectIs: { // an object seen as itself (no cast) of class `classIndex` (classDef): of its runtime class
     Value *item = addr(ops[0]);
-    Value *isObject = b_.CreateICmpEQ(typeOf(ops[0], item), ConstantInt::get(i32_, XB_T_OBJECT));
+    Value *isObject = objectAsItself(item);
     BasicBlock *from = b_.GetInsertBlock(), *object = newBlock("object.is"), *done = newBlock("object.is.done");
     b_.CreateCondBr(isObject, object, done);
     b_.SetInsertPoint(object);

@@ -5,14 +5,17 @@
 //
 // A send to an object whose class is not known (made by a macro, read from an array, a method's Self) reaches the same
 // when the object is of a class whose messages are resolved here: when the classes the module names that answer the
-// message all reach one method (or one class reaches an instance variable), the send is versioned on the object's
-// class (`object.is`): the version for those classes reaches what resolving gives (a call the inliner may then run in
-// place), the other keeps the send (`dispatched`). A class's members are fixed once it is prepared, so an object of
-// the class, exactly, reaches them whatever made it. A method's sends to its own Self are left alone: its body stays as
-// small as it was, to be inlined where its class is known (resolve-sends there, or its copy typed for it) or not (its
-// sends are then the caller's, which this versions). But for two, which reach one thing whatever the object's class
-// (the method's or a subclass of it): every send to Self in a method of a FINAL class, which has no subclass, and a
-// send to Self that reaches a FINAL method, which no subclass that makes objects declares again (xb_class_check).
+// message all reach one method (or one class reaches an instance variable), the send is versioned on the object's class
+// (`object.is`): the version for those classes reaches what resolving gives (a call the inliner may then run in place),
+// the other keeps the send (`dispatched`). When they reach small methods of their own instead, the send is versioned on
+// each method's classes in turn, a chain of tests; a loop's sends to an object from outside it are versioned with the
+// whole loop on the one class that answers them all. A class's members are fixed once it is prepared, so an object of
+// the class, exactly and seen as itself (not a cast), reaches them whatever made it. A method's sends to its own Self
+// are left alone: its body stays as small as it was, to be inlined where its class is known (resolve-sends there, or
+// its copy typed for it) or not (its sends are then the caller's, which this versions). But for two, which reach one
+// thing whatever the object's class (the method's or a subclass of it): every send to Self in a method of a FINAL
+// class, which has no subclass, and a send to Self that reaches a FINAL method, which no subclass that makes objects
+// declares again (xb_class_check).
 #include "xir/passes/Passes.h"
 
 #include "xir/Analysis.h"
@@ -114,35 +117,70 @@ bool newByInit(const ClassModel &model, int32_t c, BasicBlock *b, size_t k, bool
 // The classes a test of the receiver may take for a send, at most this many (a test each).
 constexpr size_t kMaxSpeculated = 8;
 
-// The classes the module names that make objects of their own (not SCALAR ones, whose values are no objects, nor
-// ABSTRACT ones and interfaces) that answer send `i` by resolving it to what `*member` is set to: a method all of them
-// reach, or an instance variable of the one class that reaches it; none when the classes answering reach different
-// members, or too many of them do. The module's own classes first, as alone; the libraries' classes when none of its
-// own answers (one of them answering otherwise leaves the module's speculation as it was).
+// Whether class `c` makes objects of its own (not a SCALAR class, whose values are no objects, nor an ABSTRACT class
+// or an interface).
+bool makesObjects(const ClassModel &model, int32_t c) {
+  const Module::Class &declared = model.declaration(c);
+  return !declared.scalar && !(declared.kind & (XB_CLASS_ABSTRACT | XB_CLASS_INTERFACE));
+}
+
+// The classes a speculation of send `i` looks at: the module's own when one of them answers it, else its libraries'.
+std::pair<int32_t, int32_t> speculatedRange(const Module &m, const ClassModel &model, const Instruction &i) {
+  int32_t own = (int32_t)m.classes.size();
+  for (int32_t c = 0; c < own; ++c)
+    if (model.resolve(c, i.classIndex, false, i.message)) return {0, own};
+  return {own, (int32_t)classCount(m)};
+}
+
+// The classes the module names that make objects of their own that answer send `i` by resolving it to what `*member`
+// is set to: a method all of them reach, or an instance variable of the one class that reaches it; none when the
+// classes answering reach different members, or too many of them do (speculatedRange: the module's own first, as
+// alone; the libraries' classes when none of its own answers).
 std::vector<int32_t> answering(const Module &m, const ClassModel &model, const Instruction &i,
                                std::optional<xb_member> &member) {
-  auto among = [&](int32_t from, int32_t to) {
-    std::vector<int32_t> out;
-    const Function *fn = nullptr;
-    for (int32_t c = from; c < to; ++c) {
-      const Module::Class &declared = model.declaration(c);
-      if (declared.scalar || (declared.kind & (XB_CLASS_ABSTRACT | XB_CLASS_INTERFACE)))
-        continue; // no objects of its own
-      std::optional<xb_member> reached = model.resolve(c, i.classIndex, false, i.message);
-      if (!reached) continue;
-      const Function *g = reached->kind == XB_MK_METHOD ? model.method(*reached) : nullptr;
-      if (!out.empty() && (!g || g != fn)) return std::vector<int32_t>{};
-      fn = g;
-      member = reached;
-      out.push_back(c);
+  auto [from, to] = speculatedRange(m, model, i);
+  std::vector<int32_t> out;
+  const Function *fn = nullptr;
+  for (int32_t c = from; c < to; ++c) {
+    if (!makesObjects(model, c)) continue;
+    std::optional<xb_member> reached = model.resolve(c, i.classIndex, false, i.message);
+    if (!reached) continue;
+    const Function *g = reached->kind == XB_MK_METHOD ? model.method(*reached) : nullptr;
+    if (!out.empty() && (!g || g != fn)) return {};
+    fn = g;
+    member = reached;
+    out.push_back(c);
+  }
+  return out.size() > kMaxSpeculated ? std::vector<int32_t>{} : out;
+}
+
+// The methods that the classes the module names (speculatedRange) that make objects of their own reach for send `i`,
+// with those classes, when more than one does, each method small enough to be inlined (kMaxInlinedInstructions),
+// at most kMaxSpeculated of them: the send is then versioned on each group of classes in turn, one test each (the
+// send's cost is the tests alone where the bodies are inlined); none when a class answers it otherwise (a variable).
+struct MethodGroup {
+  std::vector<int32_t> classes;
+  xb_member member;
+};
+std::vector<MethodGroup> answeringEach(const Module &m, const ClassModel &model, const Instruction &i) {
+  auto [from, to] = speculatedRange(m, model, i);
+  std::vector<MethodGroup> out;
+  std::vector<const Function *> methods;
+  for (int32_t c = from; c < to; ++c) {
+    if (!makesObjects(model, c)) continue;
+    std::optional<xb_member> reached = model.resolve(c, i.classIndex, false, i.message);
+    if (!reached) continue;
+    const Function *fn = reached->kind == XB_MK_METHOD ? model.method(*reached) : nullptr;
+    if (!fn || instructionCount(*fn) > kMaxInlinedInstructions) return {};
+    auto at = std::find(methods.begin(), methods.end(), fn);
+    if (at != methods.end()) {
+      out[(size_t)(at - methods.begin())].classes.push_back(c);
+    } else {
+      methods.push_back(fn);
+      out.push_back({{c}, *reached});
     }
-    return out.size() > kMaxSpeculated ? std::vector<int32_t>{} : out;
-  };
-  int32_t own = (int32_t)m.classes.size();
-  bool ownAnswers = false;
-  for (int32_t c = 0; c < own && !ownAnswers; ++c)
-    ownAnswers = model.resolve(c, i.classIndex, false, i.message).has_value();
-  return ownAnswers ? among(0, own) : among(own, (int32_t)classCount(m));
+  }
+  return out.size() < 2 || out.size() > kMaxSpeculated ? std::vector<MethodGroup>{} : out;
 }
 
 // The one class (that makes objects of its own) answering every message sent in loop `l` to `receiver`, a value from
@@ -155,8 +193,7 @@ int32_t loopClass(const Module &m, const ClassModel &model, const Loop &l, const
       if (i->op == Op::Send && !i->superSend && i->operand(0) == receiver) sends.push_back(i.get());
   int32_t found = -1;
   for (int32_t c = 0; c < (int32_t)classCount(m) && !sends.empty(); ++c) {
-    const Module::Class &declared = model.declaration(c);
-    if (declared.scalar || (declared.kind & (XB_CLASS_ABSTRACT | XB_CLASS_INTERFACE))) continue;
+    if (!makesObjects(model, c)) continue;
     bool all = std::all_of(sends.begin(), sends.end(), [&](const Instruction *s) {
       return model.resolve(c, s->classIndex, false, s->message).has_value();
     });
@@ -175,9 +212,10 @@ bool definedOutside(const Loop &l, const Value *v) {
 }
 
 // Versions send `s` (at position `k` of block `b`) on the class of its receiver: the test goes right before it, and the
-// copy that runs when the receiver is one of `classes` holds `made` instead of the send.
-void version(Function &f, BasicBlock *b, size_t k, const std::vector<int32_t> &classes,
-             std::unique_ptr<Instruction> made) {
+// copy that runs when the receiver is one of `classes` holds `made` instead of the send; the block that keeps the
+// send, first in it, is returned. `chained`: a test of a chain (object.is `index` 1), no likelier than the next.
+BasicBlock *version(Function &f, BasicBlock *b, size_t k, const std::vector<int32_t> &classes,
+                    std::unique_ptr<Instruction> made, bool chained = false) {
   Instruction *s = b->insts[k].get();
   Builder builder(&f);
   builder.setBlock(b);
@@ -185,7 +223,8 @@ void version(Function &f, BasicBlock *b, size_t k, const std::vector<int32_t> &c
   size_t before = b->insts.size();
   Value *test = nullptr;
   for (int32_t c : classes) {
-    Value *is = builder.objectIs(s->operand(0), c);
+    Instruction *is = builder.objectIs(s->operand(0), c);
+    is->index = chained ? 1 : 0;
     test = test ? builder.boolNot(builder.boolAnd(builder.boolNot(test), builder.boolNot(is))) : is;
   }
   size_t tests = b->insts.size() - before; // made at the end: moved before the send
@@ -206,6 +245,7 @@ void version(Function &f, BasicBlock *b, size_t k, const std::vector<int32_t> &c
   builder.setBlock(b);
   builder.condBr(test, direct, region);
   joinDefinitions(f, {{{region, s}, {direct, copy.values.at(s)}}}, {region, direct});
+  return region;
 }
 
 // A loop versioned whole is at most this many instructions, with those of the methods its sends to the receiver reach
@@ -344,34 +384,54 @@ bool speculateSends(Module &m, Function &f) {
     TypeInfo types(cfg);
     ClassInfo classes(f, cfg, model);
     Loops loops(cfg);
-    for (BasicBlock *b : cfg.order()) {
-      for (size_t k = 0; k < b->insts.size() && !again; ++k) {
-        Instruction &s = *b->insts[k];
-        if (s.op != Op::Send || s.hasRest() || s.superSend || s.dispatched ||
-            fusedWithAwait(*b, k) ||
-            classes.at(s.operand(0), b) != kNoClass || !(types.of(s.operand(0)) & typeBit(XB_T_OBJECT)) ||
-            readsOwnSelf(f, s.operand(0)))
-          continue;
-        std::optional<xb_member> member;
-        std::vector<int32_t> those;
-        const Loop *l = loops.innermost(b);
-        if (int32_t c = l && definedOutside(*l, s.operand(0)) ? loopClass(m, model, *l, s.operand(0)) : -1; c >= 0) {
-          if (versionLoop(f, model, *l, s.operand(0), c)) {
+    // The sends a loop's class versions first (a loop versioned whole holds no send dispatched yet), then the others.
+    for (int pass = 0; pass < 2 && !again; ++pass) {
+      for (BasicBlock *b : cfg.order()) {
+        for (size_t k = 0; k < b->insts.size() && !again; ++k) {
+          Instruction &s = *b->insts[k];
+          if (s.op != Op::Send || s.hasRest() || s.superSend || s.dispatched ||
+              fusedWithAwait(*b, k) ||
+              classes.at(s.operand(0), b) != kNoClass || !(types.of(s.operand(0)) & typeBit(XB_T_OBJECT)) ||
+              readsOwnSelf(f, s.operand(0)))
+            continue;
+          std::optional<xb_member> member;
+          std::vector<int32_t> those;
+          const Loop *l = loops.innermost(b);
+          int32_t c = l && definedOutside(*l, s.operand(0)) ? loopClass(m, model, *l, s.operand(0)) : -1;
+          if ((c >= 0) != (pass == 0)) continue;
+          if (c >= 0) {
+            if (versionLoop(f, model, *l, s.operand(0), c)) {
+              again = changed = true;
+              break;
+            }
+            member = model.resolve(c, s.classIndex, false, s.message);
+            those = {c};
+          } else {
+            those = answering(m, model, s, member);
+          }
+          if (those.empty()) { // classes that reach methods of their own: a chain of tests, one a method, in turn
+            std::vector<MethodGroup> groups = answeringEach(m, model, s);
+            if (groups.empty() || std::any_of(groups.begin(), groups.end(), [&](const MethodGroup &g) {
+                  return !resolved(model, g.classes.front(), g.member, s, b);
+                }))
+              continue;
+            BasicBlock *at = b;
+            size_t pos = k;
+            for (const MethodGroup &g : groups) { // each next test goes in the version that keeps the send
+              at = version(f, at, pos, g.classes, resolved(model, g.classes.front(), g.member, s, at), true);
+              pos = 0;
+            }
             again = changed = true;
             break;
           }
-          member = model.resolve(c, s.classIndex, false, s.message);
-          those = {c};
-        } else {
-          those = answering(m, model, s, member);
+          if (!member) continue;
+          std::unique_ptr<Instruction> made = resolved(model, those.front(), *member, s, b);
+          if (!made) continue;
+          version(f, b, k, those, std::move(made));
+          again = changed = true;
         }
-        if (those.empty() || !member) continue;
-        std::unique_ptr<Instruction> made = resolved(model, those.front(), *member, s, b);
-        if (!made) continue;
-        version(f, b, k, those, std::move(made));
-        again = changed = true;
+        if (again) break;
       }
-      if (again) break;
     }
   }
   return changed;

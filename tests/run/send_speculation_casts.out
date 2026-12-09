@@ -1,0 +1,6 @@
+loop cast          3 
+loop itself        300 
+         10         20         30         10         10
+ polymorphic         80 
+shared methods         59 
+big method        130 

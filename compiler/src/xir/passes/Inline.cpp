@@ -25,8 +25,6 @@ namespace {
 
 // A codeblock bigger than this stays a call. Its body is copied only once, where the literal is.
 constexpr size_t kMaxBlockInstructions = 200;
-// A function bigger than this stays a call: its body is copied at each call.
-constexpr size_t kMaxFunctionInstructions = 30;
 // ... unless the call passes a codeblock literal, which the inlined body may then run in place too (inline-blocks):
 // up to this.
 constexpr size_t kMaxFunctionWithBlockInstructions = 200;
@@ -338,7 +336,7 @@ std::optional<Inlined> functionOf(const Module &m, const Function &f, const Inst
                                  [](const Value *v) { return asInstruction(v, Op::MakeBlock); });
   size_t limit = passesBlock ? kMaxFunctionWithBlockInstructions
                  : hot && callee->internal && !from && !callee->carried ? kMaxHotFunctionInstructions
-                                                                        : kMaxFunctionInstructions;
+                                                                        : kMaxInlinedInstructions;
   if (!inlinable(*callee, body, limit) ||
       ((from || callee->carried) && (!from || !selfContained(body, *from, m))))
     return std::nullopt;

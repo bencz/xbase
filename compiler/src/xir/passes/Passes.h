@@ -86,6 +86,10 @@ bool simplifyCFG(Function &f);
 // Effect), and block parameters nothing uses.
 bool removeDeadCode(Function &f);
 
+// A function bigger than this many instructions stays a call where inline-functions finds it: its body is copied at
+// each call (Inline.cpp; speculate-sends versions a send on several classes only for methods this small).
+constexpr size_t kMaxInlinedInstructions = 30;
+
 // The element reads' hints (Instruction::hint): the one number type the module's code stores into the arrays it makes
 // where each reads (ElementHints.cpp).
 void inferElementHints(Module &m);

@@ -564,11 +564,7 @@ void CodeGen::sendInPlace(const xir::Instruction &i, Value *argv, Value *d, Glob
   Value *arg = argc == 2 ? b_.CreateConstInBoundsGEP1_32(itemTy_, argv, 1) : nullptr;
   Words value = arg ? loadWords(arg) : Words{nullptr, nullptr};
 
-  uint64_t typeAndWidth = (0xFFFFFFFFull << headerShift(FType)) | (0xFFFFull << headerShift(FWidth));
-  Value *mask = ConstantInt::get(i64_, typeAndWidth);
-  Value *asSelf = b_.CreateICmpEQ(b_.CreateAnd(loadHeader(argv), mask),
-                                  b_.CreateAnd(headerWord(XB_T_OBJECT, 0, 0), mask));
-  branchLikely(asSelf, object, slow);
+  branchLikely(objectAsItself(argv), object, slow);
 
   b_.SetInsertPoint(object);
   Value *obj = itemPointer(argv, "obj");
@@ -706,11 +702,7 @@ void CodeGen::sendCompact(const xir::Instruction &i, Value *argv, Value *d, Glob
   Value *arg = argc == 2 ? b_.CreateConstInBoundsGEP1_32(itemTy_, argv, 1) : nullptr;
   Words value = arg ? loadWords(arg) : Words{nullptr, nullptr};
 
-  uint64_t typeAndWidth = (0xFFFFFFFFull << headerShift(FType)) | (0xFFFFull << headerShift(FWidth));
-  Value *mask = ConstantInt::get(i64_, typeAndWidth);
-  Value *asSelf = b_.CreateICmpEQ(b_.CreateAnd(loadHeader(argv), mask),
-                                  b_.CreateAnd(headerWord(XB_T_OBJECT, 0, 0), mask));
-  branchLikely(asSelf, object, slow);
+  branchLikely(objectAsItself(argv), object, slow);
 
   b_.SetInsertPoint(object);
   Value *obj = itemPointer(argv, "obj");
