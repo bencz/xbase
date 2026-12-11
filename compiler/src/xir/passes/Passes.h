@@ -97,9 +97,9 @@ constexpr size_t kMaxCallerInstructions = 3000;
 // become LOCALs, and nothing is made (ScalarObjects.cpp).
 bool scalarReplaceObjects(Module &m, Function &f);
 
-// The element reads' hints (Instruction::hint): the one number type the module's code stores into the arrays it makes
-// where each reads (ElementHints.cpp).
-void inferElementHints(Module &m);
+// The element and instance variable reads' hints (Instruction::hint): the one number type the module's code stores
+// where each reads, in the arrays it makes and the variables of its classes (Hints.cpp).
+void inferHints(Module &m);
 
 // Checks the result of an operation whose error may substitute it, where the
 // types it gives itself hold no heap reference: a substituted value of another

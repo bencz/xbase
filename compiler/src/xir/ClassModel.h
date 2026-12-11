@@ -43,6 +43,17 @@ public:
   const Module::Class &declaration(int32_t k) const;
   // The slot of an instance variable member in an object of class `k`.
   uint32_t slot(int32_t k, const xb_member &m) const;
+  // The variable slot `slot` of an object of class `k` is: the class of the line that declares it and its index among
+  // that class's variables; nothing when the line is not known or the slot is past its variables.
+  std::optional<std::pair<const xb_class_def *, uint32_t>> variableAt(int32_t k, uint32_t slot) const;
+  // What the INIT functions of class `k`'s line give an object of it, which every object copies.
+  struct InitialValues {
+    // Each slot's (its line's variables in order): a constant, null for NIL, nothing for a value that is no constant.
+    std::vector<std::optional<const Constant *>> slots;
+    bool plain = true; // each INIT function only returns an array literal (an object made runs nothing else)
+  };
+  // Nothing when the line is not known.
+  std::optional<InitialValues> initialValues(int32_t k) const;
 
 private:
   struct Class {

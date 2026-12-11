@@ -36,29 +36,16 @@ namespace {
 std::optional<std::vector<const Constant *>> initialValues(const ClassModel &model, int32_t c) {
   const std::vector<const xb_class_def *> *line = model.line(c);
   if (!line || !model.check(c).empty()) return std::nullopt;
-  std::vector<const Constant *> slots;
   for (const xb_class_def *def : *line) {
     const Module::Class &declared = model.declaration(model.indexOf(def));
     if (declared.destructor || (declared.kind & XB_CLASS_ABSTRACT)) return std::nullopt;
-    const Function *init = declared.init;
-    const Instruction *values = nullptr;
-    if (init) { // the INIT values: the array literal it returns, and nothing else done (branches aside)
-      for (auto &ib : init->blocks)
-        for (auto &i : ib->insts) {
-          if (i->op == Op::Br || i->op == Op::ArrayLit) continue;
-          const Instruction *lit = i->op == Op::Ret && !i->operands().empty()
-                                       ? asInstruction(i->operand(0), Op::ArrayLit)
-                                       : nullptr;
-          if (!lit || (values && values != lit)) return std::nullopt;
-          values = lit;
-        }
-      if (!values || values->operands().size() < def->nvars) return std::nullopt;
-    }
-    for (uint32_t k = 0; k < def->nvars; ++k) {
-      const Constant *v = values ? asConstant(values->operand(k)) : nullptr;
-      if (values && !v) return std::nullopt;
-      slots.push_back(v); // null: NIL
-    }
+  }
+  std::optional<ClassModel::InitialValues> initial = model.initialValues(c);
+  if (!initial || !initial->plain) return std::nullopt;
+  std::vector<const Constant *> slots;
+  for (const std::optional<const Constant *> &v : initial->slots) {
+    if (!v) return std::nullopt;
+    slots.push_back(*v); // null: NIL
   }
   return slots;
 }

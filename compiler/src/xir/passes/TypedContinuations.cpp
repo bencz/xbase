@@ -134,7 +134,8 @@ bool worthChecking(const Instruction &i, const TypeInfo &types, const TypeInfo &
 // number `least` times or more: guarded once where it is made, those operations are typed (cannotFail), with no check
 // after each. One such use only would move its check to the value, for nothing (and give LoopSplit a nest without a
 // call where it found one: linpack's, split whole, ran 1.5 times the instructions), unless the guard lets one type on
-// (an element of one stored type, Instruction::hint): the operation is then one type's, not the numbers' together.
+// (an element or an instance variable of one stored type, Instruction::hint): the operation is then one type's, not the
+// numbers' together.
 bool readAsNumberInLoop(const Instruction &i, const Loops &loops, size_t least) {
   switch (i.op) {
   case Op::Index: case Op::TableIndex: case Op::ObjectGet: case Op::Load: case Op::Call: case Op::Send:
@@ -151,11 +152,11 @@ bool readAsNumberInLoop(const Instruction &i, const Loops &loops, size_t least) 
   return uses >= least;
 }
 
-// A value worth a guard (`types` as code generation sees them: what an error may substitute counts), of a type the
-// code would not know there, which may be a number: made outside an innermost loop that takes it as a number (an
-// operation's result, or a block parameter: where the ways out of a region copied before join), or read inside one
-// that does (readAsNumberInLoop), or an element read inside one that takes it as a number once or more, when the
-// module stores elements of one number type there (`evidence`, Instruction::hint): its guard is against that type.
+// A value worth a guard (`types` as code generation sees them: what an error may substitute counts), of a type the code
+// would not know there, which may be a number: made outside an innermost loop that takes it as a number (an operation's
+// result, or a block parameter: where the ways out of a region copied before join), or read inside one that does
+// (readAsNumberInLoop), or an element or instance variable read inside one that takes it as a number once or more, when
+// the module stores values of one number type there (`evidence`, Instruction::hint): its guard is against that type.
 bool worthGuarding(const Value &v, const TypeInfo &types, const Loops &loops, TypeSet evidence = 0) {
   TypeSet t = types.of(&v);
   if (v.type() != Type::Item || (t & ~kNumberTypes) == 0 || (t & kNumberTypes) == 0) return false;
@@ -327,7 +328,7 @@ std::vector<Check> chooseChecks(Function &f, const std::unordered_set<const Basi
     for (auto &i : b->insts) {
       if (worthSpeculating(*i, seen, ints)) { // a guard against fewer types than a check's
         checks.push_back({i.get(), b, nullptr, kIntType});
-      } else if (TypeSet one = i->op == Op::Index ? i->hint : 0; one && worthGuarding(*i, seen, loops, one)) { // hinted
+      } else if (TypeSet one = i->hint; one && worthGuarding(*i, seen, loops, one)) { // hinted
         checks.push_back({i.get(), b, nullptr, one});
       } else if (worthGuarding(*i, seen, loops)) { // against the numbers it gives itself (Max() of integers: one)
         TypeSet own = types.of(i.get()) & kNumberTypes;

@@ -255,8 +255,8 @@ public:
   int32_t classIndex = -1;
   bool superSend = false;
   bool dispatched = false; // a send kept for the runtime to dispatch where a version calls the method (ScalarSends)
-  // Index: the one number type the module's code stores where it reads (a TypeSet, passes/ElementHints.cpp; 0: none),
-  // a hint the typed continuations guard it against.
+  // Index, ObjectGet: the one number type the module's code stores where it reads (a TypeSet, passes/Hints.cpp; 0:
+  // none), a hint the typed continuations guard it against.
   uint32_t hint = 0;
   // MakeBlock; AsyncNew: the entry it runs in (its own, inlined or not); FrameRelease with a parameter: its function
   Function *blockFn = nullptr;

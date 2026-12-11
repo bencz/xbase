@@ -159,6 +159,46 @@ uint32_t ClassModel::slot(int32_t k, const xb_member &m) const {
   return xb_line_area(l.data(), at) + m.index;
 }
 
+std::optional<std::pair<const xb_class_def *, uint32_t>> ClassModel::variableAt(int32_t k, uint32_t slot) const {
+  const std::vector<const xb_class_def *> *l = line(k);
+  if (!l) return std::nullopt;
+  for (uint32_t at = 0; at < l->size(); ++at) {
+    uint32_t first = xb_line_area(l->data(), at);
+    if (slot >= first && slot < first + (*l)[at]->nvars) return std::make_pair((*l)[at], slot - first);
+  }
+  return std::nullopt;
+}
+
+std::optional<ClassModel::InitialValues> ClassModel::initialValues(int32_t k) const {
+  const std::vector<const xb_class_def *> *l = line(k);
+  if (!l) return std::nullopt;
+  InitialValues result;
+  for (const xb_class_def *def : *l) {
+    const Function *init = declaration(indexOf(def)).init;
+    const Instruction *values = nullptr;
+    bool plain = true; // this INIT function returns one array literal and does nothing else (branches aside)
+    if (init)
+      for (auto &ib : init->blocks)
+        for (auto &i : ib->insts) {
+          if (i->op == Op::Br || i->op == Op::ArrayLit) continue;
+          const Instruction *lit = i->op == Op::Ret && !i->operands().empty()
+                                       ? asInstruction(i->operand(0), Op::ArrayLit)
+                                       : nullptr;
+          if (!lit || (values && values != lit)) plain = false;
+          values = lit;
+        }
+    if (init && (!values || values->operands().size() < def->nvars)) plain = false;
+    result.plain = result.plain && plain;
+    for (uint32_t v = 0; v < def->nvars; ++v) {
+      const Constant *c = init && plain ? asConstant(values->operand(v)) : nullptr;
+      if (!init || (c && c->lit == Constant::Lit::Nil)) result.slots.push_back(nullptr);
+      else if (c) result.slots.push_back(c);
+      else result.slots.push_back(std::nullopt);
+    }
+  }
+  return result;
+}
+
 ClassInfo::ClassInfo(const Function &f, const CFG &cfg, const ClassModel &model) : cfg_(cfg), model_(model) {
   for (bool changed = true; changed;) {
     changed = false;

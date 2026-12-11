@@ -1,11 +1,12 @@
 // Objects that no code but their own function sees (scalar-replace-objects): made, their variables read and written,
-// carried from one pass of a loop to the next, they are no objects at all and give the same values; INIT values and
-// NIL for none, a variable never assigned, a class line with a parent. Those that escape stay objects: passed to a
+// carried from one pass of a loop to the next, they are no objects at all and give the same values; INIT values and NIL
+// for none, a variable never assigned, a class line with a parent. Those that escape stay objects: passed to a
 // function, kept in an array or a codeblock, compared with ==, sent a message the compiler leaves to the runtime
-// (ClassName()), carried past the loop into a variable read later; classes with a DESTRUCTOR or an INIT array. An
-// error in a method of such an object reports as before. Objects on ways that join them: swapped, one of two chosen,
-// left at a conditional EXIT, under two names; a carried value that becomes a string (the loop's copy for the class
-// left for the original); one an inlined function reads as received (its error's arguments). -O2 prints as -O0, as does the reference.
+// (ClassName()), carried past the loop into a variable read later; classes with a DESTRUCTOR or an INIT array. An error
+// in a method of such an object reports as before. Objects on ways that join them: swapped, one of two chosen, left at
+// a conditional EXIT, under two names; a carried value that becomes a string (the loop's copy for the class left for
+// the original); one an inlined function reads as received (its error's arguments); a class whose INIT runs code (a
+// class variable's). -O2 prints as -O0, as does the reference.
 #define NL Chr( 10 )
 
 STATIC nGone := 0
@@ -46,7 +47,24 @@ PROCEDURE Main()
    ErrorBlock( bOld )
    Ways( 3 )
    ArgsSeen( 3 )
+   InitRuns( 3 )
    RETURN
+
+// A class whose INIT does more than give values (a class variable's, here in a subclass of no variables of its own)
+// stays: making its first object runs it.
+STATIC PROCEDURE InitRuns( n )
+   LOCAL o, i, s := 0
+   FOR i := 1 TO n
+      o := TTickDer():New()
+      o:nX := i
+      s += o:nX
+   NEXT
+   OutStd( "init runs", s, NL )
+   RETURN
+
+STATIC FUNCTION Tick()
+   OutStd( "tick", NL )
+   RETURN 7
 
 // An object given to a function that reads its arguments as received (an ARGS function: the error's args) stays one.
 STATIC PROCEDURE ArgsSeen( n )
@@ -178,6 +196,14 @@ ENDCLASS
 METHOD New( n ) CLASS TPt2
    ::x := n
    RETURN Self
+
+CLASS TTickBase
+   VAR nX INIT 1
+ENDCLASS
+
+CLASS TTickDer INHERIT TTickBase
+   CLASS VAR nK INIT Tick()
+ENDCLASS
 
 CLASS TNode
    VAR n INIT 0

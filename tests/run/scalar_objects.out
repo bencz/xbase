@@ -20,3 +20,5 @@ node N2
 node N3 
 after done 
 args O          4 
+tick 
+init runs          6 

@@ -200,7 +200,7 @@ the function after every pass that changed it; invalid xIR is an internal error 
 result. A round runs, in order (`kPipeline`): `inline-functions`, `fuse-generators`, `inline-blocks`, `append-in-place`,
 `promote-variables`, `fold-constants`, `resolve-sends`, `resolve-scalar-sends`, `speculate-sends`, `merge-reads`,
 `scalar-replace-objects`, `simplify-cfg`, `remove-dead-code`, `unshare-variables`; `specialize-calls` follows the rounds
-of each function. Then `infer-element-hints` on the module, and the final passes, in order (`kFinal`): `join-strings`,
+of each function. Then `infer-hints` on the module, and the final passes, in order (`kFinal`): `join-strings`,
 `typed-continuations`, `merge-reads`, `split-appends`, `peel-for-types`, `version-each`, `simplify-cfg`,
 `remove-dead-code`. Implemented (`xir/passes/`):
 
@@ -403,31 +403,42 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   call), which joins the strings in one allocation or makes the `+` of the sum so far and the piece
   ([runtime.md](runtime.md#values)). A chain of seven short strings costs one allocation, not six (string_concatenation:
   half the time).
-- `infer-element-hints` (`ElementHints.cpp`), on the whole module once its functions are optimized, before
-  `typed-continuations`: each element read's hint, the one number type the module's code stores into the arrays it makes
-  where the read reads (a hint: a value of another type takes the guard's generic copy, so a store the analysis does not
-  see costs speed, never a result). A location is an array's root with the depth of its elements (`a[i, j]` and
-  `aRow[j]` after `aRow := a[i]` are the same): a value that is no element, taken as one with the values joined to it (a
-  `LOCAL`'s values, block parameters' joins, and a parameter of an internal function with the arguments its calls pass:
-  a `STATIC FUNCTION`, its typed copies too, not a method, an `INIT` or `EXIT` procedure nor a body versioned for
-  references, that reads its parameters only by name, no `PValue()`, `PCount()` nor `...`, and that only the module's
-  plain calls reach, each passing its arguments as named; an internal function no function that may run reaches, inlined
-  everywhere, joins nothing: `reachableFunctions` in `Analysis.cpp`, from the functions other code may call and the
-  module's entry, initialization, procedures and classes' members). Only a root an array literal or `Array()` makes has
-  hints, none whose values also come from elsewhere (a parameter of a function other code may call, another call's
-  result, an element, a variable shared, captured or `STATIC`), and none at the depths where its elements reach code
-  that may store into them: as an operand that is not the array read from or stored into, computed with, stored into a
-  `LOCAL`, passed to such a function (its parameter), to `AFill()` (a store of its value) or to `Len()`, `ValType()`,
-  `Empty()`, `AClone()`, or named by an inlined body's `inline.enter`, the elements below the operand's depth leave the
-  module's own; a value stored as an element or made one of a literal lets those below it be reached through it too, an
-  element passed to a block parameter (an alias the roots do not follow) takes those below it, and so does a value
-  returned. An object's operator method and an error block given the array (its `args`) may still store into it unseen.
-  The types of a location are those of the array literals' elements made there and of the values stored there (a value
-  read from the same location, a swap of rows, adds none). Stores computed from reads (`x[i] += dt * v[i]`) are typed
-  with the reads first assumed of one number type, the one the values stored there that may be numbers give (the double
-  when they give both and one gives a double alone), and a location whose stores then give another type too loses its
-  assumption, until none does. An array of integers that the loop changes with `+`, `-` or `*` has none: their overflow
-  gives a double.
+- `infer-hints` (`Hints.cpp`), on the whole module once its functions are optimized, before `typed-continuations`: each
+  element read's and instance variable read's hint, the one number type the module's code stores where the read reads,
+  into the arrays it makes and the variables of its classes (a hint: a value of another type takes the guard's generic
+  copy, so a store the analysis does not see costs speed, never a result). A location is an array's root with the depth
+  of its elements (`a[i, j]` and `aRow[j]` after `aRow := a[i]` are the same): a value that is no element, taken as one
+  with the values joined to it (a `LOCAL`'s values, block parameters' joins, and a parameter of an internal function
+  with the arguments its calls pass: a `STATIC FUNCTION`, its typed copies too, not a method, an `INIT` or `EXIT`
+  procedure nor a body versioned for references, that reads its parameters only by name, no `PValue()`, `PCount()` nor
+  `...`, and that only the module's plain calls reach, each passing its arguments as named; an internal function no
+  function that may run reaches, inlined everywhere, joins nothing: `reachableFunctions` in `Analysis.cpp`, from the
+  functions other code may call and the module's entry, initialization, procedures and classes' members). Only a root an
+  array literal or `Array()` makes has hints, none whose values also come from elsewhere (a parameter of a function
+  other code may call, another call's result, an element, a variable shared, captured or `STATIC`), and none at the
+  depths where its elements reach code that may store into them: as an operand that is not the array read from or stored
+  into, computed with, stored into a `LOCAL`, passed to such a function (its parameter), to `AFill()` (a store of its
+  value) or to `Len()`, `ValType()`, `Empty()`, `AClone()`, or named by an inlined body's `inline.enter`, the elements
+  below the operand's depth leave the module's own; a value stored as an element or made one of a literal lets those
+  below it be reached through it too, an element passed to a block parameter (an alias the roots do not follow) takes
+  those below it, and so does a value returned. An object's operator method and an error block given the array (its
+  `args`) may still store into it unseen. The types of a location are those of the array literals' elements made there
+  and of the values stored there (a value read from the same location, a swap of rows, adds none). Stores computed from
+  reads (`x[i] += dt * v[i]`) are typed with the reads first assumed of one number type, the one the values stored there
+  that may be numbers give (the double when they give both and one gives a double alone), and a location whose stores
+  then give another type too loses its assumption, until none does. A value `+`, `-` or `*` computes of two integers
+  counts as an integer (`a[i] := a[i] * 2 - 1`, `::nCount++`): only an overflow makes it a double, which the guard then
+  takes to the generic copy. An instance variable is a location of its own (`InstanceVariables`): the class that
+  declares it and its index among that class's variables, so a subclass's objects share it. Its reads are the
+  `object.get`s whose object's class `ClassInfo` knows (`ClassModel::variableAt`); its types those of its `INIT` value
+  (`ClassModel::initialValues`: a constant; none for NIL; any type where the `INIT` function does more than return an
+  array literal or the value is no constant), of the `object.set`s into it and of each send assigning it by name
+  (`o:nBal := x` whose object's class is not known: every variable of the name; the first value of several, none for a
+  send with no value, which changes nothing). An `object.set` whose object's class `ClassInfo` does not know (`::nZ :=
+  ...` in a method of a `FINAL` class) gives any type to the variables at its slot. A send reading by name is assumed of
+  the one type its variables all have, if they have the same. A module that sends a message which is a macro has no
+  instance variable hints. Values `ObjSend()` or code outside the module stores take the generic copy (`property_access`
+  0.65 of the cycles, `inheritance_depth` 0.61, `method_call_overhead` 0.86).
 - `typed-continuations`, once after the others (then `simplify-cfg` and `remove-dead-code` again): an operation in a
   loop whose error may substitute its result, whose own types hold no heap reference (numbers, logicals, dates) or are a
   single type (a string concatenation: a constant tag), and that another operation computes with (an index too) or a
@@ -474,21 +485,21 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   innermost loop (an element, an object's variable, a variable in memory, a call's or a send's result) that operations
   of the loop take as a number twice or more: one guard where it is read, and those operations typed with no check after
   each (a single use keeps its operation's check: the guard would only move it, and give `LoopSplit` a nest without a
-  call where it found one; `linpack`'s, split whole, ran 1.5 times the instructions). An element read that the loop
-  takes as a number once or more (`+` too, which adds numbers then) is guarded against one number type alone when its
-  hint (`Instruction::hint`, `infer-element-hints` above) gives one: the operations then take one type, not the numbers'
-  together (`n_body`, `gaussian_elimination` 0.6 of the instructions; `dgemm` 0.73; `linpack` 0.73). The guarded value
-  itself keeps a home the collector sees (`TypeInfo::guardNeedsHome`) when until its check it may hold a heap object
-  across a pending test that may collect (a value read from memory, a call of the program's function); the result of an
-  operation whose error may substitute it does not, as for a check after it (its pending test never collects while the
-  result waits in a home the collector does not see). A block parameter is guarded the same way, first in its block (a
-  value carried into loops, a region's join); its home is its types' (nothing runs between the branch and the check, and
-  the check reads the tag the item holds), and its `subst.value` has the types the branches pass (`TypeInfo::passed`).
-  It also speculates: in a loop, `+`, `-` and `*` of two values that are integers once the speculations hold (the
-  greatest set of the loops' values that are integers, `+ - *` or `Int( x / k )` of such, or block parameters all of
-  whose arguments are) and whose ranges may overflow get a guard against the integers alone (`subst.check` with the
-  integer mask; an overflow's double goes on in the copy), so the loop computes with integers in registers; one whose
-  ranges cannot overflow (`fits`) needs none.
+  call where it found one; `linpack`'s, split whole, ran 1.5 times the instructions). An element read or an instance
+  variable read that the loop takes as a number once or more (`+` too, which adds numbers then) is guarded against one
+  number type alone when its hint (`Instruction::hint`, `infer-hints` above) gives one: the operations then take one
+  type, not the numbers' together (`n_body`, `gaussian_elimination` 0.6 of the instructions; `dgemm` 0.73; `linpack`
+  0.73). The guarded value itself keeps a home the collector sees (`TypeInfo::guardNeedsHome`) when until its check it
+  may hold a heap object across a pending test that may collect (a value read from memory, a call of the program's
+  function); the result of an operation whose error may substitute it does not, as for a check after it (its pending
+  test never collects while the result waits in a home the collector does not see). A block parameter is guarded the
+  same way, first in its block (a value carried into loops, a region's join); its home is its types' (nothing runs
+  between the branch and the check, and the check reads the tag the item holds), and its `subst.value` has the types the
+  branches pass (`TypeInfo::passed`). It also speculates: in a loop, `+`, `-` and `*` of two values that are integers
+  once the speculations hold (the greatest set of the loops' values that are integers, `+ - *` or `Int( x / k )` of
+  such, or block parameters all of whose arguments are) and whose ranges may overflow get a guard against the integers
+  alone (`subst.check` with the integer mask; an overflow's double goes on in the copy), so the loop computes with
+  integers in registers; one whose ranges cannot overflow (`fits`) needs none.
 - `resolve-sends`, after `fold-constants`: first an `object.is` of a value whose class `ClassInfo` knows there becomes
   its answer, a constant (the test of a method versioned before it was inlined where its object's class is known:
   `short_lived_objects` 0.93 of the instructions); then a `send` (without `...`, not one an AWAIT fuses) to an object
@@ -601,10 +612,11 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   passed twice on it (else two names would see one object, and a copy two). Any other use (a send or a call that takes
   it, an array or a codeblock that holds it, `==`, a store into a variable) keeps the group's objects real. The class:
   one whose line the module knows, that breaks no rule (making its objects raises the error), has no `DESTRUCTOR` (in
-  its line) and no `ABSTRACT` class, and whose `INIT` values are constants (each object copies the values the runtime
-  makes once: a constant made once is the same made each time; an array is not). `short_lived_objects` (two million
-  vectors made and dropped: three a pass) runs as plain `LOCAL`s would: 0.075 of the cycles; `oop` 0.41
-  (`tests/run/scalar_objects.prg`).
+  its line) and no `ABSTRACT` class, and whose `INIT` values are constants, each `INIT` function of its line doing
+  nothing but return them (`ClassModel::initialValues`, `plain`: each object copies the values the runtime makes once, a
+  constant made once is the same made each time, an array is not; and an `INIT` that runs code, a class variable's call,
+  runs when the class makes its first object). `short_lived_objects` (two million vectors made and dropped: three a
+  pass) runs as plain `LOCAL`s would: 0.075 of the cycles; `oop` 0.41 (`tests/run/scalar_objects.prg`).
 - `specialize-calls`, on each function after its pipeline (then the pipeline again when it changed it): a call of a
   function of the module (a `FUNCTION`, `PROCEDURE` or method with parameters, not of a carried runtime source (whose
   classes and `STATIC`s are its module's), not an `INIT` or `EXIT` procedure, a body versioned for references, one that

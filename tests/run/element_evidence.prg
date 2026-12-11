@@ -6,7 +6,8 @@
 // double into the array it is given (a way the hint does not see, as an error block's own arguments are), also into an
 // array the callees take as doubles; the ways that take the evidence away (FOR EACH, AFill() of another type, @, a
 // codeblock, a function called through a macro, a parameter of callers of mixed types); an error in the loop that an
-// error block substitutes. -O0 gives the same output, as does the reference.
+// error block substitutes; integer elements a product takes past the integers. -O0 gives the same output, as does the
+// reference.
 #define NL Chr( 10 )
 
 PROCEDURE Main()
@@ -169,6 +170,20 @@ PROCEDURE Main()
    NEXT
    OutStd( "substituted", s, NL )
    ErrorBlock( bOld )
+   Overflow()
+   RETURN
+
+// Integers + - * changes count as integers (only an overflow makes a double): products past the integers, read again
+// in the same loop, take the generic copy.
+STATIC PROCEDURE Overflow()
+   LOCAL p := { 3, 5, 7 }, i, k, s := 0
+   FOR k := 1 TO 45
+      FOR i := 1 TO 3
+         p[ i ] := p[ i ] * 3 - 1
+         s += p[ i ] % 1000
+      NEXT
+   NEXT
+   OutStd( "overflow", ValType( p[ 1 ] ), Str( p[ 3 ] / p[ 1 ], 10, 4 ), s > 0, NL )
    RETURN
 
 STATIC FUNCTION Sum( a )
