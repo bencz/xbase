@@ -339,6 +339,7 @@ private:
   llvm::Value *exactNumbers(llvm::Value *a, llvm::Value *ta, llvm::Value *b, llvm::Value *tb);
   llvm::Value *exactAsDouble(llvm::Value *item, llvm::Value *type);
   llvm::Value *numberDec(llvm::Value *item, llvm::Value *type);
+  llvm::Value *doublesHeader(bool product, llvm::Value *ha, llvm::Value *hb);
   llvm::Value *numberAsDouble(llvm::Value *item, llvm::Value *type);
   void branchLikely(llvm::Value *cond, llvm::BasicBlock *fast, llvm::BasicBlock *slow);
   void findFusedComparisons(const xir::BasicBlock &b);

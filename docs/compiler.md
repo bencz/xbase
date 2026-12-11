@@ -745,8 +745,14 @@ sources references all of theirs from a table the linker must resolve (`keepRefe
   overflow, like any other operand types, calls the operator, which makes a double); `+`, `-` and `*` of two numbers of
   which one is a double, in doubles (an integer beyond 2^53 in magnitude, which a double cannot hold exactly, goes to
   the runtime, so that every target converts it as the runtime does), with the decimals the runtime gives (the larger
-  for `+` and `-`, the sum for `*`); two doubles, the usual case of these paths, take a path of their own (their bits
-  and decimals as they are, no test of exactness). Of operands that may be two integers and may be two doubles, the path
+  for `+` and `-`, the sum for `*`); two doubles, the usual case of these paths, take a path of their own (their bits as
+  they are, no test of exactness, and the result's header computed on the operands' header words, `doublesHeader`: with
+  the widths cleared and both type fields the double's, the larger word holds the larger decimals and the sum of the
+  words less one type field their sum; where the decimals are the word's top field, little-endian targets, the larger of
+  the words as they are holds the larger decimals too and the sum's carry leaves the word, else a mask clears it from
+  the width: no decimals taken out of a header read from an element and put back into the result's, `dgemm` 0.83 of the
+  cycles, `fft` 0.88, `linpack` 0.90, `n_body` 0.94; `tests/run/double_headers.prg`). Of operands that may be two
+  integers and may be two doubles, the path
   of an integer with a double is cold (`splitColdLoopPaths` leaves the fast loop for it), unless strings may come too,
   an operand is a block parameter (a value carried around a loop changes from an integer to a double once, `s := 0` then
   `s := s + x` of doubles, and each entry of the loop would leave it) or a call's result (its loop makes the call: there

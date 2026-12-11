@@ -152,6 +152,24 @@ Value *CodeGen::numberDec(Value *item, Value *type) {
   return b_.CreateSelect(b_.CreateICmpEQ(type, ConstantInt::get(i32_, XB_T_DOUBLE)), dec, b_.getInt16(0));
 }
 
+// The header of `+` or `-` (`*` with `product`) of two doubles of headers `ha`, `hb`: no width, the larger decimals
+// (the sum for `*`, wrapping at 16 bits as the runtime's does), computed on the header words as they are, not on the
+// decimals taken out and put back (a double's header read from an element goes straight into the result's). Both type
+// fields are the double's and the widths are cleared, so the larger word holds the larger decimals, and the sum of the
+// words less one type field holds their sum; where the decimals are the word's top field (little-endian targets), the
+// larger of the words as they are holds the larger decimals too, and the sum's carry leaves the word, else it goes into
+// the cleared width.
+Value *CodeGen::doublesHeader(bool product, Value *ha, Value *hb) {
+  Value *keep = ConstantInt::get(i64_, ~((uint64_t)0xFFFF << headerShift(FWidth)));
+  bool decTop = headerShift(FDec) + 16 == 64;
+  if (!product && decTop) return b_.CreateAnd(b_.CreateBinaryIntrinsic(Intrinsic::umax, ha, hb), keep);
+  ha = b_.CreateAnd(ha, keep);
+  hb = b_.CreateAnd(hb, keep);
+  if (!product) return b_.CreateBinaryIntrinsic(Intrinsic::umax, ha, hb);
+  Value *sum = b_.CreateSub(b_.CreateAdd(ha, hb), headerWord(XB_T_DOUBLE, 0, 0));
+  return decTop ? sum : b_.CreateAnd(sum, keep);
+}
+
 // A number item of type `type` (an integer or a double) as a double: an integer's value converted, a double's bits as
 // they are. Where `type` is known only at run time, through the marker that keeps an integer's bits from being
 // computed on as a double where LLVM moves the operation (SpeculatedDoubles.h); it takes the header word shifted to its
@@ -345,7 +363,12 @@ void CodeGen::emitBinary(const xir::Instruction &i) {
     b_.CreateBr(join);
   }
 
-  // The operation on two doubles `fx`, `fy` with decimals `da`, `db`.
+  auto arithmetic = [&](Value *fx, Value *fy) {
+    return i.binop == BinOp::Add   ? b_.CreateFAdd(fx, fy)
+           : i.binop == BinOp::Sub ? b_.CreateFSub(fx, fy)
+                                   : b_.CreateFMul(fx, fy);
+  };
+  // The operation on two numbers as doubles `fx`, `fy` with decimals `da`, `db`.
   auto doubles = [&](Value *fx, Value *fy, Value *da, Value *db) {
     if (compare) {
       Value *r = doubleCompare(b_, pred, fx, fy);
@@ -354,16 +377,19 @@ void CodeGen::emitBinary(const xir::Instruction &i) {
     } else {
       Value *dec = i.binop == BinOp::Mul ? b_.CreateAdd(da, db) // wraps at 16 bits, as the runtime's does
                                          : b_.CreateSelect(b_.CreateICmpUGT(da, db), da, db);
-      Value *r = i.binop == BinOp::Add   ? b_.CreateFAdd(fx, fy)
-                 : i.binop == BinOp::Sub ? b_.CreateFSub(fx, fy)
-                                         : b_.CreateFMul(fx, fy);
-      storeDouble(d, r, dec);
+      storeDouble(d, arithmetic(fx, fy), dec);
     }
     b_.CreateBr(join);
   };
   if (mayDouble) { // two doubles, the usual case of the double paths: their bits and decimals as they are
     b_.SetInsertPoint(dblBB);
-    doubles(numberAsDouble(a, ta), numberAsDouble(bv, tb), numberDec(a, isDouble), numberDec(bv, isDouble));
+    if (compare) {
+      doubles(numberAsDouble(a, ta), numberAsDouble(bv, tb), numberDec(a, isDouble), numberDec(bv, isDouble));
+    } else {
+      Value *r = arithmetic(numberAsDouble(a, ta), numberAsDouble(bv, tb));
+      storeWords(d, doublesHeader(i.binop == BinOp::Mul, loadHeader(a), loadHeader(bv)), payloadWord(r));
+      b_.CreateBr(join);
+    }
   }
   if (mayMixed) {
     b_.SetInsertPoint(numBB);
