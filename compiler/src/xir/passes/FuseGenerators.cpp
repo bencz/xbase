@@ -318,10 +318,7 @@ void fuse(const Module &m, Function &f, const EachLoop &l, Function &r, const Bo
   {
     BasicBlock *b = l.enter->parent;
     size_t k = b->indexOf(l.enter);
-    auto load = std::make_unique<Instruction>(Op::Load, Type::Item, b);
-    load->loc = l.enter->loc;
-    load->var = l.var;
-    load->access = Access::Direct;
+    auto load = detachedLoad(b, l.var, l.enter->loc);
     saved = load.get();
     b->insts.insert(b->insts.begin() + (std::ptrdiff_t)k, std::move(load));
   }
@@ -330,12 +327,7 @@ void fuse(const Module &m, Function &f, const EachLoop &l, Function &r, const Bo
     for (auto &ip : b->insts) {
       if (within.count(ip.get())) ip->access = Access::Direct;
       if (ip->op != Op::EachLeave || ip->operand(1) != saved) continue;
-      auto store = std::make_unique<Instruction>(Op::Store, Type::Void, b.get());
-      store->loc = ip->loc;
-      store->var = l.var;
-      store->access = Access::Direct;
-      store->addOperand(ip->operand(1));
-      ip = std::move(store); // the leave goes, its uses undone
+      ip = detachedStore(b.get(), l.var, ip->operand(1), ip->loc); // the leave goes, its uses undone
     }
   eraseInstruction(l.move);
   eraseInstruction(l.enter);

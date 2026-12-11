@@ -89,6 +89,13 @@ bool removeDeadCode(Function &f);
 // A function bigger than this many instructions stays a call where inline-functions finds it: its body is copied at
 // each call (Inline.cpp; speculate-sends versions a send on several classes only for methods this small).
 constexpr size_t kMaxInlinedInstructions = 30;
+// A function grown past this many instructions inlines no more (Inline.cpp), nor versions a loop whole on a class
+// (speculate-sends): what grows it past costs compile time and the code generator's optimizations more than it gains.
+constexpr size_t kMaxCallerInstructions = 3000;
+
+// Objects the function makes and only reads and writes the variables of, tests the class of and joins: their variables
+// become LOCALs, and nothing is made (ScalarObjects.cpp).
+bool scalarReplaceObjects(Module &m, Function &f);
 
 // The element reads' hints (Instruction::hint): the one number type the module's code stores into the arrays it makes
 // where each reads (ElementHints.cpp).

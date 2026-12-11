@@ -185,6 +185,23 @@ void remapClasses(const BlockCopy &copy, const Module &from, const Module &to) {
       }
 }
 
+std::unique_ptr<Instruction> detachedLoad(BasicBlock *b, Var *v, const SourceLoc &loc) {
+  auto load = std::make_unique<Instruction>(Op::Load, Type::Item, b);
+  load->var = v;
+  load->access = Access::Direct;
+  load->loc = loc;
+  return load;
+}
+
+std::unique_ptr<Instruction> detachedStore(BasicBlock *b, Var *v, Value *value, const SourceLoc &loc) {
+  auto store = std::make_unique<Instruction>(Op::Store, Type::Void, b);
+  store->var = v;
+  store->access = Access::Direct;
+  store->loc = loc;
+  store->addOperand(value);
+  return store;
+}
+
 bool heldUnseen(const Value *v) { return asConstant(v) || asInstruction(v, Op::MakeBlock); }
 
 void eraseInstruction(Instruction *i) {

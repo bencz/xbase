@@ -1,0 +1,22 @@
+loop       4500          3   20287004 
+inherited          1          2          5 NIL          8 
+passed          1          1 
+block         30 
+same .T. .F. 
+classname TVEC 
+init array          1          0 
+destructor          0 TGONE 
+error * Argument error 
+swap         10          1 
+swap          1         11 
+swap         11          2 
+chosen          3 
+exit          4 
+alias          1          1 
+alias          2          2 
+alias          3          3 
+node N1 
+node N2 
+node N3 
+after done 
+args O          4 

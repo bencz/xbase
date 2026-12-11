@@ -34,6 +34,7 @@ constexpr Pass kPipeline[] = {
     {"resolve-scalar-sends", resolveScalarSends},     // after promote-variables: the values' types flow
     {"speculate-sends", speculateSends},               // after the two above: what they leave unresolved
     {"merge-reads", onFunction<mergeReads>},           // after the sends resolved to instance variables
+    {"scalar-replace-objects", scalarReplaceObjects},  // after the sends resolved to instance variables, inlined
     {"simplify-cfg", onFunction<simplifyCFG>},
     {"remove-dead-code", onFunction<removeDeadCode>},
     {"unshare-variables", onFunction<unshareVariables>}, // after remove-dead-code: captures gone with dead code

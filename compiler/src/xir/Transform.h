@@ -36,6 +36,11 @@ struct BlockCopy {
 BlockCopy copyBlocks(Function &f, const std::vector<BasicBlock *> &originals, const std::string &suffix,
                      const std::function<Value *(Value *)> &outside = {});
 
+// A load of variable `v` (Access::Direct), and a store of `value` into it, made for block `b` at `loc`: not in the
+// block yet, the caller places them.
+std::unique_ptr<Instruction> detachedLoad(BasicBlock *b, Var *v, const SourceLoc &loc);
+std::unique_ptr<Instruction> detachedStore(BasicBlock *b, Var *v, Value *value, const SourceLoc &loc);
+
 // A constant of function `f` equal to `c` (each function holds its own constants).
 Constant *copyConstant(Function &f, const Constant &c);
 

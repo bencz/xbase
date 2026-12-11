@@ -184,8 +184,8 @@ std::vector<MethodGroup> answeringEach(const Module &m, const ClassModel &model,
 }
 
 // The one class (that makes objects of its own) answering every message sent in loop `l` to `receiver`, a value from
-// outside it: the class each of those sends is versioned on, alone (its receiver's test the same in every pass, which
-// the loop passes take out of the loop); -1 when no class or more than one answers them all.
+// outside it or one the loop carries: the class each of those sends is versioned on, alone (its receiver's test the
+// same in every pass, which the loop passes take out of the loop); -1 when no class or more than one answers them all.
 int32_t loopClass(const Module &m, const ClassModel &model, const Loop &l, const Value *receiver) {
   std::vector<const Instruction *> sends;
   for (const BasicBlock *b : l.blocks)
@@ -202,6 +202,12 @@ int32_t loopClass(const Module &m, const ClassModel &model, const Loop &l, const
     found = c;
   }
   return found;
+}
+
+// Whether `v` is a value loop `l` carries: a parameter of its header.
+bool carriedBy(const Loop &l, const Value *v) {
+  const BlockParam *p = asParam(v);
+  return p && p->block == l.header;
 }
 
 // Whether `v` is defined outside loop `l` (an argument, a value of a block before it).
@@ -248,6 +254,10 @@ BasicBlock *version(Function &f, BasicBlock *b, size_t k, const std::vector<int3
   return region;
 }
 
+// A loop that sends to more values than this from outside it or carried, whose classes are not known, is versioned send
+// by send: a version of the whole loop for each value would copy it again for each (18 objects carried: 25 s to
+// compile).
+constexpr size_t kMaxLoopReceivers = 2;
 // A loop versioned whole is at most this many instructions, with those of the methods its sends to the receiver reach
 // (which the copy may inline): its copy doubles them.
 constexpr size_t kMaxVersionedLoop = 500;
@@ -257,15 +267,17 @@ constexpr size_t kMaxVersionedLoop = 500;
 bool fusedWithAwait(const BasicBlock &b, size_t k) { return k > 0 && b.insts[k - 1]->op == Op::AwaitFuse; }
 
 // Versions loop `l` (the innermost one around a send, with the loops inside it) whole on the class of `receiver`, a
-// value from outside it, when every message the loop sends it reaches a member of class `c` (loopClass): the test runs
-// once before the loop, the loop's copy that runs when the receiver is an object of that class holds each send
-// resolved, and the original keeps them (`dispatched`). The values of the loop used after it are joined where the two
-// meet. False, nothing changed, when the loop unwinds (unwind blocks take no parameters: a value of the copy could not
-// be joined there), is too large, holds a send kept dispatched already (a loop is versioned once: only its copy is
-// again, on another receiver, so the copies grow with the receivers, not exponentially), or a send to the receiver
-// would stay the runtime's in the copy (one with `...`, one an AWAIT fuses, a class variable, several values assigned).
+// value from outside it or one the loop carries (tested again on each way back: `latch`), when every message the loop
+// sends it reaches a member of class `c` (loopClass): the test runs once before the loop, the loop's copy that runs
+// when the receiver is an object of that class holds each send resolved, and the original keeps them (`dispatched`).
+// The values of the loop used after it are joined where the two meet. False, nothing changed, when the loop unwinds
+// (unwind blocks take no parameters: a value of the copy could not be joined there), is too large, holds a send kept
+// dispatched already (a loop is versioned once: only its copy is again, on another receiver, so the copies grow with
+// the receivers, not exponentially), or a send to the receiver would stay the runtime's in the copy (one with `...`,
+// one an AWAIT fuses, a class variable, several values assigned).
 bool versionLoop(Function &f, const ClassModel &model, const Loop &l, Value *receiver, int32_t c) {
   std::vector<std::pair<Instruction *, xb_member>> sends;
+  std::unordered_set<const Value *> receivers; // from outside it or carried, of the sends the runtime answers still
   size_t count = 0;
   for (BasicBlock *b : l.blocks) {
     if (b->unwind) return false;
@@ -274,6 +286,8 @@ bool versionLoop(Function &f, const ClassModel &model, const Loop &l, Value *rec
       Instruction *i = b->insts[k].get();
       if (i->op != Op::Send) continue;
       if (i->dispatched) return false;
+      if (!i->superSend && (definedOutside(l, i->operand(0)) || carriedBy(l, i->operand(0))))
+        receivers.insert(i->operand(0));
       if (i->superSend || i->operand(0) != receiver) continue;
       if (i->hasRest() || fusedWithAwait(*b, k)) return false;
       std::optional<xb_member> member = model.resolve(c, i->classIndex, false, i->message);
@@ -283,7 +297,9 @@ bool versionLoop(Function &f, const ClassModel &model, const Loop &l, Value *rec
       sends.push_back({i, *member});
     }
   }
-  if (sends.empty() || count > kMaxVersionedLoop) return false;
+  if (sends.empty() || receivers.size() > kMaxLoopReceivers || count > kMaxVersionedLoop ||
+      instructionCount(f) + count > kMaxCallerInstructions)
+    return false;
   // The block the loop is entered from: the ways into the header from outside go to it, with the header's arguments.
   BasicBlock *header = l.header;
   BasicBlock *pre = f.addBlock(header->name + ".version");
@@ -310,9 +326,26 @@ bool versionLoop(Function &f, const ClassModel &model, const Loop &l, Value *rec
   Builder builder(&f);
   builder.setLoc(sends.front().first->loc);
   builder.setBlock(pre);
-  builder.condBr(builder.objectIs(receiver, c), copy.blocks.at(header), header, args, args);
-  // The loop's values used after it: the original's and the copy's, joined.
+  // A receiver the loop carries (its header's parameter) is tested where the loop is entered, and again on each way
+  // back in the copy (its block `latch`): a value of another class goes on in the original from there.
+  const BlockParam *carried = asParam(receiver);
+  if (carried && carried->block != header) carried = nullptr;
+  BasicBlock *into = copy.blocks.at(header);
+  builder.condBr(builder.objectIs(carried ? args[carried->index] : receiver, c), into, header, args, args);
   std::unordered_set<const BasicBlock *> inside(l.blocks.begin(), l.blocks.end());
+  if (carried) {
+    BasicBlock *latch = f.addBlock(header->name + ".class.back");
+    std::vector<Value *> back;
+    for (auto &p : header->params) back.push_back(latch->addParam(p->type()));
+    for (auto &[orig, made] : copy.blocks)
+      if (Instruction *t = made->terminator())
+        for (size_t k = 0; k < t->targets.size(); ++k)
+          if (t->targets[k].block == into) t->setTarget(k, latch, t->targets[k].args);
+    builder.setBlock(latch);
+    builder.condBr(builder.objectIs(back[carried->index], c), into, header, back, back);
+    inside.insert(latch);
+  }
+  // The loop's values used after it: the original's and the copy's, joined.
   for (auto &[orig, made] : copy.blocks) inside.insert(made);
   inside.insert(pre);
   std::vector<Definitions> defs;
@@ -341,6 +374,15 @@ bool resolveSends(Module &m, Function &f) {
   ClassInfo classes(f, cfg, model);
   std::vector<std::unique_ptr<Instruction>> removed; // freed at the end: ClassInfo knows values by address
   bool changed = false;
+  // A test of a value whose class is known where it runs (made by class.new, a typed copy's parameter, a test that
+  // dominates it): its answer, a constant (a method versioned before it was inlined where its object's class is known).
+  for (BasicBlock *b : cfg.order())
+    for (auto &i : b->insts)
+      if (i->op == Op::ObjectIs && !i->users().empty())
+        if (int32_t c = classes.at(i->operand(0), b); c != kNoClass) {
+          i->replaceAllUsesWith(Builder(&f).boolean(c == i->classIndex));
+          changed = true;
+        }
   for (BasicBlock *b : cfg.order()) {
     for (size_t k = 0; k < b->insts.size(); ++k) {
       Instruction &i = *b->insts[k];
@@ -397,7 +439,9 @@ bool speculateSends(Module &m, Function &f) {
           std::optional<xb_member> member;
           std::vector<int32_t> those;
           const Loop *l = loops.innermost(b);
-          int32_t c = l && definedOutside(*l, s.operand(0)) ? loopClass(m, model, *l, s.operand(0)) : -1;
+          int32_t c = l && (definedOutside(*l, s.operand(0)) || carriedBy(*l, s.operand(0)))
+                          ? loopClass(m, model, *l, s.operand(0))
+                          : -1;
           if ((c >= 0) != (pass == 0)) continue;
           if (c >= 0) {
             if (versionLoop(f, model, *l, s.operand(0), c)) {

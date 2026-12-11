@@ -10,6 +10,7 @@
 
 #include "xir/Analysis.h"
 #include "xir/Builder.h"
+#include "xir/Transform.h"
 
 #include <unordered_map>
 #include <unordered_set>
@@ -132,10 +133,7 @@ private:
       for (Var *v : vars_) {
         auto it = live_.find(h);
         if (!kept_.count(v) || it == live_.end() || !it->second.count(v)) continue;
-        auto load = std::make_unique<Instruction>(Op::Load, Type::Item, h);
-        load->var = v;
-        load->access = Access::Direct;
-        if (!h->insts.empty()) load->loc = h->insts.front()->loc;
+        auto load = detachedLoad(h, v, h->insts.empty() ? SourceLoc{} : h->insts.front()->loc);
         handlerLoads_.insert(load.get());
         h->insts.insert(h->insts.begin(), std::move(load));
       }

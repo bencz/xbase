@@ -56,9 +56,10 @@ endforeach()
 expect(${dir}/program2.xir has "async.new LATER.resume")
 expect(${dir}/program2.xir has "inline.enter EVENS.resume")
 # Rect's objects: made in place, Init, Area() and Grow() run in place; where the class is not known, versioned on it.
-foreach(name RECT:AREA RECT:GROW FRAMED)
-  expect(${dir}/program2.xir has "inline.enter ${name}")
-endforeach()
+# The objects Grow() and Framed() make are replaced by their variables (scalar-replace-objects): their bodies, folded,
+# leave no inline.enter (nothing in them can see the call stack), and no call nor send of them is left.
+expect(${dir}/program2.xir has "inline.enter RECT:AREA")
+expect(${dir}/program2.xir lacks "call RECT:GROW")
 expect(${dir}/program2.xir has "class.new ")
 expect(${dir}/program2.xir has "object.set ")
 expect(${dir}/program2.xir has "object.is ")

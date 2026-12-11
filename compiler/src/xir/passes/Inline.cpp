@@ -32,8 +32,6 @@ constexpr size_t kMaxFunctionWithBlockInstructions = 200;
 // copies cost little code, and the call goes from the loop, its types with it): up to this.
 constexpr size_t kMaxHotFunctionInstructions = 150;
 constexpr size_t kMaxHotCallSites = 3;
-// Nothing is inlined into a function that has grown past this.
-constexpr size_t kMaxCallerInstructions = 3000;
 
 
 std::vector<BasicBlock *> allBlocks(const Function &f) {

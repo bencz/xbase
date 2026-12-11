@@ -9,7 +9,8 @@ CLASS Pt
 ENDCLASS
 
 FUNCTION Sums( n )
-   LOCAL o := Pt():New(), t := { 1, 2, 3 }, i, s := 0, v, d, c := ""
+   LOCAL o := Pt():New(), t := { 1, 2, 3 }, i, s := 0, v, d, c := "", aKept := {}
+   AAdd( aKept, o ) // an object kept elsewhere stays one (scalar-replace-objects): its variables' reads are merged
    FOR i := 1 TO n
       s += o:x * o:x + o:y * o:x
       s += t[ i % 3 + 1 ] * t[ i % 3 + 1 ]

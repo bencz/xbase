@@ -71,80 +71,84 @@ body.3:
   %53 = class.new 0
   inline.leave
   store $f7, ""
+  %56 = array
+  %57 = call AADD native %56, %53
   br for.test(1:w10, 0:w10)
-for.test.any(%57: item, %58: item, %59: item, %60: item):
-  %61 = for.test %57, %59, 1:w0
-  cond_br %61, for.body.any, seq.exit.any
+for.test.any(%59: item, %60: item, %61: item, %62: item):
+  %63 = for.test %59, %61, 1:w0
+  cond_br %63, for.body.any, seq.exit.any
 for.body.any:
-  %63 = object.get 0 %60
-  br for.body.3.any(%57, %58, %59, %63, %60)
+  %65 = object.get 0 %62
+  br for.body.3.any(%59, %60, %61, %65, %62)
 seq.exit.any:
-  ret %58
-for.body.3.any(%66: item, %67: item, %68: item, %69: item, %70: item):
-  %71 = binary mul %69, %69
-  %72 = object.get 1 %70
-  %73 = object.get 0 %70
-  %74 = binary mul %72, %73
-  br for.body.3.any.2(%66, %67, %68, %71, %74, %70)
-for.body.3.any.2(%76: item, %77: item, %78: item, %79: item, %80: item, %81: item):
-  %82 = binary add %79, %80
-  %83 = binary add.grow %77, %82
-  %84 = binary mod %76, 3:w10
-  %85 = binary add %84, 1:w10
-  %86 = table.index $f2, %85
-  br for.body.3.2.any(%76, %78, %83, %85, %86, %81)
-for.body.3.2.any(%88: item, %89: item, %90: item, %91: item, %92: item, %93: item):
-  %94 = binary mul %92, %92
-  %95 = binary add.grow %90, %94
-  %96 = object.get 0 %93
-  %97 = table.index $f2, %91
-  %98 = binary mul %97, %97
-  %99 = binary sub %98, %97
-  %100 = object.get 0 %93
-  br for.body.3.2.2.any(%88, %89, %95, %96, %99, %100, %93)
-for.body.3.2.2.any(%102: item, %103: item, %104: item, %105: item, %106: item, %107: item, %108: item):
-  %109 = binary mul %107, %107
-  %110 = binary add %106, %109
-  %111 = binary add.grow %104, %110
-  %112 = call VALTYPE native %105
-  append $f7, %112
-  inline.enter PT:BUMP %108
-  %115 = object.get 0 %108
-  %116 = binary add.grow %115, 10:w10
-  br for.body.3.2.2.any.2(%102, %103, %111, %116, %108)
-for.body.3.2.2.any.2(%118: item, %119: item, %120: item, %121: item, %122: item):
-  %123 = object.set 0 %122, %121
+  ret %60
+for.body.3.any(%68: item, %69: item, %70: item, %71: item, %72: item):
+  %73 = binary mul %71, %71
+  %74 = object.get 1 %72
+  %75 = object.get 0 %72
+  %76 = binary mul %74, %75
+  br for.body.3.any.2(%68, %69, %70, %73, %76, %72)
+for.body.3.any.2(%78: item, %79: item, %80: item, %81: item, %82: item, %83: item):
+  %84 = binary add %81, %82
+  %85 = binary add.grow %79, %84
+  %86 = binary mod %78, 3:w10
+  %87 = binary add %86, 1:w10
+  %88 = table.index $f2, %87
+  br for.body.3.2.any(%78, %80, %85, %87, %88, %83)
+for.body.3.2.any(%90: item, %91: item, %92: item, %93: item, %94: item, %95: item):
+  %96 = binary mul %94, %94
+  %97 = binary add.grow %92, %96
+  %98 = object.get 0 %95
+  %99 = table.index $f2, %93
+  %100 = binary mul %99, %99
+  %101 = binary sub %100, %99
+  %102 = object.get 0 %95
+  br for.body.3.2.2.any(%90, %91, %97, %98, %101, %102, %95)
+for.body.3.2.2.any(%104: item, %105: item, %106: item, %107: item, %108: item, %109: item, %110: item):
+  %111 = binary mul %109, %109
+  %112 = binary add %108, %111
+  %113 = binary add.grow %106, %112
+  %114 = call VALTYPE native %107
+  append $f7, %114
+  inline.enter PT:BUMP %110
+  %117 = object.get 0 %110
+  %118 = binary add.grow %117, 10:w10
+  br for.body.3.2.2.any.2(%104, %105, %113, %118, %110)
+for.body.3.2.2.any.2(%120: item, %121: item, %122: item, %123: item, %124: item):
+  %125 = object.set 0 %124, %123
   inline.leave
-  %125 = binary add.grow %120, %121
-  %126 = object.set 0 %122, %118
-  %127 = binary add.grow %125, %118
-  %128 = binary add.one %118, 1:w0
-  br for.test.any(%128, %127, %119, %122)
+  %127 = binary add.grow %122, %123
+  %128 = object.set 0 %124, %120
+  %129 = binary add.grow %127, %120
+  %130 = binary add.one %120, 1:w0
+  br for.test.any(%130, %129, %121, %124)
 for.body.subst:
-  %130 = subst.value %11
-  br for.body.3.any(%7, %8, %4, %130, %53)
+  %132 = subst.value %11
+  br for.body.3.any(%7, %8, %4, %132, %53)
 for.body.3.subst:
-  %132 = subst.value %17
-  br for.body.3.any.2(%7, %8, %4, %15, %132, %53)
+  %134 = subst.value %17
+  br for.body.3.any.2(%7, %8, %4, %15, %134, %53)
 for.body.3.subst.2:
-  %134 = subst.value %24
-  br for.body.3.2.any(%7, %4, %21, %23, %134, %53)
+  %136 = subst.value %24
+  br for.body.3.2.any(%7, %4, %21, %23, %136, %53)
 for.body.3.2.subst.2:
-  %136 = subst.value %31
-  br for.body.3.2.2.any(%7, %4, %28, %29, %30, %136, %53)
+  %138 = subst.value %31
+  br for.body.3.2.2.any(%7, %4, %28, %29, %30, %138, %53)
 for.body.3.2.2.subst:
-  %138 = subst.value %41
-  br for.body.3.2.2.any.2(%7, %4, %36, %138, %53)
+  %140 = subst.value %41
+  br for.body.3.2.2.any.2(%7, %4, %36, %140, %53)
 for.body.3.2.2.subst.2:
-  %140 = subst.value %49
-  br for.test.any(%140, %48, %4, %53)
+  %142 = subst.value %49
+  br for.test.any(%142, %48, %4, %53)
 body.subst:
-  %142 = subst.value %4
+  %144 = subst.value %4
   inline.enter PT
-  %144 = class.new 0
+  %146 = class.new 0
   inline.leave
   store $f7, ""
-  br for.test.any(1:w10, 0:w10, %142, %144)
+  %149 = array
+  %150 = call AADD native %149, %146
+  br for.test.any(1:w10, 0:w10, %144, %146)
 }
 
 function PT:BUMP internal params 1 method {
@@ -185,126 +189,128 @@ entry:
   %1 = class.new 0
   inline.leave
   store $f7, ""
+  %4 = array
+  %5 = call AADD native %4, %1
   br for.test(1:w10, 0:w10)
-for.test(%5: item, %6: item):
-  %7 = load $f0 maybe_ref
-  %8 = for.test %5, %7, 1:w0
-  cond_br %8, for.body, seq.exit
+for.test(%7: item, %8: item):
+  %9 = load $f0 maybe_ref
+  %10 = for.test %7, %9, 1:w0
+  cond_br %10, for.body, seq.exit
 for.body:
-  %10 = object.get 0 %1
-  %11 = subst.check guard 12 %10
-  cond_br %11, for.body.subst, for.body.3
+  %12 = object.get 0 %1
+  %13 = subst.check guard 12 %12
+  cond_br %13, for.body.subst, for.body.3
 seq.exit:
-  ret %6
+  ret %8
 for.body.3:
-  %14 = binary mul %10, %10
-  %15 = object.get 1 %1
-  %16 = binary mul %15, %10
-  %17 = subst.check %16
-  cond_br %17, for.body.3.subst, for.body.3
+  %16 = binary mul %12, %12
+  %17 = object.get 1 %1
+  %18 = binary mul %17, %12
+  %19 = subst.check %18
+  cond_br %19, for.body.3.subst, for.body.3
 for.body.3:
-  %19 = binary add %14, %16
-  %20 = binary add.grow %6, %19
-  %21 = binary mod %5, 3:w10
-  %22 = binary add %21, 1:w10
-  %23 = table.index $f2, %22
-  %24 = subst.check guard 4 %23
-  cond_br %24, for.body.3.subst.2, for.body.3.2
+  %21 = binary add %16, %18
+  %22 = binary add.grow %8, %21
+  %23 = binary mod %7, 3:w10
+  %24 = binary add %23, 1:w10
+  %25 = table.index $f2, %24
+  %26 = subst.check guard 4 %25
+  cond_br %26, for.body.3.subst.2, for.body.3.2
 for.body.3.2:
-  %26 = binary mul %23, %23
-  %27 = binary add.grow %20, %26
-  %28 = object.get 0 %1
-  %29 = binary sub %26, %23
+  %28 = binary mul %25, %25
+  %29 = binary add.grow %22, %28
   %30 = object.get 0 %1
-  %31 = subst.check guard 12 %30
-  cond_br %31, for.body.3.2.subst.2, for.body.3.2.2
+  %31 = binary sub %28, %25
+  %32 = object.get 0 %1
+  %33 = subst.check guard 12 %32
+  cond_br %33, for.body.3.2.subst.2, for.body.3.2.2
 for.body.3.2.2:
-  %33 = binary mul %30, %30
-  %34 = binary add %29, %33
-  %35 = binary add.grow %27, %34
-  %36 = call VALTYPE native %28
-  append $f7, %36
+  %35 = binary mul %32, %32
+  %36 = binary add %31, %35
+  %37 = binary add.grow %29, %36
+  %38 = call VALTYPE native %30
+  append $f7, %38
   inline.enter PT:BUMP %1
-  %39 = object.get 0 %1
-  %40 = binary add.grow %39, 10:w10
-  %41 = subst.check %40
-  cond_br %41, for.body.3.2.2.subst, for.body.3.2.2
+  %41 = object.get 0 %1
+  %42 = binary add.grow %41, 10:w10
+  %43 = subst.check %42
+  cond_br %43, for.body.3.2.2.subst, for.body.3.2.2
 for.body.3.2.2:
-  %43 = object.set 0 %1, %40
+  %45 = object.set 0 %1, %42
   inline.leave
-  %45 = binary add.grow %35, %40
-  %46 = object.set 0 %1, %5
-  %47 = binary add.grow %45, %5
-  %48 = binary add.one %5, 1:w0
-  %49 = subst.check guard 4 %48
-  cond_br %49, for.body.3.2.2.subst.2, for.test(%48, %47)
+  %47 = binary add.grow %37, %42
+  %48 = object.set 0 %1, %7
+  %49 = binary add.grow %47, %7
+  %50 = binary add.one %7, 1:w0
+  %51 = subst.check guard 4 %50
+  cond_br %51, for.body.3.2.2.subst.2, for.test(%50, %49)
 for.body.any:
-  %51 = object.get 0 %113
-  br for.body.3.any(%115, %114, %113, %51)
+  %53 = object.get 0 %115
+  br for.body.3.any(%117, %116, %115, %53)
 seq.exit.any:
-  ret %114
-for.body.3.any(%54: item, %55: item, %56: item, %57: item):
-  %58 = binary mul %57, %57
-  %59 = object.get 1 %56
-  %60 = object.get 0 %56
-  %61 = binary mul %59, %60
-  br for.body.3.any.2(%54, %55, %56, %58, %61)
-for.body.3.any.2(%63: item, %64: item, %65: item, %66: item, %67: item):
-  %68 = binary add %66, %67
-  %69 = binary add.grow %64, %68
-  %70 = binary mod %63, 3:w10
-  %71 = binary add %70, 1:w10
-  %72 = table.index $f2, %71
-  br for.body.3.2.any(%63, %65, %69, %71, %72)
-for.body.3.2.any(%74: item, %75: item, %76: item, %77: item, %78: item):
-  %79 = binary mul %78, %78
-  %80 = binary add.grow %76, %79
-  %81 = object.get 0 %75
-  %82 = table.index $f2, %77
-  %83 = binary mul %82, %82
-  %84 = binary sub %83, %82
-  %85 = object.get 0 %75
-  br for.body.3.2.2.any(%74, %75, %80, %81, %84, %85)
-for.body.3.2.2.any(%87: item, %88: item, %89: item, %90: item, %91: item, %92: item):
-  %93 = binary mul %92, %92
-  %94 = binary add %91, %93
-  %95 = binary add.grow %89, %94
-  %96 = call VALTYPE native %90
-  append $f7, %96
-  inline.enter PT:BUMP %88
-  %99 = object.get 0 %88
-  %100 = binary add.grow %99, 10:w10
-  br for.body.3.2.2.any.2(%87, %88, %95, %100)
-for.body.3.2.2.any.2(%102: item, %103: item, %104: item, %105: item):
-  %106 = object.set 0 %103, %105
+  ret %116
+for.body.3.any(%56: item, %57: item, %58: item, %59: item):
+  %60 = binary mul %59, %59
+  %61 = object.get 1 %58
+  %62 = object.get 0 %58
+  %63 = binary mul %61, %62
+  br for.body.3.any.2(%56, %57, %58, %60, %63)
+for.body.3.any.2(%65: item, %66: item, %67: item, %68: item, %69: item):
+  %70 = binary add %68, %69
+  %71 = binary add.grow %66, %70
+  %72 = binary mod %65, 3:w10
+  %73 = binary add %72, 1:w10
+  %74 = table.index $f2, %73
+  br for.body.3.2.any(%65, %67, %71, %73, %74)
+for.body.3.2.any(%76: item, %77: item, %78: item, %79: item, %80: item):
+  %81 = binary mul %80, %80
+  %82 = binary add.grow %78, %81
+  %83 = object.get 0 %77
+  %84 = table.index $f2, %79
+  %85 = binary mul %84, %84
+  %86 = binary sub %85, %84
+  %87 = object.get 0 %77
+  br for.body.3.2.2.any(%76, %77, %82, %83, %86, %87)
+for.body.3.2.2.any(%89: item, %90: item, %91: item, %92: item, %93: item, %94: item):
+  %95 = binary mul %94, %94
+  %96 = binary add %93, %95
+  %97 = binary add.grow %91, %96
+  %98 = call VALTYPE native %92
+  append $f7, %98
+  inline.enter PT:BUMP %90
+  %101 = object.get 0 %90
+  %102 = binary add.grow %101, 10:w10
+  br for.body.3.2.2.any.2(%89, %90, %97, %102)
+for.body.3.2.2.any.2(%104: item, %105: item, %106: item, %107: item):
+  %108 = object.set 0 %105, %107
   inline.leave
-  %108 = binary add.grow %104, %105
-  %109 = object.set 0 %103, %102
-  %110 = binary add.grow %108, %102
-  %111 = binary add.one %102, 1:w0
-  br for.body.3.2.2.2.any(%103, %110, %111)
-for.body.3.2.2.2.any(%113: item, %114: item, %115: item):
-  %116 = load $f0 maybe_ref
-  %117 = for.test %115, %116, 1:w0
-  cond_br %117, for.body.any, seq.exit.any
+  %110 = binary add.grow %106, %107
+  %111 = object.set 0 %105, %104
+  %112 = binary add.grow %110, %104
+  %113 = binary add.one %104, 1:w0
+  br for.body.3.2.2.2.any(%105, %112, %113)
+for.body.3.2.2.2.any(%115: item, %116: item, %117: item):
+  %118 = load $f0 maybe_ref
+  %119 = for.test %117, %118, 1:w0
+  cond_br %119, for.body.any, seq.exit.any
 for.body.subst:
-  %119 = subst.value %10
-  br for.body.3.any(%5, %6, %1, %119)
+  %121 = subst.value %12
+  br for.body.3.any(%7, %8, %1, %121)
 for.body.3.subst:
-  %121 = subst.value %16
-  br for.body.3.any.2(%5, %6, %1, %14, %121)
+  %123 = subst.value %18
+  br for.body.3.any.2(%7, %8, %1, %16, %123)
 for.body.3.subst.2:
-  %123 = subst.value %23
-  br for.body.3.2.any(%5, %1, %20, %22, %123)
+  %125 = subst.value %25
+  br for.body.3.2.any(%7, %1, %22, %24, %125)
 for.body.3.2.subst.2:
-  %125 = subst.value %30
-  br for.body.3.2.2.any(%5, %1, %27, %28, %29, %125)
+  %127 = subst.value %32
+  br for.body.3.2.2.any(%7, %1, %29, %30, %31, %127)
 for.body.3.2.2.subst:
-  %127 = subst.value %40
-  br for.body.3.2.2.any.2(%5, %1, %35, %127)
+  %129 = subst.value %42
+  br for.body.3.2.2.any.2(%7, %1, %37, %129)
 for.body.3.2.2.subst.2:
-  %129 = subst.value %48
-  br for.body.3.2.2.2.any(%1, %47, %129)
+  %131 = subst.value %50
+  br for.body.3.2.2.2.any(%1, %49, %131)
 }
 
 function PT:BUMP.byref internal params 1 method {

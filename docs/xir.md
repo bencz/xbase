@@ -197,10 +197,10 @@ something changes (at most eight rounds: a chain of `Enumerable`'s methods takes
 it calls, makes or forwards to (post-order of the call graph: a body is inlined optimized, its own calls inlined
 already), then the final passes on every function (so that a body inlined elsewhere is copied before them), and verifies
 the function after every pass that changed it; invalid xIR is an internal error naming the pass. `--dump-xir` writes the
-result. A round runs, in order (`kPipeline`): `inline-functions`, `fuse-generators`, `inline-blocks`,
-`append-in-place`, `promote-variables`, `fold-constants`, `resolve-sends`, `resolve-scalar-sends`, `speculate-sends`,
-`merge-reads`, `simplify-cfg`, `remove-dead-code`, `unshare-variables`; `specialize-calls` follows the rounds of each
-function. Then `infer-element-hints` on the module, and the final passes, in order (`kFinal`): `join-strings`,
+result. A round runs, in order (`kPipeline`): `inline-functions`, `fuse-generators`, `inline-blocks`, `append-in-place`,
+`promote-variables`, `fold-constants`, `resolve-sends`, `resolve-scalar-sends`, `speculate-sends`, `merge-reads`,
+`scalar-replace-objects`, `simplify-cfg`, `remove-dead-code`, `unshare-variables`; `specialize-calls` follows the rounds
+of each function. Then `infer-element-hints` on the module, and the final passes, in order (`kFinal`): `join-strings`,
 `typed-continuations`, `merge-reads`, `split-appends`, `peel-for-types`, `version-each`, `simplify-cfg`,
 `remove-dead-code`. Implemented (`xir/passes/`):
 
@@ -489,26 +489,28 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   whose arguments are) and whose ranges may overflow get a guard against the integers alone (`subst.check` with the
   integer mask; an overflow's double goes on in the copy), so the loop computes with integers in registers; one whose
   ranges cannot overflow (`fits`) needs none.
-- `resolve-sends`, after `fold-constants`: a `send` (without `...`, not one an AWAIT fuses) to an object whose class
-  `ClassInfo` knows there (also from an `object.is` that dominates it), and a `Super` send of a method to its own `Self`
-  that reaches a method (its parameter 0, which only loads read, `onlyLoaded`: the runtime finds a `Super` member from
-  the method's class alone, `Self` being of it or of a subclass, and a value that is no object whatever class its type
-  has now; a variable's slot is the object's class's, which only the runtime knows), and a method's send to its own
-  `Self` (not `Super`) that reaches one thing whatever `Self`'s class is (`sealed`): any send in a method of a `FINAL`
-  class, which has no subclass (its class exactly), and a send that reaches a `FINAL` method from the method's class (no
-  subclass that makes objects declares it again: `xb_class_check`; `New` there is left to the runtime), reaches what
-  `ClassModel` finds for it from the send's class (`classIndex`) and `Super`: a method becomes a `call` of its function
-  (which `inline-functions` may then inline: a method is inlined like a function, with its frame shown), an instance
-  variable read an `object.get` (the arguments ignored, as the runtime does) and one assigned with one argument that is
-  no reference an `object.set` of its slot. `New` that no member of the line answers nor names is what the runtime
-  answers itself (`newByInit`): the class's `Init` sent from the class with the arguments, a `call` of that method when
-  the class reaches it (its result unused), nothing when no member answers `Init`; the send's value is the object
-  (`object_creation`: 0.35 of the cycles before). Anything else stays a send: a class variable, a cast, `New` whose
-  `Init` is a variable or a member only a friend reaches, `Init` without a method, a message no member answers, a member
-  whose scope the sender reaches only as a friend (the runtime checks friends), a line not known. The classes' methods
-  are optimized before the other functions (`calleesFirst`), so that a call a send became inlines an optimized body. In
-  the runtime's classes, `ARRAY:Count`'s `::Super:Count( b )` becomes a call of `Enumerable:Count`, so that `a:Count( {|
-  v | ... } )` runs in place too (`resolve-scalar-sends`).
+- `resolve-sends`, after `fold-constants`: first an `object.is` of a value whose class `ClassInfo` knows there becomes
+  its answer, a constant (the test of a method versioned before it was inlined where its object's class is known:
+  `short_lived_objects` 0.93 of the instructions); then a `send` (without `...`, not one an AWAIT fuses) to an object
+  whose class `ClassInfo` knows there (also from an `object.is` that dominates it), and a `Super` send of a method to
+  its own `Self` that reaches a method (its parameter 0, which only loads read, `onlyLoaded`: the runtime finds a
+  `Super` member from the method's class alone, `Self` being of it or of a subclass, and a value that is no object
+  whatever class its type has now; a variable's slot is the object's class's, which only the runtime knows), and a
+  method's send to its own `Self` (not `Super`) that reaches one thing whatever `Self`'s class is (`sealed`): any send
+  in a method of a `FINAL` class, which has no subclass (its class exactly), and a send that reaches a `FINAL` method
+  from the method's class (no subclass that makes objects declares it again: `xb_class_check`; `New` there is left to
+  the runtime), reaches what `ClassModel` finds for it from the send's class (`classIndex`) and `Super`: a method
+  becomes a `call` of its function (which `inline-functions` may then inline: a method is inlined like a function, with
+  its frame shown), an instance variable read an `object.get` (the arguments ignored, as the runtime does) and one
+  assigned with one argument that is no reference an `object.set` of its slot. `New` that no member of the line answers
+  nor names is what the runtime answers itself (`newByInit`): the class's `Init` sent from the class with the arguments,
+  a `call` of that method when the class reaches it (its result unused), nothing when no member answers `Init`; the
+  send's value is the object (`object_creation`: 0.35 of the cycles before). Anything else stays a send: a class
+  variable, a cast, `New` whose `Init` is a variable or a member only a friend reaches, `Init` without a method, a
+  message no member answers, a member whose scope the sender reaches only as a friend (the runtime checks friends), a
+  line not known. The classes' methods are optimized before the other functions (`calleesFirst`), so that a call a send
+  became inlines an optimized body. In the runtime's classes, `ARRAY:Count`'s `::Super:Count( b )` becomes a call of
+  `Enumerable:Count`, so that `a:Count( {| v | ... } )` runs in place too (`resolve-scalar-sends`).
 - `resolve-scalar-sends`, after `resolve-sends` (`ScalarSends.cpp`): a send to a value whose types (as the type
   inference knows them) include built-in types whose class of the runtime (a `SCALAR CLASS` of a carried source:
   `ARRAY`, `CHARACTER`, `HASH`, ... and `Enumerable` they inherit) answers it with one method (the most such types;
@@ -541,16 +543,21 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   `index` 1; one test alone is weighted likely: the classes it chose are the ones its objects have), each leading to its
   method (`virtual_dispatch`, six classes overriding `Area()` and `Perimeter()`: 0.46 of the cycles). The sends a loop's
   class versions (below) are taken first, so that a chain made before in the loop does not keep it from being versioned
-  whole. In a loop, a send to a value from outside it is versioned instead on the one class that answers every message
-  the loop sends that value (`loopClass`; none when no class or more than one does), whatever members they reach: the
-  loop (the innermost one around the send, with the loops inside it), when it is at most `kMaxVersionedLoop` (500)
-  instructions with those of the methods its sends to the value reach (which the copy may inline), does not unwind and
-  keeps no send dispatched already, is versioned whole (`versionLoop`), one `object.is` before it leading to a copy of
-  the loop where every send to the value is resolved, and the original keeping them (`dispatched`), the values the loop
-  leaves joined after the two (`joinDefinitions`); only the copy is versioned again, on another value it sends to, so
-  the copies grow with the values, one each; the copy is reached only when the test holds, so the sends of the methods
-  inlined there to `Self` reach their members too, and the values the loop computes from them are typed
-  (`inheritance_depth` 0.67 of the cycles, `method_call_overhead` 0.51, `property_access` 0.82;
+  whole. In a loop, a send to a value from outside it, or to one the loop carries (its header's parameter: tested where
+  the loop is entered and again on each way back in the copy, its block `.class.back`, a value of another class going on
+  in the original from there; the objects a resolved send makes then fold the test away, so the original goes: `s :=
+  s:Add( v )`), is versioned instead on the one class that answers every message the loop sends that value (`loopClass`;
+  none when no class or more than one does), whatever members they reach: the loop (the innermost one around the send,
+  with the loops inside it), when it is at most `kMaxVersionedLoop` (500) instructions with those of the methods its
+  sends to the value reach (which the copy may inline), and the function with it at most `kMaxCallerInstructions` (3000,
+  where `inline-functions` stops too), that sends to at most `kMaxLoopReceivers` (2) values whose classes are not known
+  (a version of the whole loop for each would copy it again for each: eighteen objects carried took 25 s to compile),
+  does not unwind and keeps no send dispatched already, is versioned whole (`versionLoop`), one `object.is` before it
+  leading to a copy of the loop where every send to the value is resolved, and the original keeping them (`dispatched`),
+  the values the loop leaves joined after the two (`joinDefinitions`); only the copy is versioned again, on another
+  value it sends to, so the copies grow with the values, one each; the copy is reached only when the test holds, so the
+  sends of the methods inlined there to `Self` reach their members too, and the values the loop computes from them are
+  typed (`inheritance_depth` 0.67 of the cycles, `method_call_overhead` 0.51, `property_access` 0.82;
   `tests/run/send_loop_version.prg`). Another loop gets each send's test, the same one on a value the loop does not
   change, which the loop passes on LLVM take out of the fast loop (`tests/run/send_loop_class.prg`). A class's members
   are fixed once it is prepared, so an object of one of those classes, exactly, reaches that member whatever made it;
@@ -581,6 +588,23 @@ cost little code; the call goes from the loop: `ray_tracer`'s `Intersect`, 14% f
   guards), and the check goes; else the read stays with it. `n += o:x * o:x + o:y * o:x` and `a[i % 3 + 1] * a[i % 3 +
   1]`: `o:x` read and guarded once, the position computed and read once (2041M to 1621M instructions). An object whose
   class only `speculate-sends` tests has a test and a join at each send, and its reads stay apart.
+- `scalar-replace-objects` (`ScalarObjects.cpp`), after `merge-reads`: an object the function makes (`class.new`) whose
+  value only its own code reads and writes the variables of (`object.get`, `object.set`), tests the class of
+  (`object.is`), names in an inlined body's `inline.enter` (which then holds `NIL`: nothing holds the object; not a body
+  that reads its arguments as received, `readsArgs`) and passes to the block parameters of objects like it is no object
+  at all: each of its variables becomes a `LOCAL` of the function, which `promote-variables` keeps in registers, and
+  nothing is made. A group is such objects and the block parameters that join them (each argument of the parameter one
+  of the group: a loop's object carried from one pass to the next); each member has `LOCAL`s of its own, and the way
+  into a parameter copies the variables of the object passed into the parameter's, in a block of that way's own (not the
+  branch's other ways, nor another branch's to the same block), all at once (every load, then every store: two objects
+  swapped), which holds only when that object is not used after the way but through the parameter (`liveInto`) nor
+  passed twice on it (else two names would see one object, and a copy two). Any other use (a send or a call that takes
+  it, an array or a codeblock that holds it, `==`, a store into a variable) keeps the group's objects real. The class:
+  one whose line the module knows, that breaks no rule (making its objects raises the error), has no `DESTRUCTOR` (in
+  its line) and no `ABSTRACT` class, and whose `INIT` values are constants (each object copies the values the runtime
+  makes once: a constant made once is the same made each time; an array is not). `short_lived_objects` (two million
+  vectors made and dropped: three a pass) runs as plain `LOCAL`s would: 0.075 of the cycles; `oop` 0.41
+  (`tests/run/scalar_objects.prg`).
 - `specialize-calls`, on each function after its pipeline (then the pipeline again when it changed it): a call of a
   function of the module (a `FUNCTION`, `PROCEDURE` or method with parameters, not of a carried runtime source (whose
   classes and `STATIC`s are its module's), not an `INIT` or `EXIT` procedure, a body versioned for references, one that
