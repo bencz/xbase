@@ -75,7 +75,7 @@ std::unique_ptr<Instruction> resolved(const ClassModel &model, int32_t c, const 
     made->addOperand(i.operand(0));
     made->index = model.slot(c, member);
     break;
-  case XB_MK_SET: // NIL for none, the first of several, the value a reference designates: the runtime's
+  case XB_MK_SET: // none (the value unchanged), the first of several, the value a reference designates: the runtime's
     if (i.operands().size() != 2 || isReference(i.operand(1))) return nullptr;
     made = std::make_unique<Instruction>(Op::ObjectSet, Type::Item, b);
     made->addOperand(i.operand(0));

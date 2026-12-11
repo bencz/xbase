@@ -1,12 +1,13 @@
-// Sends that compiled code performs in place, from the send's inline cache (an object whose class the compiler does
-// not know) or resolved when compiling (one it knows: object.get, object.set, a call): an object that survives
-// collections (old) taking new strings and arrays through assignments while collections run, whose values must stay
-// (the write barrier; each path alone, with nothing but the object referring to the new values); objects shared with
-// other threads, which the runtime reads and writes under their locks; an assignment message with no argument; an
-// error inside a method called in place (its call stack); a method that returns its object (chained sends); many
-// sends whose classes alternate at one site; a site that gets the object and a cast of it in turn (the cast goes to
-// the runtime); reads of a variable another thread keeps writing strings and numbers into (never a torn item); AWAIT
-// of a method at a site whose cache holds it; a read with arguments (ignored) and assignments with none or two.
+// Sends that compiled code performs in place, from the send's inline cache (an object whose class the compiler does not
+// know) or resolved when compiling (one it knows: object.get, object.set, a call): an object that survives collections
+// (old) taking new strings and arrays through assignments while collections run, whose values must stay (the write
+// barrier; each path alone, with nothing but the object referring to the new values); objects shared with other
+// threads, which the runtime reads and writes under their locks; an assignment message with no argument (which changes
+// nothing); an error inside a method called in place (its call stack); a method that returns its object (chained
+// sends); many sends whose classes alternate at one site; a site that gets the object and a cast of it in turn (the
+// cast goes to the runtime); reads of a variable another thread keeps writing strings and numbers into (never a torn
+// item); AWAIT of a method at a site whose cache holds it; a read with arguments (ignored) and assignments with none or
+// two.
 PROCEDURE Main()
    LOCAL o := THolder():New(), i, k, c, t, a, s := 0, nBad := 0
    FOR k := 1 TO 3 // the holder survives collections: it is old

@@ -808,12 +808,13 @@ function and, when it has one, its direct entry with the parameters it takes and
   inheriting it. The runtime declares `IEnumerable` (`GetEnumerator`), `IEnumerator` (`MoveNext`, `Current`, `Reset`)
   and `IDisposable` (`Dispose`): what `FOR EACH` and `USING` send, for classes to name with `IMPLEMENTS`.
 - The messages it answers are tabled: for each class of the line in order, its methods, then its variables (`NAME`
-  reads, `_NAME` assigns), then its class variables; the first class that has a message takes it. These rules (the line,
-  the table's order, what a message from a method or `Super:` reaches, the scope a sender needs) are one implementation,
-  `xbclass.h` (`types/members.c`), which the compiler applies too when it resolves a send to an object whose class it
-  knows ([xir.md](xir.md#classes)). The INIT values are evaluated then, once per class (`CLS:(INIT)`); each new object
-  gets them, an array or a hash copied for each object (`xb_clone_deep`): once they are known the class keeps a new
-  object's variables in the object's order (`model`, a root of the collector, and the slots to copy, `deep`), which
+  reads, `_NAME` assigns: the first of its values, none changing nothing and giving the variable's value, as Clipper),
+  then its class variables; the first class that has a message takes it. These rules (the line, the table's order, what
+  a message from a method or `Super:` reaches, the scope a sender needs) are one implementation, `xbclass.h`
+  (`types/members.c`), which the compiler applies too when it resolves a send to an object whose class it knows
+  ([xir.md](xir.md#classes)). The INIT values are evaluated then, once per class (`CLS:(INIT)`); each new object gets
+  them, an array or a hash copied for each object (`xb_clone_deep`): once they are known the class keeps a new object's
+  variables in the object's order (`model`, a root of the collector, and the slots to copy, `deep`), which
   `xb_class_instance` copies whole into the object it allocates. Once the class is ready, when a new object takes
   nothing but memory (no destructor in its line, not `ABSTRACT`, no rule broken, and every value to copy for each object
   an empty array), the class publishes how one is made (`xb_class_make`: its `xb_class`, the model, the number of

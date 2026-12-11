@@ -600,9 +600,10 @@ static void cache_put(xb_send_cache *cache, const void *c, const member *m, size
 }
 
 /* What member `m` does for argv[0] (`slot`: the object's variable, or the
- * address of a class variable's value). */
+ * address of a class variable's value). An assignment (_NAME) with no value
+ * changes nothing and gives the variable's value, as Clipper; of several
+ * values, it assigns the first. */
 static void perform(xb_ctx *ctx, xb_item *r, const member *m, uintptr_t slot, uint32_t argc, xb_item *argv) {
-  xb_item nil;
   switch (m->kind) {
     case XB_MK_METHOD:
       xb_fuse_target(ctx, m->fn);
@@ -627,9 +628,13 @@ static void perform(xb_ctx *ctx, xb_item *r, const member *m, uintptr_t slot, ui
       else *r = *(xb_item *)slot;
       return;
     case XB_MK_CLASS_SET: { /* a root: no barrier */
+      if (argc < 2) {
+        if (xb_storage_is_shared()) xb_seq_get((void *)slot, r, (xb_item *)slot);
+        else *r = *(xb_item *)slot;
+        return;
+      }
       xb_args_values(ctx, 1, argc, argv); /* the value, not a reference to it */
-      xb_set_nil(&nil);
-      xb_item v = argc > 1 ? argv[1] : nil;
+      xb_item v = argv[1];
       if (xb_storage_is_shared()) {
         xb_share(&v);
         xb_seq_put((void *)slot, (xb_item *)slot, &v);
@@ -640,14 +645,15 @@ static void perform(xb_ctx *ctx, xb_item *r, const member *m, uintptr_t slot, ui
       return;
     }
     case XB_MK_GET: xb_object_get(argv[0].v.p, (uint32_t)slot, r); return; /* arguments are ignored */
-    case XB_MK_SET: {
+    case XB_MK_SET:
+      if (argc < 2) {
+        xb_object_get(argv[0].v.p, (uint32_t)slot, r);
+        return;
+      }
       xb_args_values(ctx, 1, argc, argv); /* the value, not a reference to it */
-      if (argc < 2) xb_set_nil(&nil);
-      const xb_item *v = argc > 1 ? &argv[1] : &nil;
-      xb_object_put(argv[0].v.p, (uint32_t)slot, v);
-      *r = *v;
+      xb_object_put(argv[0].v.p, (uint32_t)slot, &argv[1]);
+      *r = argv[1];
       return;
-    }
   }
 }
 
