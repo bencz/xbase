@@ -1471,28 +1471,38 @@ Conventions:
   exact root, such as `7 ^ 19` and `1046529 ^ 1.5`) are computed exactly, ties to even, and `x ^ 0.5` is IEEE's square
   root. C's special cases of `pow` hold (`0 ^ 0` is 1, a negative base needs an integer exponent). The compiler folds
   `^` of constants with the same code, and its inline `Exp()` and `Log()` call `xb_exp` and `xb_log`; none of them
-  writes `errno`. They cost more than the C library's (x86-64: `^` about 150 ns, `Exp` 22 ns, `Log` 30 ns, against 10, 4
-  and 4 ns). The runtime and `xbc` are compiled without contracting `a * b + c` into fused multiply-adds and, on 32-bit
-  x86, with SSE2 rather than the x87 unit (`xb_exact_doubles` in CMake), on which double-double arithmetic depends.
+  writes `errno`. `Exp()`, `Log()` and `^` of doubles and the CA-Tools functions below are the entries of
+  `core/trig.c`: where the target is x86 and the C compiler makes code for the fused multiply-add and asks the processor
+  for it (`XB_MATH_DISPATCH`, `runtime/CMakeLists.txt`), that file is compiled twice, for the target's baseline and with
+  `-mfma` (the exact products of double-double arithmetic in two instructions, not Dekker's seventeen: the same doubles,
+  which `tests/platform/math_forms.c` compares), and each entry takes the FMA form where the processor and the system
+  run it (`xb_math_fma`); elsewhere there is one form (`numerical_integration` 0.88 of the cycles with it,
+  `black_scholes` 0.93). They cost more than the C library's (x86-64 with the fused multiply-add: `^` about 118 ns,
+  `Exp` 16 ns, `Log` 20 ns; without it 140, 18 and 23; against 10, 4 and 4 ns). The runtime and `xbc` are compiled
+  without contracting `a * b + c` into fused multiply-adds and, on 32-bit x86, with SSE2 rather than the x87 unit
+  (`xb_exact_doubles` in CMake), on which double-double arithmetic depends.
 - The CA-Tools math functions (`core/trig.c`, `rtl/numbers.c`) are correctly rounded the same way, the same doubles
   everywhere: `Sin`, `Cos`, `Tan` and `Cot` reduce any argument exactly (`Sin( 10^22 )` is -0.8522008497671888), to a
   multiple of pi / 128 and a rest, by a table of sin and cos at those multiples (below 2^14 in one step with pi / 128 in
   parts of 33 bits; the full form through pi / 2 in parts below 2^20, from 1536 bits of 2 / pi beyond, by Payne and
-  Hanek); `ATan`, `Atn2( nY, nX )` (C's atan2), `ASin` and `ACos` go through a table of atan( j / 64 ); `Sinh`, `Cosh`
-  and `Tanh` through e^x (a series near 0); `Log10` through ln; `DToR` and `RToD` multiply by the constant as a
-  double-double. Each takes a fast form first, then a full one in double-double (relative error near 2^-100) when the
-  fast one's bound leaves the rounding open (x86-64: `Sin` and `Cos` about 27 ns, `Tan` 40, `ATan` 83, `Log10` 29, the
-  hyperbolic functions up to 170, against 7 to 14 for glibc). On a target whose compiler guarantees a fused multiply-add
-  in hardware (AArch64, x86-64 built for `x86-64-v3`), the exact products of `xbmath.h` (`xb_dd_prod`, `XB_MATH_FMA`)
-  take it instead of Dekker's product: the same exact pair, so the same results, sooner (`Tan` 33 ns, `ATan` 68). Their
-  results have SET DECIMALS decimals; outside the domain they are a NaN or an infinity (stars: `ASin( 2 )`, `Log10( 0
-  )`, `Cot( 0 )`, `Sinh( 1000 )`), in the widths these take everywhere in xbase (a NaN 13 columns with 2 decimals, an
-  infinity 23; the reference's CA-Tools shows its NaNs in 23 too). `Pi()` is the double nearest pi. `Floor` and
-  `Ceiling` give integers (a double with no decimals past 64 bits), `Sign` -1, 0 or 1. `Fact( n )` truncates n and gives
-  n! correctly rounded up to 170 (the reference loses digits from 21! and gives -1 past 21), -1 below 0 or past 170,
-  with SET DECIMALS decimals. A missing or non-numeric argument is an argument error with xbase's codes 9036 (`Sin`) to
-  9053 (`Fact`) in the order of `rtl/numbers.c` (the reference returns 0). These are not reserved names: a program's own
-  function of one of them comes first.
+  Hanek); `ATan`, `Atn2( nY, nX )` (C's atan2), `ASin` and `ACos` go through a table of atan( j / 64 ), the operands of
+  `Atn2` first scaled by the power of 2 that puts the larger in [1, 2) (no exact product among the subnormals, where it
+  would lose bits), and a ratio below 2^-300 with nX above 0 is the ratio itself rounded once, toward 0 at a tie (the
+  angle lies just below it, by far less than any other distance to a rounding boundary: `Atn2( 3 * 2 ^ -1074, 2 )` is 2
+  ^ -1074, where the division gives twice that); `Sinh`, `Cosh` and `Tanh` through e^x (a series near 0); `Log10`
+  through ln; `DToR` and `RToD` multiply by the constant as a double-double. Each takes a fast form first, then a full
+  one in double-double (relative error near 2^-100) when the fast one's bound leaves the rounding open (x86-64: `Sin`
+  and `Cos` about 27 ns, `Tan` 40, `ATan` 83, `Log10` 29, the hyperbolic functions up to 170, against 7 to 14 for
+  glibc). With the fused multiply-add (the target's baseline: AArch64, x86-64 built for `x86-64-v3`; or the FMA form
+  above) the exact products of `xbmath.h` (`xb_dd_prod`, `XB_MATH_FMA`) take it instead of Dekker's product: the same
+  exact pair, so the same results, sooner (`Tan` 33 ns, `ATan` 68). Their results have SET DECIMALS decimals; outside
+  the domain they are a NaN or an infinity (stars: `ASin( 2 )`, `Log10( 0 )`, `Cot( 0 )`, `Sinh( 1000 )`), in the widths
+  these take everywhere in xbase (a NaN 13 columns with 2 decimals, an infinity 23; the reference's CA-Tools shows its
+  NaNs in 23 too). `Pi()` is the double nearest pi. `Floor` and `Ceiling` give integers (a double with no decimals past
+  64 bits), `Sign` -1, 0 or 1. `Fact( n )` truncates n and gives n! correctly rounded up to 170 (the reference loses
+  digits from 21! and gives -1 past 21), -1 below 0 or past 170, with SET DECIMALS decimals. A missing or non-numeric
+  argument is an argument error with xbase's codes 9036 (`Sin`) to 9053 (`Fact`) in the order of `rtl/numbers.c` (the
+  reference returns 0). These are not reserved names: a program's own function of one of them comes first.
 - `Replicate` raises `String overflow` (1234) when the result size overflows.
 - `PadL`/`PadR`/`PadC( x, nLength, [cFill] )` (`Pad` is `PadR`) pad a string, a number (as `Str` gives it, without
   its leading blanks) or a date (as `DToC` gives it) with the fill's first character (a blank by default, also for an

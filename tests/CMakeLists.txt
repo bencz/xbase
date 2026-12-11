@@ -424,7 +424,7 @@ add_test(NAME runtime.declarations
 
 # Platform tests: C programs that exercise the runtime's own services (threads, locks, atomics, waiting) directly,
 # linked with the runtime (and with platform/<name>.prg, compiled with --no-entry, when the test calls xBase code);
-# each one exits with 0 when every check passed.
+# each one exits with 0 when every check passed, 77 when it has nothing to check on this system (skipped).
 file(GLOB XB_PLATFORM_TESTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/platform ${CMAKE_CURRENT_SOURCE_DIR}/platform/*.c)
 foreach(t ${XB_PLATFORM_TESTS})
   get_filename_component(name ${t} NAME_WE)
@@ -443,6 +443,7 @@ foreach(t ${XB_PLATFORM_TESTS})
   target_compile_definitions(p_${name} PRIVATE XB_TEST_RTL_CH="${PROJECT_SOURCE_DIR}/include/rtl.ch") # declarations.c
   xb_link_program(p_${name})
   add_test(NAME platform.${name} COMMAND p_${name})
+  set_tests_properties(platform.${name} PROPERTIES SKIP_RETURN_CODE 77) # a check with nothing to check here
 endforeach()
 
 # The install (cmake --install into a folder of the build) and a program built from it alone (tests/package): the

@@ -38,6 +38,28 @@ double xb_dtor(double x);
 double xb_rtod(double x);
 /* n! of n truncated, correctly rounded, from 0 to 170; -1 for any other n and a NaN (as CA-Tools: no factorial). */
 double xb_fact(double n);
+/* x ^ y, correctly rounded (xbmath.h): what `^` computes of two doubles. */
+double xb_pow(double x, double y);
+/* The math entries of core/trig.c, of one argument and of two (xb_exp and xb_log are in xbrt.h). Where the runtime
+ * holds them in two forms (XB_MATH_DISPATCH: x86 with GCC or Clang, runtime/CMakeLists.txt), each is name_plain,
+ * compiled for the target's baseline, and name_fma, compiled with the fused multiply-add (the exact products of
+ * double-double arithmetic in two instructions, not Dekker's seventeen: the same doubles), and name itself takes the
+ * FMA form where the processor and the system run it (xb_math_fma). */
+#define XB_MATH_UNARY(X)                                                                                           \
+  X(xb_sin) X(xb_cos) X(xb_tan) X(xb_cot) X(xb_atan) X(xb_asin) X(xb_acos) X(xb_sinh) X(xb_cosh) X(xb_tanh)        \
+  X(xb_log10) X(xb_dtor) X(xb_rtod) X(xb_fact) X(xb_exp) X(xb_log)
+#define XB_MATH_BINARY(X) X(xb_atan2) X(xb_pow)
+#if XB_MATH_DISPATCH
+#define XB_MATH_FORMS1(f) double f##_plain(double x); double f##_fma(double x);
+#define XB_MATH_FORMS2(f) double f##_plain(double x, double y); double f##_fma(double x, double y);
+XB_MATH_UNARY(XB_MATH_FORMS1)
+XB_MATH_BINARY(XB_MATH_FORMS2)
+#undef XB_MATH_FORMS1
+#undef XB_MATH_FORMS2
+/* Whether the processor runs the FMA form: it has AVX and the fused multiply-add, as the C compiler's run-time library
+ * reports them. */
+int xb_math_fma(void);
+#endif
 /* The double nearest pi. */
 #define XB_PI 3.141592653589793
 /* Val( c ) of the `len` bytes at `s`: the number, with the width and decimals its text gives. */

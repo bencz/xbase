@@ -501,7 +501,8 @@ void     xb_op_div(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b);
 void     xb_op_mod(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b);
 void     xb_op_pow(xb_ctx *ctx, xb_item *r, const xb_item *a, const xb_item *b);
 /* [ABI] e^x and ln( x ) of doubles (xbmath.h): what Exp() and Log() compute, called by the code xbc makes inline for
- * them; they read and write no memory. */
+ * them; they write no memory, and what they read (the processor's features, known before the program runs) never
+ * changes their result. */
 double   xb_exp(double x);
 double   xb_log(double x);
 void     xb_op_neg(xb_ctx *ctx, xb_item *r, const xb_item *a);

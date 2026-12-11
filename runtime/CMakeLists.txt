@@ -105,6 +105,9 @@ add_library(xbrt STATIC
   src/macro/run.c
 )
 
+include(CheckCSourceCompiles)
+include(CMakePushCheckState)
+
 # The system libraries the runtime needs, and so every program: names, or the linker's arguments (the runtime's module
 # file, below, gives them to xbc's link step).
 if(WIN32)
@@ -116,8 +119,6 @@ else()
   set(XB_RUNTIME_SYSTEM_LIBS m ${CMAKE_THREAD_LIBS_INIT} ${CMAKE_DL_LIBS}) # libm; threads; dlopen (the FFI)
   # Atomic operations of every size the runtime uses (platform/atomic.h); a target without native ones for some size
   # (older ARM, some 32-bit systems) gets them from libatomic.
-  include(CheckCSourceCompiles)
-  include(CMakePushCheckState)
   cmake_push_check_state()
   list(JOIN XB_TARGET_C_FLAGS " " CMAKE_REQUIRED_FLAGS) # a command line: the flags apart
   check_c_source_compiles("
@@ -170,6 +171,30 @@ target_link_options(xbrt PUBLIC ${XB_TARGET_C_FLAGS})
 target_include_directories(xbrt PRIVATE ${PROJECT_SOURCE_DIR}/include)
 xb_target_warnings(xbrt)
 xb_exact_doubles(xbrt ${XB_TARGET_X86_32})
+
+# The math entries in two forms (core/numeric.h) where the target is x86 and the C compiler makes code for the fused
+# multiply-add (-mfma) and can ask the processor for it at run time (__builtin_cpu_supports): core/trig.c again, with
+# -mfma, as name_fma beside the runtime's name_plain; the processor chooses when a program runs. Elsewhere (MSVC, other
+# processors, which either have it in their baseline or not) there is one form.
+cmake_push_check_state()
+list(JOIN XB_TARGET_C_FLAGS " " CMAKE_REQUIRED_FLAGS)
+string(APPEND CMAKE_REQUIRED_FLAGS " -mfma")
+check_c_source_compiles("
+  #if !defined(__x86_64__) && !defined(__i386__)
+  #error not x86
+  #endif
+  int main(void) { return __builtin_cpu_supports(\"avx\") && __builtin_cpu_supports(\"fma\"); }" XB_MATH_DISPATCH)
+cmake_pop_check_state()
+if(XB_MATH_DISPATCH)
+  add_library(xbrt_math_fma OBJECT src/core/trig.c)
+  target_compile_definitions(xbrt_math_fma PRIVATE XB_MATH_DISPATCH=1 XB_MATH_FMA_FORM)
+  target_compile_options(xbrt_math_fma PRIVATE ${XB_TARGET_C_FLAGS} -mfma)
+  target_include_directories(xbrt_math_fma PRIVATE include src ${PROJECT_SOURCE_DIR}/include)
+  xb_target_warnings(xbrt_math_fma)
+  xb_exact_doubles(xbrt_math_fma ${XB_TARGET_X86_32})
+  target_compile_definitions(xbrt PUBLIC XB_MATH_DISPATCH=1)
+  target_sources(xbrt PRIVATE $<TARGET_OBJECTS:xbrt_math_fma>)
+endif()
 # Volatile loads acquire and volatile stores release on every architecture (platform/atomic.h).
 if(MSVC)
   target_compile_options(xbrt PRIVATE /volatile:ms)

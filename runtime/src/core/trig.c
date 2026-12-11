@@ -1,9 +1,9 @@
-/* The trigonometric and hyperbolic functions, the base-10 logarithm and the conversions between degrees and radians
- * of the CA-Tools library (rtl/numbers.c), correctly rounded as Exp() and Log() are (xbmath.h): the same doubles on
- * every system. Each computes its result as a double-double whose error bound decides the rounding (Ziv's strategy):
- * first by a fast form (Sinh() and Tanh() below |x| = 1 go straight to the full one), then by a full one (relative
- * error near 2^-100), which leaves undecided only the arguments whose result lies within about that much of a tie
- * between two doubles; those take the full form's nearest double.
+/* The math entries (core/numeric.h): Exp(), Log() and `^` of doubles (xbmath.h), and the trigonometric and hyperbolic
+ * functions, the base-10 logarithm and the conversions between degrees and radians of the CA-Tools library
+ * (rtl/numbers.c), correctly rounded: the same doubles on every system. Each computes its result as a double-double
+ * whose error bound decides the rounding (Ziv's strategy): first by a fast form (Sinh() and Tanh() below |x| = 1 go
+ * straight to the full one), then by a full one (relative error near 2^-100), which leaves undecided only the arguments
+ * whose result lies within about that much of a tie between two doubles; those take the full form's nearest double.
  *
  * Sines and cosines take x = n pi / 128 + t, n = 64 k + i: sin( x ) and cos( x ) are +- sin( a ) or +- cos( a ) by the
  * quadrant k, a = i pi / 128 + t, |t| <= pi / 256, and sin( a ) = S cos( t ) + C sin( t ), cos( a ) = C cos( t ) - S
@@ -17,6 +17,16 @@
 #include "xbrt_int.h"
 
 #include <float.h>
+
+/* An entry's name in the form this compilation makes (core/numeric.h): the FMA one (XB_MATH_FMA_FORM, with -mfma),
+ * the plain one beside it, or the only one. */
+#if defined(XB_MATH_FMA_FORM)
+#define XB_MATH_ENTRY(f) f##_fma
+#elif XB_MATH_DISPATCH
+#define XB_MATH_ENTRY(f) f##_plain
+#else
+#define XB_MATH_ENTRY(f) f
+#endif
 
 static const uint32_t xb_trig_two_over_pi[48] = {
   0xA2F9836E, 0x4E441529, 0xFC2757D1, 0xF534DDC0, 0xDB629599, 0x3C439041,
@@ -386,10 +396,10 @@ static double trig(double x, int which) {
   return settle(quadrant(which, k, sn, cs, 0), XB_TRIG_FULL_ERR);
 }
 
-double xb_sin(double x) { return trig(x, 0); }
-double xb_cos(double x) { return trig(x, 1); }
-double xb_tan(double x) { return trig(x, 2); }
-double xb_cot(double x) { return trig(x, 3); }
+double XB_MATH_ENTRY(xb_sin)(double x) { return trig(x, 0); }
+double XB_MATH_ENTRY(xb_cos)(double x) { return trig(x, 1); }
+double XB_MATH_ENTRY(xb_tan)(double x) { return trig(x, 2); }
+double XB_MATH_ENTRY(xb_cot)(double x) { return trig(x, 3); }
 
 /* atan( u ) of a double-double u in [0, 1]: atan( c_j ) + atan( t ), t = (u - c_j) / (1 + u c_j), |t| <= 1/128 + ...,
  * the series t (1 - t^2 / 3 + t^4 / 5 - ... + t^16 / 17), below 2^-110 after it. */
@@ -443,33 +453,80 @@ static xb_dd atan2_dd(xb_dd y, xb_dd x, int fast) {
   return yneg ? (xb_dd){-v.hi, -v.lo} : (xb_dd){v.hi, v.lo};
 }
 
+/* The exponent of a ratio below which atan2 is the ratio itself, rounded toward 0 at a tie (atan2_tiny). */
+#define XB_TRIG_TINY_RATIO (-300)
+
+/* a b, two 64-bit integers, as 128 bits (hi, lo), by 32-bit halves: no 128-bit type on every compiler. */
+static void mul128(uint64_t a, uint64_t b, uint64_t *hi, uint64_t *lo) {
+  uint64_t a0 = a & 0xFFFFFFFFu, a1 = a >> 32, b0 = b & 0xFFFFFFFFu, b1 = b >> 32;
+  uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+  uint64_t mid = (p00 >> 32) + (p01 & 0xFFFFFFFFu) + (p10 & 0xFFFFFFFFu);
+  *lo = (mid << 32) | (p00 & 0xFFFFFFFFu);
+  *hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+}
+
+/* v as an integer times 2^*e, the integer below 2^53 (v finite, above 0). */
+static uint64_t mantissa_of(double v, int *e) {
+  double m = frexp(v, e); /* v = m 2^e, m in [1/2, 1) */
+  *e -= XB_DBL_EXACT_BITS;
+  return (uint64_t)ldexp(m, XB_DBL_EXACT_BITS);
+}
+
+/* Whether y / x (both above 0) is exactly the midpoint between r and the double below it. y = My 2^ey, x = Mx 2^ex
+ * (My and Mx from 2^52 to 2^53), and r and the one below in units of the lower one's last place 2^k, A and L: the
+ * midpoint (A + L) / 2 2^k is y / x when My 2^d = (A + L) Mx, d = ey - ex - k + 1. The right side, R, lies from 2^52
+ * to below 2^108: no tie when d <= -53 (R 2^-d past My) or d > 56 (My 2^d at least 2^109). */
+static int atan2_tie_above(double y, double x, double r) {
+  double below = nextafter(r, 0.0);
+  int ey, ex, ek;
+  uint64_t my = mantissa_of(y, &ey), mx = mantissa_of(x, &ex);
+  (void)mantissa_of(below > 0.0 ? below : r, &ek);
+  if (ek < -1074) ek = -1074; /* a subnormal's last place */
+  uint64_t rh, rl;
+  mul128((uint64_t)ldexp(r, -ek) + (uint64_t)ldexp(below, -ek), mx, &rh, &rl);
+  int d = ey - ex - ek + 1;
+  if (d <= -53 || d > 56) return 0;
+  if (d < 0) return rh == 0 && (rl >> 53) == 0 && (rl << -d) == my;
+  return rh == (d == 0 ? 0 : my >> (64 - d)) && rl == my << d;
+}
+
+/* atan2( y, x ) of an x above 0 and y / x below 2^XB_TRIG_TINY_RATIO in magnitude: y / x rounded once, the division's
+ * own (correctly rounded, subnormal results too), but toward 0 at a tie. atan( q ) lies below q by less than q^3 / 3,
+ * 2^-600 of q, far less than any distance between y / x and a midpoint of two doubles that it is not (above 2^-108 of
+ * q), so it rounds as q does but at a tie, where it lies just below. */
+static double atan2_tiny(double y, double x) {
+  double r = y / x;
+  if (r == 0.0 || !atan2_tie_above(fabs(y), x, fabs(r))) return r;
+  return nextafter(r, 0.0);
+}
+
 /* atan2( y, x ) rounded once: the fast form when its bound settles the double, else the full one. A y of zero gives
- * zero or pi with y's sign, as C's atan2 (the rounding would lose a zero's sign). Both scaled first by 2^-200 when the
- * larger is past 2^900, or by 2^200 when it is below 2^-900 (the angle is the same): the quotients' exact products
- * would overflow, or lose bits among the subnormals; a smaller one that the scaling makes vanish leaves an angle
- * that rounds to 0 or pi anyway. */
+ * zero or pi with y's sign, as C's atan2 (the rounding would lose a zero's sign); a tiny ratio of an x above 0 the
+ * ratio (atan2_tiny). Otherwise both scaled first by the power of 2 that puts the larger in [1, 2) (the angle is the
+ * same), the smaller then at least 2^XB_TRIG_TINY_RATIO or so: the quotients' exact products neither overflow nor
+ * reach the subnormals, where they would lose bits (and the forms of core/numeric.h differ). */
 static double atan2_settled(xb_dd y, xb_dd x) {
   if (y.hi == 0.0) return copysign(1.0, x.hi) < 0 ? copysign(xb_trig_pi.hi, y.hi) : y.hi;
-  double m = fmax(fabs(y.hi), fabs(x.hi));
-  int shift = m > xb_math_pow2(900) ? -200 : m < xb_math_pow2(-900) ? 200 : 0;
-  if (shift) {
-    double s = xb_math_pow2(shift);
-    y = (xb_dd){y.hi * s, y.lo * s};
-    x = (xb_dd){x.hi * s, x.lo * s};
+  if (x.hi > 0.0 && ilogb(y.hi) - ilogb(x.hi) < XB_TRIG_TINY_RATIO) return atan2_tiny(y.hi + y.lo, x.hi + x.lo);
+  int k = -ilogb(fmax(fabs(y.hi), fabs(x.hi))), half = k / 2;
+  if (k) { /* in two steps: 2^1074 is past the doubles */
+    double s1 = xb_math_pow2(half), s2 = xb_math_pow2(k - half);
+    y = (xb_dd){y.hi * s1 * s2, y.lo * s1 * s2};
+    x = (xb_dd){x.hi * s1 * s2, x.lo * s1 * s2};
   }
   double r;
   if (xb_math_sure(atan2_dd(y, x, 1), 0, XB_TRIG_ATAN_ERR, &r)) return r;
   return settle(atan2_dd(y, x, 0), XB_TRIG_FULL_ERR);
 }
 
-double xb_atan(double x) {
+double XB_MATH_ENTRY(xb_atan)(double x) {
   if (x != x) return x;
   if (fabs(x) < XB_TRIG_TINY) return x;
   if (!xb_dbl_finite(x)) return x > 0 ? xb_trig_pi_2.hi : -xb_trig_pi_2.hi;
   return atan2_settled((xb_dd){x, 0.0}, (xb_dd){1.0, 0.0});
 }
 
-double xb_atan2(double y, double x) {
+double XB_MATH_ENTRY(xb_atan2)(double y, double x) {
   if (x != x || y != y) return NAN;
   if (!xb_dbl_finite(x) || !xb_dbl_finite(y)) return atan2(y, x); /* the infinities: exact multiples of pi / 4 */
   return atan2_settled((xb_dd){y, 0.0}, (xb_dd){x, 0.0});
@@ -485,13 +542,13 @@ static xb_dd cofactor(double x) {
   return xb_dd_sum(s, corr);
 }
 
-double xb_asin(double x) {
+double XB_MATH_ENTRY(xb_asin)(double x) {
   if (!(fabs(x) <= 1.0)) return NAN;
   if (fabs(x) < XB_TRIG_TINY) return x;
   return atan2_settled((xb_dd){x, 0.0}, cofactor(x));
 }
 
-double xb_acos(double x) {
+double XB_MATH_ENTRY(xb_acos)(double x) {
   if (!(fabs(x) <= 1.0)) return NAN;
   return atan2_settled(cofactor(x), (xb_dd){x, 0.0});
 }
@@ -555,13 +612,13 @@ static double hyperbolic(double x, int which) {
   }
 }
 
-double xb_sinh(double x) { return hyperbolic(x, 0); }
-double xb_cosh(double x) { return hyperbolic(x, 1); }
-double xb_tanh(double x) { return hyperbolic(x, 2); }
+double XB_MATH_ENTRY(xb_sinh)(double x) { return hyperbolic(x, 0); }
+double XB_MATH_ENTRY(xb_cosh)(double x) { return hyperbolic(x, 1); }
+double XB_MATH_ENTRY(xb_tanh)(double x) { return hyperbolic(x, 2); }
 
 /* log10( x ): ln( x ) / ln( 10 ) in double-double (exact powers of ten come out exact); 0 gives minus infinity, a
  * negative x a NaN. */
-double xb_log10(double x) {
+double XB_MATH_ENTRY(xb_log10)(double x) {
   if (x != x || x == HUGE_VAL) return x;
   if (x == 0.0) return -HUGE_VAL;
   if (x < 0.0) return NAN;
@@ -592,8 +649,8 @@ static double scaled(double x, xb_dd c) {
   return settle_scaled(xb_dd_mul_d(c, x * xb_math_pow2(-shift)), shift, XB_TRIG_FULL_ERR);
 }
 
-double xb_dtor(double x) { return scaled(x, xb_trig_pi_180); }
-double xb_rtod(double x) { return scaled(x, xb_trig_180_pi); }
+double XB_MATH_ENTRY(xb_dtor)(double x) { return scaled(x, xb_trig_pi_180); }
+double XB_MATH_ENTRY(xb_rtod)(double x) { return scaled(x, xb_trig_180_pi); }
 
 /* n! of n from 21 to 170, correctly rounded (21! is the first past 2^63; 171! is past the largest double). */
 static const double xb_trig_factorials[] = {
@@ -636,7 +693,7 @@ static const double xb_trig_factorials[] = {
     2.5260757449731984e+302, 4.269068009004705e+304, 7.257415615307999e+306
 };
 
-double xb_fact(double v) {
+double XB_MATH_ENTRY(xb_fact)(double v) {
   if (!(v >= 0.0 && v < 171.0)) return -1.0; /* a NaN too */
   int64_t n = (int64_t)v; /* truncated */
   if (n > 20) return xb_trig_factorials[n - 21];
@@ -644,3 +701,17 @@ double xb_fact(double v) {
   for (int64_t k = 2; k <= n; ++k) f *= k;
   return (double)f; /* exact: 20! has 44 significant bits */
 }
+
+/* Exp(), Log() and `^` of doubles (xbmath.h): here, so that they take the FMA form too. */
+double XB_MATH_ENTRY(xb_exp)(double x) { return xb_math_exp(x); }
+double XB_MATH_ENTRY(xb_log)(double x) { return xb_math_log(x); }
+double XB_MATH_ENTRY(xb_pow)(double x, double y) { return xb_math_pow(x, y); }
+
+#if XB_MATH_DISPATCH && !defined(XB_MATH_FMA_FORM)
+int xb_math_fma(void) { return __builtin_cpu_supports("avx") && __builtin_cpu_supports("fma"); }
+
+#define XB_MATH_CHOOSE1(f) double f(double x) { return xb_math_fma() ? f##_fma(x) : f##_plain(x); }
+#define XB_MATH_CHOOSE2(f) double f(double x, double y) { return xb_math_fma() ? f##_fma(x, y) : f##_plain(x, y); }
+XB_MATH_UNARY(XB_MATH_CHOOSE1)
+XB_MATH_BINARY(XB_MATH_CHOOSE2)
+#endif
