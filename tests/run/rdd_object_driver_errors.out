@@ -23,3 +23,8 @@ closed second anything
 closed second badclose
 closed second badgoto
          0          0
+-- Append locked
+FAKE/1024 40 Append lock failed          2
+.T.       1
+FAKE/1011 24 Write error
+FAKE/1011 24 Write error

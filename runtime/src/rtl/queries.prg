@@ -55,6 +55,15 @@ ENDCLASS
 
 
 
+// The operators of the query oExpr from its source's to oExpr's, and the collection queried: { aChain, xSource }.
+FUNCTION __QueryChain( oExpr )
+   LOCAL aChain := {}, oNode := oExpr
+   DO WHILE oNode:Kind() == "QUERY"
+      AAdd( aChain, oNode )
+      oNode := oNode:Source
+   ENDDO
+RETURN { aChain:Reverse():ToArray(), oNode:Value }
+
 // Shown as its source, then the operator as a call of its arguments (a block by its tree).
 METHOD ToString() CLASS QueryExpr
    LOCAL aNodes := Array( Len( ::Arguments ) ), k

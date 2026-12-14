@@ -6,6 +6,7 @@
 
 #define DATA_UNSUPPORTED 1001 // an operation the engine does not have
 #define DATA_NOT_OPEN    1002 // a table that could not be opened, its open error handled
+#define DATA_NOT_TABLE   1003 // a query whose elements a work area cannot hold (USE QUERY)
 
 STATIC s_hEngines // the engines by name (upper case): the block that opens a Database of each
 
@@ -80,6 +81,10 @@ RETURN DataError( EG_UNSUPPORTED, DATA_UNSUPPORTED, "Operation not supported", ;
 // DATA/1002, a table that could not be opened (its open error handled, as NetErr() tells); the error block's value.
 FUNCTION __DataNotOpen( cTable )
 RETURN DataError( EG_OPEN, DATA_NOT_OPEN, "Table not open", cTable )
+
+// DATA/1003, a query USE QUERY cannot make a table of, cWhy telling why; the error block's value.
+FUNCTION __DataNotTable( cWhy )
+RETURN DataError( EG_DATATYPE, DATA_NOT_TABLE, cWhy, "USE QUERY" )
 
 STATIC FUNCTION DataError( nGenCode, nSubCode, cDescription, cOperation )
    LOCAL oError := ErrorNew()

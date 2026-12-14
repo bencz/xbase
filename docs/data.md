@@ -125,9 +125,15 @@ Rows:
 - `GroupBy` gives groups in the order their keys first came, and `Distinct` its elements.
 - `Enumerable`'s other methods on a query after a join without a result block (`TakeWhile`, `Aggregate`, ...) receive
   the array of the range variables as the element.
-- *(Planned, with `USE QUERY`)*: a column's type, length and decimals come from where its value comes from: a field
-  keeps its field's, an SQL column its column's; a computed value's are deduced from the expression (its type, the
-  widths of its operands), or given with `AsField( xValue, cType, nLen, [nDec] )`, which is `xValue` when run in memory.
+- A column's type, length and decimals, as `USE QUERY` makes its field ([Work areas and
+  queries](#work-areas-and-queries)), come from where its value comes from: a `Select`'s `c:NAME` of a range variable
+  that is a table's row keeps that field's (through a join too: each range variable is its table's); `AsField( xValue,
+  cType, [nLen], [nDec] )`, which is `xValue` when it runs, gives them (its type and sizes as constants; a date's,
+  logical's or memo's size the one `DBF` gives them); another value
+  takes those its values need (the longest string, a memo when the record cannot hold it as a character field, the
+  widest first; a number's most digits before and after its point, as `Str()` shows them with `SET FIXED` off; a date; a
+  logical; a column of NIL alone, a character field of 1). *(Planned, with the SQL engines)*: an SQL column keeps its
+  column's.
 
 A provider runs what it can where the data is and the rest in memory, on the rows it gave: a query has one meaning
 whatever runs it. A part whose meaning would change when translated (a comparison whose SQL collation, blanks or
@@ -253,16 +259,39 @@ aSP := cli:Where( {| c | c:CIDADE == "SP" } ):Select( {| c | c:NOME } ):ToArray(
   the whole file, or in a function before its executable statements): the compiler reads the name as the area's
   object directly (`__AreaObject( "ALIAS" )`), with no "undeclared" warning; it cannot be assigned nor passed by
   reference. `AREA` is the declaration only when a name follows it (`area := 1`, `Area()` stay a variable and a call).
-- *(Planned)*: **`USE QUERY <query> [ALIAS <a>] [NEW]`** opens a query as a work area:
-  its columns are the fields (names, types, lengths and decimals as [Queries](#queries) says), `SKIP`, `GO TOP`,
-  `LIST`, `COPY TO` and the rest work on its rows, `RecNo()` is the row's position. The query of one table without
-  computed columns can be changed (`REPLACE`, `DELETE`, `APPEND BLANK` go to the table); another (a join, a `GroupBy`,
-  a computed column) is read-only ("Write not allowed"). On an SQL engine the rows come in blocks as the area moves.
-  **`USE <table> DATABASE <oDb> [ALIAS ...] [...]`** opens a table of a `Database` as a work area, with the clauses of
-  `USE`. **`SET DATABASE TO <oDb>`** makes `USE`, `dbCreate()`, `INDEX ON` and the other commands work in that
-  database when no other is named (`SET DATABASE TO` without one: the files of the current directory, as today).
-  Programs written for `DBF` run on another engine with that one line. They are clauses of `std.ch` rules over
-  functions that open an area through an engine's driver.
+- **`USE QUERY <query> [ALIAS <a>] [NEW]`** opens a query as a work area (`__dbUseQuery()`, through the driver `QUERY`,
+  written in xBase: `rdd/queryarea.prg`; a library that registers a driver of that name takes its opens, its `Open()`
+  given the token the query waits under), its alias `QUERY` without one; with `NEW` the new area is current even when
+  the query gives none, as `USE ... NEW`'s (a table named `QUERY` is still opened by `USE query`, its clauses too). The
+  query runs as the area opens; its elements are the records, `RecNo()` an element's position, and `SKIP`, `GO`, `LIST`,
+  `COPY TO` and the rest work on them (no orders: `INDEX ON` is the driver's `Operation not supported`). A query of one
+  writable table (an alias's `WorkArea`, a `Database`'s table) of `Where`, `OrderBy`, `ThenBy`, `Skip` and `Take` alone
+  has the table's fields, and its records are the table's: the area reads a record's values and deleted mark from the
+  table as it moves to it (what the table holds then, other users' changes too), and `REPLACE`, `DELETE`, `RECALL` and
+  `APPEND BLANK` change the table's records. An alias's table is changed in the alias's area, with its settings and
+  order files (the orders it has open keep their keys, a key that names the alias too), which keeps its record
+  (`RecNo()`, the end; not `Found()` nor `Bof()`); the query's area is shared when it is, and its `RLock()`, `FLock()`
+  and `UNLOCK` lock and release the alias's records and file as they would there: those locks are the alias's (one lock,
+  taken through either; `FLock()` releases the record locks, as there), and closing the query releases those taken
+  through it. A `Database`'s table is changed in an area of its own, as its other operations (no order file open in it),
+  the query then another user of the table; that area is an area without an alias, and another table opened in it is
+  `DBCMD/2001` to the query. An `APPEND BLANK` another user's lock keeps from the table is the query area's append lock
+  error (`NetErr()` with the default handler). Once the table is packed or zapped (its records renumbered), moving to a
+  record of the query is `DATA/1003` (with a handler that goes on, the blank record's values). Without `NEW`, the
+  current area must not be the alias's (opening the query there would close it: `DATA/1003`). Another query, or one of a
+  table open `READONLY`, is read-only (`EG_READONLY`, the read-only area's error), its elements kept as the query gave
+  them: rows of one list of columns (a `Select` of a hash literal of names, or a table's rows: their fields the
+  table's), whose fields [Queries](#queries) gives, checked as a table's (names of variables, without the blanks around
+  them, of 10 letters at most once cut, sizes, how many) and holding what such fields hold (`__dbFieldHeld()`: a number
+  too wide for its field 0, as its stars read back). A value that is no query, elements that are not rows of one list of
+  columns, a column of values of two types or of one no field holds, of numbers too wide for a field, fields no table
+  has, and an `AsField()` of no field are `DATA/1003` (the description says which). *(Planned)*: on an SQL engine the
+  rows come in blocks as the area moves.
+- *(Planned)*: **`USE <table> DATABASE <oDb> [ALIAS ...] [...]`** opens a table of a `Database` as a work area, with the
+  clauses of `USE`. **`SET DATABASE TO <oDb>`** makes `USE`, `dbCreate()`, `INDEX ON` and the other commands work in
+  that database when no other is named (`SET DATABASE TO` without one: the files of the current directory, as today).
+  Programs written for `DBF` run on another engine with that one line. They are clauses of `std.ch` rules over functions
+  that open an area through an engine's driver.
 
 ## Drivers
 
@@ -308,8 +337,9 @@ PostgreSQL's), `DELETE` and `PACK`, and locks.
 - Every provider's result is compared with the memory provider's for the same query over the same data: the same rows
   in the same order, whatever ran where (matrices of conditions, orders, joins, groups, `SET EXACT` on and off, blanks,
   empty dates, numbers at their widths).
-- Work areas and queries: an alias as an object, `AREA` (`tests/run/data_dbf.prg`); *(planned)* `USE QUERY`
-  (navigation, changes through a query of one table, the read-only errors), `USE ... DATABASE`, `SET DATABASE`;
+- Work areas and queries: an alias as an object, `AREA` (`tests/run/data_dbf.prg`); `USE QUERY` (navigation, changes
+  through a query of one table and of a `Database`'s, the fields of a `Select`, a join and a collection in memory, the
+  errors: `tests/run/data_use_query.prg`); *(planned)* `USE ... DATABASE`, `SET DATABASE`;
   programs written for `DBF` run under `SET DATABASE` with the same output.
 - SQL engines *(planned)*, as [rdd.md](rdd.md#tests) lists: as SQL alone, as `DBF`, and mixed.
 
@@ -320,7 +350,7 @@ PostgreSQL's), `DELETE` and `PACK`, and locks.
    `LeftJoin`, `GroupJoin`, `DefaultIfEmpty`, `Row`, the query syntax.
 3. Done: the common layer with the `DBF` engine and provider; the alias as an object, `dbArea()`, `AREA`.
 4. Done: the drivers' registry and the interface of drivers written in xBase and in C, in `xbrt.h`
-   ([rdd.md](rdd.md#drivers)). Next: `USE QUERY` (its rows in memory served by a driver written in xBase), `USE ...
-   DATABASE`, `SET DATABASE`.
+   ([rdd.md](rdd.md#drivers)); `USE QUERY`, its rows served by a driver written in xBase. Next: `USE ... DATABASE`,
+   `SET DATABASE`.
 5. `libs/sqlite`.
 6. `libs/pgsql`.

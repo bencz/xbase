@@ -114,6 +114,12 @@ xb_object *xb_row_like(const xb_item *like) {
   return xb_row_is(like) ? xb_object_new(((const xb_object *)like->v.p)->cls) : NULL;
 }
 
+/* __RowIs( xValue ): whether xValue is a row. */
+void xbf___ROWIS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_set_logical(ret, argc > 0 && xb_row_is(&argv[0]));
+}
+
 /* __RowNew( oTemplate, aValues ): a row of oTemplate's columns holding the values (NIL past aValues). */
 void xbf___ROWNEW(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (argc < 2 || !xb_row_is(&argv[0]) || argv[1].type != XB_T_ARRAY) {

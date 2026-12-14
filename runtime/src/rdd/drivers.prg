@@ -33,8 +33,10 @@ ABSTRACT CLASS DriverTable
    METHOD Get( nField ) ABSTRACT
    // Field nField of the current record takes xValue, what a DBF field of its type and size holds of a value.
    METHOD Put( nField, xValue ) INLINE __DataUnsupported( ::ClassName(), "PUT" ), .F.
-   // A new blank record after the last, current; its number (0: none).
+   // A new blank record after the last, current; its number (0: none, its error raised; AppendLocked(): another user's
+   // lock keeps it from being added, the work area's append lock error, as a DBF table's, which sets NetErr()).
    METHOD Append() INLINE __DataUnsupported( ::ClassName(), "APPEND" ), 0
+   METHOD AppendLocked() INLINE -1
    METHOD Deleted() INLINE .F.
    METHOD SetDeleted( lDeleted ) INLINE __DataUnsupported( ::ClassName(), "DELETE" )
    METHOD Flush( lHeader ) INLINE .T.

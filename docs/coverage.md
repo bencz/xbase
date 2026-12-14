@@ -50,7 +50,7 @@ RELATION**, **SET SAFETY**, **SET SCOPE**, **SET SCOPEBOTTOM**, **SET SCOPETOP**
 UNIQUE**, **SET VIDEOMODE**, **SET WRAP**, **SKIP**, **SORT**, **STORE**, **SUM**, **TEXT**, **TEXTBLOCK**, **TOTAL**,
 **TYPE**, **UNLOCK**, **UPDATE**, **USE**, **WAIT**, **ZAP**; xbase's own: **SET WINDOW**
 ([terminal.md](terminal.md#settings-without-a-clipper-form)), **SYNCHRONIZED**, **AWAIT SYNCHRONIZED**
-([concurrency.md](concurrency.md#threads))
+([concurrency.md](concurrency.md#threads)), **USE QUERY** ([data.md](data.md#work-areas-and-queries))
 
 Other standard headers, each to be provided with the matching runtime support: `common.ch` (provided: the logical
 constants, the `IS...()` type tests through `ValType()`, `DEFAULT ... TO`, `UPDATE ... IF ... TO`), `inkey.ch`
@@ -229,7 +229,9 @@ makes no objects) and its classes **LambdaExpr**, **ParameterExpr**, **ConstantE
 `IGrouping`; the common layer: **Database** (`Open`, `Register`), **Table**, **DbfDatabase**, **DbfTable**,
 **WorkArea**, **AreaQueryProvider**, **dbArea()**, drivers written in xBase (**DatabaseDriver**, the abstract
 `DriverTable`, `__RddRegister()`: [rdd.md](rdd.md#drivers-written-in-xbase)), `__DataUnsupported()`, `__AreaObject()`,
-`__AreaGeneration()`, `__AreaCheck()`, `__DataNotOpen()`, `__dbOpenOwn()`, `__dbRow()`, `__dbFieldsFit()`;
+`__AreaGeneration()`, `__AreaCheck()`, `__DataNotOpen()`, `__dbOpenOwn()`, `__dbRow()`, `__dbFieldsFit()`; a query as a
+work area: **AsField()**, `__dbUseQuery()`, `__AreaRecords()`, `__AreaKeeps()`, `__AreaPacks()`, `__AreaWritable()`,
+`__QueryChain()`, `__RowIs()`, `__DataNotTable()`, `__dbStructFits()`, `__dbFieldHeld()`;
 **Queryable** (`From`, its operators and values, their `...Async` forms), **OrderedQueryable**, the abstract
 `QueryProvider`, **MemoryQueryProvider**, **Grouping**, **SourceExpr**, **QueryExpr**, **ValueLookup** (keys equal by
 value), `__ValueKey()`, `__ValueEqual()`, `__ValueKeys()`, `__ValuePosition()`; `Row` objects; `Enumerable`'s

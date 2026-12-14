@@ -1,7 +1,8 @@
 // A driver written in xBase whose tables misbehave (docs/rdd.md#drivers-written-in-xbase): every table's Close() runs
 // at CLOSE ALL though one raises; a table whose Fields() fails is closed; a GoTo() that fails leaves the blank record;
 // results that are not logicals count as done; a default registered follows a replacement of its name; lKeep gives
-// way to another driver of the name, before or after it.
+// way to another driver of the name, before or after it; an Append() answering AppendLocked() is a shared area's
+// append lock error (NetErr() with the default handler), an exclusive one's write error, as another negative number.
 STATIC s_aLog := {}
 
 INIT PROCEDURE RegisterDrivers()
@@ -52,7 +53,28 @@ PROCEDURE Main()
    ASort( s_aLog )
    AEval( s_aLog, {| c | QOut( c ) } )
    ? Select( "A1" ), Select( "A6" )
+
+   ? "-- Append locked"
+   USE locked VIA "FAKE" ALIAS a7 NEW SHARED
+   ? Failure( {|| dbAppend() } ), LastRec()
+   APPEND BLANK
+   ? NetErr(), RecNo()
+   USE locked VIA "FAKE" ALIAS a8 EXCLUSIVE
+   ? Failure( {|| dbAppend() } )
+   USE negative VIA "FAKE" ALIAS a9 SHARED
+   ? Failure( {|| dbAppend() } )
+   CLOSE ALL
 RETURN
+
+STATIC FUNCTION Failure( bWork )
+   LOCAL oError, cOut := "none"
+   BEGIN SEQUENCE WITH {| e | Break( e ) }
+      Eval( bWork )
+   RECOVER USING oError
+      cOut := oError:subSystem + "/" + LTrim( Str( oError:subCode ) ) + " " + LTrim( Str( oError:genCode ) ) + " " + ;
+              oError:description
+   END SEQUENCE
+RETURN cOut
 
 CLASS FakeDriver INHERIT DatabaseDriver
    VAR cText
@@ -71,6 +93,7 @@ CLASS FakeTable INHERIT DriverTable
    METHOD GoTo( nRecord )
    METHOD Get( nField ) INLINE PadR( ::cText + " " + LTrim( Str( ::nRecord ) ), 20 )
    METHOD Flush( lHeader ) INLINE 1
+   METHOD Append() INLINE IIF( ::cHow == "locked", ::AppendLocked(), -5 )
    METHOD Close()
 ENDCLASS
 

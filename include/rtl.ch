@@ -100,6 +100,12 @@ EXTERN FUNCTION SourceExpr() NATIVE
 EXTERN FUNCTION QueryExpr() NATIVE
 EXTERN FUNCTION __RowTemplate( aNames ) NATIVE
 EXTERN FUNCTION __RowNew( oTemplate, aValues ) NATIVE
+EXTERN FUNCTION __RowIs( xValue ) NATIVE RESULT LOGICAL TOTAL
+EXTERN FUNCTION __QueryChain( oExpr ) NATIVE
+EXTERN FUNCTION __AreaRecords( nArea, aChain, lControlling ) NATIVE
+EXTERN FUNCTION __DataNotTable( cWhy ) NATIVE
+EXTERN FUNCTION __dbUseQuery( oQuery, [cAlias], [lNew] ) NATIVE
+EXTERN FUNCTION AsField( xValue, cType, [nLength], [nDecimals] ) NATIVE
 EXTERN FUNCTION ValueLookup() NATIVE
 EXTERN FUNCTION __ValueKey( xValue ) NATIVE
 EXTERN FUNCTION __ValueEqual( xValue, xOther ) NATIVE
@@ -122,6 +128,11 @@ EXTERN FUNCTION __AreaCheck( nArea, nGeneration ) NATIVE
 EXTERN FUNCTION __dbFieldsFit( hValues ) NATIVE
 EXTERN FUNCTION __AreaObject( [xArea] ) NATIVE
 EXTERN FUNCTION __AreaGeneration( nArea ) NATIVE
+EXTERN FUNCTION __AreaPacks( nArea ) NATIVE
+EXTERN FUNCTION __AreaWritable( nArea ) NATIVE
+EXTERN FUNCTION __AreaKeeps( cOperator ) NATIVE
+EXTERN FUNCTION __dbStructFits( aStruct, [cDriver] ) NATIVE
+EXTERN FUNCTION __dbFieldHeld( xValue, cType, nLength, nDecimals, [cDriver] ) NATIVE
 EXTERN FUNCTION __dbOpenOwn( cFile, cDriver, lReadonly, lExclusive ) NATIVE
 EXTERN FUNCTION __dbRow( oTemplate ) NATIVE
 // Drivers written in xBase (rdd/drivers.prg, rdd/objdriver.c)

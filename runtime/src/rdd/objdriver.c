@@ -47,14 +47,18 @@ static int done(xb_ctx *ctx, xb_area *a, const char *message, uint32_t argc, con
   return ok;
 }
 
-/* A message to the area's table whose value is a number from 0: it, or 0 (and `*ok` 0 after an error). */
-static uint32_t count(xb_ctx *ctx, xb_area *a, const char *message, int *ok) {
+/* A message to the area's table whose value is a number: it, or 0 (and `*ok` 0 after an error). */
+static int64_t number(xb_ctx *ctx, xb_area *a, const char *message, int *ok) {
   xb_item r;
   xb_set_nil(&r);
   xb_gc_root_push(ctx, &r);
   *ok = send(ctx, &table_of(a)->table, message, &r, 0, NULL);
   xb_gc_root_pop(ctx, 1);
-  int64_t n = xb_is_number(&r) ? xb_num_to_i64(&r) : 0;
+  return xb_is_number(&r) ? xb_num_to_i64(&r) : 0;
+}
+
+/* A record count or number: number()'s, from 0. */
+static uint32_t count(int64_t n) {
   return n < 0 ? 0 : n > (int64_t)UINT32_MAX - 1 ? UINT32_MAX - 1 : (uint32_t)n;
 }
 
@@ -162,7 +166,7 @@ static int obj_close(xb_ctx *ctx, xb_area *a, int32_t *err) {
 static uint32_t obj_lastrec(xb_ctx *ctx, xb_area *a, uint32_t upTo) {
   XB_UNUSED(upTo);
   int ok;
-  table_of(a)->last = count(ctx, a, "LASTREC", &ok);
+  table_of(a)->last = count(number(ctx, a, "LASTREC", &ok));
   return table_of(a)->last;
 }
 
@@ -189,10 +193,13 @@ static int obj_sync(xb_ctx *ctx, xb_area *a, int32_t *err) {
   return done(ctx, a, "SYNC", 0, NULL);
 }
 
+/* Append() answering what the table's AppendLocked() gives is the conflict a DBF table's append lock meets (a shared
+ * area's EG_APPENDLOCK). */
 static int obj_append(xb_ctx *ctx, xb_area *a, uint32_t *recno, int32_t *err) {
-  int ok;
-  *recno = count(ctx, a, "APPEND", &ok);
-  *err = 0;
+  int ok, asked = 0;
+  int64_t n = number(ctx, a, "APPEND", &ok);
+  *recno = count(n);
+  *err = ok && n < 0 && n == number(ctx, a, "APPENDLOCKED", &asked) && asked ? XB_FERR_LOCKED : 0;
   if (!ok || !*recno) return 0;
   object_table *t = table_of(a);
   t->blank = 0;
@@ -205,7 +212,7 @@ static int obj_lock(xb_ctx *ctx, xb_area *a, uint32_t recno, int on, int32_t *er
   xb_set_int(&args[0], recno);
   xb_set_logical(&args[1], on);
   int ok = done(ctx, a, "LOCK", 2, args);
-  *err = ok || xb_pending(ctx) ? 0 : 33; /* held by another user */
+  *err = ok || xb_pending(ctx) ? 0 : XB_FERR_LOCKED; /* held by another user */
   return ok;
 }
 

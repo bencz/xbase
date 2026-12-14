@@ -66,6 +66,7 @@ CLASS DbfTable INHERIT Table
    METHOD Insert( hValues ) INLINE ::Run( {|| AppendRow( hValues ) }, .F. )
    METHOD Rows( aTests )
    METHOD Change( aTests, xChanges, lDelete )
+   METHOD OpenOwn( lRead )
    HIDDEN:
    METHOD Run( bWork, lRead )
 ENDCLASS
@@ -85,9 +86,7 @@ RETURN ::Run( {|| ChangeRows( aComparisons, aTests, xChanges, lDelete, .F., .T.,
 // is not the current area, closed when it ends however it ends. A table that cannot be opened (its error handled) is
 // DATA/1002.
 METHOD Run( bWork, lRead ) CLASS DbfTable
-   LOCAL nArea, xResult
-   nArea := __dbOpenOwn( ::oDatabase:Path( ::cName ), ::oDatabase:cDriver, lRead .OR. ::oDatabase:lReadonly, ;
-                         ! ::oDatabase:lShared )
+   LOCAL nArea := ::OpenOwn( lRead ), xResult
    IF nArea == 0
       RETURN __DataNotOpen( ::oDatabase:Path( ::cName ) )
    ENDIF
@@ -97,6 +96,12 @@ METHOD Run( bWork, lRead ) CLASS DbfTable
       ( nArea )->( dbCloseArea() )
    END SEQUENCE
 RETURN xResult
+
+// The table open in an area of its own, not the current one: read-only with lRead, else as the database says (USE
+// QUERY's writes); 0 when it cannot be opened (its error handled).
+METHOD OpenOwn( lRead ) CLASS DbfTable
+RETURN __dbOpenOwn( ::oDatabase:Path( ::cName ), ::oDatabase:cDriver, lRead .OR. ::oDatabase:lReadonly, ;
+                    ! ::oDatabase:lShared )
 
 // The table open in a work area: its alias as an object (cli:Where( ... ), dbArea( xArea )). Its natural order is the
 // area's: its controlling order with its scope and filter, which a query uses only when it is ascending and unscoped.
@@ -137,17 +142,12 @@ CLASS AreaQueryProvider INHERIT QueryProvider
 ENDCLASS
 
 METHOD Execute( oExpr ) CLASS AreaQueryProvider
-   LOCAL aChain := {}, oNode := oExpr, oTable, aTests := {}, k, oRest
-   DO WHILE oNode:Kind() == "QUERY"
-      AAdd( aChain, oNode )
-      oNode := oNode:Source
-   ENDDO
-   aChain := aChain:Reverse():ToArray() // the nodes from the source's to oExpr
-   oTable := oNode:Value
-   k := 1
-   DO WHILE k <= Len( aChain ) .AND. aChain[ k ]:Operator == "WHERE" .AND. OfOneRow( aChain[ k ]:Arguments[ 1 ] )
-      AAdd( aTests, aChain[ k++ ]:Arguments[ 1 ] )
-   ENDDO
+   LOCAL aChain, oTable, aTests, k, oRest
+   aChain := __QueryChain( oExpr )
+   oTable := aChain[ 2 ]
+   aChain := aChain[ 1 ]
+   aTests := LeadingTests( aChain )
+   k := Len( aTests ) + 1
    IF oExpr:Kind() == "QUERY" .AND. ( oExpr:Operator == "UPDATE" .OR. oExpr:Operator == "DELETE" )
       IF k < Len( aChain ) // a change of something else than the table's records
          RETURN __DataUnsupported( oTable:ClassName(), oExpr:Operator )
@@ -160,6 +160,63 @@ METHOD Execute( oExpr ) CLASS AreaQueryProvider
    NEXT
 RETURN MemoryQueryProvider():New():Execute( oRest )
 
+// __AreaRecords( nArea, aChain, lControlling ): the { record number, row } of area nArea's records a query of
+// Where, OrderBy, ThenBy, Skip and Take alone (aChain, __QueryChain's) keeps, in its order: the leading Where blocks of
+// one parameter keep the records as Rows() does (with lControlling, in the area's controlling order: a WorkArea's;
+// else the record order), the area left as it was; the operators after them run in memory on the pairs (USE QUERY).
+FUNCTION __AreaRecords( nArea, aChain, lControlling )
+   LOCAL aTests := LeadingTests( aChain ), k, aComparisons, oPairs
+   aComparisons := Comparisons( aTests )
+   oPairs := Queryable():From( KeptPairs( ( nArea )->( Restored( {|| Candidates( aComparisons, lControlling ) } ) ), ;
+                                          aTests ) )
+   FOR k := Len( aTests ) + 1 TO Len( aChain )
+      oPairs := OnPairs( oPairs, aChain[ k ] )
+   NEXT
+RETURN oPairs:ToArray()
+
+// The blocks of the Where operators of one parameter that aChain begins with: those Rows() keeps the records with.
+STATIC FUNCTION LeadingTests( aChain )
+   LOCAL aTests := {}, o
+   FOR EACH o IN aChain
+      IF ! o:Operator == "WHERE" .OR. ! OfOneRow( o:Arguments[ 1 ] )
+         EXIT
+      ENDIF
+      AAdd( aTests, o:Arguments[ 1 ] )
+   NEXT
+RETURN aTests
+
+// __AreaKeeps( cOperator ): whether __AreaRecords applies the operator, one that keeps, orders or counts the records
+// (OnPairs).
+FUNCTION __AreaKeeps( cOperator )
+RETURN AScan( { "WHERE", "ORDERBY", "THENBY", "SKIP", "TAKE" }, cOperator ) > 0
+
+// oPairs ({ record number, row } each) with the operator oNode applied to their rows (one __AreaKeeps() names).
+STATIC FUNCTION OnPairs( oPairs, oNode )
+   LOCAL a := oNode:Arguments, b := a[ 1 ]
+   SWITCH oNode:Operator
+   CASE "WHERE"
+      RETURN oPairs:Where( {| p, n | Eval( b, p[ 2 ], n ) } )
+   CASE "ORDERBY"
+      RETURN oPairs:OrderBy( {| p | Eval( b, p[ 2 ] ) }, a[ 2 ] )
+   CASE "THENBY"
+      RETURN oPairs:ThenBy( {| p | Eval( b, p[ 2 ] ) }, a[ 2 ] )
+   CASE "SKIP"
+      RETURN oPairs:Skip( b )
+   CASE "TAKE"
+      RETURN oPairs:Take( b )
+   ENDSWITCH
+RETURN oPairs
+
+// The pairs of the candidates (Candidates') for which every block of aTests is .T.
+STATIC FUNCTION KeptPairs( aFound, aTests )
+   LOCAL aPairs := {}, a
+   FOR EACH a IN aFound
+      IF AllTrue( aTests, a[ 2 ] )
+         AAdd( aPairs, a )
+      ENDIF
+   NEXT
+RETURN aPairs
+
 // Whether a Where block keeps rows by the row alone: one of one parameter (another's position argument counts the
 // elements of the source, which a scope would not see).
 STATIC FUNCTION OfOneRow( bTest )
@@ -170,10 +227,8 @@ RETURN oTree == NIL .OR. Len( oTree:Parameters ) <= 1
 // the query runs: the current area and its record as they are).
 STATIC FUNCTION Kept( aFound, aTests )
    LOCAL aRows := {}, a
-   FOR EACH a IN aFound
-      IF AllTrue( aTests, a[ 2 ] )
-         AAdd( aRows, a[ 2 ] )
-      ENDIF
+   FOR EACH a IN KeptPairs( aFound, aTests )
+      AAdd( aRows, a[ 2 ] )
    NEXT
 RETURN aRows
 

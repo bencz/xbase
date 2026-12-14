@@ -433,6 +433,7 @@ static void shrink(xb_ctx *ctx, const char *fn, int all) {
   int cold = xb_area_cold(ctx, a) && !a->closed;
   xb_area_unpin(a);
   if (!cold) return;
+  ++a->packs; /* a pack that fails part way may have renumbered records already */
   if (!(all ? a->rdd->zap(ctx, a, &err) : a->rdd->pack(ctx, a, &err))) {
     a->recno = a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH) + 1; /* where the driver is left */
     a->bof = a->eof = 1;
@@ -738,6 +739,47 @@ void xbf_RDDSETDEFAULT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
 
 void xbf_DBSETDRIVER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   set_default(ctx, ret, argc, argv, "DBSETDRIVER");
+}
+
+/* __dbStructFits( aStruct, [cDriver] ): whether a table of the driver can have the fields aStruct gives (dbStruct()'s
+ * form, as dbCreate() takes it: names without the blanks around them, cut to 10 letters, unique; checked as DBF checks
+ * them), each named as a variable is (letters, digits and _, not first a digit). */
+void xbf___DBSTRUCTFITS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_field_info *fields = NULL;
+  uint32_t n = 0;
+  const xb_rdd *rdd = xb_db_driver_arg(ctx, argc, argv, 1);
+  int ok = rdd && argc > 0 && xb_db_struct(&argv[0], &fields, &n) && xb_dbf_check(ctx, rdd, fields, n);
+  for (uint32_t k = 0; ok && k < n; ++k) ok = xb_area_name_legal(fields[k].name, strlen(fields[k].name));
+  free(fields);
+  xb_set_logical(ret, ok);
+}
+
+/* __dbFieldHeld( xValue, cType, nLength, nDecimals, [cDriver] ): what a field of the type and size (as the driver's
+ * table has it, checked as DBF checks one: a date's size is 8 whatever is given) holds of xValue (NIL: its blank; a
+ * number too wide: 0, as its stars read back), as xb_field_store() writes it; NIL for a value of another type or a
+ * field no table has. */
+void xbf___DBFIELDHELD(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_nil(ret);
+  const xb_str *type = xb_db_str_arg(argc, argv, 1);
+  const xb_rdd *rdd = xb_db_driver_arg(ctx, argc, argv, 4);
+  int64_t len = xb_num_arg(argc, argv, 2, 0), dec = xb_num_arg(argc, argv, 3, 0);
+  if (!type || type->len == 0 || !rdd || len < 0 || len > UINT16_MAX || dec < 0 || dec > UINT16_MAX) return;
+  xb_field_info fi = {0};
+  fi.type = xb_ascii_upper(xb_str_data(type)[0]);
+  fi.len = (uint32_t)len;
+  fi.dec = (uint32_t)dec;
+  if (!xb_dbf_check(ctx, rdd, &fi, 1)) return;
+  int nil = argc == 0 || argv[0].type == XB_T_NIL;
+  if (fi.type == 'M') {
+    if (nil) xb_set_str(ret, xb_str_empty());
+    else if (argv[0].type == XB_T_STRING) *ret = argv[0];
+    return;
+  }
+  char *bytes = malloc(fi.len);
+  if (!bytes) xb_gc_fatal("out of memory");
+  memset(bytes, ' ', fi.len);
+  if (nil || xb_field_store(&fi, bytes, &argv[0]) != XB_PUT_TYPE) xb_field_decode(&fi, bytes, ret);
+  free(bytes);
 }
 
 /* rddRegister( cDriver, [nType] ): Clipper's registration of a driver it links. Every driver here registers itself as

@@ -108,6 +108,7 @@ struct xb_area {
   uint32_t pins;            /* code that runs blocks over the area (xb_area_pin) */
   int closed;               /* closed while pinned: no driver state, freed by the last unpin */
   uint64_t generation;      /* a different number for each table opened (from 1): field caches compare it */
+  uint32_t packs;           /* the PACKs and ZAPs of its table, which renumber its records (USE QUERY compares it) */
   xb_item filter;           /* SET FILTER: a codeblock or NIL (a root) */
   xb_item filter_text;      /* its text, "" without one (a root) */
   xb_item locate;           /* the FOR block of the last LOCATE, for CONTINUE (a root) */
@@ -180,6 +181,8 @@ int xb_area_open_with(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *pa
  * area current reads its own), without an alias, as xb_area_open_with does (`text` NULL: a table); the current area
  * stays current. The area's number, 0 after an error (raised). The copies between files and the data layer's own areas
  * (rdd/query.c). */
+/* Whether `s` is a name an alias (and a field) can have: a letter or `_`, then letters, digits and `_`. */
+int xb_area_name_legal(const char *s, size_t len);
 uint32_t xb_area_open_own(xb_ctx *ctx, const char *path, const xb_rdd *rdd, int readonly, int exclusive,
                           const xb_text_open *text);
 /* Writes what is pending and closes the table of area `n`, which is free before a close error is raised. */

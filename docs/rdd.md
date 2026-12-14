@@ -501,8 +501,10 @@ A library's class inherits `DatabaseDriver` (`rdd/drivers.prg`), gives `Open( cP
 (`oDriver:Register( [lDefault], [lKeep] )`, `__RddRegister()`: whether it was). `Open()` gives an object of a class that
 inherits `DriverTable`, or NIL (the work area's open error): `Fields()` (`dbStruct()`'s form, checked as `DBF` checks a
 structure), `LastRec()`, `GoTo( nRecord )`, `Get( nField )`, and as the table can: `Put( nField, xValue )`, `Append()`
-(the new record's number), `Deleted()`, `SetDeleted( lDeleted )`, `Flush( lHeader )`, `Sync()`, `Lock( nRecord, lOn )`,
-`Pack()`, `Zap()`, `LastUpdate()`, `Close()`; what a table does not have is `DATA/1001`. The adapter
+(the new record's number, current; 0: none, its error raised; `AppendLocked()` when another user's lock keeps it from
+being added: the work area's append lock error, as a `DBF` table's in a shared area, `NetErr()` with the default
+handler; an exclusive one's write error), `Deleted()`, `SetDeleted( lDeleted )`, `Flush( lHeader )`, `Sync()`, `Lock(
+nRecord, lOn )`, `Pack()`, `Zap()`, `LastUpdate()`, `Close()`; what a table does not have is `DATA/1001`. The adapter
 (`rdd/objdriver.c`) is a C driver whose operations send those messages, with the context:
 
 - A field holds what a `DBF` field would: `Put()` gets the value as such a field keeps it (`Nam` of `Name3` in a field
@@ -520,8 +522,9 @@ structure), `LastRec()`, `GoTo( nRecord )`, `Get( nField )`, and as the table ca
 The objects stay for the run (roots of the collector), shared between threads. The `DbfDatabase` engine
 ([data.md](data.md)) takes `RddSetDefault()` only when it is a driver of `.dbf` tables, `DBFNTX` otherwise.
 
-*(Planned, [data.md](data.md))*: `USE QUERY` (a query's rows served by a driver written in xBase), `SET DATABASE`, and
-SQL engines (SQLite, PostgreSQL) as libraries in `libs/`, on the common data layer that queries run on.
+The runtime's driver `QUERY` is one (`rdd/queryarea.prg`): `USE QUERY` opens a query's elements through it
+([data.md](data.md#work-areas-and-queries)), and it opens nothing else. *(Planned, [data.md](data.md))*: `SET DATABASE`,
+and SQL engines (SQLite, PostgreSQL) as libraries in `libs/`, on the common data layer that queries run on.
 
 ## LIST and DISPLAY
 

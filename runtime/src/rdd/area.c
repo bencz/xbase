@@ -171,6 +171,19 @@ void xbf___AREAGENERATION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *arg
   xb_set_int(ret, a ? (int64_t)a->generation : 0);
 }
 
+/* __AreaWritable( nArea ): whether the area's table was opened for writing (not READONLY). */
+void xbf___AREAWRITABLE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  const xb_area *a = xb_area_at(ctx, xb_area_number(xb_num_arg(argc, argv, 0, 0)));
+  xb_set_logical(ret, a && !a->readonly);
+}
+
+/* __AreaPacks( nArea ): how many times the area's table was packed or zapped (its records renumbered) since it was
+ * opened. */
+void xbf___AREAPACKS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  const xb_area *a = xb_area_at(ctx, xb_area_number(xb_num_arg(argc, argv, 0, 0)));
+  xb_set_int(ret, a ? (int64_t)a->packs : 0);
+}
+
 uint32_t xb_area_free(xb_ctx *ctx) {
   uint32_t n = 1;
   while (xb_area_at(ctx, n)) ++n;
@@ -442,8 +455,7 @@ void xb_area_close_all(xb_ctx *ctx) {
   for (uint32_t n = 1; n <= ctx->env->areaCap; ++n) xb_area_close(ctx, n);
 }
 
-/* Whether `s` is a name an alias can be: a letter or `_`, then letters, digits and `_`. */
-static int alias_name(const char *s, size_t len) {
+int xb_area_name_legal(const char *s, size_t len) {
   for (size_t i = 0; i < len; ++i) {
     char c = xb_ascii_upper(s[i]);
     if (!((c >= 'A' && c <= 'Z') || c == '_' || (i > 0 && c >= '0' && c <= '9'))) return 0;
@@ -465,7 +477,7 @@ static int area_open_found(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const cha
   static XB_ALIGN8 uint64_t generations;
   xb_area_close(ctx, n);
   aliasLen = alias ? without_trailing_blanks(alias, aliasLen) : 0;
-  int legal = !alias || alias_name(alias, aliasLen);
+  int legal = !alias || xb_area_name_legal(alias, aliasLen);
   uint32_t taken = alias && legal ? area_of_alias(ctx, alias, aliasLen) : 0;
   if (taken && taken != n) { /* before the file is opened: the area using it would refuse the opening otherwise */
     alias_error(ctx, alias, aliasLen, 1);

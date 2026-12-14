@@ -1,0 +1,85 @@
+
+-- writable
+Q QUERY          3          4 NOME C         10 1:5 2:3 3:1
+q       2 Changed    .T. cli       2
+table Changed    .T.
+recalled .F.
+appended       4          4 table          7       3
+table last    77 SP
+closed          0 .F. .T.
+-- read-only WHO,C,10,0 TWICE,N,3,1 CODE,C,4,0 SINCE,D,8,0
+         3 Name1      2.5 [sp  ] 01/01/24
+write QUERY       1025 .T.
+      1  Name1      2.5 
+      2  Name2      5.0 
+      3  Changed    7.5 
+-- join NOME,C,10,0 TOTAL,N,8,2
+      1 Name1         10.25
+      2 Name2         20.50
+      3 Changed       30.75
+      4 Changed       41.00
+-- memory
+QUERY N,N,9,3 S,C,6,0 D,D,8,0 L,L,1,0 E,C,1,0
+   12.500 [ab    ] 20240229 .T. [ ]
+-1234.000 [abcdef]          .F. [ ]
+    3.125 [      ] 20231231 .F. [ ]
+-- empty
+         0 .T. .T.          4 DESDE
+-- database
+         2    30.75          2
+locked .T.          2
+after          0          1
+-- errors
+DATA/1003 Not a query
+DATA/1003 The elements are not rows of one list of columns
+DATA/1003 Column X holds values of two types
+DATA/1003 No columns
+         0 CLI
+-- paths
+P1          1
+P2 2
+-- locks
+.T. .T.          2
+closed          0
+alias's .T.          1
+flock .T.          0 .T.
+unlock .F.
+other .T. .F.
+refused          1 .F.          3          7       2
+append .T.          3
+database .T. .F. .T.
+released .T.
+own .T. .T.
+DBCMD/2001 Workarea not in use
+kept .T.          1
+-- indexed
+.T.     1 .F.       8
+.T.     1 .T.
+-- packed
+DATA/1003 The table was packed since the query ran
+handled       2     0           
+appended       8          7
+-- same area
+DATA/1003 The query's table is in the current area: USE QUERY ... NEW CLI .T.
+-- leaks
+BASE/1081 Argument error
+         0
+-- live
+    3 Direct     Direct    
+-- structures
+DATA/1003 The columns are no table's fields (names, sizes, how many)
+DATA/1003 The columns are no table's fields (names, sizes, how many)
+C         10          0 N          2  0
+DATA/1003 Column N holds numbers too wide for a field
+ID N          5          7          7
+fixed          4          2
+wide M C      30000 C      40000      30000
+blanks ID 1
+DATA/1003 Not a query .T. .F.
+-- read-only table
+QUERY/1025 Write not allowed
+-- natives
+.T. NIL NIL
+ 12.5   0 NIL
+ab   NIL NIL .F.
+.T. .F. .F. .F. .F. .T.

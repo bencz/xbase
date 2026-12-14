@@ -83,6 +83,9 @@
          ClassAssociate( <cls>(), <"type"> )
 
 /* Work areas and tables (docs/rdd.md). A later rule wins: the plain forms come after the general ones. */
+/* USE QUERY oQuery [ALIAS a] [NEW]: the query's elements as the records of a work area (docs/data.md). Before the rule
+ * of USE <table>, which is tried first: USE of a table named QUERY stays one. */
+#command USE QUERY <q> [ALIAS <a>] [<new: NEW>] => __dbUseQuery( <q>, <(a)>, <.new.> )
 #command USE                           => dbCloseArea()
 #command USE <(db)> [VIA <rdd>] [ALIAS <a>] [<new: NEW>] [<ex: EXCLUSIVE>] [<sh: SHARED>] [<ro: READONLY>] ;
             [INDEX <(index1)> [, <(indexN)>]] => ;
