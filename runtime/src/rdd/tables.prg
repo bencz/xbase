@@ -1,9 +1,9 @@
 // The DBF engine of the data layer (docs/data.md#the-common-layer), over the work areas: a DbfDatabase is a directory
 // of tables of one driver, a DbfTable one of its tables (each query and change opening it in an area of its own for
 // as long as it runs), a WorkArea the table open in a work area (its alias as an object: cli:Where( ... ),
-// dbArea()). Both are queries of AreaQueryProvider: the query's leading Where blocks keep the table's rows, an order
-// of the table scoped first for the comparisons of their trees that match its key; the rest of the query runs in
-// memory on the rows kept. The blocks run with the caller's area current and its record where it was, as in memory.
+// dbArea()). Both are queries of TableQueryProvider (rtl/database.prg): the leading Where blocks keep the rows, an
+// order of the table scoped first for the comparisons of their trees that match its key; the rest of the query runs
+// in memory on the rows kept. The blocks run with the caller's area current and its record where it was, as in memory.
 #include "directry.ch"
 
 INIT PROCEDURE DbfEngine()
@@ -68,7 +68,7 @@ CLASS DbfTable INHERIT Table
    EXPORTED:
    VAR oDatabase
    METHOD New( oDatabase, cName ) INLINE ::oDatabase := oDatabase, ::cName := cName, ;
-      ::Queryable:New( AreaQueryProvider():New(), SourceExpr():New( Self ) ), Self
+      ::Queryable:New( TableQueryProvider():New(), SourceExpr():New( Self ) ), Self
    METHOD Structure() INLINE ::Run( {|| dbStruct() }, .T. )
    METHOD Insert( hValues ) INLINE ::Run( {|| AppendRow( hValues ) }, .F. )
    METHOD Rows( aTests )
@@ -80,13 +80,13 @@ ENDCLASS
 
 // The rows of the records for which every block of aTests is .T.
 METHOD Rows( aTests ) CLASS DbfTable
-   LOCAL aComparisons := Comparisons( aTests )
+   LOCAL aComparisons := __QueryComparisons( aTests )
 RETURN Kept( ::Run( {|| Candidates( aComparisons, .F. ) }, .T. ), aTests )
 
 // Changes the records for which every block of aTests is .T. (or deletes them, with lDelete), the file locked first;
 // how many.
 METHOD Change( aTests, xChanges, lDelete ) CLASS DbfTable
-   LOCAL aComparisons := Comparisons( aTests ), nCaller := Select()
+   LOCAL aComparisons := __QueryComparisons( aTests ), nCaller := Select()
 RETURN ::Run( {|| ChangeRows( aComparisons, aTests, xChanges, lDelete, .F., .T., nCaller ) }, .F. )
 
 // bWork's value, run with the table open in an area of its own (read-only for reading, or as the database says), which
@@ -120,8 +120,9 @@ CLASS WorkArea INHERIT Table
    VAR nArea INIT 0
    VAR nGeneration INIT 0
    METHOD New( nArea ) INLINE ::nArea := nArea, ::nGeneration := __AreaGeneration( nArea ), ;
-      ::cName := ( nArea )->( Alias() ), ::Queryable:New( AreaQueryProvider():New(), SourceExpr():New( Self ) ), Self
+      ::cName := ( nArea )->( Alias() ), ::Queryable:New( TableQueryProvider():New(), SourceExpr():New( Self ) ), Self
    METHOD Alias() INLINE __AreaCheck( ::nArea, ::nGeneration ), ::cName
+   METHOD Movable() INLINE .F.
    METHOD Number() INLINE __AreaCheck( ::nArea, ::nGeneration ), ::nArea
    METHOD Structure() INLINE ( ::Number() )->( dbStruct() )
    METHOD Insert( hValues ) INLINE ( ::Number() )->( AppendRow( hValues ) )
@@ -130,67 +131,30 @@ CLASS WorkArea INHERIT Table
 ENDCLASS
 
 METHOD Rows( aTests ) CLASS WorkArea
-   LOCAL aComparisons := Comparisons( aTests )
+   LOCAL aComparisons := __QueryComparisons( aTests )
 RETURN Kept( ( ::Number() )->( Restored( {|| Candidates( aComparisons, .T. ) } ) ), aTests )
 
 METHOD Change( aTests, xChanges, lDelete ) CLASS WorkArea
-   LOCAL aComparisons := Comparisons( aTests ), nCaller := Select()
+   LOCAL aComparisons := __QueryComparisons( aTests ), nCaller := Select()
 RETURN ( ::Number() )->( Restored( {|| ChangeRows( aComparisons, aTests, xChanges, lDelete, .T., .F., nCaller ) } ) )
 
 // dbArea( [xArea] ): the area an alias or a number names (the current area without it) as a WorkArea.
 FUNCTION dbArea( xArea )
 RETURN __AreaObject( xArea )
 
-// The provider of DbfTable and WorkArea: the query's leading Where blocks keep the table's rows (Rows), the operators
-// after them run in memory on the rows kept; Update() and Delete() of a query of Where alone change the records.
-CLASS AreaQueryProvider INHERIT QueryProvider
-   EXPORTED:
-   METHOD Execute( oExpr )
-ENDCLASS
-
-METHOD Execute( oExpr ) CLASS AreaQueryProvider
-   LOCAL aChain, oTable, aTests, k, oRest
-   aChain := __QueryChain( oExpr )
-   oTable := aChain[ 2 ]
-   aChain := aChain[ 1 ]
-   aTests := LeadingTests( aChain )
-   k := Len( aTests ) + 1
-   IF oExpr:Kind() == "QUERY" .AND. ( oExpr:Operator == "UPDATE" .OR. oExpr:Operator == "DELETE" )
-      IF k < Len( aChain ) // a change of something else than the table's records
-         RETURN __DataUnsupported( oTable:ClassName(), oExpr:Operator )
-      ENDIF
-      RETURN oTable:Change( aTests, oExpr:Arguments[ 1 ], oExpr:Operator == "DELETE" )
-   ENDIF
-   oRest := SourceExpr():New( oTable:Rows( aTests ) )
-   FOR k := k TO Len( aChain ) // the rest, in memory on the rows
-      oRest := QueryExpr():New( aChain[ k ]:Operator, oRest, aChain[ k ]:Arguments, aChain[ k ]:Variables() )
-   NEXT
-RETURN MemoryQueryProvider():New():Execute( oRest )
-
 // __AreaRecords( nArea, aChain, lControlling ): the { record number, row } of area nArea's records a query of
 // Where, OrderBy, ThenBy, Skip and Take alone (aChain, __QueryChain's) keeps, in its order: the leading Where blocks of
 // one parameter keep the records as Rows() does (with lControlling, in the area's controlling order: a WorkArea's;
 // else the record order), the area left as it was; the operators after them run in memory on the pairs (USE QUERY).
 FUNCTION __AreaRecords( nArea, aChain, lControlling )
-   LOCAL aTests := LeadingTests( aChain ), k, aComparisons, oPairs
-   aComparisons := Comparisons( aTests )
-   oPairs := Queryable():From( KeptPairs( ( nArea )->( Restored( {|| Candidates( aComparisons, lControlling ) } ) ), ;
+   LOCAL aTests := __QueryTests( aChain ), k, aComparisons, oPairs
+   aComparisons := __QueryComparisons( aTests )
+   oPairs := Queryable():From( __QueryKept( ( nArea )->( Restored( {|| Candidates( aComparisons, lControlling ) } ) ), ;
                                           aTests ) )
    FOR k := Len( aTests ) + 1 TO Len( aChain )
       oPairs := OnPairs( oPairs, aChain[ k ] )
    NEXT
 RETURN oPairs:ToArray()
-
-// The blocks of the Where operators of one parameter that aChain begins with: those Rows() keeps the records with.
-STATIC FUNCTION LeadingTests( aChain )
-   LOCAL aTests := {}, o
-   FOR EACH o IN aChain
-      IF ! o:Operator == "WHERE" .OR. ! OfOneRow( o:Arguments[ 1 ] )
-         EXIT
-      ENDIF
-      AAdd( aTests, o:Arguments[ 1 ] )
-   NEXT
-RETURN aTests
 
 // __AreaKeeps( cOperator ): whether __AreaRecords applies the operator, one that keeps, orders or counts the records
 // (OnPairs).
@@ -214,39 +178,14 @@ STATIC FUNCTION OnPairs( oPairs, oNode )
    ENDSWITCH
 RETURN oPairs
 
-// The pairs of the candidates (Candidates') for which every block of aTests is .T.
-STATIC FUNCTION KeptPairs( aFound, aTests )
-   LOCAL aPairs := {}, a
-   FOR EACH a IN aFound
-      IF AllTrue( aTests, a[ 2 ] )
-         AAdd( aPairs, a )
-      ENDIF
-   NEXT
-RETURN aPairs
-
-// Whether a Where block keeps rows by the row alone: one of one parameter (another's position argument counts the
-// elements of the source, which a scope would not see).
-STATIC FUNCTION OfOneRow( bTest )
-   LOCAL oTree := bTest:Expression()
-RETURN oTree == NIL .OR. Len( oTree:Parameters ) <= 1
-
 // The rows of the candidates (Candidates' { record number, row }) for which every block of aTests is .T. (run where
 // the query runs: the current area and its record as they are).
 STATIC FUNCTION Kept( aFound, aTests )
    LOCAL aRows := {}, a
-   FOR EACH a IN KeptPairs( aFound, aTests )
+   FOR EACH a IN __QueryKept( aFound, aTests )
       AAdd( aRows, a[ 2 ] )
    NEXT
 RETURN aRows
-
-STATIC FUNCTION AllTrue( aTests, oRow )
-   LOCAL bTest
-   FOR EACH bTest IN aTests
-      IF ! Eval( bTest, oRow ) == .T.
-         RETURN .F.
-      ENDIF
-   NEXT
-RETURN .T.
 
 // bWork's value in the current area, its record, controlling order and that order's scope as they were when it ends,
 // however it ends.
@@ -312,62 +251,6 @@ STATIC FUNCTION Orders()
       ENDIF
    NEXT
 RETURN aOrders
-
-// The comparisons of a value with something of the row alone in the .AND. terms of the blocks' trees: { node of the
-// row, operator with the row's side on the left (==, =, >=, >, <=, <), value }, each value evaluated now, where the
-// query runs (a value that fails to evaluate gives none: the block raises its error when it runs).
-STATIC FUNCTION Comparisons( aTests )
-   LOCAL aComparisons := {}, bTest, oTerm, oTree, xValue, cOp
-   FOR EACH bTest IN aTests
-      oTree := bTest:Expression()
-      IF oTree == NIL
-         LOOP
-      ENDIF
-      FOR EACH oTerm IN Terms( oTree:Body, {} )
-         IF oTerm:Kind() != "BINARY" .OR. AScan( { "==", "=", ">=", ">", "<=", "<" }, oTerm:Operator ) == 0
-            LOOP
-         ENDIF
-         cOp := oTerm:Operator
-         IF ! oTerm:Left:IsValue() .AND. oTerm:Right:IsValue() .AND. Evaluated( oTerm:Right, @xValue )
-            AAdd( aComparisons, { oTerm:Left, cOp, xValue } )
-         ELSEIF ! oTerm:Right:IsValue() .AND. oTerm:Left:IsValue() .AND. Evaluated( oTerm:Left, @xValue )
-            AAdd( aComparisons, { oTerm:Right, Flipped( cOp ), xValue } ) // v < key is key > v
-         ENDIF
-      NEXT
-   NEXT
-RETURN aComparisons
-
-// The .AND. terms of a tree.
-STATIC FUNCTION Terms( oNode, aTerms )
-   IF oNode:Kind() == "BINARY" .AND. oNode:Operator == ".AND."
-      Terms( oNode:Left, aTerms )
-      Terms( oNode:Right, aTerms )
-   ELSE
-      AAdd( aTerms, oNode )
-   ENDIF
-RETURN aTerms
-
-STATIC FUNCTION Flipped( cOp )
-   SWITCH cOp
-   CASE ">="
-      RETURN "<="
-   CASE ">"
-      RETURN "<"
-   CASE "<="
-      RETURN ">="
-   CASE "<"
-      RETURN ">"
-   ENDSWITCH
-RETURN cOp
-
-// Whether a value's node evaluates without an error (its value into xValue).
-STATIC FUNCTION Evaluated( oNode, xValue )
-   LOCAL lDone := .F.
-   BEGIN SEQUENCE WITH {| e | Break( e ) } // an error here is the block's to raise when it runs
-      xValue := oNode:Evaluate()
-      lDone := .T.
-   END SEQUENCE
-RETURN lDone
 
 // The order of aOrders whose key aComparisons bound, in the current area: { order, top, bottom } (NIL for no bound
 // that side), the one with bounds on both sides first; NIL for none. A comparison whose row's side is the key's tree (a
@@ -492,11 +375,9 @@ STATIC FUNCTION ChangeRows( aComparisons, aTests, xChanges, lDelete, lControllin
    ENDIF
    aFound := Candidates( aComparisons, lControlling )
    dbGoto( nRecord )
-   FOR EACH a IN aFound
-      IF ( nCaller )->( AllTrue( aTests, a[ 2 ] ) )
-         hValues := IIF( lDelete .OR. ValType( xChanges ) != "B", xChanges, ( nCaller )->( Eval( xChanges, a[ 2 ] ) ) )
-         AAdd( aChanges, { a[ 1 ], hValues } )
-      ENDIF
+   FOR EACH a IN ( nCaller )->( __QueryKept( aFound, aTests ) )
+      hValues := IIF( lDelete .OR. ValType( xChanges ) != "B", xChanges, ( nCaller )->( Eval( xChanges, a[ 2 ] ) ) )
+      AAdd( aChanges, { a[ 1 ], hValues } )
    NEXT
    FOR EACH a IN aChanges
       dbGoto( a[ 1 ] )

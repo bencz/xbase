@@ -16,7 +16,7 @@ Find the task, read the doc it points to, then the code.
 | Work areas, field references, database drivers: DBF, DBT and FPT memos, NTX, NDX and CDX indexes, relations, sharing and locks | [rdd.md](rdd.md) |
 | Data access: expression trees, queries (LINQ), the common layer over every engine with `DBF`'s; planned: `USE QUERY`, SQL engines | [data.md](data.md) |
 | Project files (`.xbprj`), libraries and their module files (`.xbm`), the link step, `libs/` and `samples/` | [projects.md](projects.md) |
-| The libraries xbase provides (`libs/`: `cli`, `gt`, the terminal's drivers every program links) | [libraries.md](libraries.md) |
+| The libraries xbase provides (`libs/`: `cli`, `gt`, the terminal's drivers every program links, `sqlite`) | [libraries.md](libraries.md) |
 | Adding or running tests | [testing.md](testing.md) |
 | Which commands and functions exist, and what to implement next | [coverage.md](coverage.md) |
 

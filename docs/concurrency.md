@@ -594,7 +594,12 @@ task, in two threads or in two programs.
   when a page is missing it stops before changing anything, the task awaits the page's asynchronous read, and the
   operation runs again. An operation the cache serves completes inline with no thread handoff. Writes go to the area's
   write-behind buffers and are flushed asynchronously under the protocol's locks.
-- SQLite (RDD step 7) runs its operations on the blocking pool, a connection per flow; network databases come as
+- The common layer's awaitable forms ([data.md](data.md#the-common-layer)) are tasks on the scheduler's pool now: a
+  table's queries that may run in another flow (a `DbfTable`'s, SQLite's), a `Database`'s `QueryAsync()` and
+  `ExecuteAsync()` (`TaskRun()`, in a snapshot of the caller's environment), a waiting call handing its worker's place
+  to another ([Scheduler](#scheduler)). SQLite (`libs/sqlite`) shares one connection between the flows that use a
+  database object, a `Mutex` keeping each statement whole; *(planned)* its operations on the blocking pool, a
+  connection per flow. Network databases come as
   libraries speaking their protocols over the asynchronous sockets.
 
 ## Libraries

@@ -798,13 +798,26 @@ void xbf_DBSETDRIVER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 /* __dbStructFits( aStruct, [cDriver] ): whether a table of the driver can have the fields aStruct gives (dbStruct()'s
  * form, as dbCreate() takes it: names without the blanks around them, cut to 10 letters, unique; checked as DBF checks
- * them), each named as a variable is (letters, digits and _, not first a digit). */
+ * them), each named as a variable is (letters, digits and _, not first a digit); when they fit, each field's name,
+ * length and decimals in aStruct become those the table keeps (the name in upper case, cut; a date's 8, a logical's
+ * 1, a memo's 10, a character field's decimals 0). */
 void xbf___DBSTRUCTFITS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_field_info *fields = NULL;
   uint32_t n = 0;
   const xb_rdd *rdd = xb_db_driver_arg(ctx, argc, argv, 1);
   int ok = rdd && argc > 0 && xb_db_struct(&argv[0], &fields, &n) && xb_dbf_check(ctx, rdd, fields, n);
   for (uint32_t k = 0; ok && k < n; ++k) ok = xb_area_name_legal(fields[k].name, strlen(fields[k].name));
+  for (uint32_t k = 0; ok && k < n; ++k) {
+    xb_array *row = xb_array_items(argv[0].v.p)[k].v.p; /* xb_db_struct checked: an array of three or more */
+    xb_item size;
+    xb_set_str(&size, xb_str_new(fields[k].name, strlen(fields[k].name)));
+    xb_array_put(row, 0, &size);
+    row = xb_array_items(argv[0].v.p)[k].v.p; /* where it is after the string's allocation */
+    xb_set_int(&size, fields[k].len);
+    xb_array_put(row, 2, &size);
+    xb_set_int(&size, fields[k].dec);
+    if (row->len > 3) xb_array_put(row, 3, &size);
+  }
   free(fields);
   xb_set_logical(ret, ok);
 }

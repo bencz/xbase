@@ -218,24 +218,31 @@ opens its table for each query and each change in an area of its own, without an
 (`NetErr()`), is `DATA/1002` `Table not open`. `Insert` and `Update` check every value against its field first
 (`__dbFieldsFit()`: the errors of a field's read and write, nothing written).
 
-`AreaQueryProvider`, the provider of a `DbfTable` and of a `WorkArea`, runs a query's leading `Where`s (each of one
-parameter) on the table's rows and the operators after them in memory on the rows kept: each record the table's
-navigation reaches (`SET DELETED`, an area's filter and scope applying) gives a row of its fields (`__dbRow()`), and the
-blocks then run on the rows, with the area current where the query runs and its record where it was, as in memory, so
-a name in them reads what it would there. An order of the table spares reading records no block keeps: a `.AND.` term
-of a block's tree that compares an order's key (the same tree, `r:NAME` standing for the field `NAME`, the key text
-compiled by the macro compiler) with a value (`==`, `=`, `>=`, `>`, `<=`, `<`, the key on either side, a value of the
-key's type, a number within the key's width; the value evaluated before the table is read) bounds the order's scope;
-the blocks still decide, so the scope only has to hold every record they keep. The orders a `DbfTable` may use are its
-production file's ascending ones without a condition, not unique; its rows come in the record order whatever order
-was read. A `WorkArea` uses its controlling order only, when it is ascending and has no scope of the program's, so its
-rows keep the area's order; it leaves the area's record, controlling order and scope as they were however the query
-ends, and `Update` and `Delete` change the records the area itself reaches.
+`TableQueryProvider` (`rtl/database.prg`), the provider of a `Table` whose engine gives `Rows( aTests )` and `Change(
+aTests, xChanges, lDelete )` (a `DbfTable`, a `WorkArea`, a library's tables), runs a query's leading `Where`s (each of
+one parameter, `__QueryTests()`) on the table's rows and the operators after them in memory on the rows kept. The `DBF`
+engine's rows: each record the table's navigation reaches (`SET DELETED`, an area's filter and scope applying) gives a
+row of its fields (`__dbRow()`), and the blocks then run on the rows, with the area current where the query runs and its
+record where it was, as in memory, so a name in them reads what it would there. An order of the table spares reading
+records no block keeps: a `.AND.` term of a block's tree that compares an order's key (the same tree, `r:NAME` standing
+for the field `NAME`, the key text compiled by the macro compiler) with a value (`==`, `=`, `>=`, `>`, `<=`, `<`, the
+key on either side, a value of the key's type, a number within the key's width; the value evaluated before the table is
+read) bounds the order's scope; the blocks still decide, so the scope only has to hold every record they keep. The
+orders a `DbfTable` may use are its production file's ascending ones without a condition, not unique; its rows come in
+the record order whatever order was read. A `WorkArea` uses its controlling order only, when it is ascending and has no
+scope of the program's, so its rows keep the area's order; it leaves the area's record, controlling order and scope as
+they were however the query ends, and `Update` and `Delete` change the records the area itself reaches.
 
-Its awaitable forms (`ToArrayAsync()`, `AWAIT FOR EACH`, ...) are `QueryProvider`'s: the query runs when it is awaited,
-and the task has ended. *(Planned)*: the table's reads on the blocking pool ([concurrency.md](concurrency.md#database)),
-so that awaiting a query holds no worker; a `Join` whose inner key is an open order's key of the inner table seeking it
-for each outer row; an `OrderBy` on an order's key read in that order.
+Its awaitable forms (`ToArrayAsync()`, `AWAIT FOR EACH`, ...) run the query as a task on the scheduler's pool, returned
+at once (`TableQueryProvider:ExecuteAsync()`, `TaskRun()`: in a snapshot of the caller's environment without its work
+areas, where its blocks run too), so that `AWAIT` suspends the caller and its worker serves other tasks; a call that
+waits (a file's read, a library's `BLOCKING` call) hands its worker's place to another
+([concurrency.md](concurrency.md#scheduler)). That is when every table the query reaches (its source, a `Join`'s inner
+one, a query an operator takes) may be queried in another flow (a table's `Movable()`: a `DbfTable`'s and a library's
+tables' do); a query that reaches a `WorkArea` runs at once in the caller's flow, whose work areas it needs, and its
+task has ended (an `ASYNC` function is a flow of its own, which sees none of them). A `Database`'s `QueryAsync( cSql,
+[aParams] )` and `ExecuteAsync()` are `Query()` and `Execute()` as such tasks. *(Planned)*: a `Join` whose inner key is
+an open order's key of the inner table seeking it for each outer row; an `OrderBy` on an order's key read in that order.
 
 ## Work areas and queries
 
@@ -338,14 +345,20 @@ The SQL provider translates fields, constants, captured variables (always bound)
 arithmetic, string concatenation, `$`, and a fixed table of functions with an exact SQL equivalent per dialect
 (`Upper()`, `Lower()`, `AllTrim()`, `SubStr()`, `Left()`, `Year()`, ...); a `Where` is split at its `.AND.` terms, the
 terms it translates run in the database and the others in memory on the rows that come back; after an operator that runs
-in memory, the operators that follow run there too. A statement runs on the blocking pool when awaited (`ExecuteAsync`),
-and `EnumerateAsync` fetches its rows in blocks as `AWAIT FOR EACH` asks for them. `INDEX ON` translates its key the
-same way (an index of the engine on that expression, navigation in its order, `SEEK` a bound comparison); a key it
+in memory, the operators that follow run there too. A statement awaited runs as a task on the pool (`ExecuteAsync`), and
+*(planned)* `EnumerateAsync` fetches its rows in blocks as `AWAIT FOR EACH` asks for them. `INDEX ON` translates its key
+the same way (an index of the engine on that expression, navigation in its order, `SEEK` a bound comparison); a key it
 cannot translate is an error that says so.
 
-Engines in order: SQLite (`libs/sqlite`, the system's `libsqlite3`), then PostgreSQL (`libs/pgsql`, `libpq`; tests
-against a temporary container). Each one decides, with the owner, `RecNo()` (SQLite's row id;
-PostgreSQL's), `DELETE` and `PACK`, and locks.
+Engines in order: SQLite (`libs/sqlite`, the system's `libsqlite3`, [libraries.md](libraries.md#sqlite)), then
+PostgreSQL (`libs/pgsql`, `libpq`; tests against a temporary container). SQLite's, as decided with the owner: the tables
+its engine makes have the row id as an `INTEGER PRIMARY KEY` column (which `VACUUM` keeps) and a deleted-mark column,
+which `Delete()` sets and `SET DELETED` hides (done); *(planned, with the work-area driver)*: `RecNo()` the row id,
+`DELETE` marking a row (`RECALL` unmarking it, `PACK` removing the marked rows) and removing it at once in a table
+without the column (`RECALL` then `DATA/1001`), `RLock()`, `FLock()` and `UNLOCK` succeeding without locking (`Supports(
+"RECORD LOCKS" )` is `.F.`: SQLite serializes the writes itself). Done: the binding and the engine of the common layer
+(its `Database` and its tables, queries narrowed in SQL); *(planned)* the work-area driver (`USE`, `SET DATABASE`), its
+orders (`INDEX ON`, `SEEK`) and the provider's translation beyond the narrowing comparisons.
 
 ## Tests
 

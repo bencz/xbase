@@ -228,8 +228,9 @@ makes no objects) and its classes **LambdaExpr**, **ParameterExpr**, **ConstantE
 **UnaryExpr**, **BinaryExpr**, **IIfExpr**, **CallExpr**, **SendExpr**, **MemberExpr**, **IndexExpr**, **ArrayExpr**,
 **HashExpr**, **OtherExpr**. Queries ([data.md](data.md#queries), xbase): the interfaces `IQueryable`, `IQueryProvider`,
 `IGrouping`; the common layer: **Database** (`Open`, `Register`), **Table**, **DbfDatabase**, **DbfTable**,
-**WorkArea**, **AreaQueryProvider**, **dbArea()**, drivers written in xBase (**DatabaseDriver**, the abstract
-`DriverTable`, `__RddRegister()`: [rdd.md](rdd.md#drivers-written-in-xbase)), `__DataUnsupported()`, `__AreaObject()`,
+**WorkArea**, **TableQueryProvider**, **dbArea()**, drivers written in xBase (**DatabaseDriver**, the abstract
+`DriverTable`, `__RddRegister()`: [rdd.md](rdd.md#drivers-written-in-xbase)), `__DataUnsupported()`, `__QueryTests()`,
+`__QueryKept()`, `__QueryComparisons()`, `__AreaObject()`,
 `__AreaGeneration()`, `__AreaCheck()`, `__DataNotOpen()`, `__dbOpenOwn()`, `__dbRow()`, `__dbFieldsFit()`; a query as a
 work area: **AsField()**, `__dbUseQuery()`, `__dbUseDatabase()`, `__AreaRecords()`, `__AreaKeeps()`,
 `__AreaPacks()`, `__AreaWritable()`,

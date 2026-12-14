@@ -1,0 +1,3 @@
+# SQLite as an engine of the data layer (docs/libraries.md#sqlite): the Database "SQLITE", through the system's library.
+type = library
+sources = sqlite.prg

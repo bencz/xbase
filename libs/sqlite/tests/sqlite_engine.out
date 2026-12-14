@@ -1,0 +1,69 @@
+
+SQLITE .T. .F.
+-- tables ID:N5,0 NOME:C10,0 CID:C2,0 DESDE:D8,0 ATIVO:L1,0 OBS:M10,0 SALDO:N8,2
+cli ped          2 .T. .F.
+         6 [Name1     ] 01/02/24 .T.        300    41.00
+-- queries
+where ==          3 same
+where =          3 same
+numbers          3 same
+dates          3 same
+logical          3 same
+flipped          4 same
+in memory          3 same
+order          6 same
+select          2 same
+join          3 same
+count          2          2
+-- changes
+         3          3
+         2 NAME6     
+         1          6
+         5          6
+committed          5
+rolled back          5
+         1 NIL
+async 26 6 5 1
+not inline .F.
+         4          6
+-- foreign code:N20,0 price:N20,6 name:C5,0 born:D8,0 ok:L1,0 notes:M10,0 amount:N9,3 raw:M10,0
+                   7             2.500000 [abc  ] 02/29/24 .T. long text     1.125
+                   8             0.000000 [     ] .T. .F.
+         1          1
+.T. .F.
+-- narrowing
+real ==          0 same
+real <          3 same
+big          1 same
+text as 0          3 same
+long          1 same
+longer          1 same
+blank          1 same
+date          2 same
+date >=          2 same
+true          2 same
+false          2 same
+kept .T. [abcdef]
+-- statements
+         2          2
+         2          1 two          3
+         0          2 .T.
+DATA/1001 Operation not supported
+-- concurrent
+rowids .T.
+counts .T.
+-- with a work area
+.T.          1
+-- errors
+SQLITE/1 near "SELEC": syntax error
+BASE/1003 Variable does not exist
+SQLITE/1020 Data type error
+DBCMD/1014 Argument error
+SQLITE/0 Parameter 1 of type A
+SQLITE/0 More parameters than the SQL takes: SELECT ?
+SQLITE/0 Parameter 1: a string with a NUL byte
+DATA/1002 Table not open
+caller's array id n ID
+SQLITE/14 unable to open database file
+SQLITE/8 attempt to write a readonly database DATA/1006 Read-only database DATA/1006 Read-only database
+DATA/1007 Database closed

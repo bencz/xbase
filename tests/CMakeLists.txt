@@ -469,21 +469,30 @@ set_tests_properties(package.program PROPERTIES FIXTURES_REQUIRED package)
 if(NOT MSVC)
 
 # The libraries' own tests (libs/<library>/tests/<name>.prg, expecting <name>.out), as programs xbc compiles and links
-# with their library (--lib), at -O0 and -O2.
+# with their library (--lib), at -O0 and -O2. The sqlite library's need the system's SQLite library (libsqlite3): without
+# it they are left out.
+find_library(XB_SQLITE3_LIBRARY NAMES sqlite3)
 file(GLOB XB_LIBRARY_TESTS ${PROJECT_SOURCE_DIR}/libs/*/tests/*.prg)
 foreach(src ${XB_LIBRARY_TESTS})
   get_filename_component(name ${src} NAME_WE)
   get_filename_component(dir ${src} DIRECTORY)
   get_filename_component(library ${dir} DIRECTORY)
   get_filename_component(library ${library} NAME)
+  if(library STREQUAL "sqlite" AND NOT XB_SQLITE3_LIBRARY)
+    continue()
+  endif()
   foreach(level 0 2)
     set(exe ${CMAKE_CURRENT_BINARY_DIR}/libs/${library}/${name}_O${level}${CMAKE_EXECUTABLE_SUFFIX})
     xb_build_project(OUTPUTS ${exe} DEPENDS xblib_${library}
                      ARGS ${src} --lib=${library} -O${level} -o ${exe} COMMENT "xbc ${name}.prg")
     add_custom_target(t_lib_${library}_${name}_O${level} ALL DEPENDS ${exe})
+    # Each level in a directory of its own: a test's files never meet the other level's.
+    set(workdir ${CMAKE_CURRENT_BINARY_DIR}/libs/${library}/work${level}/${name})
+    file(MAKE_DIRECTORY ${workdir})
     add_test(NAME lib${level}.${library}.${name}
       COMMAND ${CMAKE_COMMAND} -DEXE=${exe} -DEXPECTED=${dir}/${name}.out -DEXPECTED_RC=0
-              -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake)
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
+      WORKING_DIRECTORY ${workdir})
   endforeach()
 endforeach()
 

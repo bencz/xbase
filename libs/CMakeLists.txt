@@ -18,3 +18,4 @@ endfunction()
 
 xb_add_library(cli)
 xb_add_library(gt)
+xb_add_library(sqlite)

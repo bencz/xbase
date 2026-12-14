@@ -11,6 +11,7 @@
 #define DATA_NOT_DATABASE 1004 // USE ... DATABASE of a value that is no Database
 #define DATA_NO_PLACE    1005 // an AreaFile() that gives no place
 #define DATA_READONLY    1006 // a file a read-only database's command would write
+#define DATA_CLOSED      1007 // a Database used after its Close()
 
 STATIC s_hEngines // the engines by name (upper case): the block that opens a Database of each
 
@@ -31,6 +32,10 @@ CLASS Database
    METHOD Transaction( bWork )
    METHOD Query( cSql, aParams ) INLINE __DataUnsupported( ::Engine(), "QUERY" )
    METHOD Execute( cSql, aParams ) INLINE __DataUnsupported( ::Engine(), "EXECUTE" )
+   // Query()'s and Execute()'s work as a task on the scheduler's pool (TaskRun(): in a snapshot of the caller's
+   // environment; a call that waits hands its worker's place to another), returned at once: AWAIT suspends the caller.
+   METHOD QueryAsync( cSql, aParams ) INLINE TaskRun( {| o, c, a | o:Query( c, a ) }, Self, cSql, aParams )
+   METHOD ExecuteAsync( cSql, aParams ) INLINE TaskRun( {| o, c, a | o:Execute( c, a ) }, Self, cSql, aParams )
    METHOD Close() INLINE NIL
    METHOD Dispose() INLINE ::Close()
    // Where the commands find the table or file cName under USE ... DATABASE and SET DATABASE: { cDriver (the one a
@@ -93,7 +98,99 @@ CLASS Table INHERIT Queryable
    METHOD Name() INLINE ::cName
    METHOD Structure() INLINE __DataUnsupported( ::ClassName(), "STRUCTURE" )
    METHOD Insert( hValues ) INLINE __DataUnsupported( ::ClassName(), "INSERT" )
+   // Whether its queries may run in another flow (a task on the pool): a table that opens what it reads itself; not
+   // a work area's, which belongs to its flow.
+   METHOD Movable() INLINE .T.
 ENDCLASS
+
+// The provider of a Table whose engine gives Rows( aTests ) (the rows every block of aTests keeps) and Change( aTests,
+// xChanges, lDelete ) (DbfTable, WorkArea, a library's tables): the query's leading Where blocks of one parameter
+// (__QueryTests()) keep the table's rows, the operators after them run in memory on the rows kept; Update() and
+// Delete() of a query of Where alone change the table's rows, of anything else are DATA/1001.
+CLASS TableQueryProvider INHERIT QueryProvider
+   EXPORTED:
+   METHOD Execute( oExpr )
+   METHOD ExecuteAsync( oExpr )
+   METHOD EnumerateAsync( oExpr )
+ENDCLASS
+
+// Execute()'s work as a task on the scheduler's pool, returned at once (TaskRun(): in a snapshot of the caller's
+// environment, without its work areas; the blocks of the query run there), when every table the query reaches (its
+// source, a Join's inner one, ...) may be queried in another flow (Movable()); a query that reaches a work area runs
+// now in the caller's flow, whose work areas it needs (an ASYNC function is a flow of its own), its task ended (failed
+// with its error).
+METHOD ExecuteAsync( oExpr ) CLASS TableQueryProvider
+   LOCAL oSource, oError, xResult, lDone := .F.
+   IF Movable( oExpr )
+      RETURN TaskRun( {| o, e | o:Execute( e ) }, Self, oExpr )
+   ENDIF
+   oSource := TaskCompletionSource()
+   BEGIN SEQUENCE WITH {| e | Break( e ) }
+      xResult := ::Execute( oExpr )
+      lDone := .T.
+   RECOVER USING oError
+      oSource:SetError( oError )
+   END SEQUENCE
+   IF lDone
+      oSource:SetResult( xResult )
+   ENDIF
+RETURN oSource:Task
+
+// The elements of ExecuteAsync()'s task (started here, in the caller's flow), one by one as they are awaited.
+METHOD EnumerateAsync( oExpr ) CLASS TableQueryProvider
+RETURN Elements( ::ExecuteAsync( oExpr ) )
+
+STATIC ASYNC FUNCTION Elements( oTask )
+   LOCAL x
+   FOR EACH x IN AWAIT oTask
+      YIELD x
+   NEXT
+RETURN
+
+// Whether every table the query oExpr reaches, through its source and the queries and tables its operators take, may
+// be queried in another flow.
+STATIC FUNCTION Movable( oExpr )
+   LOCAL aChain := __QueryChain( oExpr ), o, x
+   IF ! Reachable( aChain[ 2 ] )
+      RETURN .F.
+   ENDIF
+   FOR EACH o IN aChain[ 1 ]
+      FOR EACH x IN o:Arguments
+         IF ! Reachable( x )
+            RETURN .F.
+         ENDIF
+      NEXT
+   NEXT
+RETURN .T.
+
+// Whether x, an operand of a query, may be queried in another flow: a table that says so, a query whose tables may.
+STATIC FUNCTION Reachable( x )
+   IF ! ValType( x ) == "O"
+      RETURN .T.
+   ENDIF
+   IF ObjIsKindOf( x, "Table" ) .AND. ! x:Movable()
+      RETURN .F.
+   ENDIF
+RETURN ! ObjImplements( x, "IQueryable" ) .OR. ObjIsKindOf( x, "Table" ) .OR. Movable( x:Expression() )
+
+METHOD Execute( oExpr ) CLASS TableQueryProvider
+   LOCAL aChain, oTable, aTests, k, oRest
+   aChain := __QueryChain( oExpr )
+   oTable := aChain[ 2 ]
+   aChain := aChain[ 1 ]
+   aTests := __QueryTests( aChain )
+   k := Len( aTests ) + 1
+   IF oExpr:Kind() == "QUERY" .AND. ( oExpr:Operator == "UPDATE" .OR. oExpr:Operator == "DELETE" )
+      IF k < Len( aChain ) // a change of something else than the table's rows
+         RETURN __DataUnsupported( oTable:ClassName(), oExpr:Operator )
+      ENDIF
+      RETURN oTable:Change( aTests, oExpr:Arguments[ 1 ], oExpr:Operator == "DELETE" )
+   ENDIF
+   oRest := SourceExpr():New( oTable:Rows( aTests ) )
+   FOR k := k TO Len( aChain ) // the rest, in memory on the rows
+      oRest := QueryExpr():New( aChain[ k ]:Operator, oRest, aChain[ k ]:Arguments, aChain[ k ]:Variables() )
+   NEXT
+RETURN MemoryQueryProvider():New():Execute( oRest )
 
 // __dbUseDatabase( oDb, cName, [cAlias], [lNew], [lShared], [lReadonly], [aIndexes] ): USE cName DATABASE oDb's
 // work: dbUseArea() and dbSetIndex() of the order files aIndexes names with oDb as SET DATABASE's database. A value
@@ -113,6 +210,10 @@ FUNCTION __dbUseDatabase( oDb, cName, cAlias, lNew, lShared, lReadonly, aIndexes
       Set( _SET_DATABASE, xWas )
    END SEQUENCE
 RETURN NIL
+
+// DATA/1007, a Database of cWhere used after its Close(); the error block's value.
+FUNCTION __DataClosed( cWhere )
+RETURN DataError( EG_NOTABLE, DATA_CLOSED, "Database closed", cWhere )
 
 // DATA/1006, a file of a read-only database cName that a command would make, erase or rename; the error block's value.
 FUNCTION __DataReadonly( cName )

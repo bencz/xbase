@@ -379,3 +379,92 @@ STATIC FUNCTION SourceText( x )
       RETURN "( " + x:Expression():ToString() + " )"
    ENDIF
 RETURN x:ClassName()
+
+// __QueryTests( aChain ): the blocks of the Where operators of one parameter that aChain (__QueryChain()'s) begins
+// with: those a table's Rows() keeps its rows with (a block of another's position argument counts the elements of the
+// source, which a table's own scan would not see).
+FUNCTION __QueryTests( aChain )
+   LOCAL aTests := {}, o, oTree
+   FOR EACH o IN aChain
+      oTree := IIF( o:Operator == "WHERE", o:Arguments[ 1 ]:Expression(), NIL )
+      IF ! o:Operator == "WHERE" .OR. ( oTree != NIL .AND. Len( oTree:Parameters ) > 1 )
+         EXIT
+      ENDIF
+      AAdd( aTests, o:Arguments[ 1 ] )
+   NEXT
+RETURN aTests
+
+// __QueryKept( aPairs, aTests ): the pairs ({ key, row } each) for whose row every block of aTests is .T. (run where
+// the call runs: the current area and its record as they are).
+FUNCTION __QueryKept( aPairs, aTests )
+   LOCAL aKept := {}, a, bTest, lAll
+   FOR EACH a IN aPairs
+      lAll := .T.
+      FOR EACH bTest IN aTests
+         IF ! Eval( bTest, a[ 2 ] ) == .T.
+            lAll := .F.
+            EXIT
+         ENDIF
+      NEXT
+      IF lAll
+         AAdd( aKept, a )
+      ENDIF
+   NEXT
+RETURN aKept
+
+// __QueryComparisons( aTests ): the comparisons of a value with something of the row alone in the .AND. terms of the
+// blocks' trees: { node of the row, operator with the row's side on the left (==, =, >=, >, <=, <), value }, each value
+// evaluated now, where the query runs (a value that fails to evaluate gives none: the block raises its error when it
+// runs). A table's engine narrows what it reads with them; the blocks still decide.
+FUNCTION __QueryComparisons( aTests )
+   LOCAL aComparisons := {}, bTest, oTerm, oTree, xValue, cOp
+   FOR EACH bTest IN aTests
+      oTree := bTest:Expression()
+      IF oTree == NIL
+         LOOP
+      ENDIF
+      FOR EACH oTerm IN Terms( oTree:Body, {} )
+         IF oTerm:Kind() != "BINARY" .OR. AScan( { "==", "=", ">=", ">", "<=", "<" }, oTerm:Operator ) == 0
+            LOOP
+         ENDIF
+         cOp := oTerm:Operator
+         IF ! oTerm:Left:IsValue() .AND. oTerm:Right:IsValue() .AND. Evaluated( oTerm:Right, @xValue )
+            AAdd( aComparisons, { oTerm:Left, cOp, xValue } )
+         ELSEIF ! oTerm:Right:IsValue() .AND. oTerm:Left:IsValue() .AND. Evaluated( oTerm:Left, @xValue )
+            AAdd( aComparisons, { oTerm:Right, Flipped( cOp ), xValue } ) // v < key is key > v
+         ENDIF
+      NEXT
+   NEXT
+RETURN aComparisons
+
+// The .AND. terms of a tree.
+STATIC FUNCTION Terms( oNode, aTerms )
+   IF oNode:Kind() == "BINARY" .AND. oNode:Operator == ".AND."
+      Terms( oNode:Left, aTerms )
+      Terms( oNode:Right, aTerms )
+   ELSE
+      AAdd( aTerms, oNode )
+   ENDIF
+RETURN aTerms
+
+STATIC FUNCTION Flipped( cOp )
+   SWITCH cOp
+   CASE ">="
+      RETURN "<="
+   CASE ">"
+      RETURN "<"
+   CASE "<="
+      RETURN ">="
+   CASE "<"
+      RETURN ">"
+   ENDSWITCH
+RETURN cOp
+
+// Whether a value's node evaluates without an error (its value into xValue).
+STATIC FUNCTION Evaluated( oNode, xValue )
+   LOCAL lDone := .F.
+   BEGIN SEQUENCE WITH {| e | Break( e ) } // an error here is the block's to raise when it runs
+      xValue := oNode:Evaluate()
+      lDone := .T.
+   END SEQUENCE
+RETURN lDone

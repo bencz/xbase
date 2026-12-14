@@ -51,3 +51,46 @@ driver the runtime opens on POSIX systems when nothing chose another; `ConsoleDr
 (`//TERM:DUMP`); and `CellText` (`libs/gt/celltext.prg`), what the drivers share. Its `INIT` procedure
 (`libs/gt/gt.prg`) registers them as `VT`, `CONSOLE` and `DUMP`, each giving way to a driver another registered under
 its name. Its tests (`libs/gt/tests/`) are the library tests of [testing.md](testing.md).
+
+## sqlite
+
+SQLite as an engine of the data layer ([data.md](data.md#sql-engines)), through the system's SQLite library and the FFI
+([ffi.md](ffi.md)): `libs/sqlite/sqlite3.ch` declares the C functions it calls (`LIBRARY` `libsqlite3.so.0`,
+`libsqlite3.dylib` or `sqlite3.dll`; the waiting ones `BLOCKING`), `libs/sqlite/sqlite.prg` its classes. Its `INIT`
+procedure registers the engine `SQLITE`: `Database():Open( "SQLITE", cFile, [hOptions] )` opens a database file (made
+when it is not there; `hOptions`: `"READONLY"`, `"TIMEOUT"`, the milliseconds a statement waits for another connection's
+lock, 5000 without it), a `SqliteDatabase`. One connection serves every flow that uses the object: its `Mutex` keeps
+each statement whole with what it leaves on the connection (the rows it changed, the rowid an insert made); a
+transaction (`Begin()`, `Transaction()`) is the connection's, so flows that share the object share it (a `Database` per
+flow keeps them apart; *(planned)* a connection per flow).
+
+`Execute( cSql, [aParams] )` runs the statements of `cSql` one after the other (the rows they inserted, changed or
+deleted), `Query( cSql, [aParams] )` gives the rows they give (a `Queryable` of rows of their columns: integers and
+doubles as numbers, text and blobs as strings, NULL as NIL); the parameters are bound to the `?` in turn across the
+statements (numbers, strings, dates as `YYYY-MM-DD`, an empty one as NULL, logicals as 1 or 0, NIL as NULL), never
+written into the SQL; parameters left over, a value of another type and a string with a NUL byte (SQLite's text would
+end there) are `SQLITE/0`. `QueryAsync()` and `ExecuteAsync()` are tasks on the pool
+([data.md](data.md#the-common-layer)); `Begin()`, `Commit()`, `Rollback()` and `Transaction( bWork )` its transactions;
+`Tables()` (but SQLite's own, sorted), `Exists()` (any letter case), `Drop()`, `Supports()` (`TRANSACTIONS`, `SQL`,
+`DELETED`); `Close()`, after which it is `DATA/1007` `Database closed`. `Create( cName, aStruct )` makes a table of a
+structure as `dbCreate()` takes it: its fields as columns `CHARACTER( n )`, `NUMERIC( l, d )`, `DATE`, `BOOLEAN`,
+`TEXT`, between the record number `XB_RECNO` (`INTEGER PRIMARY KEY`) and the deleted mark `XB_DELETED`.
+
+Its tables (`Table( cName )`, a `SqliteTable`; a view's rows too) are `Table`s of the common layer: `Structure()` gives
+a column's declared type as a field (`CHARACTER( n )` and the like a character field, `NUMERIC( l, d )` and `DECIMAL` a
+number's of their sizes, the `INT` types a number of 20 digits, the floating-point types 20 with 6 decimals, `DATE` a
+date, `BOOLEAN` a logical, any other a memo), leaving the record number and the deleted mark out; a table it has not is
+`DATA/1002`. A row reads a value as its field holds it when the field can (a character field's padded to its length, a
+number with the field's decimals), else as SQL keeps it (a longer string, a number of more digits or decimals: nothing
+is lost), and keeps it as SQL does (a character field's trailing blanks left out, an empty date as NULL). Its queries
+run on `TableQueryProvider`: the leading `Where` blocks keep the rows a `SELECT` reads, narrowed by the comparisons of
+their trees to a set that holds every row they keep (a field `r:NAME` with a number, a date with `==`, `=`, `>=` or `>`,
+a logical with `==`, a string with `==`; each term holding the rows whose stored value SQL would compare otherwise than
+the row does) and by `SET DELETED`, the blocks still deciding; the rest of the query runs in memory, as with any table.
+`Insert( hValues )`, and over `Where` alone `Update()` and `Delete()` (marking the rows, in a table with the deleted
+mark), check every value first (a name of no field `BASE/1003`, a value of another type `SQLITE/1020`; a read-only
+database `DATA/1006`) and read and change the rows in one savepoint with the connection the object's alone; a view, and
+a table `WITHOUT ROWID`, are `DATA/1001`. An error SQLite reports is `SQLITE/<its result code>`, its message the
+description. *(Planned)*: cancellation of a statement through a task's token (`sqlite3_interrupt`); blobs with NUL
+bytes. Its tests are `libs/sqlite/tests/` (the library tests of [testing.md](testing.md)), left out of a build that
+finds no `sqlite3` library.
