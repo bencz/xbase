@@ -61,9 +61,9 @@ int main(void) {
   uint32_t state = 1, depth = 1;
   uint64_t other = self + ((uint64_t)1 << 32);
   xb_rwords w = {&state, &other, &depth};
-  CHECK(!xb_rwords_try(w, self) && depth == 1);
-  CHECK(!xb_rwords_release(w, self) && state == 1 && other == self + ((uint64_t)1 << 32));
-  CHECK(xb_rwords_release(w, other) && state == 0 && other == 0);
+  CHECK(!xb_rwords_try(&w, self) && depth == 1);
+  CHECK(!xb_rwords_release(&w, self) && state == 1 && other == self + ((uint64_t)1 << 32));
+  CHECK(xb_rwords_release(&w, other) && state == 0 && other == 0);
   CHECK(xb_flow_self() == self); /* no flow entered: the thread's own */
   xb_flow f = {0, NULL};
   xb_flow_enter(&f);

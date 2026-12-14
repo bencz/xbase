@@ -52,9 +52,9 @@ typedef struct xb_rwords {
   uint64_t *owner;
   uint32_t *depth;
 } xb_rwords;
-int xb_rwords_try(xb_rwords w, uint64_t self);
-int xb_rwords_claim(xb_rwords w, uint64_t self);
-int xb_rwords_release(xb_rwords w, uint64_t self);
+int xb_rwords_try(const xb_rwords *w, uint64_t self);
+int xb_rwords_claim(const xb_rwords *w, uint64_t self);
+int xb_rwords_release(const xb_rwords *w, uint64_t self);
 
 /* The lock made statically as XB_RLOCK_INIT, which needs no setup, owned by the thread (a release by another thread
  * ends the process: a defect of the runtime). For rare, nesting work (preparing classes), not hot paths. */

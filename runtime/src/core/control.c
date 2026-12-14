@@ -358,10 +358,11 @@ void xbf___AWAITEACHAWAITS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *ar
                           ((const xb_object *)argv[0].v.p)->cls == &await_each_class);
 }
 
-/* __Dispose( xValue ): the end of a USING statement: xValue:Dispose(), unless xValue is NIL; through a send cache of
- * its own, which the classes a program disposes of (a Mutex's holders of SYNCHRONIZED) fill once. */
+/* __Dispose( xValue ): the end of a USING statement: xValue:Dispose(), unless xValue is NIL; a Mutex's releaser
+ * (SYNCHRONIZED's) at once, any other value through a send cache of its own, which the classes a program disposes of
+ * fill once. */
 void xbf___DISPOSE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   static xb_send_cache cache;
-  if (!argc || argv[0].type == XB_T_NIL) return;
+  if (!argc || argv[0].type == XB_T_NIL || xb_mutex_releaser_dispose(ctx, &argv[0])) return;
   xb_op_send_from(ctx, ret, "DISPOSE", NULL, 0, &cache, 1, argv);
 }

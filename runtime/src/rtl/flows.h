@@ -52,6 +52,10 @@ int xb_object_lock(xb_ctx *ctx, const xb_item *object, uint32_t k);
 void xb_object_lock_short(const xb_item *object, uint32_t k);
 void xb_object_unlock_short(const xb_item *object, uint32_t k);
 
+/* A Mutex's releaser (what SYNCHRONIZED holds, __Synchronize) disposed of: the mutex released once by the flow holding
+ * it, as its Dispose() does, without the send: 1; 0 for any other value. */
+int xb_mutex_releaser_dispose(xb_ctx *ctx, const xb_item *it);
+
 /* An object's variable `k` that holds a 32-bit count (written with xb_set_int), read without its lock only where the
  * caller allows a stale value. */
 static inline uint32_t xb_object_u32(const xb_item *o, uint32_t k) {

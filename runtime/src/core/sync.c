@@ -36,24 +36,34 @@ int xb_flow_outer(uint64_t owner) {
 
 /* The parking lot: a waiter queues in the bucket of its address, in arrival order, and sleeps on a word of its own
  * (`woken`, through the system's wait on an address: XB_PLATFORM_ADDR_WAIT) or else on a condition of its own, so that
- * a wake reaches exactly the waiters it marks; the waker marks and wakes it under the bucket's lock, which the waiter
- * takes again before it leaves (its record, on its stack, lives until then). Buckets are made when first used (a
- * bucket's state: 0 none, 1 being made, 2 ready), since the lot serves xb_once itself. */
+ * a wake reaches exactly the waiters it marks. With the wait on an address, the waker takes the waiters it wakes off
+ * the list and marks them under the bucket's lock, and makes the system's wakes after it, so that no system call holds
+ * the lock; a waiter that finds itself marked is off the list and leaves at once, and one its deadline woke takes the
+ * lock again, to leave the list unless it was marked meanwhile. The waiter's record, on its stack, may be gone when the
+ * waker's system call comes: a wake on that address then, for whatever waits there, is one of the waits' wakes for no
+ * reason (the system's wait keys on the address alone). A wake of every waiter takes PARK_WAKES at a time, each pass
+ * under the lock, and only those that came before it began (their tickets, the order in which they came): a waiter it
+ * woke that waits again is not woken twice. On conditions, the waker marks and signals under the lock, which the
+ * waiter takes again before it leaves. Buckets are made when first used (a bucket's state: 0 none, 1 being made, 2
+ * ready), since the lot serves xb_once itself. */
 #define PARK_BUCKETS 256u
 #define PARK_YIELDS 64u /* tries that yield before those that sleep, while another thread makes a bucket */
+#define PARK_WAKES 32u  /* waiters a wake takes off the list before it wakes them, out of the lock */
 
 typedef struct parked {
   const uint32_t *addr;
 #if !XB_PLATFORM_ADDR_WAIT
   xb_cond wake;
 #endif
-  uint32_t woken; /* 1 once woken (atomic where the waiter sleeps on it) */
+  uint32_t woken;  /* 1 once woken (atomic where the waiter sleeps on it) */
+  uint32_t ticket; /* the bucket's count of arrivals when it came */
   struct parked *next;
 } parked;
 
 typedef struct bucket {
   uint32_t state;
-  uint32_t waiting; /* threads parked (or about to) in it: a wake that finds none takes no lock */
+  uint32_t waiting;  /* threads parked (or about to) in it: a wake that finds none takes no lock */
+  uint32_t arrivals; /* waiters that came, wrapping: their tickets (under the lock) */
   xb_mutex lock;
   parked *head, *tail;
 } bucket;
@@ -78,6 +88,13 @@ static bucket *bucket_of(const uint32_t *addr) {
   return b;
 }
 
+/* Waiter `w` off the list of `b`, after `prev` (null: the first), under the bucket's lock. */
+static void unlink_parked(bucket *b, parked *prev, parked *w) {
+  if (prev) prev->next = w->next;
+  else b->head = w->next;
+  if (b->tail == w) b->tail = prev;
+}
+
 /* xb_park_wait, also not sleeping when the word at `stop` (if any) has a bit of `mask`: tested under the bucket's lock,
  * after the waiter counted itself, so a thread that sets the bit and then wakes `addr` never misses the waiter. */
 static int park_wait(const uint32_t *addr, uint32_t expected, const uint32_t *stop, uint32_t mask, int64_t ns) {
@@ -100,6 +117,7 @@ static int park_wait(const uint32_t *addr, uint32_t expected, const uint32_t *st
 #endif
     return 1;
   }
+  me.ticket = b->arrivals++;
   if (b->tail) b->tail->next = &me;
   else b->head = &me;
   b->tail = &me;
@@ -110,7 +128,12 @@ static int park_wait(const uint32_t *addr, uint32_t expected, const uint32_t *st
     if (ns >= 0) left = deadline - xb_platform_monotonic_ns();
     if (left > 0) xb_platform_addr_wait(&me.woken, 0, ns < 0 ? -1 : left);
   }
+  if (xb_atomic_load32(&me.woken, XB_ACQUIRE)) return 1; /* off the list: the waker took it */
   xb_mutex_lock(&b->lock);
+  if (xb_atomic_load32(&me.woken, XB_RELAXED)) { /* marked meanwhile, under the lock: off the list */
+    xb_mutex_unlock(&b->lock);
+    return 1;
+  }
 #else
   while (!me.woken && left > 0) { /* the deadline decides, not what a timed wait reports */
     if (ns < 0) {
@@ -123,9 +146,7 @@ static int park_wait(const uint32_t *addr, uint32_t expected, const uint32_t *st
 #endif
   parked *prev = NULL;
   for (parked *w = b->head; w != &me; w = w->next) prev = w;
-  if (prev) prev->next = me.next;
-  else b->head = me.next;
-  if (b->tail == &me) b->tail = prev;
+  unlink_parked(b, prev, &me);
   xb_atomic_add32(&b->waiting, (uint32_t)-1, XB_RELAXED);
   xb_mutex_unlock(&b->lock);
 #if !XB_PLATFORM_ADDR_WAIT
@@ -141,19 +162,41 @@ uint32_t xb_park_wake(const uint32_t *addr, int all) {
   xb_atomic_fence(XB_SEQ_CST); /* the value the caller changed, before the count is read: see xb_park_wait */
   if (!xb_atomic_load32(&b->waiting, XB_SEQ_CST)) return 0;
   uint32_t n = 0;
+#if XB_PLATFORM_ADDR_WAIT
+  uint32_t *words[PARK_WAKES], taken, before = 0;
+  int first = 1;
+  do { /* PARK_WAKES at a time, each off the list and marked under the lock, woken out of it */
+    taken = 0;
+    xb_mutex_lock(&b->lock);
+    if (first) before = b->arrivals; /* the waiters there when the wake began: tickets below it */
+    first = 0;
+    parked *prev = NULL;
+    for (parked *w = b->head; w && taken < PARK_WAKES && (all || n + taken == 0);) {
+      parked *next = w->next; /* read before the mark: the waiter may leave once marked */
+      if (w->addr != addr || (int32_t)(w->ticket - before) >= 0) {
+        prev = w;
+      } else {
+        unlink_parked(b, prev, w);
+        xb_atomic_add32(&b->waiting, (uint32_t)-1, XB_RELAXED);
+        words[taken++] = &w->woken;
+        xb_atomic_store32(&w->woken, 1, XB_RELEASE);
+      }
+      w = next;
+    }
+    xb_mutex_unlock(&b->lock);
+    for (uint32_t k = 0; k < taken; ++k) xb_platform_addr_wake(words[k]);
+    n += taken;
+  } while (all && taken == PARK_WAKES);
+#else
   xb_mutex_lock(&b->lock);
   for (parked *w = b->head; w && (all || !n); w = w->next) {
     if (w->addr != addr || w->woken) continue;
-#if XB_PLATFORM_ADDR_WAIT
-    xb_atomic_store32(&w->woken, 1, XB_RELEASE);
-    xb_platform_addr_wake(&w->woken);
-#else
     w->woken = 1;
     xb_cond_signal(&w->wake);
-#endif
     ++n;
   }
   xb_mutex_unlock(&b->lock);
+#endif
   return n;
 }
 
@@ -201,33 +244,33 @@ void xb_word_unlock(uint32_t *w) {
 }
 
 /* The holder's number is written only by the holder, so a caller that reads its own there holds the lock. */
-static void hold(xb_rwords w, uint64_t self) {
-  xb_atomic_store64(w.owner, self, XB_RELAXED);
-  *w.depth = 1;
+static void hold(const xb_rwords *w, uint64_t self) {
+  xb_atomic_store64(w->owner, self, XB_RELAXED);
+  *w->depth = 1;
 }
 
-int xb_rwords_try(xb_rwords w, uint64_t self) {
-  if (xb_atomic_load64(w.owner, XB_RELAXED) == self) {
-    ++*w.depth;
+int xb_rwords_try(const xb_rwords *w, uint64_t self) {
+  if (xb_atomic_load64(w->owner, XB_RELAXED) == self) {
+    ++*w->depth;
     return 1;
   }
   uint32_t free_state = 0;
-  if (!xb_atomic_cas32(w.state, &free_state, 1, XB_SEQ_CST)) return 0;
+  if (!xb_atomic_cas32(w->state, &free_state, 1, XB_SEQ_CST)) return 0;
   hold(w, self);
   return 1;
 }
 
-int xb_rwords_claim(xb_rwords w, uint64_t self) {
-  if (xb_atomic_xchg32(w.state, 2, XB_SEQ_CST) != 0) return 0;
+int xb_rwords_claim(const xb_rwords *w, uint64_t self) {
+  if (xb_atomic_xchg32(w->state, 2, XB_SEQ_CST) != 0) return 0;
   hold(w, self);
   return 1;
 }
 
-int xb_rwords_release(xb_rwords w, uint64_t self) {
-  if (xb_atomic_load64(w.owner, XB_RELAXED) != self) return 0;
-  if (--*w.depth) return 1;
-  xb_atomic_store64(w.owner, 0, XB_RELAXED);
-  if (xb_atomic_xchg32(w.state, 0, XB_SEQ_CST) == 2) xb_park_wake(w.state, 0);
+int xb_rwords_release(const xb_rwords *w, uint64_t self) {
+  if (xb_atomic_load64(w->owner, XB_RELAXED) != self) return 0;
+  if (--*w->depth) return 1;
+  xb_atomic_store64(w->owner, 0, XB_RELAXED);
+  if (xb_atomic_xchg32(w->state, 0, XB_SEQ_CST) == 2) xb_park_wake(w->state, 0);
   return 1;
 }
 
@@ -236,12 +279,13 @@ static xb_rwords rlock_words(xb_rlock *l) { return (xb_rwords){&l->state, &l->ow
 void xb_rlock_lock(xb_rlock *l) {
   xb_rwords w = rlock_words(l);
   uint64_t self = xb_thread_self();
-  if (xb_rwords_try(w, self)) return;
-  while (!xb_rwords_claim(w, self)) xb_park_wait_blocking(&l->state, 2, -1); /* its holder may wait for a collection */
+  if (xb_rwords_try(&w, self)) return;
+  while (!xb_rwords_claim(&w, self)) xb_park_wait_blocking(&l->state, 2, -1); /* its holder may wait for a collection */
 }
 
 void xb_rlock_unlock(xb_rlock *l) {
-  if (!xb_rwords_release(rlock_words(l), xb_thread_self())) abort(); /* only its holder releases it */
+  xb_rwords w = rlock_words(l);
+  if (!xb_rwords_release(&w, xb_thread_self())) abort(); /* only its holder releases it */
 }
 
 void xb_once(xb_once_flag *flag, void (*fn)(void)) {

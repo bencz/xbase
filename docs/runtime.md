@@ -2256,13 +2256,19 @@ a new environment its values; work areas, none. A task runs in an
   came first, or every one. Waiters queue in arrival order in one of 256 buckets chosen by the address (each made when
   first used) and sleep on a word of their own through the system's wait on an address (`xb_platform_addr_wait`: Linux's
   futex, Windows' `WaitOnAddress`; `XB_PLATFORM_ADDR_WAIT`), or else on a condition variable of their own (no system
-  object made per wait where the first is), so a wake reaches only the waiters it marks; the waker marks and wakes a
-  waiter under the bucket's lock, which the waiter takes again before it leaves. A waiter counts itself in its bucket
-  before it tests the value under the bucket's lock; the waker, after changing the value and a full fence, reads the
-  count: none waits, it takes no lock (completing a task nobody waits for costs a load); else it takes the lock, so no
-  wake is lost. The lock of a `Mutex` or a `Channel` looks at the state a few times before its waiter sleeps, and so
-  does a wait for a task (short work on the other side ends sooner than a sleep). `xb_park_wait_blocking` waits so in a
-  blocking operation. The output lock (`xb_output_lock`) serializes the program's writes to the standard streams.
+  object made per wait where the first is), so a wake reaches only the waiters it marks. With the wait on an address,
+  the waker takes the waiters it wakes off the list and marks them under the bucket's lock, and makes the system's wakes
+  after it, so no system call holds the lock (`PARK_WAKES` at a time; a wake of every waiter wakes those that waited
+  when it began, by the tickets of their arrival, so one that waits again is not woken twice); a waiter that finds
+  itself marked leaves at once, and one its deadline woke takes the lock again to leave the list (unless it was marked
+  meanwhile). A wake may reach an address whose waiter has left (its record was on its stack): for whatever waits there
+  then, it is a wake for no reason, which every wait allows. On condition variables the waker marks and signals under
+  the lock, which the waiter takes again before it leaves. A waiter counts itself in its bucket before it tests the
+  value under the bucket's lock; the waker, after changing the value and a full fence, reads the count: none waits, it
+  takes no lock (completing a task nobody waits for costs a load); else it takes the lock, so no wake is lost. The lock
+  of a `Mutex` or a `Channel` looks at the state a few times before its waiter sleeps, and so does a wait for a task
+  (short work on the other side ends sooner than a sleep). `xb_park_wait_blocking` waits so in a blocking operation. The
+  output lock (`xb_output_lock`) serializes the program's writes to the standard streams.
 - Shared objects (`core/shared.h`, [concurrency.md](concurrency.md#shared-objects); the runtime's operations on arrays,
   hashes, objects, cells and references use them, and compiled code tests the bit): `XB_GC_SHARED` in an object's header
   (`XB_GC_STATE_SHARED`, kept by every collection) marks one that more than one flow can reach. `xb_share` marks what an

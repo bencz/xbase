@@ -452,17 +452,17 @@ xb_rwords xb_object_rwords(const xb_item *object, uint32_t k) {
 
 int xb_object_lock(xb_ctx *ctx, const xb_item *object, uint32_t k) {
   uint64_t self = xb_flow_self();
+  xb_rwords w = xb_object_rwords(object, k);
   for (uint32_t spin = 0; spin < XB_LOCK_SPINS; ++spin) /* a holder's work is short: worth a look before sleeping */
-    if ((spin == 0 || !xb_atomic_load32(xb_object_word(object, k), XB_RELAXED)) &&
-        xb_rwords_try(xb_object_rwords(object, k), self))
-      return 1;
-  while (!xb_rwords_claim(xb_object_rwords(object, k), self)) {
+    if ((spin == 0 || !xb_atomic_load32(w.state, XB_RELAXED)) && xb_rwords_try(&w, self)) return 1;
+  while (!xb_rwords_claim(&w, self)) {
     if (xb_flow_outer(xb_atomic_load64(xb_object_word64(object, k + 1), XB_RELAXED))) { /* waits for itself */
       xb_error_described(ctx, NULL, EG_ARG, XB_CODE_MUTEX_OUTER, "Mutex held by a flow this one runs in",
                          "MUTEX:LOCK", 0, 0, NULL);
       return 0;
     }
     if (!xb_wait_while(ctx, object, k, 2)) return 0;
+    w = xb_object_rwords(object, k); /* the object may have moved while the thread waited */
   }
   return 1;
 }
@@ -474,8 +474,14 @@ void xb_object_unlock_short(const xb_item *object, uint32_t k) { xb_word_unlock(
 
 static xb_rwords mutex_words(const xb_item *m) { return xb_object_rwords(m, M_STATE); }
 
-static int mutex_take_for(const xb_item *m, uint64_t flow) { return xb_rwords_try(mutex_words(m), flow); }
-static void mutex_give_back(const xb_item *m, uint64_t flow) { xb_rwords_release(mutex_words(m), flow); }
+static int mutex_take_for(const xb_item *m, uint64_t flow) {
+  xb_rwords w = mutex_words(m);
+  return xb_rwords_try(&w, flow);
+}
+static void mutex_give_back(const xb_item *m, uint64_t flow) {
+  xb_rwords w = mutex_words(m);
+  xb_rwords_release(&w, flow);
+}
 static uint64_t mutex_owner(const xb_item *m) { return xb_atomic_load64(xb_object_word64(m, M_OWNER), XB_RELAXED); }
 static const waits mutex_waits = {M_QUEUE,        M_WAITING,       {M_WAITERS, M_WAITERS_HEAD, M_WAITERS_COUNT},
                                   M_FLOWS,        mutex_take_for,  mutex_give_back,
@@ -491,7 +497,8 @@ static void mutex_released(xb_ctx *ctx, const xb_item *m) {
 /* The mutex released once by `self`: 0 when `self` does not hold it. Released whole, it goes to an asynchronous
  * waiter. */
 static int mutex_release(xb_ctx *ctx, const xb_item *m, uint64_t self) {
-  if (!xb_rwords_release(mutex_words(m), self)) return 0;
+  xb_rwords w = mutex_words(m);
+  if (!xb_rwords_release(&w, self)) return 0;
   if (mutex_owner(m) != self) mutex_released(ctx, m);
   return 1;
 }
@@ -515,7 +522,8 @@ static void mutex_lock(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *argv) {
 /* oMutex:TryLock(): takes the lock when no other flow holds it: whether it did. */
 static void mutex_try_lock(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
-  int taken = xb_rwords_try(mutex_words(&argv[0]), xb_flow_self());
+  xb_rwords w = mutex_words(&argv[0]);
+  int taken = xb_rwords_try(&w, xb_flow_self());
   if (taken) mutex_released(ctx, &argv[0]);
   xb_set_logical(r, taken);
 }
@@ -572,6 +580,13 @@ static void releaser_dispose(xb_ctx *ctx, xb_item *r, uint32_t argc, xb_item *ar
 static const xb_class_method releaser_methods[] = {{"DISPOSE", releaser_dispose}};
 static const xb_class releaser_class = {
   "MUTEXRELEASER", R_COUNT_, releaser_vars, NULL, XB_TABLE_SIZE(releaser_methods), releaser_methods, NULL, NULL};
+
+int xb_mutex_releaser_dispose(xb_ctx *ctx, const xb_item *it) {
+  if (it->type != XB_T_OBJECT || ((const xb_object *)it->v.p)->cls != &releaser_class) return 0;
+  xb_item r;
+  releaser_dispose(ctx, &r, 1, (xb_item *)(uintptr_t)it);
+  return 1;
+}
 
 /* __Synchronize( oMutex ): SYNCHRONIZED's start: takes the lock as Lock() does and returns the mutex's releaser, which
  * the statement disposes of at its end (NIL when a QUIT ended the wait: nothing to release); nothing is allocated. For

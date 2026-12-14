@@ -160,7 +160,7 @@ void xbf___TERMQUESTION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv)
   xb_rwords w = {&question.state, &question.owner, &question.depth};
   uint64_t self = xb_flow_self();
   if (!(argc > 0 && argv[0].type == XB_T_LOGICAL && argv[0].v.l)) {
-    xb_rwords_release(w, self);
+    xb_rwords_release(&w, self);
     return;
   }
   uint64_t owner = xb_atomic_load64(&question.owner, XB_RELAXED);
@@ -168,8 +168,8 @@ void xbf___TERMQUESTION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv)
     xb_set_logical(ret, 0);
     return;
   }
-  if (!xb_rwords_try(w, self)) {
-    while (!xb_rwords_claim(w, self)) {
+  if (!xb_rwords_try(&w, self)) {
+    while (!xb_rwords_claim(&w, self)) {
       if (xb_pending_get(ctx) & XB_PENDING_QUIT) {
         xb_set_logical(ret, 0);
         return;

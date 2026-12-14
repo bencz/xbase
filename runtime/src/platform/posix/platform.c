@@ -658,7 +658,7 @@ void xb_platform_addr_wait(const uint32_t *addr, uint32_t expected, int64_t ns) 
 #endif
 }
 
-void xb_platform_addr_wake(const uint32_t *addr) { /* the one thread that sleeps on the word (core/sync.c) */
+void xb_platform_addr_wake(const uint32_t *addr) { /* the thread that sleeps on the word, if any (core/sync.c) */
 #if defined(SYS_futex)
   syscall(SYS_futex, addr, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
 #else
