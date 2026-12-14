@@ -61,5 +61,6 @@
 #define _SET_CODEPAGE   201 /* how the text functions read strings: "UTF8" (the default), "CP437", "CP850", "CP1252",
                                "ISO8859-1" */
 #define _SET_EOL        202 /* the line end COPY TO ... SDF and DELIMITED write: the system's by default */
+#define _SET_DATABASE   203 /* the Database the commands' tables are in (SET DATABASE TO): NIL, the files' own places */
 
 #endif /* XB_SET_CH */

@@ -27,7 +27,7 @@ void xbf_OBJISKINDOF(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   char buf[NAME_SIZE];
   char *name = argc > 1 ? upper_name(&argv[1], buf) : NULL;
   int yes = 0;
-  if (o && name) yes = o->cls->compiled ? xb_class_kind_of(o, name) : strcmp(o->cls->name, name) == 0;
+  if (o && name) yes = xb_class_kind_of(o, name);
   if (name) xb_name_upper_free(name, buf);
   xb_set_logical(ret, yes);
 }

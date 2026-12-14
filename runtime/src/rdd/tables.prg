@@ -11,7 +11,8 @@ INIT PROCEDURE DbfEngine()
 RETURN
 
 // A directory of tables (cWhere; "" the current one) of the driver hOptions[ "DRIVER" ] (the default driver's without
-// it), opened shared (hOptions[ "SHARED" ], .T. without it) and for writing (hOptions[ "READONLY" ], .F. without it).
+// it or with ""), opened shared (hOptions[ "SHARED" ], .T. without it) and for writing (hOptions[ "READONLY" ], .F.
+// without it: a read-only one's Create() and Drop() are DATA/1006).
 CLASS DbfDatabase INHERIT Database
    EXPORTED:
    VAR cDirectory INIT ""
@@ -23,9 +24,12 @@ CLASS DbfDatabase INHERIT Database
    METHOD Path( cName ) INLINE IIF( Empty( ::cDirectory ), cName, ::cDirectory + "/" + cName )
    METHOD Table( cName ) INLINE DbfTable():New( Self, cName )
    METHOD Tables()
-   METHOD Create( cName, aStruct ) INLINE dbCreate( ::Path( cName ), aStruct, ::cDriver ), ::Table( cName )
-   METHOD Drop( cName ) INLINE dbDrop( ::Path( cName ), , ::cDriver )
+   METHOD Create( cName, aStruct ) INLINE IIF( ::lReadonly, __DataReadonly( ::Path( cName ) ), ;
+                                               ( dbCreate( ::Path( cName ), aStruct, ::cDriver ), ::Table( cName ) ) )
+   METHOD Drop( cName ) INLINE IIF( ::lReadonly, __DataReadonly( ::Path( cName ) ), ;
+                                    dbDrop( ::Path( cName ), , ::cDriver ) )
    METHOD Exists( cName ) INLINE File( ::Path( cName ) + IIF( "." $ cName, "", dbTableExt( ::cDriver ) ) )
+   METHOD AreaFile( cName ) INLINE { ::cDriver, ::Path( cName ), ::lReadonly }
    METHOD Supports( cFeature )
 ENDCLASS
 
@@ -34,9 +38,12 @@ METHOD New( cWhere, hOptions ) CLASS DbfDatabase
    DO WHILE Len( ::cDirectory ) > 1 .AND. Right( ::cDirectory, 1 ) $ "/\"
       ::cDirectory := Left( ::cDirectory, Len( ::cDirectory ) - 1 )
    ENDDO
-   ::cDriver := IIF( "DRIVER" $ hOptions, hOptions[ "DRIVER" ], RddSetDefault() )
-   IF ! "DRIVER" $ hOptions .AND. ! Lower( dbTableExt( ::cDriver ) ) == ".dbf" // a default of another engine's tables
-      ::cDriver := "DBFNTX"
+   ::cDriver := IIF( "DRIVER" $ hOptions, hOptions[ "DRIVER" ], "" )
+   IF Empty( ::cDriver )
+      ::cDriver := RddSetDefault()
+      IF ! Lower( dbTableExt( ::cDriver ) ) == ".dbf" // a default of another engine's tables
+         ::cDriver := "DBFNTX"
+      ENDIF
    ENDIF
    ::lShared := IIF( "SHARED" $ hOptions, hOptions[ "SHARED" ], .T. )
    ::lReadonly := IIF( "READONLY" $ hOptions, hOptions[ "READONLY" ], .F. )

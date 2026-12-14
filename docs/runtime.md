@@ -1574,7 +1574,10 @@ Conventions:
   codepage's ([Codepages](#codepages)), `_SET_EOL` (202, `SET EOL [TO] <c>`) a string, the line end the text drivers
   write and read (`COPY TO` and `APPEND FROM ... SDF` or `DELIMITED`, [rdd.md](rdd.md#text-files); its first 15 bytes),
   another value leaving it; it starts as `//EOL:`'s or the system's, and `""` sets the system's (an empty line end,
-  which the reference keeps, would join the records). `_SET_VIDEOMODE` (40, `SET VIDEOMODE TO <n>`, `_SetVideoMode()`)
+  which the reference keeps, would join the records). `_SET_DATABASE` (203, `SET DATABASE TO [<oDb>]`) holds the
+  `Database` the commands' tables are in, NIL for none ([data.md](data.md#work-areas-and-queries)), another value
+  leaving it; a flow's own, as the language, which a new thread starts with.
+  `_SET_VIDEOMODE` (40, `SET VIDEOMODE TO <n>`, `_SetVideoMode()`)
   keeps a number from 0 (its integer part; another value leaves it; NIL until one is set) for `Set()` alone: the screen
   has no other modes (Clipper's changes the mode with its graphics library and, without it, keeps nothing). The dBASE
   settings Clipper's `std.ch` drops (`SET ECHO`, `SET HEADING`, `SET MENU`, `SET SAFETY`, `SET STATUS`, `SET STEP`, `SET

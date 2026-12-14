@@ -832,6 +832,7 @@ void xb_op_send_from(xb_ctx *ctx, xb_item *r, const char *message, xb_class_def 
 
 int xb_class_kind_of(const xb_object *o, const char *name) {
   const cls *c = o->cls->compiled;
+  if (!c) return strcmp(o->cls->name, name) == 0; /* a runtime class: no line of classes */
   for (uint32_t k = 0; k < c->nline; ++k)
     if (strcmp(c->line[k]->name, name) == 0) return 1;
   return 0;

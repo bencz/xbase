@@ -422,8 +422,9 @@ void       xb_object_message(xb_ctx *ctx, xb_item *r, const char *message, uint3
  * `a` is not an object of a compiled class with that operator. */
 int      xb_class_operator(xb_ctx *ctx, xb_item *r, const char *op, const xb_item *a, const xb_item *b,
                            const xb_item *c);
-/* Reflection on an object of a compiled class: whether its class, or one it
- * inherits from, is `name` (upper-cased); whether it answers `message` with a
+/* Reflection: whether an object's class, or one it inherits from, is `name`
+ * (upper-cased; a runtime class has none to inherit); for an object of a
+ * compiled class, whether it answers `message` with a
  * method (`method`) or a variable, in any scope; the messages of its EXPORTED
  * variables (or methods; not the assigning "_NAME" ones, nor operators), in
  * the order of its table, stored in `out` when it is not NULL, their count

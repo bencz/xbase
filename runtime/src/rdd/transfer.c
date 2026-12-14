@@ -44,28 +44,36 @@ uint32_t xb_area_open_own(xb_ctx *ctx, const char *path, const xb_rdd *rdd, int 
   return ok ? n : 0;
 }
 
-/* The driver of argument `k` and the fields of a file to make, or of a text file to read (a copy of `fields`, checked
- * by the driver): 1, or 0 after the error (raised): a driver of no name DBCMD/1015, fields it cannot make 1014. */
-static int new_file(xb_ctx *ctx, const char *fn, uint32_t argc, xb_item *argv, uint32_t k, const xb_field_info *fields,
-                    uint32_t count, const xb_rdd **rdd, xb_field_info **own) {
-  *rdd = xb_db_driver_arg(ctx, argc, argv, k);
+/* The fields of a file of the driver `rdd` to make, or of a text file to read (a copy of `fields`, checked by the
+ * driver): 1, or 0 after the error (raised): a driver of no name (NULL) DBCMD/1015, fields it cannot make 1014. */
+static int new_file(xb_ctx *ctx, const char *fn, uint32_t argc, xb_item *argv, const xb_rdd *rdd,
+                    const xb_field_info *fields, uint32_t count, xb_field_info **own) {
   *own = malloc((count ? count : 1) * sizeof **own);
   if (!*own) xb_gc_fatal("out of memory");
   if (count) memcpy(*own, fields, count * sizeof **own);
-  if (*rdd && count && (*rdd)->check(ctx, *rdd, *own, count)) return 1;
+  if (rdd && count && rdd->check(ctx, rdd, *own, count)) return 1;
   free(*own);
   *own = NULL;
-  xb_error_of(ctx, XB_DBCMD, EG_ARG, *rdd ? 1014 : 1015, fn, NULL, 0, 0, argc, argv, 0, NULL);
+  xb_error_of(ctx, XB_DBCMD, EG_ARG, rdd ? 1014 : 1015, fn, NULL, 0, 0, argc, argv, 0, NULL);
   return 0;
 }
 
-/* __dbTransOpen( cFile, [cDriver], lCreate, [aStruct], [xDelimiter] ): the number of a new area holding the other
- * file of a copy (open_other; aStruct: the fields of a file created or of a text file), 0 after an error (raised). A
- * driver of no name is DBCMD/1015, a structure it cannot make 1014. */
-void xbf___DBTRANSOPEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  xb_set_int(ret, 0);
-  const xb_str *name = xb_db_str_arg(argc, argv, 0);
-  const xb_rdd *rdd = xb_db_driver_arg(ctx, argc, argv, 1);
+/* The other file of a copy, argument 0, with its driver, argument 1, placed (xb_db_place_name; p->held rooted by the
+ * caller), to be made with `create`. The area copied from, `src` (NULL: none), pinned meanwhile: 0 when it was closed
+ * then, as after the database's error. */
+static int other_place(xb_ctx *ctx, uint32_t argc, const xb_item *argv, xb_area *src, int create, xb_db_place *p) {
+  if (src) xb_area_pin(src);
+  int ok = xb_db_place_name(ctx, xb_db_str_arg(argc, argv, 0), xb_db_str_arg(argc, argv, 1), 1, create, p);
+  if (src) {
+    ok = ok && !src->closed;
+    xb_area_unpin(src);
+  }
+  return ok;
+}
+
+/* __dbTransOpen()'s work on its file placed (`name`, `rdd`). */
+static void trans_open(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, const xb_str *name,
+                       const xb_rdd *rdd) {
   int create = xb_db_logical_arg(argc, argv, 2);
   xb_field_info *given = NULL, *fields = NULL;
   uint32_t count = 0;
@@ -75,10 +83,23 @@ void xbf___DBTRANSOPEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
     return;
   }
   xb_db_struct(argc > 3 ? &argv[3] : NULL, &given, &count);
-  if (new_file(ctx, "__DBTRANSOPEN", argc, argv, 1, given, name ? count : 0, &rdd, &fields))
+  if (new_file(ctx, "__DBTRANSOPEN", argc, argv, rdd, given, name ? count : 0, &fields))
     xb_set_int(ret, open_other(ctx, name, rdd, create, fields, count, argc > 4 ? &argv[4] : NULL));
   free(given);
   free(fields);
+}
+
+/* __dbTransOpen( cFile, [cDriver], lCreate, [aStruct], [xDelimiter] ): the number of a new area holding the other
+ * file of a copy (open_other; aStruct: the fields of a file created or of a text file), 0 after an error (raised). A
+ * driver of no name is DBCMD/1015, a structure it cannot make 1014. */
+void xbf___DBTRANSOPEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_int(ret, 0);
+  xb_db_place p;
+  xb_set_nil(&p.held);
+  xb_gc_root_push(ctx, &p.held);
+  if (other_place(ctx, argc, argv, NULL, xb_db_logical_arg(argc, argv, 2), &p))
+    trans_open(ctx, ret, argc, argv, p.name, p.rdd);
+  xb_gc_root_pop(ctx, 1);
 }
 
 /* How copy_fields takes a pair of fields: as values; of the same kind and size (bytes in the stored form copied); two
@@ -449,13 +470,17 @@ void xbf___DBSORTTO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     s.key[s.nkeys++] = (sort_key){(uint32_t)(f - 1), cols[1].v.l, cols[2].v.l};
     s.width += key_width(&src->fields[f - 1]);
   }
-  const xb_rdd *rdd;
   xb_field_info *fields;
+  xb_db_place p;
+  xb_set_nil(&p.held);
+  xb_gc_root_push(ctx, &p.held);
   if (!ok) xb_error_of(ctx, XB_DBCMD, EG_ARG, 1015, "SORT", NULL, 0, 0, argc, argv, 0, NULL);
-  else if (new_file(ctx, "SORT", argc, argv, 1, src->fields, src->nfields, &rdd, &fields)) {
-    xb_set_logical(ret, copy_into_new(ctx, src, name, rdd, fields, src->nfields, sort_run, &s));
+  else if (other_place(ctx, argc, argv, src, 1, &p) &&
+           new_file(ctx, "SORT", argc, argv, p.rdd, src->fields, src->nfields, &fields)) {
+    xb_set_logical(ret, copy_into_new(ctx, src, p.name, p.rdd, fields, src->nfields, sort_run, &s));
     free(fields);
   }
+  xb_gc_root_pop(ctx, 1);
   free(s.key);
   free(s.recnos);
   free(s.keys);
@@ -574,12 +599,16 @@ void xbf___DBTOTALTO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     g.from[g.count++] = (uint32_t)from;
   }
   if (!name || !sums) xb_error_of(ctx, XB_DBCMD, EG_ARG, 1015, "TOTAL", NULL, 0, 0, argc, argv, 0, NULL);
-  const xb_rdd *rdd;
   xb_field_info *fields;
-  if (ok && count && new_file(ctx, "TOTAL", argc, argv, 1, kept, count, &rdd, &fields)) {
-    xb_set_logical(ret, copy_into_new(ctx, src, name, rdd, fields, count, total_run, &g));
+  xb_db_place p;
+  xb_set_nil(&p.held);
+  xb_gc_root_push(ctx, &p.held);
+  if (ok && count && other_place(ctx, argc, argv, src, 1, &p) &&
+      new_file(ctx, "TOTAL", argc, argv, p.rdd, kept, count, &fields)) {
+    xb_set_logical(ret, copy_into_new(ctx, src, p.name, p.rdd, fields, count, total_run, &g));
     free(fields);
   }
+  xb_gc_root_pop(ctx, 1);
   free(kept);
   free(g.from);
   free(g.to);

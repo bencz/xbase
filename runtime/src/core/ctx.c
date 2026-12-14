@@ -111,6 +111,7 @@ static xb_env *env_new(xb_ctx *ctx, int fresh) {
   memset(env, 0, sizeof *env);
   xb_set_nil(&env->error_block);
   xb_set_nil(&env->language);
+  xb_set_nil(&env->database);
   if (fresh) {
     static const char *const texts[XB_SET_TEXTS] = {"mm/dd/yy", "", ""};
     static const size_t lens[XB_SET_TEXTS] = {8, 0, 0};
@@ -166,7 +167,7 @@ typedef struct env_sets {
   int32_t videoMode;
 } env_sets;
 
-enum { SNAP_SETS, SNAP_TEXTS, SNAP_ERROR_BLOCK, SNAP_LANGUAGE, SNAP_MEMVARS, SNAP_COUNT_ };
+enum { SNAP_SETS, SNAP_TEXTS, SNAP_ERROR_BLOCK, SNAP_LANGUAGE, SNAP_DATABASE, SNAP_MEMVARS, SNAP_COUNT_ };
 
 void xb_env_capture(xb_ctx *ctx, xb_item *r) {
   const xb_env *env = ctx->env;
@@ -187,6 +188,7 @@ void xb_env_capture(xb_ctx *ctx, xb_item *r) {
   xb_gc_write(a);
   xb_array_items(a)[SNAP_ERROR_BLOCK] = env->error_block;
   xb_array_items(a)[SNAP_LANGUAGE] = env->language;
+  xb_array_items(a)[SNAP_DATABASE] = env->database;
   xb_gc_write(a);
   xb_item memvars;
   xb_set_nil(&memvars);
@@ -236,6 +238,7 @@ void xb_env_restore(xb_ctx *ctx, const xb_item *snapshot) {
   restore_settings(ctx, env, snapshot);
   xb_array_get(snapshot->v.p, SNAP_ERROR_BLOCK, &env->error_block);
   xb_array_get(snapshot->v.p, SNAP_LANGUAGE, &env->language);
+  xb_array_get(snapshot->v.p, SNAP_DATABASE, &env->database);
   xb_array_get(snapshot->v.p, SNAP_MEMVARS, &it);
   xb_memvar_restore(ctx, &it);
 }
@@ -250,7 +253,7 @@ void xb_env_enter(xb_ctx *ctx, const xb_item *snapshot) {
 
 xb_env *xb_env_inherit(xb_ctx *ctx) {
   xb_env *from = ctx->env, *env = env_take(ctx);
-  *env = *from; /* the settings (borrowed), ErrorBlock(), the language; the rest below */
+  *env = *from; /* the settings (borrowed), ErrorBlock(), the language, the database; the rest below */
   env->borrowsSettings = 1;
   env->borrowsBindings = from->bindings != NULL;
   env->privates = NULL;

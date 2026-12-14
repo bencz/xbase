@@ -120,6 +120,9 @@ struct xb_area {
   xb_order_conditions pending; /* ordCondSet()'s, for the next order made */
   uint32_t keying;          /* key, condition or filter blocks running: the orders may not change meanwhile */
   uint32_t keysIncluded;    /* the keys the order being made has taken so far (DBOI_KEYSINCLUDED), 0 otherwise */
+  char *placedDir;          /* opened through a database (SET DATABASE, USE ... DATABASE): the directory part of the
+                               path it gave the table ("" for none), where its order bags named without one are; else
+                               NULL */
   char *production;         /* a tagged order format's: the table's production order file, named as the table and
                                opened with it (malloc'ed); NULL for none */
   xb_relation **relations;  /* the relations from this area, in the order they were set (each malloc'ed) */
@@ -323,6 +326,20 @@ int xb_db_logical_arg(uint32_t argc, const xb_item *argv, uint32_t k);
 xb_area *xb_db_used(xb_ctx *ctx, const char *fn);
 /* The driver argument `k` names (none or "": the default), NULL for a name of none. */
 const xb_rdd *xb_db_driver_arg(xb_ctx *ctx, uint32_t argc, const xb_item *argv, uint32_t k);
+/* A table's or file's name as a command uses it (docs/data.md#work-areas-and-queries): under SET DATABASE, a name
+ * without a directory, given without a driver, is the database's: its Placed( cName, lWrite ) gives the path there,
+ * the driver a table opens through, and whether its tables are read-only; else the name and the driver given (none
+ * or "": the default). `held` keeps a path the database gave: the caller roots it (xb_gc_root_push) first. */
+typedef struct xb_db_place {
+  const xb_str *name; /* NULL: none given */
+  const xb_rdd *rdd;  /* NULL: a driver of no name */
+  int readonly;
+  xb_item held;
+} xb_db_place;
+/* `name` and `driver` (NULL: none) placed, for writing a file with `write` (a read-only database's refusal, raised);
+ * with `table` 0 a file of a table's (an order bag), its driver untouched. 1, or 0 after Placed()'s error (raised).
+ * Placed() is the program's code: an area the caller holds must be pinned across the call (xb_area_pin). */
+int xb_db_place_name(xb_ctx *ctx, const xb_str *name, const xb_str *driver, int table, int write, xb_db_place *p);
 /* A structure as dbCreate() takes it (an array of { cName, cType, nLength, [nDecimals] }, names unique; a name in upper
  * case, the blanks around it left out, as Clipper's): its fields (malloc'ed, not checked by a driver; none for an empty
  * array), or 0 when it is none.

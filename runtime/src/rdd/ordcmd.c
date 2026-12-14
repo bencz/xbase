@@ -28,12 +28,27 @@ static xb_order *order_at(xb_area *a, uint32_t n) { return n ? a->orders[n - 1] 
 
 static void set_text(xb_item *ret, const char *s) { xb_set_str(ret, xb_str_new(s, strlen(s))); }
 
-/* A bag's path: its name with the driver's extension (".ntx") when it has none, where a file is made (`create`) or
- * found (SET DEFAULT, SET PATH: core/file.h); malloc'ed. */
+/* A bag's path: its name with the driver's extension (".ntx") when it has none, in the directory of a table a database
+ * placed when it has none of its own (xb_area.placedDir), where a file is made (`create`) or found (SET DEFAULT, SET
+ * PATH: core/file.h); malloc'ed. */
 static char *bag_path(xb_ctx *ctx, const xb_area *a, const xb_str *name, int create) {
   const char *ext = a->rdd->index->ext;
-  return create ? xb_file_new_path(ctx, xb_str_data(name), name->len, ext)
-                : xb_file_found_path(ctx, xb_str_data(name), name->len, ext);
+  size_t start, stem, len = name->len;
+  xb_file_name_parts(xb_str_data(name), len, &start, &stem);
+  char *placed = NULL;
+  if (a->placedDir && start == 0) {
+    size_t dir = strlen(a->placedDir);
+    placed = malloc(dir + len + 1);
+    if (!placed) xb_gc_fatal("out of memory");
+    memcpy(placed, a->placedDir, dir);
+    memcpy(placed + dir, xb_str_data(name), len);
+    placed[dir + len] = '\0';
+    len += dir;
+  }
+  const char *text = placed ? placed : xb_str_data(name);
+  char *path = create ? xb_file_new_path(ctx, text, len, ext) : xb_file_found_path(ctx, text, len, ext);
+  free(placed);
+  return path;
 }
 
 /* The order arguments `k` and `bagK` name: a name in file cBag when that is given, as order_arg() otherwise. */

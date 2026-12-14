@@ -103,6 +103,9 @@ typedef struct xb_env {
   /* SET LANGUAGE: the current language's texts (core/language.c), a root; NIL until used. A flow's own, as ErrorBlock()
    * is (BEGIN SEQUENCE WITH sets it each time): neither would take a copy of the settings. */
   xb_item  language;
+  /* SET DATABASE: the Database the commands' tables and files are in (rdd/dbcmd.c, docs/data.md), a root; NIL: the
+   * files' own places. A flow's own, as the language. */
+  xb_item  database;
   /* Work areas (rdd/rdd.h): by number, NULL where no table is open; the current one's number (1 at the start);
    * NetErr(). An area whose table opened, not yet among them (its driver's items marked meanwhile). */
   struct xb_area **areas;

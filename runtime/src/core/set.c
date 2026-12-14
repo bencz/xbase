@@ -8,6 +8,7 @@
 #include "core/text.h"
 #include "term/console.h"
 #include "term/keys.h"
+#include "types/types.h"
 #include "rtl/language.ch"
 
 #include <stdlib.h>
@@ -331,6 +332,12 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
       }
       break;
     }
+    case _SET_DATABASE: /* a Database, NIL for none; another value leaves it as it is */
+      *ret = ctx->env->database;
+      if (value && (value->type == XB_T_NIL ||
+                    (value->type == XB_T_OBJECT && xb_class_kind_of(value->v.p, "DATABASE"))))
+        ctx->env->database = *value;
+      break;
     case _SET_CODEPAGE: { /* a name the runtime has no codepage for leaves it as it is */
       const xb_codepage *cp = xb_codepage_of(ctx);
       xb_set_str(ret, xb_str_new(cp->name, strlen(cp->name)));

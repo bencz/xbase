@@ -19,7 +19,7 @@ libraries on the same layer, and run a query in the database when it can be tran
 3. **The common layer** (done with `DBF`): `Database`, `Table` and `Row`, in xBase classes in the runtime, with the
    `DBF` engine over the existing drivers ([The common layer](#the-common-layer)).
 4. **Work areas and queries together**: an alias as an object (`cli:Where( ... )`) and `AREA` (done); `USE QUERY`,
-   `USE ... DATABASE`, `SET DATABASE` (planned) ([Work areas and queries](#work-areas-and-queries)).
+   `USE ... DATABASE`, `SET DATABASE` ([Work areas and queries](#work-areas-and-queries)).
 5. **Drivers by name** (done): a registry of the work areas' drivers and an interface for drivers written in xBase, so
    that a library's engine serves the commands ([Drivers](#drivers)).
 6. **SQL engines** as libraries (planned): `libs/sqlite`, then `libs/pgsql` ([SQL engines](#sql-engines)).
@@ -188,8 +188,9 @@ that every program has them; libraries add engines by name.
   engine's name (any letter case; a name of none is `DATA/1001`); an engine registers itself with `Database():Register(
   cEngine, bOpen )` (`bOpen( cWhere, hOptions )` gives its `Database`; the runtime registers `"DBF"` in an `INIT`
   procedure). Methods: `Engine()`, `Table( cName )`, `Tables()`, `Create( cName, aStruct )` (the structure as
-  `dbCreate()` takes it; the new table), `Drop( cName )`, `Exists( cName )`, `Supports( cFeature )`, `Close()`
-  (`Dispose()`); transactions (`Begin()`, `Commit()`, `Rollback()`, `Transaction( bWork )`: committed when `bWork`
+  `dbCreate()` takes it; the new table), `Drop( cName )`, `Exists( cName )`, `Supports( cFeature )`, `AreaFile(
+  cName )` and `Placed( cName, lWrite )` ([Work areas and queries](#work-areas-and-queries)), `Close()` (`Dispose()`);
+  transactions (`Begin()`, `Commit()`, `Rollback()`, `Transaction( bWork )`: committed when `bWork`
   ends, rolled back when it fails, the error going on) where the engine has them; *(planned, SQL engines)* `Query(
   cSql, [aParams] )` (a `Queryable` of the rows, parameters bound) and `Execute( cSql, [aParams] )` (the rows changed).
   What the base class gives for an operation its engine does not have is `DATA/1001` `Operation not supported`
@@ -206,8 +207,9 @@ that every program has them; libraries add engines by name.
 
 The `DBF` engine: `DbfDatabase` is a directory (`cWhere`; `""`: its tables' names as given, so `SET DEFAULT` and `SET
 PATH` place them as `USE` and `dbCreate` do, and `Tables()` lists `SET DEFAULT`'s directory,
-[runtime.md](runtime.md#files); `"."` the current one; `hOptions`: `"DRIVER"`, the driver of its tables, without it the
-default one when that is a driver of `.dbf` tables, else `DBFNTX`; `"SHARED"`, .T. without it; `"READONLY"`, .F.).
+[runtime.md](runtime.md#files); `"."` the current one; `hOptions`: `"DRIVER"`, the driver of its tables, without it
+(or `""`) the default one when that is a driver of `.dbf` tables, else `DBFNTX`; `"SHARED"`, .T. without it;
+`"READONLY"`, .F. without it, its `Create()` and `Drop()` then `DATA/1006`).
 `Tables()` gives the names of its tables (upper case, sorted; `dbTableExt( cDriver )`), `Drop()` erases a table with its
 memo file and production order file (`dbDrop()`; not while an area of the program has one of them open). A `DbfTable`
 opens its table for each query and each change in an area of its own, without an alias, never the current area's number
@@ -287,11 +289,24 @@ aSP := cli:Where( {| c | c:CIDADE == "SP" } ):Select( {| c | c:NOME } ):ToArray(
   columns, a column of values of two types or of one no field holds, of numbers too wide for a field, fields no table
   has, and an `AsField()` of no field are `DATA/1003` (the description says which). *(Planned)*: on an SQL engine the
   rows come in blocks as the area moves.
-- *(Planned)*: **`USE <table> DATABASE <oDb> [ALIAS ...] [...]`** opens a table of a `Database` as a work area, with the
-  clauses of `USE`. **`SET DATABASE TO <oDb>`** makes `USE`, `dbCreate()`, `INDEX ON` and the other commands work in
-  that database when no other is named (`SET DATABASE TO` without one: the files of the current directory, as today).
-  Programs written for `DBF` run on another engine with that one line. They are clauses of `std.ch` rules over functions
-  that open an area through an engine's driver.
+- **`USE <table> DATABASE <oDb> [ALIAS <a>] [NEW] [EXCLUSIVE | SHARED] [READONLY] [INDEX <bags>]`** opens a table of a
+  `Database` as a work area (`__dbUseDatabase()`, `DATABASE` right after the name): `dbUseArea()` and `dbSetIndex()`
+  with `oDb` as `SET DATABASE`'s database while they run; a value that is no `Database` is `DATA/1004`. **`SET DATABASE
+  TO <oDb>`** (`Set( _SET_DATABASE )`, [runtime.md](runtime.md#functions)) makes the commands work in that database: a
+  table or file named without a directory and without a driver, by `USE`, `dbCreate()`, `COPY TO`, `APPEND FROM`,
+  `SORT`, `TOTAL`, `dbExists()`, `dbDrop()` and `dbRename()`, is the database's. Its `Placed( cName, lWrite )` gives the
+  place: `AreaFile( cName )`'s `{ cDriver, cPath, lReadonly }` (the engine's: the driver its tables open through, the
+  name for that driver, whether they refuse writes; `DBF`: the database's driver, its directory before the name, its
+  `READONLY` option), checked (another value is `DATA/1005`), and for a file a command makes, erases or renames, a
+  read-only database's refusal, `DATA/1006` (as its `Create()` and `Drop()`); a read-only database's tables open
+  read-only. `AreaFile()` runs with no database set, so it may use the commands on the files' own places. A name with a
+  directory, or with a driver named (`USE ... VIA`, `COPY TO ... SDF`, `dbExists()` with a driver), keeps its own place;
+  `SHARED` and `EXCLUSIVE` follow the clauses and `SET EXCLUSIVE` as `USE` does. A table opened through a database keeps
+  its order bags beside it: `INDEX ON`, `SET INDEX`, `ordListAdd()` and the other functions of order bags find and make
+  a bag named without a directory in the directory of the path the database gave the table, whatever `SET DATABASE` says
+  later. `SET DATABASE TO` alone returns to the files' own places (`SET DEFAULT`, `SET PATH`). An engine without work
+  areas has no `AreaFile()` (`DATA/1001`). Programs written for `DBF` run on another engine with that one line, as its
+  driver serves the names `AreaFile()` gives (*(planned)*, with the SQL engines).
 
 ## Drivers
 
@@ -339,8 +354,9 @@ PostgreSQL's), `DELETE` and `PACK`, and locks.
   empty dates, numbers at their widths).
 - Work areas and queries: an alias as an object, `AREA` (`tests/run/data_dbf.prg`); `USE QUERY` (navigation, changes
   through a query of one table and of a `Database`'s, the fields of a `Select`, a join and a collection in memory, the
-  errors: `tests/run/data_use_query.prg`); *(planned)* `USE ... DATABASE`, `SET DATABASE`;
-  programs written for `DBF` run under `SET DATABASE` with the same output.
+  errors: `tests/run/data_use_query.prg`); `USE ... DATABASE`, `SET DATABASE` (each command's files, the names that
+  keep their places, a read-only database, threads, the errors: `tests/run/data_set_database.prg`); *(planned)*
+  programs written for `DBF` run under `SET DATABASE` of an SQL engine with the same output.
 - SQL engines *(planned)*, as [rdd.md](rdd.md#tests) lists: as SQL alone, as `DBF`, and mixed.
 
 ## Order of the work
@@ -350,7 +366,7 @@ PostgreSQL's), `DELETE` and `PACK`, and locks.
    `LeftJoin`, `GroupJoin`, `DefaultIfEmpty`, `Row`, the query syntax.
 3. Done: the common layer with the `DBF` engine and provider; the alias as an object, `dbArea()`, `AREA`.
 4. Done: the drivers' registry and the interface of drivers written in xBase and in C, in `xbrt.h`
-   ([rdd.md](rdd.md#drivers)); `USE QUERY`, its rows served by a driver written in xBase. Next: `USE ... DATABASE`,
-   `SET DATABASE`.
+   ([rdd.md](rdd.md#drivers)); `USE QUERY`, its rows served by a driver written in xBase; `USE ... DATABASE`, `SET
+   DATABASE`.
 5. `libs/sqlite`.
 6. `libs/pgsql`.

@@ -1,0 +1,37 @@
+
+-- commands
+O .T.
+created .T. .F.
+index .T. .T. .T. .F.
+  4 Name1     
+copies .T. .T. .F. .F.
+sort, total .T. .T.
+sorted   4
+set index          1 NOME
+appended          8
+drop .T. .F. .T. .T.
+a driver named DBFNTX/1001 Open error
+a directory given .T.          8
+U
+-- outside
+DBFNTX/1001 Open error .F.
+-- use database
+C2 .T.          1          8 U
+  4 Name1     
+CLI DBFNTX/1025 Write not allowed
+bags beside it          1 U
+-- read-only
+DBFNTX/1025 Write not allowed
+DATA/1006 Read-only database data_set_database_dir/new .F.
+DATA/1006 Read-only database data_set_database_dir/cli6 .F.
+DATA/1006 Read-only database data_set_database_dir/cli3 DATA/1006 Read-only database data_set_database_dir/cli3 .T.
+.T.
+DATA/1006 Read-only database data_set_database_dir/new DATA/1006 Read-only database data_set_database_dir/cli3
+-- others
+.T.
+.T.
+closing none .F. .F.
+looking .T.          8
+DATA/1005 AreaFile() gave no place cli
+DATA/1001 Operation not supported NOAREAS:AREAFILE
+DATA/1004 Not a Database USE

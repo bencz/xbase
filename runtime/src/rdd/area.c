@@ -399,6 +399,7 @@ static void area_free(xb_area *a) {
   free(a->relations);
   free(a->alias);
   free(a->production);
+  free(a->placedDir);
   free(a->locks);
   free(a->lockSet);
   free(a);

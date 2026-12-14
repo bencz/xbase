@@ -38,17 +38,52 @@ static void default_alias(const xb_str *name, const char **p, size_t *len) {
   *len = ext - start;
 }
 
+/* The driver `name` names (NULL or "": the default), NULL for a name of none. */
+static const xb_rdd *driver_named(xb_ctx *ctx, const xb_str *name) {
+  return name && name->len ? xb_rdd_find(xb_str_data(name), name->len) : xb_rdd_default(ctx);
+}
+
 const xb_rdd *xb_db_driver_arg(xb_ctx *ctx, uint32_t argc, const xb_item *argv, uint32_t k) {
-  const xb_str *name = xb_db_str_arg(argc, argv, k);
-  if (!name || name->len == 0) return xb_rdd_default(ctx);
-  return xb_rdd_find(xb_str_data(name), name->len);
+  return driver_named(ctx, xb_db_str_arg(argc, argv, k));
+}
+
+int xb_db_place_name(xb_ctx *ctx, const xb_str *name, const xb_str *driver, int table, int write, xb_db_place *p) {
+  p->name = name;
+  p->readonly = 0;
+  if (table) p->rdd = driver_named(ctx, driver);
+  size_t start, ext;
+  if (!name || !name->len || (driver && driver->len) || ctx->env->database.type != XB_T_OBJECT) return 1;
+  xb_file_name_parts(xb_str_data(name), name->len, &start, &ext);
+  if (start > 0) return 1; /* a directory of its own */
+  xb_item db = ctx->env->database, args[2], r;
+  xb_set_nil(&args[0]);
+  xb_set_nil(&r);
+  xb_set_logical(&args[1], write);
+  xb_gc_root_push(ctx, &db);
+  xb_gc_root_push(ctx, &args[0]);
+  xb_gc_root_push(ctx, &r);
+  xb_set_str(&args[0], xb_str_new(xb_str_data(name), name->len));
+  xb_set_nil(&ctx->env->database); /* the commands AreaFile() may use name the files' own places */
+  xb_object_send(ctx, &r, &db, "PLACED", 2, args);
+  ctx->env->database = db;
+  const xb_array *a = !xb_pending(ctx) && r.type == XB_T_ARRAY ? r.v.p : NULL;
+  const xb_item *it = a && a->len >= 3 ? xb_array_items(a) : NULL;
+  int ok = it && it[0].type == XB_T_STRING && it[1].type == XB_T_STRING && it[2].type == XB_T_LOGICAL;
+  if (ok) { /* else Placed()'s error, raised (its handler's value is no place) */
+    p->held = it[1];
+    p->name = p->held.v.s;
+    p->readonly = it[2].v.l;
+    if (table) p->rdd = xb_rdd_find(xb_str_data(it[0].v.s), it[0].v.s->len);
+  }
+  xb_gc_root_pop(ctx, 3);
+  return ok;
 }
 
 /* Opens table `name` (the driver's extension added when it has none) in the lowest free area (`newArea`, which becomes
  * current even when the table cannot be opened) or the current one, under `alias` (NULL or empty: the file name
  * without directories and extension). Returns 1, or 0 after the error (raised). */
 static int open_table(xb_ctx *ctx, int newArea, const xb_rdd *rdd, const xb_str *name, const xb_str *alias,
-                       int readonly, int exclusive) {
+                       int readonly, int exclusive, int placed) {
   if (newArea) ctx->env->areaCurrent = xb_area_free(ctx);
   const char *aliasText;
   size_t aliasLen;
@@ -60,25 +95,35 @@ static int open_table(xb_ctx *ctx, int newArea, const xb_rdd *rdd, const xb_str 
   }
   char *path = xb_file_found_path(ctx, xb_str_data(name), name->len, rdd->ext);
   int ok = xb_area_open(ctx, ctx->env->areaCurrent, rdd, path, aliasText, aliasLen, readonly, exclusive);
+  xb_area *a = ok && placed ? xb_area_at(ctx, ctx->env->areaCurrent) : NULL;
+  if (a) {
+    size_t start, ext;
+    xb_file_name_parts(path, strlen(path), &start, &ext);
+    a->placedDir = xb_text_dup(path, start);
+  }
   free(path);
   return ok;
 }
 
 /* dbUseArea( [lNewArea], [cDriver], cName, [cAlias], [lShared], [lReadOnly] ): lShared defaults to SET EXCLUSIVE
- * OFF. */
+ * OFF; the table placed as SET DATABASE says (xb_db_place_name). */
 void xbf_DBUSEAREA(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
-  const xb_str *name = xb_db_str_arg(argc, argv, 2);
-  const xb_rdd *rdd = xb_db_driver_arg(ctx, argc, argv, 1);
+  xb_db_place p;
+  xb_set_nil(&p.held);
+  xb_gc_root_push(ctx, &p.held);
   ctx->env->netErr = 0;
-  if (!name || !rdd) {
+  int placed = xb_db_place_name(ctx, xb_db_str_arg(argc, argv, 2), xb_db_str_arg(argc, argv, 1), 1, 0, &p);
+  if (!placed || !p.name || !p.rdd) {
     if (xb_db_logical_arg(argc, argv, 0)) ctx->env->areaCurrent = xb_area_free(ctx);
-    xb_fn_arg_error(ctx, NULL, 1005, "DBUSEAREA", argc, argv);
+    if (placed) xb_fn_arg_error(ctx, NULL, 1005, "DBUSEAREA", argc, argv);
+    xb_gc_root_pop(ctx, 1);
     return;
   }
   int shared = argc > 4 && argv[4].type == XB_T_LOGICAL ? argv[4].v.l != 0 : ctx->env->settings->set_shared;
-  open_table(ctx, xb_db_logical_arg(argc, argv, 0), rdd, name, xb_db_str_arg(argc, argv, 3),
-             xb_db_logical_arg(argc, argv, 5), !shared);
+  open_table(ctx, xb_db_logical_arg(argc, argv, 0), p.rdd, p.name, xb_db_str_arg(argc, argv, 3),
+             xb_db_logical_arg(argc, argv, 5) || p.readonly, !shared, p.held.type == XB_T_STRING);
+  xb_gc_root_pop(ctx, 1);
 }
 
 void xbf_DBCLOSEAREA(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
@@ -347,29 +392,39 @@ int xb_db_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb_fiel
   }
 }
 
-/* dbCreate( cFile, aStruct, [cDriver], [lNewArea], [cAlias] ): creates the table (the driver's extension added to a
- * name without one); with lNewArea (.T. a new area, .F. the current one) opens it; when it cannot, the area current
- * before stays current. A structure that is not one, or one the driver cannot make, is DBCMD/1014. */
-void xbf_DBCREATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  XB_UNUSED(ret);
-  const xb_str *name = xb_db_str_arg(argc, argv, 0);
-  const xb_rdd *rdd = xb_db_driver_arg(ctx, argc, argv, 2);
+/* dbCreate()'s work on its table placed (xb_db_place_name). */
+static void create_table(xb_ctx *ctx, const xb_db_place *p, uint32_t argc, xb_item *argv) {
   xb_field_info *fields = NULL;
   uint32_t n = 0;
-  if (!name || !rdd || !xb_db_struct(argc > 1 ? &argv[1] : NULL, &fields, &n) || !rdd->check(ctx, rdd, fields, n)) {
+  const xb_rdd *rdd = p->rdd;
+  if (!p->name || !rdd || !xb_db_struct(argc > 1 ? &argv[1] : NULL, &fields, &n) || !rdd->check(ctx, rdd, fields, n)) {
     free(fields);
     xb_error_of(ctx, XB_DBCMD, EG_ARG, 1014, "DBCREATE", NULL, 0, 0, argc, argv, 0, NULL);
     return;
   }
-  char *path = xb_file_new_path(ctx, xb_str_data(name), name->len, rdd->ext);
+  char *path = xb_file_new_path(ctx, xb_str_data(p->name), p->name->len, rdd->ext);
   int created = xb_db_create(ctx, rdd, path, fields, n);
   free(path);
   free(fields);
   if (!created) return;
   uint32_t before = ctx->env->areaCurrent;
   if (argc > 3 && argv[3].type == XB_T_LOGICAL &&
-      !open_table(ctx, argv[3].v.l, rdd, name, xb_db_str_arg(argc, argv, 4), 0, !ctx->env->settings->set_shared))
+      !open_table(ctx, argv[3].v.l, rdd, p->name, xb_db_str_arg(argc, argv, 4), p->readonly,
+                  !ctx->env->settings->set_shared, p->held.type == XB_T_STRING))
     ctx->env->areaCurrent = before; /* unlike dbUseArea(), the area current before stays */
+}
+
+/* dbCreate( cFile, aStruct, [cDriver], [lNewArea], [cAlias] ): creates the table (the driver's extension added to a
+ * name without one); with lNewArea (.T. a new area, .F. the current one) opens it; when it cannot, the area current
+ * before stays current. A structure that is not one, or one the driver cannot make, is DBCMD/1014. */
+void xbf_DBCREATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ret);
+  xb_db_place p;
+  xb_set_nil(&p.held);
+  xb_gc_root_push(ctx, &p.held);
+  if (xb_db_place_name(ctx, xb_db_str_arg(argc, argv, 0), xb_db_str_arg(argc, argv, 2), 1, 1, &p))
+    create_table(ctx, &p, argc, argv);
+  xb_gc_root_pop(ctx, 1);
 }
 
 void xbf_DBAPPEND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {

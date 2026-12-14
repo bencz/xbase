@@ -86,6 +86,11 @@
 /* USE QUERY oQuery [ALIAS a] [NEW]: the query's elements as the records of a work area (docs/data.md). Before the rule
  * of USE <table>, which is tried first: USE of a table named QUERY stays one. */
 #command USE QUERY <q> [ALIAS <a>] [<new: NEW>] => __dbUseQuery( <q>, <(a)>, <.new.> )
+/* USE table DATABASE oDb [clauses]: the table of a Database as a work area (docs/data.md), DATABASE after the name. */
+#command USE <(db)> DATABASE <oDb> [ALIAS <a>] [<new: NEW>] [<ex: EXCLUSIVE>] [<sh: SHARED>] [<ro: READONLY>] ;
+            [INDEX <(index1)> [, <(indexN)>]] => ;
+         __dbUseDatabase( <oDb>, <(db)>, <(a)>, <.new.>, iif( <.sh.> .or. <.ex.>, !<.ex.>, NIL ), <.ro.>, ;
+                          { [<(index1)>] [, <(indexN)>] } )
 #command USE                           => dbCloseArea()
 #command USE <(db)> [VIA <rdd>] [ALIAS <a>] [<new: NEW>] [<ex: EXCLUSIVE>] [<sh: SHARED>] [<ro: READONLY>] ;
             [INDEX <(index1)> [, <(indexN)>]] => ;
@@ -498,6 +503,8 @@
 #command SET PATH TO                   => Set( _SET_PATH, "" )
 #command SET DEFAULT TO <(path)>       => Set( _SET_DEFAULT, <(path)> )
 #command SET DEFAULT TO                => Set( _SET_DEFAULT, "" )
+#command SET DATABASE TO <oDb>         => Set( _SET_DATABASE, <oDb> )
+#command SET DATABASE TO               => Set( _SET_DATABASE, NIL )
 #command ERASE <(file)>                => FErase( <(file)> )
 #command DELETE FILE <(file)>          => FErase( <(file)> )
 #command RENAME <(old)> TO <(new)>     => FRename( <(old)>, <(new)> )

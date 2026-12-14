@@ -104,7 +104,9 @@ EXTERN FUNCTION __RowIs( xValue ) NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION __QueryChain( oExpr ) NATIVE
 EXTERN FUNCTION __AreaRecords( nArea, aChain, lControlling ) NATIVE
 EXTERN FUNCTION __DataNotTable( cWhy ) NATIVE
+EXTERN FUNCTION __DataReadonly( cName ) NATIVE
 EXTERN FUNCTION __dbUseQuery( oQuery, [cAlias], [lNew] ) NATIVE
+EXTERN FUNCTION __dbUseDatabase( oDb, cName, [cAlias], [lNew], [lShared], [lReadonly], [aIndexes] ) NATIVE
 EXTERN FUNCTION AsField( xValue, cType, [nLength], [nDecimals] ) NATIVE
 EXTERN FUNCTION ValueLookup() NATIVE
 EXTERN FUNCTION __ValueKey( xValue ) NATIVE
