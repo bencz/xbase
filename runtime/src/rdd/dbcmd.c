@@ -740,6 +740,16 @@ void xbf_DBSETDRIVER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   set_default(ctx, ret, argc, argv, "DBSETDRIVER");
 }
 
+/* rddRegister( cDriver, [nType] ): Clipper's registration of a driver it links. Every driver here registers itself as
+ * the program starts, so a name the registry has needs nothing (NIL); another name, or none, is DBCMD/1015, as
+ * RddSetDefault()'s, where Clipper ends the program (its internal errors 9001 and 9002). */
+void xbf_RDDREGISTER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_nil(ret);
+  const xb_str *name = xb_db_str_arg(argc, argv, 0);
+  if (!name || !xb_rdd_find(xb_str_data(name), name->len))
+    xb_error_of(ctx, XB_DBCMD, EG_ARG, 1015, "RDDREGISTER", NULL, 0, 0, argc, argv, 0, NULL);
+}
+
 /* rddList( [nType] ): the names of the drivers (rddsys.ch: RDT_FULL those that open tables, RDT_TRANSFER the text
  * files' of the copies, SDF and DELIM; 0 or none: all), in the registry's order. */
 void xbf_RDDLIST(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {

@@ -434,6 +434,7 @@ EXTERN FUNCTION ordSkipUnique( [nDirection] ) NATIVE
 EXTERN FUNCTION ordWildSeek( cPattern, [lContinue], [lBackward] ) NATIVE
 EXTERN FUNCTION rddInfo( nInfo, [xNew], [cDriver] ) NATIVE
 EXTERN FUNCTION rddList( [nType] ) NATIVE
+EXTERN FUNCTION rddRegister( cDriver, [nType] ) NATIVE
 EXTERN FUNCTION RddName() NATIVE
 EXTERN FUNCTION RddSetDefault( [cDriver] ) NATIVE
 EXTERN FUNCTION RDDSYS() NATIVE

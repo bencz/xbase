@@ -1,9 +1,12 @@
 // The database functions on one table: dbCreate, dbUseArea, dbAppend with a blank record, FieldPut and FieldGet of
 // each type, FieldPos, FieldName, navigation (dbGoTop, dbGoBottom, dbSkip past either end, dbGoTo a record outside
 // the table), dbDelete and dbRecall with SET DELETED, dbStruct, a filter, __dbLocate and __dbContinue, dbEval,
-// RddName and dbCloseArea. The table is "rdd_functions.dbf", deleted at the end.
+// RddName, rddRegister (of a driver the registry has: nothing to do; of another name, or none, the argument error
+// RddSetDefault() gives, where Clipper ends the program) and dbCloseArea. The table is "rdd_functions.dbf", deleted at
+// the end.
 PROCEDURE Main()
    LOCAL a
+   LOCAL nDrivers := Len( rddList() )
    dbCreate( "rdd_functions", { { "NAME", "C", 10, 0 }, { "AGE", "N", 5, 1 }, { "BORN", "D", 8, 0 }, ;
       { "OK", "L", 1, 0 } } )
    dbUseArea( .T., , "rdd_functions" )
@@ -59,7 +62,19 @@ PROCEDURE Main()
    a := 0
    dbEval( {|| a += FieldGet( 2 ) } )
    ? "sum:", a, RddName(), RddSetDefault()
+   ? "register:", rddRegister( "DBFNTX", 1 ), rddRegister( "dbfcdx" ), Len( rddList() ) == nDrivers, ;
+     RegisterError( "NOSUCH" ), RegisterError(), RegisterError( 5 )
    dbCloseArea()
    ? "closed:", Used(), Alias(), Select()
    FErase( "rdd_functions.dbf" )
 RETURN
+
+// rddRegister() of a name the registry does not have, or of none: the error's code and operation.
+STATIC FUNCTION RegisterError( ... )
+   LOCAL oErr, cOut := "none"
+   BEGIN SEQUENCE WITH {| e | Break( e ) }
+      rddRegister( ... )
+   RECOVER USING oErr
+      cOut := oErr:subSystem + "/" + LTrim( Str( oErr:subCode ) ) + " " + oErr:operation
+   END SEQUENCE
+RETURN cOut

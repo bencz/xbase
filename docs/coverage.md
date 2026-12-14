@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 419 of 562 done. Commands (`std.ch` families): 156 of 157 done.
+Functions: 420 of 562 done. Commands (`std.ch` families): 156 of 157 done.
 
 ## Statements (grammar)
 
@@ -66,7 +66,7 @@ from the standard input), `blob.ch` (provided: values by pointer and the root of
 
 ## Functions
 
-### Databases (RDD core) (118 of 121 done)
+### Databases (RDD core) (119 of 121 done)
 
 **AFields**, **Alias**, **Bof**, **dbAppend**, **dbClearFilter** (**dbClearFil**, the name Clipper documents),
 **dbClearIndex** (**dbClearInd**, the name Clipper documents), **dbClearRelation** (**dbClearRel**, the name Clipper
@@ -86,7 +86,7 @@ the name Clipper documents), **dbSkip**, **dbStruct**, **dbTableExt**, **dbUnloc
 **ordKeyRelPos** (an extension of Harbour's: [rdd.md](rdd.md#orders)), **ordKeyVal**, **ordListAdd**, **ordListClear**,
 **ordListRebuild**, **ordName**, **ordNumber**, **ordScope**, **ordSetFocus**, **ordSetRelation**, **ordSkipRaw** (an
 extension of Harbour's: [rdd.md](rdd.md#orders)), **ordSkipUnique**, **ordWildSeek** (an extension of Harbour's:
-[rdd.md](rdd.md#orders)), **rddList**, **rddName**, *rddRegister*, **rddSetDefault**, **RDDSYS**, **RecCount**,
+[rdd.md](rdd.md#orders)), **rddList**, **rddName**, **rddRegister** ([rdd.md](rdd.md#drivers)), **rddSetDefault**, **RDDSYS**, **RecCount**,
 **RecNo**, **RecSize**, **RLock**, **SDF**, **Select**, **Used**, **_DBF**, **_DBFCDX**, **_dtxCondSet**
 
 ### Databases (SIx/HiPer-SEEK extensions) (0 of 115 done)

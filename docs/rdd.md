@@ -472,12 +472,14 @@ named one the default; a name of no driver (or `""`) is `DBCMD/1015` `Argument e
 value that is not a string is not looked at. `rddList( [nType] )` gives the drivers' names in the registry's order
 (`rddsys.ch`: `RDT_FULL` those that open tables, `RDT_TRANSFER` the text files' of the copies, `SDF` and `DELIM`; 0 or
 none: all; another number: none). Clipper's lists the drivers the program linked, `DBF` among them; here every driver is
-always there. `Dbf()` is `Alias()`, Clipper's compatibility function. Clipper's `rddRegister()` is the hook its driver
-libraries call as they start (from a program, with any name, its internal error 9001 or 9002): drivers register here
-with `xb_rdd_register()` and `DatabaseDriver:Register()` ([Drivers written in xBase](#drivers-written-in-xbase)).
-Clipper 5.3's own drivers are `DBFNTX`, `DBFCDX` (with `_DBFCDX`, its tables without their memos: Clipper's `DBFCDX`
-is `DBFMEMO` over it, xbase's `DBFCDX` the same with `FPT` files), `DBFNDX`, `DBFMDX`, `DBFMEMO` and `DBFBLOB`, all
-here. Clipper has no `_DBFNTX`.
+always there. `Dbf()` is `Alias()`, Clipper's compatibility function. Clipper's `rddRegister( cDriver, [nType] )` is the
+hook its driver libraries call as they start; here every driver registers itself as the program starts
+(`xb_rdd_register()`, `DatabaseDriver:Register()`: [Drivers written in xBase](#drivers-written-in-xbase)), so
+`rddRegister()` of a name the registry has does nothing and gives NIL, and of another name, or of none, is `DBCMD/1015`
+`Argument error` (Clipper ends the program with its internal error 9001 or 9002, and with no argument it crashes).
+Clipper 5.3's own drivers are `DBFNTX`, `DBFCDX` (with `_DBFCDX`, its tables without their memos: Clipper's `DBFCDX` is
+`DBFMEMO` over it, xbase's `DBFCDX` the same with `FPT` files), `DBFNDX`, `DBFMDX`, `DBFMEMO` and `DBFBLOB`, all here.
+Clipper has no `_DBFNTX`.
 
 The drivers are found by name in the registry the terminal's drivers have too (`core/registry.c`, any letter case, under
 a lock): the runtime's (`DBF`, `DBFNTX`, `DBFNDX`, `_DBFCDX`, `DBFCDX`, `DBFMDX`, `DBFMEMO`, `DBFBLOB`, `SDF`, `DELIM`),

@@ -18,4 +18,5 @@ filter:       2 AGE > 100 Bob
 locate: .T.       2
 continue: .F.       3 .T.
 sum:       1012.2 DBFNTX DBFNTX
+register: NIL NIL .T. DBCMD/1015 RDDREGISTER DBCMD/1015 RDDREGISTER DBCMD/1015 RDDREGISTER
 closed: .F.           1
