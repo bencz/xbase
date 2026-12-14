@@ -332,12 +332,7 @@ int xb_ffi_wstring(xb_ctx *ctx, xb_item *ret, const char *fn, uint32_t argc, xb_
   uint16_t *w = scratch(len, 2 * sizeof *w); /* a character is a byte at least, and two units at most */
   for (size_t at = 0, n = 0; at < len; at += n) {
     uint32_t c = xb_cp_decode(cp, s, len, at, &n);
-    if (c >= 0x10000) {
-      w[units++] = (uint16_t)(0xD800u + ((c - 0x10000u) >> 10));
-      w[units++] = (uint16_t)(0xDC00u + ((c - 0x10000u) & 0x3FFu));
-    } else {
-      w[units++] = (uint16_t)c;
-    }
+    units += (size_t)xb_utf16_units(c, w + units);
   }
   w[units] = 0;
   *out = w;
@@ -412,13 +407,11 @@ void xb_ffi_give_wstring(xb_ctx *ctx, xb_item *to, const uint16_t *w) {
   size_t len = 0;
   for (size_t k = 0; k < units; ++k) {
     uint32_t c = w[k];
-    if (c >= 0xD800 && c < 0xDC00 && k + 1 < units && w[k + 1] >= 0xDC00 && w[k + 1] < 0xE000)
-      c = 0x10000u + ((c - 0xD800u) << 10) + ((uint32_t)w[++k] - 0xDC00u);
-    else if (c >= 0xD800 && c < 0xE000)
+    if (xb_utf16_high(c) && k + 1 < units && xb_utf16_low(w[k + 1]))
+      c = xb_utf16_pair(c, w[++k]);
+    else if (xb_utf16_surrogate(c))
       c = 0xFFFD; /* a surrogate alone */
-    size_t n = xb_cp_encode(cp, c, bytes + len);
-    if (!n) n = xb_cp_encode(cp, '?', bytes + len); /* a character the codepage has not */
-    len += n;
+    len += xb_cp_put(cp, c, bytes + len);
   }
   xb_set_str(to, xb_str_new(bytes, len));
   free(bytes);

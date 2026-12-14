@@ -3,12 +3,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-void xb_buffer_put(xb_buffer *b, const char *p, size_t n) {
+int xb_buffer_try_put(xb_buffer *b, const char *p, size_t n) {
   if (b->cap - b->len < n) {
-    size_t cap = b->cap ? b->cap : 64;
-    while (cap - b->len < n) cap *= 2;
+    if (n > SIZE_MAX - b->len) return 0;
+    size_t need = b->len + n, cap = b->cap ? b->cap : 64;
+    while (cap < need) cap = cap > SIZE_MAX / 2 ? need : cap * 2;
     char *grown = b->heap ? realloc(b->p, cap) : malloc(cap);
-    if (!grown) xb_gc_fatal("out of memory");
+    if (!grown) return 0;
     if (!b->heap && b->len) memcpy(grown, b->p, b->len);
     b->p = grown;
     b->cap = cap;
@@ -16,6 +17,11 @@ void xb_buffer_put(xb_buffer *b, const char *p, size_t n) {
   }
   if (n) memcpy(b->p + b->len, p, n);
   b->len += n;
+  return 1;
+}
+
+void xb_buffer_put(xb_buffer *b, const char *p, size_t n) {
+  if (!xb_buffer_try_put(b, p, n)) xb_gc_fatal("out of memory");
 }
 
 void xb_buffer_free(xb_buffer *b) {

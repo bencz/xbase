@@ -4,6 +4,7 @@
 #ifndef XB_CODEPAGE_H
 #define XB_CODEPAGE_H
 
+#include "platform/utf16.h"
 #include "xbrt.h"
 
 #include <stddef.h>
@@ -51,6 +52,9 @@ const xb_codepage *xb_codepage_shown(const xb_codepage *cp, const char *text, si
 size_t xb_cp_utf8_whole(const char *s, size_t len);
 /* The codepage of a context (SET CODEPAGE). */
 #define xb_codepage_of(ctx) ((ctx)->env->settings->codepage ? (ctx)->env->settings->codepage : xb_codepage_utf8())
+
+/* Code point `c` in the codepage, or "?" when the codepage has no such character (xb_cp_encode): its length. */
+size_t xb_cp_put(const xb_codepage *cp, uint32_t c, char out[4]);
 
 /* The cells code point `c` takes on a terminal: 0 (a mark on the character before it), 1, or 2 (a wide one). */
 int xb_cp_width(uint32_t c);

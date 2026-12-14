@@ -1,0 +1,43 @@
+
+{"NAME":"Ana","AGE":31,"ADDRESS":{"CITY":"Lisboa"},"BORN":"1993-04-15","TAGS":["a","b"],"ID":1}
+[{"NAME":"Ana","AGE":31,"ADDRESS":{"CITY":"Lisboa"},"BORN":"1993-04-15","TAGS":["a","b"],"ID":1},{"NAME":"Rui","AGE":40,"ADDRESS":{"CITY":""},"BORN":null,"TAGS":[],"ID":1}]
+{
+  "SALARY": 1000,
+  "BOSS": {
+    "NAME": "Boss",
+    "AGE": 50,
+    "ADDRESS": {
+      "CITY": ""
+    },
+    "BORN": null,
+    "TAGS": [],
+    "ID": 1
+  },
+  "EXTRA": null,
+  "NAME": "Eva",
+  "AGE": 28,
+  "ADDRESS": {
+    "CITY": ""
+  },
+  "BORN": null,
+  "TAGS": [],
+  "ID": 1
+}
+{"ARGS":null,"CANDEFAULT":false,"CANRETRY":false,"CANSUBSTITUTE":false,"CARGO":null,"DESCRIPTION":"described","FILENAME":"","GENCODE":0,"OPERATION":"","OSCODE":0,"SEVERITY":0,"SUBCODE":7,"SUBSYSTEM":"TEST","TRIES":0}
+{} {"o":{}}
+PERSON Ana         31 Lisboa 04/15/93 D          2 hidden .T.
+.T. Upper          7 hidden          1          0
+  /  /   D U
+  /  /   D H
+Inherited Chief         60 O H Top          1.5
+        12 from json          2 U
+         3 _ID 1ST NAME {"_ID":1,"1ST":2,"NAME":"x"}
+destructors     200000     200000
+error:         33       9064 An object takes a JSON object JSONDECODE
+error:         33       9064 An object takes a JSON object JSONDECODE
+error:         33       9064 A date variable takes a date as YYYY-MM-DD PERSON:BORN
+error:         33       9064 A date variable takes a date as YYYY-MM-DD PERSON:BORN
+error:          1          0 Argument error SUBCODE
+error:          1       9064 Argument error JSONDECODE
+error:          1       9063 JSON has no form for a C structure JSONENCODE
+error:          1       9064 Argument error JSONDECODE

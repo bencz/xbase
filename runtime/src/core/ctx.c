@@ -654,11 +654,16 @@ void xb_ctx_set_date_format(xb_ctx *ctx, const char *s, size_t len) {
  * destructors, which may collect. */
 int32_t xb_pending(xb_ctx *ctx) { return (xb_pending_get(ctx) & XB_PENDING_UNWIND) != 0; }
 
-int32_t xb_pending_gc(xb_ctx *ctx) {
+int32_t xb_pending_safepoint(xb_ctx *ctx) {
   if (xb_pending_get(ctx) & XB_PENDING_SAFEPOINT) {
     xb_pending_clear(ctx, XB_PENDING_SAFEPOINT);
     xb_gc_safepoint();
   }
+  return xb_pending(ctx);
+}
+
+int32_t xb_pending_gc(xb_ctx *ctx) {
+  xb_pending_safepoint(ctx);
   if (xb_pending_get(ctx) & XB_PENDING_FINALIZE) { /* destructors, and the environments of tasks that died */
     xb_pending_clear(ctx, XB_PENDING_FINALIZE);
     xb_classes_finalize(ctx);

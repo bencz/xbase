@@ -6,6 +6,7 @@
 #include "platform/os.h"
 
 #include "platform/atomic.h"
+#include "platform/utf16.h"
 
 #include <fcntl.h>
 #include <io.h>
@@ -875,13 +876,13 @@ int xb_os_disk_free(int drive, int64_t *bytes, int32_t *err) {
 /* A UTF-16 unit of a key: 1 with the code point in *code once it completes one (a high surrogate waits in *high for
  * its pair; a low one without it is none). */
 static int console_unit(WCHAR unit, WCHAR *high, uint32_t *code) {
-  if (unit >= 0xD800 && unit < 0xDC00) {
+  if (xb_utf16_high(unit)) {
     *high = unit;
     return 0;
   }
-  if (unit >= 0xDC00 && unit < 0xE000) {
+  if (xb_utf16_low(unit)) {
     if (!*high) return 0;
-    *code = 0x10000u + (((uint32_t)*high - 0xD800u) << 10) + ((uint32_t)unit - 0xDC00u);
+    *code = xb_utf16_pair(*high, unit);
   } else {
     *code = unit;
   }
@@ -921,13 +922,9 @@ static int64_t console_read(HANDLE in, void *buf, size_t n, int64_t ns) {
     if (!got || r.EventType != KEY_EVENT || !r.Event.KeyEvent.bKeyDown || !r.Event.KeyEvent.uChar.UnicodeChar ||
         !console_unit(r.Event.KeyEvent.uChar.UnicodeChar, &consoleHigh, &code))
       continue;
-    WCHAR pair[2] = {(WCHAR)code, 0};
-    int units = 1;
-    if (code > 0xFFFF) {
-      pair[0] = (WCHAR)(0xD800 + ((code - 0x10000) >> 10));
-      pair[1] = (WCHAR)(0xDC00 + ((code - 0x10000) & 0x3FF));
-      units = 2;
-    }
+    uint16_t units16[2];
+    int units = xb_utf16_units(code, units16);
+    WCHAR pair[2] = {(WCHAR)units16[0], units > 1 ? (WCHAR)units16[1] : 0};
     int len = WideCharToMultiByte(CP_UTF8, 0, pair, units, consoleHeld, (int)sizeof consoleHeld, NULL, NULL);
     consoleHeldLen = len > 0 ? (size_t)len : 0;
   }

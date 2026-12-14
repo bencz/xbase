@@ -85,6 +85,7 @@ add_library(xbrt STATIC
   src/rtl/dates.c
   src/rtl/files.c
   src/rtl/hashes.c
+  src/rtl/json.c
   src/rtl/keyboard.c
   src/rtl/mouse.c
   src/rtl/lang.c

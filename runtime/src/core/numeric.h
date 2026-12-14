@@ -64,6 +64,23 @@ int xb_math_fma(void);
 #define XB_PI 3.141592653589793
 /* Val( c ) of the `len` bytes at `s`: the number, with the width and decimals its text gives. */
 void xb_num_parse(const char *s, size_t len, xb_item *r);
+/* The significant digits of a decimal number that a double holds exactly: below 10^15 < 2^53. */
+#define XB_NUM_EXACT_DIGITS 15
+/* The double nearest a decimal number: its `digits` significant digits (`mantissa` holds them when there are at most
+ * XB_NUM_EXACT_DIGITS) times 10^exp10, which `text` (`len` bytes, no NUL) spells in strtod's syntax. With at most that
+ * many digits and a power of ten below 10^23, both are exact doubles and one product or quotient, correctly rounded,
+ * gives it; else strtod. */
+double xb_num_decimal(uint64_t mantissa, size_t digits, int64_t exp10, const char *text, size_t len);
+/* The shortest decimal digits that read back to `v` (finite, above 0), the nearest to it among them: their count
+ * (XB_NUM_SHORTEST_DIGITS at most), `v` being 0.digits times 10^*point. */
+#define XB_NUM_SHORTEST_DIGITS 17
+int xb_num_shortest(double v, char digits[XB_NUM_SHORTEST_DIGITS], int *point);
+/* A number's text that reads back to the same value and type: an integer's (or an unsigned one's) digits; a double's
+ * shortest digits (xb_num_shortest) with a point or an exponent always, "2.0" for an integral one, plain from 1e-6 up
+ * to below 1e21, as "1.5e-7" or "1e21" past them, a minus sign on -0.0 too. Its length; 0 for a NaN or an infinity.
+ * No NUL is written. */
+#define XB_NUM_ROUND_TRIP_SIZE 32
+size_t xb_num_round_trip_text(const xb_item *it, char out[XB_NUM_ROUND_TRIP_SIZE]);
 
 static inline int xb_is_number(const xb_item *it) {
   return it->type == XB_T_INT || it->type == XB_T_DOUBLE || it->type == XB_T_UINT;

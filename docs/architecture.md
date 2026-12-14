@@ -111,12 +111,12 @@ compilation reads ([projects.md](projects.md), done):
   tests), built by the same mechanism and installed beside the runtime's module file, where `--lib=<name>` finds them
   ([libraries.md](libraries.md)). They hold what a program uses only by choice, above all what needs the system's
   libraries (planned: the Window terminal driver, the native GUI backends (Win32, Cocoa, GTK 4) with their xBase
-  classes, [terminal.md](terminal.md), and later sockets, regular expressions, JSON, compression). What every program
-  may use without asking and that needs nothing outside the C library stays in the runtime (the screen model, the events
-  and the Stream driver), or is a library every program links unless told not to (`gt`: the VT, Dump and Console
-  terminal drivers, [libraries.md](libraries.md#gt)). A library adds what it brings when its module registers (a
-  terminal driver registers itself with the terminal layer, so linking a library's driver makes `//TERM:<name>`
-  available).
+  classes, [terminal.md](terminal.md), and later sockets, regular expressions, compression). What every program may
+  use without asking and that needs nothing outside the C library stays in the runtime (the screen model, the events
+  and the Stream driver, JSON: [json.md](json.md)), or is a library every program links unless told not to (`gt`: the
+  VT, Dump and Console terminal drivers, [libraries.md](libraries.md#gt)). A library adds what it brings when its
+  module registers (a terminal driver registers itself with the terminal layer, so linking a library's driver makes
+  `//TERM:<name>` available).
 - Optimizing across a library's boundary (done, [projects.md](projects.md#bodies)): a library's module file carries its
   modules' xIR, which programs and other libraries compiled with it run in place, as they run the runtime's carried
   sources, and from which they know what its functions return; each body run in place is covered by the library's stamp,

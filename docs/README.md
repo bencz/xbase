@@ -11,6 +11,7 @@ Find the task, read the doc it points to, then the code.
 | Directives, `#command`/`#translate` rules, `std.ch`, tokenization, comments, string literals | [preprocessor.md](preprocessor.md) |
 | Grammar, keywords, name resolution, calls and declarations, AST passes, code generation, object emission, cross-compilation, driver options | [compiler.md](compiler.md) |
 | Values (`xb_item`), frames, calling convention, error propagation, operators, the ABI shared with the compiler | [runtime.md](runtime.md) |
+| JSON: `JsonEncode()` and `JsonDecode()`, values and objects of classes, numbers, strings and codepages, errors | [json.md](json.md) |
 | C functions called from xBase (`EXTERN C FUNCTION`): C types, conversions, libraries loaded at run time, pointers, structures and unions, callbacks | [ffi.md](ffi.md) |
 | The screen, keyboard and mouse: screen model, the keyboard's queue and wait states, terminal drivers, the native GUI (later) | [terminal.md](terminal.md) |
 | Work areas, field references, database drivers: DBF, DBT and FPT memos, NTX, NDX and CDX indexes, relations, sharing and locks | [rdd.md](rdd.md) |

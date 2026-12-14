@@ -181,7 +181,8 @@ and awaitable database operations, in the phases of [concurrency.md](concurrency
 - Sockets: a `Socket` class over the asynchronous I/O layer (io_uring or epoll, kqueue, IOCP): TCP and UDP, client
   and server, IPv4 and IPv6, with blocking methods and awaitable ones (`AWAIT oSocket:ReadAsync( nBytes )`); TLS
   after it. It needs classes and the async runtime.
-- Regular expressions, JSON, compression, serialization of values, translation of messages (i18n).
+- Regular expressions, compression, serialization of values in other forms, translation of messages (i18n). JSON is
+  done, in the runtime: values and objects of classes, written and read ([json.md](json.md)).
 
 ## Compiler and runtime
 
@@ -359,7 +360,7 @@ the benchmarks it moves, so that each one is of use on its own and no step waits
    unsigned 64-bit integer value ([runtime.md](runtime.md#unsigned-integers)). Planned: the optimizer's side, typed
    locals, parameters and runtime entry points kept in registers without checks.
 4. JSON in the runtime, written in C, and the serialization of objects to JSON and back through their classes'
-   reflection.
+   reflection. Done: `JsonEncode()` and `JsonDecode()` ([json.md](json.md)).
 5. Asynchronous I/O and sockets, then the libraries, each a library of classes outside the runtime (`libs/`):
    `libs/xbws` (the web server), `libs/regex`, `libs/sqlite`, `libs/pgsql`, `libs/gtwindow` (the Window
    driver, through the FFI); `libs/gt` (the terminal's VT, Dump and Console drivers, which every program links) is

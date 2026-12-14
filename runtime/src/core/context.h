@@ -217,6 +217,11 @@ static inline uint32_t xb_pending_get(const xb_ctx *ctx) { return xb_atomic_load
 static inline void xb_pending_set(xb_ctx *ctx, uint32_t bits) { xb_atomic_or32(&ctx->pending, bits, XB_RELEASE); }
 static inline void xb_pending_clear(xb_ctx *ctx, uint32_t bits) { xb_atomic_and32(&ctx->pending, ~bits, XB_RELAXED); }
 
+/* xb_pending_gc without the destructors: serves a collection another thread asks for (parking this one meanwhile) and
+ * runs none of the program's code, the objects to finalize left for the next xb_pending_gc; for a walk over values the
+ * program could change (core/ctx.c). Whether a BREAK, QUIT or error is pending. */
+int32_t xb_pending_safepoint(xb_ctx *ctx);
+
 /* The C roots (xb_gc_root_push and xb_gc_root_pop, xbrt.h) inline for the runtime's own code, which reaches them
  * under those names; the vector grows in xb_gc_roots_grow. The exported functions stay for compiled code. */
 void xb_gc_roots_grow(xb_ctx *ctx);

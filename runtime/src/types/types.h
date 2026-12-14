@@ -103,6 +103,10 @@ static inline size_t xb_size_sat(uint64_t n) { return n > SIZE_MAX ? SIZE_MAX : 
 #define XB_CODE_CSTRUCT_UNCOUNTED 9061
 /* A CALLBACK whose slots are all taken (rtl/callback.c, EG_ARG). */
 #define XB_CODE_CALLBACK_SLOTS    9062
+/* JsonEncode() and JsonDecode() (rtl/json.c, docs/json.md): their arguments, a value JSON has no form for, text that
+ * is not JSON. */
+#define XB_CODE_JSON_ENCODE 9063
+#define XB_CODE_JSON_DECODE 9064
 
 /* The 0-based index of the 1-based position `n` in `a`, or -1 outside it. */
 static inline int64_t xb_array_index(const xb_array *a, int64_t n) {
@@ -435,6 +439,11 @@ int      xb_class_kind_of(const xb_object *o, const char *name);
 int      xb_class_implements(const xb_object *o, const char *name);
 int      xb_class_has(const xb_object *o, const char *message, int method);
 uint32_t xb_class_names(const xb_object *o, int methods, const char **out);
+/* The instance variables of any object that a message from outside its class reads (`assign` 0) or assigns (1): of a
+ * compiled class the EXPORTED ones (to assign, not READONLY), in the order of its table; of a runtime class those a
+ * message names (to assign, not XB_VAR_READ). Their names (upper case, without the "_" of an assignment) into `out`
+ * and their slots among the object's variables into `slots`, each when not NULL; their count returned. */
+uint32_t xb_object_fields(const xb_object *o, int assign, const char **out, uint32_t *slots);
 /* "CLASS:MESSAGE" in `buf`, cut to fit: how an error names a message to an object. */
 #define XB_MESSAGE_TEXT_SIZE 128
 const char *xb_message_text(char buf[XB_MESSAGE_TEXT_SIZE], const char *cls, const char *message);

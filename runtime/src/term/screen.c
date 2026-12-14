@@ -617,7 +617,7 @@ void xb_screen_save(int32_t top, int32_t left, int32_t bottom, int32_t right, co
 
 /* A record's cell as it could have been saved: a code point of the width its part says, a mark of no width. */
 static int saved_cell_valid(uint32_t ch, uint32_t mark, unsigned part) {
-  int valid = ch <= 0x10FFFF && (ch < 0xD800 || ch > 0xDFFF);
+  int valid = ch <= 0x10FFFF && !xb_utf16_surrogate(ch);
   if (part == WIDE_SECOND) return ch == 0 && !mark;
   if (!valid || xb_cp_width(ch) != (part == WIDE_FIRST ? 2 : 1)) return 0;
   return !mark || (mark <= 0x10FFFF && xb_cp_width(mark) == 0);

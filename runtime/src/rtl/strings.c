@@ -657,11 +657,7 @@ void xbf_CPCONVERT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     for (size_t i = 0; i < s->len;) {
       size_t n;
       char put[4];
-      size_t m = xb_cp_encode(to, xb_cp_decode(from, xb_str_data(s), s->len, i, &n), put);
-      if (!m) {
-        put[0] = '?';
-        m = 1;
-      }
+      size_t m = xb_cp_put(to, xb_cp_decode(from, xb_str_data(s), s->len, i, &n), put);
       if (r) memcpy(xb_str_buffer(r) + (size_t)at, put, m);
       at += m;
       i += n;

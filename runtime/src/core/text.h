@@ -4,6 +4,7 @@
 #define XB_TEXT_H
 
 #include <stddef.h>
+#include <string.h>
 
 /* A growing run of bytes (core/text.c): `p` is the caller's storage of `cap` bytes until it grows onto the heap
  * (`heap`); {0} starts one empty. xb_buffer_free frees what it allocated. */
@@ -15,6 +16,15 @@ typedef struct xb_buffer {
 
 void xb_buffer_put(xb_buffer *b, const char *p, size_t n);
 void xb_buffer_free(xb_buffer *b);
+/* xb_buffer_put for a size the program chose: 0, the buffer as it was, when no memory holds the bytes (no end). */
+int xb_buffer_try_put(xb_buffer *b, const char *p, size_t n);
+/* xb_buffer_try_put, without the call while the bytes fit (a writer of many small pieces: JSON's). */
+static inline int xb_buffer_add(xb_buffer *b, const char *p, size_t n) {
+  if (b->cap - b->len < n) return xb_buffer_try_put(b, p, n);
+  if (n) memcpy(b->p + b->len, p, n); /* none: no memory to copy from (p may be NULL) */
+  b->len += n;
+  return 1;
+}
 
 /* What a buffer for a write of a few values (the console's, a device's) holds in place before it grows. */
 #define XB_TEXT_IN_PLACE 256u

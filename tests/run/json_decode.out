@@ -1,0 +1,76 @@
+
+U:null L:true L:false N:0 N:0 N:42 N:-17
+N:9223372036854775807 N:-9223372036854775808 N:9223372036854775808 N:18446744073709551615 N:18446744073709552000.0 N:-9223372036854776000.0
+N:1.5 N:0.1 N:-2.5 N:3.0 N:1000.0 N:1000.0 N:0.0015 N:125.0 N:-0.0 N:0.0
+N:1e308 N:1.7976931348623157e308 N:5e-324 N:0.0 N:1.2345678901234568e29 N:0.30000000000000004 N:100000000000000000000.0
+         1.25     1.2500          2.50        101          0.25          1.000000
+         7         -7.50        125          0.0015          0.00000         123456789012 18446744073709551615 ********************
+C:"" C:"abc" C:"a\"b\\c/d" C:"\b\f\n\r\t" C:"Aç€"
+C:"😀" C:"�" C:"�x" C:"�A" C:"\u0000"
+C:"ação €😀" C:""          2
+A:[] H:{} A:[1,[2,[]],{}] H:{"b":1,"a":[true]}
+A:[1,2]
+A:[1]
+H          4 z y Z NIL empty          2
+512 levels:          0 .T.
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 4 (line 1, column 4) JSONDECODE
+error: BASE          7       9064 Expected a string key at byte 8 (line 1, column 8) JSONDECODE
+error: BASE          7       9064 Expected ',' or ']' at byte 4 (line 1, column 4) JSONDECODE
+error: BASE          7       9064 Expected ':' at byte 6 (line 1, column 6) JSONDECODE
+error: BASE          7       9064 Expected ',' or '}' at byte 8 (line 1, column 8) JSONDECODE
+error: BASE          7       9064 Expected a string key at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Leading zero in a number at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Digit expected in a number at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Leading zero in a number at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Digit expected in a number at byte 3 (line 1, column 3) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Digit expected in a number at byte 3 (line 1, column 3) JSONDECODE
+error: BASE          7       9064 Digit expected in a number at byte 3 (line 1, column 3) JSONDECODE
+error: BASE          7       9064 Digit expected in a number at byte 4 (line 1, column 4) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Text after the value at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Digit expected in a number at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Expected ',' or ']' at byte 3 (line 1, column 3) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 6 (line 1, column 6) JSONDECODE
+error: BASE          7       9064 Expected ':' at byte 5 (line 1, column 5) JSONDECODE
+error: BASE          7       9064 Unterminated string at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Control character in a string at byte 3 (line 1, column 3) JSONDECODE
+error: BASE          7       9064 Control character in a string at byte 3 (line 1, column 3) JSONDECODE
+error: BASE          7       9064 Invalid escape at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Invalid \u escape at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Invalid \u escape at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Unterminated string at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Invalid UTF-8 at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Invalid UTF-8 at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Invalid UTF-8 at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Invalid UTF-8 at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Invalid UTF-8 at byte 2 (line 1, column 2) JSONDECODE
+error: BASE          7       9064 Duplicate key at byte 8 (line 1, column 8) JSONDECODE
+error: BASE          7       9064 Duplicate key at byte 13 (line 1, column 13) JSONDECODE
+error: BASE          4       9064 Number out of range at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          4       9064 Number out of range at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Text after the value at byte 3 (line 1, column 3) JSONDECODE
+error: BASE          7       9064 Text after the value at byte 4 (line 1, column 4) JSONDECODE
+error: BASE          7       9064 Text after the value at byte 4 (line 1, column 4) JSONDECODE
+error: BASE          7       9064 Text after the value at byte 4 (line 1, column 4) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 1 (line 1, column 1) JSONDECODE
+error: BASE          7       9064 Expected a value at byte 8 (line 3, column 2) JSONDECODE
+error: BASE         31       9064 Nesting deeper than 512 levels at byte 513 (line 1, column 513) JSONDECODE
+error: BASE         31       9064 Nesting deeper than 512 levels at byte 513 (line 1, column 513) JSONDECODE
+error: BASE         31       9064 Nesting deeper than 512 levels at byte 2561 (line 1, column 2561) JSONDECODE
+error: BASE          1       9064 Argument error JSONDECODE
+error: BASE          1       9064 Argument error JSONDECODE
+error: BASE          1       9064 Argument error JSONDECODE
+error: BASE          1       9064 Argument error JSONDECODE
+substituted substituted substituted

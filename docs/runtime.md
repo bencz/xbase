@@ -869,7 +869,9 @@ function and, when it has one, its direct entry with the parameters it takes and
   from), `ObjHasVar( o, cName )` and `ObjHasMethod( o, cName )` (any scope; ACCESS and ASSIGN are methods),
   `ObjVars( o )` and `ObjMethods( o )` (the EXPORTED ones, upper-cased, in table order; anything but an object is
   `BASE/0`), `ObjSend( x, cMessage, ... )` (`x:cMessage( ... )` from outside the class; `_NAME` assigns). The
-  runtime's own classes answer with their variables and no methods.
+  runtime's own classes answer with their variables and no methods. `xb_object_fields` (`types/class.c`) lists the
+  instance variables a message from outside reads or assigns, with their slots: what JSON writes and fills
+  ([json.md](json.md#objects)).
 - Operators (`OPERATOR "op"`, `METHOD name OPERATOR "op"`): a method whose message is the operator (`XB_OPERATOR_*` in
   `xbrt.h`: `+ - * / % ^ = == != < <= > >= $ ! ++ -- []`; the compiler maps `**`, `<>`, `#` and `.NOT.` to them), and
   xbase's own: unary minus (`"-" UNARY`, the message `u-`), the bit operators `& | ^^ << >> ~` (the bit table's symbols,
@@ -1419,6 +1421,10 @@ Clipper rounds them (`significant_digits`: an exact half after 16 digits goes up
 digits of values above 2^53 (`51090942171709440000` prints as `51090942171709430000` there, `2 ^ 60 + 512` as
 `1152921504606848000` where its exact value is `1152921504606847488`).
 
+A number's text that reads back to the same value and type, JSON's ([json.md](json.md#numbers)), is
+`xb_num_round_trip_text`: an integer's digits, a double's shortest digits (`xb_num_shortest`) with a point or an
+exponent.
+
 ## Functions
 
 The functions of the language live in `runtime/src/rtl/`, by area; [coverage.md](coverage.md) lists which exist.
@@ -1438,7 +1444,8 @@ Conventions:
   sign and every character before the dot) and the decimals after it; its value is the correctly rounded double of the
   digits read (`strtod`, as numeric literals in compiled code and in macros; up to 15 digits and 22 decimals, the digits
   divided by an exact power of ten, one correctly rounded division that gives `strtod`'s double without the call:
-  `csv_parse` 5% fewer instructions), also past 2^53 and with many decimals.
+  `csv_parse` 5% fewer instructions; `xb_num_decimal`, which JSON's reader shares), also past 2^53 and with many
+  decimals.
 - `Str( n [, nWidth [, nDec]] )`: `nWidth` is the whole field; without it the number's own field is used (at most 90
   columns), and a `nWidth` below 1 means 10 columns. A field with no room for its decimals (`nDec >= nWidth`, or no
   integer column left) is all `*`. `StrZero` is `Str` with leading blanks as zeros.
@@ -1652,8 +1659,9 @@ Conventions:
   `MoveNextAsync` (and an asynchronous generator's) while another of its own waits 9035; the CA-Tools math functions
   have 9036 to 9053, a C function's call ([ffi.md](ffi.md#errors)) 9054 to 9057 (`XB_CODE_FFI_*`, `types/types.h`),
   `UInt64` 9058 and `Int64` 9059 ([Unsigned integers](#unsigned-integers)), C's structures 9060 and 9061 (a
-  STRUCTURE declared otherwise by another module, a pointer's elements of no count: [ffi.md](ffi.md#structures)), and
-  a CALLBACK whose slots are all taken 9062 ([ffi.md](ffi.md#callbacks)).
+  STRUCTURE declared otherwise by another module, a pointer's elements of no count: [ffi.md](ffi.md#structures)),
+  a CALLBACK whose slots are all taken 9062 ([ffi.md](ffi.md#callbacks)), and `JsonEncode` 9063 and `JsonDecode` 9064
+  (`XB_CODE_JSON_*`, [json.md](json.md#errors)).
 - `Seconds()` gives the seconds since midnight, local time, to the millisecond, with SET DECIMALS decimals;
   `Time()` the local time as `"hh:mm:ss"`. `ElapsedMs()`, an xbase function, gives the milliseconds since the
   program started from a monotonic clock (`xb_program_elapsed_ms`), for timing: the difference of two calls.
@@ -1842,6 +1850,8 @@ leaves it as it is.
   an argument that is no string, is its argument error (9015).
 - Comparisons and sorting compare bytes; the console writes the bytes as they are (the screen reads them in the
   codepage: [terminal.md](terminal.md)).
+- JSON text is UTF-8: `JsonEncode()` reads strings in the codepage and `JsonDecode()` writes them in it, a character
+  it has not becoming `?` (`xb_cp_put`, CPConvert's rule; [json.md](json.md#strings)).
 
 ## Files
 
@@ -2234,6 +2244,8 @@ a new environment its values; work areas, none. A task runs in an
   which fails only for lack of memory or system objects, and freed by its `destroy` function. None of these locks is
   recursive: the thread holding one never asks for it again, not even for a second read lock, which would wait behind a
   waiting writer.
+- UTF-16's surrogates (`platform/utf16.h`): one rule, the platform layers' and the runtime's (the FFI's `WSTRING`,
+  codepages, JSON's `\u` escapes, the Windows console's keys).
 - Atomic operations (`platform/atomic.h`) on ordinary 8-bit, 32-bit, 64-bit, `size_t` and pointer fields, so that
   memory read plainly where no other thread sees it (an object header, a field compiled code reads) is also changed
   atomically where one may: loads, stores, add, or, and, exchange and compare-and-swap with an explicit order (not

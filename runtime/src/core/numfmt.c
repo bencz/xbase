@@ -346,11 +346,25 @@ void xb_num_to_field_buf(const xb_item *it, int width, int dec, char *out) {
   format(out, it, dec > 0 ? width - dec - 1 : width, dec < 0 ? 0 : dec);
 }
 
-/* The digits a number's text holds at most for exactPart: below 10^15 < 2^53, a double holds them exactly. */
-#define EXACT_DIGITS 15
 /* The powers of ten a double holds exactly: 10^0 .. 10^22. */
 static const double kExactTens[] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
                                     1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+
+double xb_num_decimal(uint64_t mantissa, size_t digits, int64_t exp10, const char *text, size_t len) {
+  if (digits <= XB_NUM_EXACT_DIGITS) {
+    if (exp10 <= 0 && exp10 > -(int64_t)XB_TABLE_SIZE(kExactTens)) return (double)mantissa / kExactTens[-exp10];
+    if (exp10 > 0 && exp10 < (int64_t)XB_TABLE_SIZE(kExactTens)) return (double)mantissa * kExactTens[exp10];
+  }
+  /* strtod, as the compiler's and the macro compiler's literals: the runtime never changes the C locale */
+  char small[64];
+  char *copy = len < sizeof small ? small : malloc(len + 1);
+  if (!copy) xb_gc_fatal("out of memory");
+  memcpy(copy, text, len);
+  copy[len] = '\0';
+  double d = strtod(copy, NULL);
+  if (copy != small) free(copy);
+  return d;
+}
 
 void xb_num_parse(const char *s, size_t len, xb_item *r) {
   size_t pos = 0;
@@ -359,26 +373,22 @@ void xb_num_parse(const char *s, size_t len, xb_item *r) {
   if (pos < len && (s[pos] == '-' || s[pos] == '+')) neg = s[pos++] == '-';
   size_t width = pos, dec = 0, decRest = 0;
   int64_t iv = 0;
-  /* The digits read and the point, for the double's correctly rounded value (strtod, as the compiler's and the macro
-   * compiler's literals: the runtime never changes the C locale). */
-  char small[64];
-  char *text = len + 2 <= sizeof small ? small : malloc(len + 2);
-  if (!text) xb_gc_fatal("out of memory");
+  const char *text = s + pos; /* the digits read and the point: the double's text */
   size_t n = 0, digits = 0;
-  uint64_t mantissa = 0; /* the digits, while there are at most EXACT_DIGITS of them */
+  uint64_t mantissa = 0; /* the digits, while there are at most XB_NUM_EXACT_DIGITS of them */
   int isDouble = 0, inDec = 0;
   for (; pos < len; ++pos) {
     char c = s[pos];
     if (c >= '0' && c <= '9') {
       if (!isDouble && (xb_mul_overflow(iv, 10, &iv) || xb_add_overflow(iv, c - '0', &iv))) isDouble = 1;
-      if (++digits <= EXACT_DIGITS) mantissa = mantissa * 10 + (uint64_t)(c - '0');
-      text[n++] = c;
+      if (++digits <= XB_NUM_EXACT_DIGITS) mantissa = mantissa * 10 + (uint64_t)(c - '0');
+      ++n;
       if (inDec) ++dec;
       else ++width;
     } else if (c == '.' && !inDec) {
       inDec = 1;
       isDouble = 1;
-      text[n++] = '.';
+      ++n;
     } else {
       while (!inDec && pos < len) { /* characters up to a dot widen the field */
         if (s[pos++] == '.') inDec = 1;
@@ -391,13 +401,7 @@ void xb_num_parse(const char *s, size_t len, xb_item *r) {
       break;
     }
   }
-  text[n] = '\0';
-  /* At most EXACT_DIGITS digits and 22 decimals: the digits and the power of ten are exact doubles, so their quotient,
-   * one correctly rounded division, is the text's correctly rounded value, strtod's, without the call. */
-  double dv = !isDouble                                          ? (double)iv
-              : digits <= EXACT_DIGITS && dec < XB_TABLE_SIZE(kExactTens) ? (double)mantissa / kExactTens[dec]
-                                                                  : strtod(text, NULL);
-  if (text != small) free(text);
+  double dv = isDouble ? xb_num_decimal(mantissa, digits, -(int64_t)dec, text, n) : (double)iv;
   dec += decRest;
   double d = neg ? -dv : dv;
   int64_t i = neg ? (int64_t)(0 - (uint64_t)iv) : iv; /* iv may have wrapped (a double then) */
@@ -411,4 +415,287 @@ void xb_num_parse(const char *s, size_t len, xb_item *r) {
   if (isDouble) memcpy(&value, &d, 8);
   uint16_t dec16 = isDouble ? (uint16_t)(dec > UINT16_MAX ? UINT16_MAX : dec) : 0;
   xb_put(r, xb_header_word(isDouble ? XB_T_DOUBLE : XB_T_INT, w, dec16), value);
+}
+
+/* The shortest digits of a double (Burger and Dybvig's free format, exact): v = r / s, and the distances to the
+ * midpoints between v and its neighbors are m- / s below and m+ / s above (m- half of m+ when v's significand is
+ * 2^52, whose lower neighbor is nearer). Each digit is the next of r / s; the digits stop as soon as they name a
+ * decimal between the midpoints, which reads back to v (on a midpoint too when v's significand is even: reading rounds
+ * ties to even), the last one rounded toward v. The integers have up to SHORT_LIMBS 32-bit limbs: a subnormal's s is
+ * 2^1076, the largest double's r about 2^1026, and r grows tenfold for each digit. */
+#define SHORT_LIMBS 40
+typedef struct big {
+  uint32_t n; /* limbs in use, the highest non-zero */
+  uint32_t d[SHORT_LIMBS];
+} big;
+
+static void big_set(big *b, uint64_t v) {
+  b->d[0] = (uint32_t)v;
+  b->d[1] = (uint32_t)(v >> 32);
+  b->n = b->d[1] ? 2 : b->d[0] ? 1 : 0;
+}
+
+static void big_mul(big *b, uint32_t m) {
+  uint64_t carry = 0;
+  for (uint32_t i = 0; i < b->n; ++i) {
+    uint64_t t = (uint64_t)b->d[i] * m + carry;
+    b->d[i] = (uint32_t)t;
+    carry = t >> 32;
+  }
+  if (carry) b->d[b->n++] = (uint32_t)carry;
+}
+
+static void big_shl(big *b, uint32_t shift) {
+  if (!b->n) return;
+  uint32_t limbs = shift / 32, bits = shift % 32;
+  if (bits) {
+    uint32_t carry = 0;
+    for (uint32_t i = 0; i < b->n; ++i) {
+      uint32_t v = b->d[i];
+      b->d[i] = v << bits | carry;
+      carry = v >> (32 - bits);
+    }
+    if (carry) b->d[b->n++] = carry;
+  }
+  if (limbs) {
+    memmove(b->d + limbs, b->d, b->n * sizeof b->d[0]);
+    memset(b->d, 0, limbs * sizeof b->d[0]);
+    b->n += limbs;
+  }
+}
+
+static void big_pow10(big *b, uint32_t k) {
+  static const uint32_t tens[9] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000};
+  for (; k >= 9; k -= 9) big_mul(b, 1000000000u);
+  if (k) big_mul(b, tens[k]);
+}
+
+static int big_cmp(const big *a, const big *b) {
+  if (a->n != b->n) return a->n < b->n ? -1 : 1;
+  for (uint32_t i = a->n; i-- > 0;)
+    if (a->d[i] != b->d[i]) return a->d[i] < b->d[i] ? -1 : 1;
+  return 0;
+}
+
+static void big_add(big *r, const big *a, const big *b) {
+  uint32_t n = a->n > b->n ? a->n : b->n;
+  uint64_t carry = 0;
+  for (uint32_t i = 0; i < n; ++i) {
+    uint64_t t = (uint64_t)(i < a->n ? a->d[i] : 0) + (i < b->n ? b->d[i] : 0) + carry;
+    r->d[i] = (uint32_t)t;
+    carry = t >> 32;
+  }
+  r->n = n;
+  if (carry) r->d[r->n++] = (uint32_t)carry;
+}
+
+/* a -= b, for a not below b. */
+static void big_sub(big *a, const big *b) {
+  uint32_t borrow = 0;
+  for (uint32_t i = 0; i < a->n; ++i) {
+    uint64_t sub = (uint64_t)(i < b->n ? b->d[i] : 0) + borrow;
+    borrow = a->d[i] < sub;
+    a->d[i] = (uint32_t)((uint64_t)a->d[i] - sub);
+  }
+  while (a->n && !a->d[a->n - 1]) --a->n;
+}
+
+/* Whether r + m+ reaches s: the upper midpoint at or past the next power of ten (past it, for an odd significand). */
+static int big_high(const big *r, const big *mp, const big *s, int even) {
+  big t;
+  big_add(&t, r, mp);
+  int c = big_cmp(&t, s);
+  return even ? c >= 0 : c > 0;
+}
+
+/* The shortest digits of `v` when, for the fewest decimals j that serve, v * 10^j rounded to an integer q below
+ * 2^51 reads back to v (q / 10^j is strtod's reading: both exact doubles, one correctly rounded division): q is then
+ * the integer nearest v * 10^j, since the product is off by at most a quarter, and no fewer decimals have an integer
+ * that reads back. Their count, 0 when no such q exists (17 digits, or v too large or too small). */
+static int shortest_small(double v, char digits[XB_NUM_SHORTEST_DIGITS], int *point) {
+  const double bound = XB_DBL_INTEGRAL / 2; /* xb_math_nearest's domain */
+  if (v >= bound) return 0;
+  for (int j = 0; j < (int)XB_TABLE_SIZE(kExactTens); ++j) {
+    double x = v * kExactTens[j];
+    if (x >= bound) return 0;
+    double q = xb_math_nearest(x);
+    if (q == 0 || q / kExactTens[j] != v) continue;
+    char text[XB_UINT64_DIGITS];
+    size_t n = uint_digits((uint64_t)q, text + sizeof text);
+    const char *first = text + sizeof text - n;
+    *point = (int)n - j;
+    while (n > 1 && first[n - 1] == '0') --n; /* an integer's zeros (j is 0) */
+    memcpy(digits, first, n);
+    return (int)n;
+  }
+  return 0;
+}
+
+/* The last digit once the digits end: `d`, whose decimal lies past the lower midpoint (`low`), or d + 1, whose decimal
+ * lies short of the upper one (`high`); when both read back, the nearer (`nearer`: twice the rest against s), the even
+ * one at a tie. */
+static int last_digit(int d, int low, int high, int nearer) {
+  if (low && high) return d + (nearer > 0 || (nearer == 0 && (d & 1)));
+  return high ? d + 1 : d;
+}
+
+/* The digits' loop of xb_num_shortest in 64-bit integers, for an s below SHORT_U64_BELOW: r stays below s, and m+ (m-
+ * no larger) below s while the digits go on, so that ten times them, and r + m+, stay below 2^64. */
+#define SHORT_U64_BELOW (UINT64_C(1) << 59)
+static int shortest_u64(uint64_t r, uint64_t s, uint64_t mp, uint64_t mm, int even,
+                        char digits[XB_NUM_SHORTEST_DIGITS]) {
+  int n = 0;
+  for (;;) {
+    r *= 10;
+    mp *= 10;
+    mm *= 10;
+    int d = (int)(r / s);
+    r %= s;
+    int low = even ? r <= mm : r < mm, high = even ? r + mp >= s : r + mp > s;
+    if (!low && !high && n + 1 < XB_NUM_SHORTEST_DIGITS) {
+      digits[n++] = (char)('0' + d);
+      continue;
+    }
+    digits[n++] = (char)('0' + last_digit(d, low, high, 2 * r > s ? 1 : 2 * r < s ? -1 : 0));
+    return n;
+  }
+}
+
+static uint64_t big_u64(const big *b) {
+  return b->n == 0 ? 0 : b->n == 1 ? b->d[0] : (uint64_t)b->d[1] << 32 | b->d[0];
+}
+
+int xb_num_shortest(double v, char digits[XB_NUM_SHORTEST_DIGITS], int *point) {
+  int fast = shortest_small(v, digits, point);
+  if (fast) return fast;
+  uint64_t bits;
+  memcpy(&bits, &v, sizeof bits);
+  uint64_t stored = bits & XB_DBL_FRACTION_MASK; /* the significand without its leading bit */
+  int biased = (int)(bits >> XB_DBL_FRACTION_BITS); /* v is above 0: no sign bit */
+  uint64_t f = biased ? stored | UINT64_C(1) << XB_DBL_FRACTION_BITS : stored;
+  int e = (biased ? biased : 1) - XB_DBL_BIAS - XB_DBL_FRACTION_BITS; /* v = f * 2^e; a subnormal's is the least */
+  int even = (f & 1) == 0, closer = stored == 0 && biased > 1;
+  big r, s, mp, lower, *mm = closer ? &lower : &mp; /* m- is m+ but where `closer`: then it is `lower` */
+  big_set(&r, f);
+  if (e >= 0) {
+    big_shl(&r, (uint32_t)e + (closer ? 2u : 1u));
+    big_set(&s, closer ? 4 : 2);
+    big_set(&mp, 1);
+    big_shl(&mp, (uint32_t)e + (closer ? 1u : 0u));
+    big_set(&lower, 1);
+    if (closer) big_shl(&lower, (uint32_t)e);
+  } else {
+    big_shl(&r, closer ? 2u : 1u);
+    big_set(&s, 1);
+    big_shl(&s, (uint32_t)-e + (closer ? 2u : 1u));
+    big_set(&mp, closer ? 2 : 1);
+    big_set(&lower, 1);
+  }
+  /* k: the decimal exponent past the first digit. v lies in [2^(p-1), 2^p), so the estimate is never above it and at
+   * most two below: tenfold s until the upper midpoint lies below 10^k. */
+  int p = e;
+  for (uint64_t w = f; w; w >>= 1) ++p;
+  int k = (int)ceil((p - 1) * 0.30102999566398114); /* log10( 2 ) */
+  if (k >= 0) {
+    big_pow10(&s, (uint32_t)k);
+  } else {
+    big_pow10(&r, (uint32_t)-k);
+    big_pow10(&mp, (uint32_t)-k);
+    if (closer) big_pow10(&lower, (uint32_t)-k);
+  }
+  while (big_high(&r, &mp, &s, even)) {
+    big_mul(&s, 10);
+    ++k;
+  }
+  *point = k;
+  if (s.n <= 2 && big_u64(&s) < SHORT_U64_BELOW)
+    return shortest_u64(big_u64(&r), big_u64(&s), big_u64(&mp), big_u64(mm), even, digits);
+  int n = 0;
+  for (;;) {
+    big_mul(&r, 10);
+    big_mul(&mp, 10);
+    if (closer) big_mul(&lower, 10);
+    int d = 0;
+    while (big_cmp(&r, &s) >= 0) {
+      big_sub(&r, &s);
+      ++d;
+    }
+    int c = big_cmp(&r, mm);
+    int low = even ? c <= 0 : c < 0, high = big_high(&r, &mp, &s, even);
+    if (!low && !high && n + 1 < XB_NUM_SHORTEST_DIGITS) { /* 17 digits always end it */
+      digits[n++] = (char)('0' + d);
+      continue;
+    }
+    int nearer = 0;
+    if (low && high) {
+      big twice = r;
+      big_shl(&twice, 1);
+      nearer = big_cmp(&twice, &s);
+    }
+    digits[n++] = (char)('0' + last_digit(d, low, high, nearer));
+    return n;
+  }
+}
+
+size_t xb_num_round_trip_text(const xb_item *it, char out[XB_NUM_ROUND_TRIP_SIZE]) {
+  char ints[XB_UINT64_DIGITS];
+  size_t len = 0, n;
+  if (it->type != XB_T_DOUBLE) {
+    int negative = it->type == XB_T_INT && it->v.i < 0;
+    uint64_t mag = it->type == XB_T_UINT ? it->v.u : negative ? 0 - (uint64_t)it->v.i : (uint64_t)it->v.i;
+    if (negative) out[len++] = '-';
+    n = uint_digits(mag, ints + sizeof ints);
+    memcpy(out + len, ints + sizeof ints - n, n);
+    return len + n;
+  }
+  double v = it->v.d;
+  if (!xb_dbl_finite(v)) return 0;
+  if (signbit(v)) {
+    out[len++] = '-';
+    v = -v;
+  }
+  if (v < XB_DBL_INTEGRAL * 2 && v == floor(v)) { /* an integer's digits, as the shortest ones give them */
+    n = uint_digits((uint64_t)v, ints + sizeof ints);
+    memcpy(out + len, ints + sizeof ints - n, n);
+    memcpy(out + len + n, ".0", 2);
+    return len + n + 2;
+  }
+  char digits[XB_NUM_SHORTEST_DIGITS];
+  int point;
+  int count = xb_num_shortest(v, digits, &point);
+  if (point > 0 && point <= 21) { /* digits and a point within them, or zeros and ".0" after them */
+    if (count <= point) {
+      memcpy(out + len, digits, (size_t)count);
+      len += (size_t)count;
+      memset(out + len, '0', (size_t)(point - count));
+      len += (size_t)(point - count);
+      memcpy(out + len, ".0", 2);
+      return len + 2;
+    }
+    memcpy(out + len, digits, (size_t)point);
+    len += (size_t)point;
+    out[len++] = '.';
+    memcpy(out + len, digits + point, (size_t)(count - point));
+    return len + (size_t)(count - point);
+  }
+  if (point <= 0 && point > -6) { /* "0." and zeros before the digits */
+    memcpy(out + len, "0.", 2);
+    len += 2;
+    memset(out + len, '0', (size_t)-point);
+    len += (size_t)-point;
+    memcpy(out + len, digits, (size_t)count);
+    return len + (size_t)count;
+  }
+  out[len++] = digits[0]; /* d.ddde-n */
+  if (count > 1) {
+    out[len++] = '.';
+    memcpy(out + len, digits + 1, (size_t)(count - 1));
+    len += (size_t)(count - 1);
+  }
+  out[len++] = 'e';
+  int exponent = point - 1;
+  if (exponent < 0) out[len++] = '-';
+  n = uint_digits((uint64_t)(exponent < 0 ? -exponent : exponent), ints + sizeof ints);
+  memcpy(out + len, ints + sizeof ints - n, n);
+  return len + n;
 }

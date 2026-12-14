@@ -882,9 +882,33 @@ uint32_t xb_class_names(const xb_object *o, int methods, const char **out) {
     const member *m = &c->members[id];
     const char *message = c->messageOf[id];
     int named = message[0] >= 'A' && message[0] <= 'Z'; /* not "_NAME", nor an operator's */
-    if ((m->flags & XB_SCOPE_MASK) != XB_SCOPE_EXPORTED || !named) continue;
+    if (!xb_member_scope_ok(m, NULL, 0) || !named) continue; /* EXPORTED: seen from outside any class */
     if (methods ? m->kind != XB_MK_METHOD : m->kind != XB_MK_GET && m->kind != XB_MK_CLASS_GET) continue;
     if (out) out[n] = message;
+    ++n;
+  }
+  return n;
+}
+
+uint32_t xb_object_fields(const xb_object *o, int assign, const char **out, uint32_t *slots) {
+  const cls *c = o->cls->compiled;
+  uint32_t n = 0;
+  if (!c) { /* a runtime class: its variables a message names, those an assignment changes */
+    for (uint32_t k = 0; k < o->cls->nvars; ++k) {
+      const xb_class_var *v = &o->cls->vars[k];
+      if (v->name[0] == '(' || (assign && v->rule == XB_VAR_READ)) continue; /* the runtime's own: xb_var_answers */
+      if (out) out[n] = v->name;
+      if (slots) slots[n] = k;
+      ++n;
+    }
+    return n;
+  }
+  for (uint32_t id = 0; id < c->nmembers; ++id) {
+    const member *m = &c->members[id];
+    const char *message = c->messageOf[id];
+    if (m->kind != (assign ? XB_MK_SET : XB_MK_GET) || !xb_member_scope_ok(m, NULL, 0)) continue;
+    if (out) out[n] = assign ? message + 1 : message; /* "_NAME" assigns */
+    if (slots) slots[n] = c->area[position(c, m->owner)] + m->index;
     ++n;
   }
   return n;

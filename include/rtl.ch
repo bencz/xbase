@@ -71,6 +71,10 @@ EXTERN FUNCTION HValueAt( hHash, nPos, [xNew] ) NATIVE
 EXTERN FUNCTION HValues( hHash ) NATIVE
 EXTERN FUNCTION Hash( ... ) NATIVE
 
+// JSON (xbase names: docs/json.md)
+EXTERN FUNCTION JsonDecode( cJson, [oObject] ) NATIVE
+EXTERN FUNCTION JsonEncode( xValue, [lPretty] ) NATIVE RESULT STRING
+
 // Objects: reflection and scalar classes (xbase names); Enumerable() is the class every collection inherits,
 // OrderedEnumerable() the class of OrderBy's sequences
 EXTERN FUNCTION Enumerable() NATIVE

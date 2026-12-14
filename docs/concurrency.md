@@ -607,7 +607,8 @@ task, in two threads or in two programs.
 In `libs/` ([architecture.md](architecture.md#libraries-written-in-xbase)), on top of the reactor: `Socket` (TCP and
 UDP, server and client, awaitable and blocking methods), an HTTP/1.1 server and client (parser and writer in C,
 keep-alive, pipelining, chunked bodies, streaming; HTTP/2 later), WebSocket, TLS through the system's library (OpenSSL
-on POSIX, Schannel on Windows, the system's on macOS), JSON, and clients for PostgreSQL and MySQL.
+on POSIX, Schannel on Windows, the system's on macOS), and clients for PostgreSQL and MySQL. JSON is the runtime's
+([json.md](json.md)).
 
 ## Testing and measurement
 
@@ -650,7 +651,7 @@ Each phase ends with its tests, its benchmarks measured before and after, the do
 6. **The database**: awaitable operations on the blocking pool for every driver, lock waits with timeouts and tokens,
    cursors as asynchronous enumerators, the `AWAIT` commands; then the shared page cache, read-ahead and the inline
    fast path; SQLite (RDD step 7).
-7. **Libraries**: HTTP server and client, WebSocket, TLS, JSON, database clients; the HTTP benchmark with 100,000
-   connections.
+7. **Libraries**: HTTP server and client, WebSocket, TLS, database clients (JSON is done, in the runtime:
+   [json.md](json.md)); the HTTP benchmark with 100,000 connections.
 8. **The collector at scale**: parallel marking and lazy sweeping, then concurrent marking and arenas, against the
    pause and memory targets of phase 7's benchmarks.

@@ -1,7 +1,8 @@
-// JSON written and read back by xBase code (the runtime has no JSON functions): 20,000 records as hashes (an id, a
-// name with quotes, backslashes, tabs and line feeds, an array of tags, a logical, a number, a null, a nested hash)
-// made from a fixed seed, then timed: serialized to text, parsed back into hashes and arrays by a recursive descent
-// parser, and serialized again. The two texts must be equal, and the values read back add up as made.
+// JSON written and read back by xBase code (not the runtime's JsonEncode() and JsonDecode(): the program's own code is
+// measured, as each port measures its language's): 20,000 records as hashes (an id, a name with quotes, backslashes,
+// tabs and line feeds, an array of tags, a logical, a number, a null, a nested hash) made from a fixed seed, then
+// timed: serialized to text, parsed back into hashes and arrays by a recursive descent parser, and serialized again.
+// The two texts must be equal, and the values read back add up as made.
 STATIC nSeed := 1618
 
 PROCEDURE Main()

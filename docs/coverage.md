@@ -205,6 +205,8 @@ Math, from the CA-Tools library ([runtime.md](runtime.md#functions)): **ACos**, 
 **Ceiling**, **Cos**, **Cosh**, **Cot**, **DToR**, **Fact**, **Floor**, **Log10**, **Pi**, **RToD**, **Sign**,
 **Sin**, **Sinh**, **Tan**, **Tanh**.
 
+JSON ([json.md](json.md)): **JsonEncode**, **JsonDecode** (values, and objects through their classes' reflection).
+
 Hashes ([runtime.md](runtime.md#hashes)): **Hash**, **HAllocate**, **HCaseMatch**, **HClear**, **HClone**, **HCopy**,
 **HDel**, **HDelAt**, **HEval**, **HFill**, **HGet**, **HGetDef**, **HHasKey**, **HKeyAt**, **HKeys**, **HMerge**,
 **HPairAt**, **HPos**, **HScan**, **HSet**, **HSort**, **HValueAt**, **HValues**.

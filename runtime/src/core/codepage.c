@@ -52,7 +52,7 @@ static uint32_t utf8_decode(const unsigned char *p, size_t avail, size_t *n) {
     if ((p[i] & 0xC0) != 0x80) return 0xFFFD;
     c = c << 6 | (p[i] & 0x3Fu);
   }
-  if (c < min || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) return 0xFFFD; /* overlong, past Unicode, surrogate */
+  if (c < min || c > 0x10FFFF || xb_utf16_surrogate(c)) return 0xFFFD; /* overlong, past Unicode, surrogate */
   *n = need;
   return c;
 }
@@ -118,7 +118,7 @@ size_t xb_cp_encode(const xb_codepage *cp, uint32_t c, char out[4]) {
     out[1] = (char)(0x80 | (c & 0x3F));
     return 2;
   }
-  if (c >= 0xD800 && c <= 0xDFFF) return 0;
+  if (xb_utf16_surrogate(c)) return 0;
   if (c < 0x10000) {
     out[0] = (char)(0xE0 | c >> 12);
     out[1] = (char)(0x80 | (c >> 6 & 0x3F));
@@ -131,6 +131,13 @@ size_t xb_cp_encode(const xb_codepage *cp, uint32_t c, char out[4]) {
   out[2] = (char)(0x80 | (c >> 6 & 0x3F));
   out[3] = (char)(0x80 | (c & 0x3F));
   return 4;
+}
+
+size_t xb_cp_put(const xb_codepage *cp, uint32_t c, char out[4]) {
+  size_t n = xb_cp_encode(cp, c, out);
+  if (n) return n;
+  out[0] = '?'; /* ASCII, the same byte in every codepage */
+  return 1;
 }
 
 /* What code point `c` is (the letter ranges). */
