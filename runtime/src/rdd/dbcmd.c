@@ -386,6 +386,7 @@ int xb_db_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb_fiel
   for (uint16_t tries = 1;; ++tries) {
     int32_t err = 0;
     if (rdd->create(ctx, rdd, path, fields, count, &err)) return 1;
+    if (xb_pending(ctx)) return 0; /* the driver raised its own (one written in xBase) */
     if (xb_error_of(ctx, rdd->name, EG_CREATE, 1004, "", path, err, XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries,
                     NULL) != 2)
       return 0;

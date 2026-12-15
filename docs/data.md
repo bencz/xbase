@@ -351,14 +351,15 @@ the same way (an index of the engine on that expression, navigation in its order
 cannot translate is an error that says so.
 
 Engines in order: SQLite (`libs/sqlite`, the system's `libsqlite3`, [libraries.md](libraries.md#sqlite)), then
-PostgreSQL (`libs/pgsql`, `libpq`; tests against a temporary container). SQLite's, as decided with the owner: the tables
-its engine makes have the row id as an `INTEGER PRIMARY KEY` column (which `VACUUM` keeps) and a deleted-mark column,
-which `Delete()` sets and `SET DELETED` hides (done); *(planned, with the work-area driver)*: `RecNo()` the row id,
-`DELETE` marking a row (`RECALL` unmarking it, `PACK` removing the marked rows) and removing it at once in a table
-without the column (`RECALL` then `DATA/1001`), `RLock()`, `FLock()` and `UNLOCK` succeeding without locking (`Supports(
-"RECORD LOCKS" )` is `.F.`: SQLite serializes the writes itself). Done: the binding and the engine of the common layer
-(its `Database` and its tables, queries narrowed in SQL); *(planned)* the work-area driver (`USE`, `SET DATABASE`), its
-orders (`INDEX ON`, `SEEK`) and the provider's translation beyond the narrowing comparisons.
+PostgreSQL (`libs/pgsql`, `libpq`; tests against a temporary container). SQLite's, as decided with the owner: `RecNo()`
+is the row id (a table its engine makes has an `INTEGER PRIMARY KEY` column for it, which `VACUUM` keeps); `DELETE`
+marks a row in a deleted-mark column of a table its engine makes (`RECALL` unmarks it, `PACK` removes the marked rows
+and numbers the rest from 1 again, `SET DELETED` hides them), and removes it at once in a table without the column
+(`RECALL` then `DATA/1001`); `RLock()`, `FLock()` and `UNLOCK` succeed without locking (`Supports( "RECORD LOCKS" )` is
+`.F.`: SQLite serializes the writes itself). Done: the binding, the engine of the common layer (its `Database` and its
+tables, queries narrowed in SQL) and the work-area driver `SQLITE` (`USE`, `SET DATABASE`, `USE ... DATABASE`);
+*(planned)* its orders (`INDEX ON`, `SEEK`), `dbExists()`, `dbDrop()` and `dbRename()` of its tables (an entry of the
+driver's for each), and the provider's translation beyond the narrowing comparisons.
 
 ## Tests
 

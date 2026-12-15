@@ -1,0 +1,53 @@
+
+-- made
+CLI SQLITE          0 .T.          4 NOME
+      5          5     5 Name5        7.50 01/05/24
+      1     1 [Name1   ]
+      3     3
+.T.       6
+[A long n]     1.24 .T. .T.
+      1      1 Name1        1.50 
+      2      2 Name2        3.00 
+      3      3 A long n     1.24 
+      4      4 Name4        6.00 
+      5      5 Name5        7.50 
+         2 Name2   
+-- marks
+.T.       4
+hidden       1          3
+.F.
+packed          4       1 1:1 2:3 3:4 4:5
+-- copies
+CLI2          2     4 Name4   
+         3     1
+zapped          0 .T.
+-- foreign
+PL          3 CODE [abcd]             2.555000
+            0.000000
+.T. [b   ]          2
+DATA/1001 Operation not supported
+.T.                    0
+         3
+-- edges
+SQLITE/0 Rowids outside the record numbers of a work area (1 .. 4294967294): far
+SQLITE/0 Rowids outside the record numbers of a work area (1 .. 4294967294): zero
+under pack SQLITE/0 The row was removed: 3
+made again M          0
+packed empty          0
+SQLITE/0 A statement of the database is running: sqlite_areas_test.db
+nested          4
+after a break          2
+kept          1
+to dbf DBFNTX          4 Name1   
+from dbf          4 Name5   
+sorted SQLITE          4 Name5   
+totals          4
+gaps          3          9
+      9                    9
+SQLITE/19 NOT NULL constraint failed: strict.a          0
+spelled .T.
+-- others
+RO          4 SQLITE/1025 Write not allowed
+DATA/1001 Operation not supported
+DATA/1002 Table not open
+DATA/1007 Database closed

@@ -91,6 +91,34 @@ the row does) and by `SET DELETED`, the blocks still deciding; the rest of the q
 mark), check every value first (a name of no field `BASE/1003`, a value of another type `SQLITE/1020`; a read-only
 database `DATA/1006`) and read and change the rows in one savepoint with the connection the object's alone; a view, and
 a table `WITHOUT ROWID`, are `DATA/1001`. An error SQLite reports is `SQLITE/<its result code>`, its message the
-description. *(Planned)*: cancellation of a statement through a task's token (`sqlite3_interrupt`); blobs with NUL
-bytes. Its tests are `libs/sqlite/tests/` (the library tests of [testing.md](testing.md)), left out of a build that
-finds no `sqlite3` library.
+description.
+
+Its work-area driver `SQLITE` opens a table as a work area: a database's `AreaFile( cName )` gives the driver and a path
+`SQLITE<n>/<cName>` (the database's name in the process, then the table's, which is the alias without one, as
+`AreaFile()` was given it whatever `SET FILECASE` makes of the path; a closed database's is `DATA/1007`), so `USE` and
+`dbCreate()` under `SET DATABASE` of a `SqliteDatabase`, and `USE <table> DATABASE oDb`, open and make its tables
+([data.md](data.md#work-areas-and-queries)); `dbCreate()` (and `Create()`) replaces a table of the name, as it replaces
+a file; `COPY TO`, `APPEND FROM`, `SORT` and `TOTAL` copy into and from them, and to and from `DBF` with `VIA`. A
+database whose tables were opened as work areas is kept until its `Close()`, which is refused while one of its
+statements runs (`SQLITE/0`). `RecNo()` is the rowid, `LastRec()` the largest; a table with a rowid outside 1 ..
+4294967294, the record numbers of a work area, does not open (`SQLITE/0`). A rowid without a row (removed by another
+program, or by `DELETE` in a table without the deleted mark) is a blank deleted record, which `SET DELETED` hides; each
+one is a step of a move, as a deleted record of a `DBF` table is. A record is read as the area moves to it, each value
+as a `DBF` field of its column's field holds it (a longer string cut, a number rounded to the field's decimals, one too
+wide 0); a field's name is its column's, in upper case and cut to 10 letters (two that become one are the area's open
+error). `REPLACE` changes the record, written as one `UPDATE` when the area leaves it, commits or closes (a row no
+longer there, removed meanwhile or renumbered by a `PACK` in another area: `SQLITE/0`); `APPEND BLANK` inserts a row of
+the columns' defaults (a column that takes no NULL and has no default refuses it: `SQLITE/19`). `DELETE` and `RECALL`
+set the deleted mark (in a table without it `DELETE` removes the row and `RECALL` is `DATA/1001`); `PACK` removes the
+marked rows and numbers the others from 1 again, in their order, in one savepoint (a table without the mark: nothing),
+so a record number another area or table kept may name another row after it; `ZAP` removes every row. `RLock()` and
+`FLock()` succeed without locking, and `EXCLUSIVE` keeps no one out: SQLite serializes the writes itself. A view and a
+table `WITHOUT ROWID` are no work areas (`DATA/1001`), nor is a table the database has not (`DATA/1002`). Statements of
+one SQL statement stay prepared (the 64 used last, per database) to run again, as moving from record to record does;
+each change is SQLite's own transaction, so a copy of many records runs much faster between `Begin()` and `Commit()`. It
+needs SQLite 3.33 or later (`UPDATE ... FROM`). *(Planned)*: orders (`INDEX ON` as an index of SQLite's, `SEEK`),
+`dbExists()`, `dbDrop()` and `dbRename()` of its tables, cancellation of a statement through a task's token
+(`sqlite3_interrupt`), blobs with NUL bytes; a table whose name has `/`, `\` or `:` is no work area.
+
+Its tests are `libs/sqlite/tests/` (the library tests of [testing.md](testing.md)), left out of a build that finds no
+`sqlite3` library.

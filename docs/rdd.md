@@ -514,6 +514,8 @@ nRecord, lOn )`, `Pack()`, `Zap()`, `LastUpdate()`, `Close()`; what a table does
   and a record copied into such a table is written field by field.
 - Outside `1` .. `LastRec()`, and after a `GoTo()` that failed, the area is on the blank record, whose values the
   adapter gives (blanks, 0, an empty date, `.F.`, `""`) without `Get()`.
+- `LastRec()` is asked again only when a move goes past the count known (and after `Pack()` and `Zap()`), so a move to
+  a record known to be there sends `GoTo()` alone.
 - A method answers .F. for "not done"; anything else (NIL, a number) is done. A message that raises an error leaves it
   pending: the operation fails, and the work area raises nothing more.
 - `Close()` runs whatever is pending (`CLOSE ALL` after an area's error, `QUIT`); an error it raises replaces what was
@@ -523,8 +525,9 @@ The objects stay for the run (roots of the collector), shared between threads. T
 ([data.md](data.md)) takes `RddSetDefault()` only when it is a driver of `.dbf` tables, `DBFNTX` otherwise.
 
 The runtime's driver `QUERY` is one (`rdd/queryarea.prg`): `USE QUERY` opens a query's elements through it
-([data.md](data.md#work-areas-and-queries)), and it opens nothing else. *(Planned, [data.md](data.md))*: `SET DATABASE`,
-and SQL engines (SQLite, PostgreSQL) as libraries in `libs/`, on the common data layer that queries run on.
+([data.md](data.md#work-areas-and-queries)), and it opens nothing else. A library's engine has its own: `libs/sqlite`'s
+`SQLITE` opens a SQLite table by the path its database's `AreaFile()` gives ([libraries.md](libraries.md#sqlite),
+[data.md](data.md#work-areas-and-queries)); *(planned)* PostgreSQL's.
 
 ## LIST and DISPLAY
 

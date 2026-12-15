@@ -163,11 +163,14 @@ static int obj_close(xb_ctx *ctx, xb_area *a, int32_t *err) {
   return ok;
 }
 
+/* LastRec() asked again only when the count known is below `upTo` (the contract of xb_rdd.lastrec): a move to a record
+ * known to exist sends nothing. */
 static uint32_t obj_lastrec(xb_ctx *ctx, xb_area *a, uint32_t upTo) {
-  XB_UNUSED(upTo);
+  object_table *t = table_of(a);
+  if (upTo != XB_LASTREC_FRESH && t->last >= upTo) return t->last;
   int ok;
-  table_of(a)->last = count(number(ctx, a, "LASTREC", &ok));
-  return table_of(a)->last;
+  t->last = count(number(ctx, a, "LASTREC", &ok));
+  return t->last;
 }
 
 /* The area moves to `recno`; outside 1 .. the count, or when GoTo() fails, it is on the blank record. */
@@ -325,13 +328,16 @@ static void obj_set_deleted(xb_ctx *ctx, xb_area *a, int deleted) {
   done(ctx, a, "SETDELETED", 1, &arg);
 }
 
+/* PACK and ZAP change the count: the one known is asked again at the next move. */
 static int obj_pack(xb_ctx *ctx, xb_area *a, int32_t *err) {
   *err = 0;
+  table_of(a)->last = 0;
   return done(ctx, a, "PACK", 0, NULL);
 }
 
 static int obj_zap(xb_ctx *ctx, xb_area *a, int32_t *err) {
   *err = 0;
+  table_of(a)->last = 0;
   return done(ctx, a, "ZAP", 0, NULL);
 }
 
