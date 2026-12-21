@@ -15,6 +15,8 @@ CLASS DatabaseDriver
    // The table of cPath opened (lReadonly: no change; lExclusive: no other user), a DriverTable; NIL when it cannot
    // be (its error raised, or the Open error the work area raises).
    METHOD Open( cPath, lReadonly, lExclusive ) INLINE __DataUnsupported( ::cName, "OPEN" )
+   // Whether its tables keep orders (INDEX ON, SEEK: their Order... messages, rdd/objindex.c); none by default.
+   METHOD Orders() INLINE .F.
    // Whether the table of cPath was made with the structure aStruct (dbStruct()'s form, checked as DBF checks one).
    METHOD Create( cPath, aStruct ) INLINE __DataUnsupported( ::cName, "CREATE" ), .F.
 ENDCLASS
@@ -47,5 +49,32 @@ ABSTRACT CLASS DriverTable
    METHOD Zap() INLINE __DataUnsupported( ::ClassName(), "ZAP" ), .F.
    // The date of the last change, NIL for none.
    METHOD LastUpdate() INLINE NIL
+   // The orders of a driver whose Orders() is .T. (rdd/objindex.c, dborder.ch, docs/rdd.md#drivers-written-in-xbase).
+   // A key is its bytes in hexadecimal (their order the key's), whatever its type. A bag's orders: { aOrder, ... }
+   // (dborder.ch's ORDER_*), NIL for none.
+   METHOD OrderBag( cBag ) INLINE __DataUnsupported( ::ClassName(), "ORDERBAG" )
+   // An order made (lFresh: the bag's others removed; one of the name replaced) of the keys cKeys of the records
+   // aRecnos, nKeyLen bytes each (lWhole: every record was offered, no scope stopped the build): its handle, NIL for
+   // none (its error raised). The driver keeps those keys (OrderKey() changes them) or computes the same ones itself.
+   METHOD OrderCreate( cBag, cTag, cKey, cFor, lUnique, lDescending, lFresh, cKeys, aRecnos, nKeyLen, nKeyDec, ;
+                       lWhole ) INLINE __DataUnsupported( ::ClassName(), "ORDERCREATE" )
+   METHOD OrderRemove( nHandle ) INLINE __DataUnsupported( ::ClassName(), "ORDERREMOVE" ), .F.
+   // The cursor works in the order's own order (a descending one's first entry its greatest key), equal keys by record
+   // number; a move gives { nRecno, cKey }, NIL for none. nHow is ORDER_MOVE_*: the first, the last, the one after the
+   // entry (cKey, nRecno), the one before it.
+   METHOD OrderMove( nHandle, nHow, cKey, nRecno ) INLINE __DataUnsupported( ::ClassName(), "ORDERMOVE" )
+   // The first entry whose key's first nLen bytes come at or after cKey's (lLast: the last at or before them).
+   METHOD OrderSeek( nHandle, cKey, nLen, lLast ) INLINE __DataUnsupported( ::ClassName(), "ORDERSEEK" )
+   // The entry (cKey, nRecno), or the first after where it would be.
+   METHOD OrderFind( nHandle, cKey, nRecno ) INLINE __DataUnsupported( ::ClassName(), "ORDERFIND" )
+   // A bound is ORDER_BOUND_*'s array (NIL: none). The entries from aLo on and before aHi; those from aLo on and before
+   // the entry (cKey, nRecno) (cKey NIL: all of them); the nK-th from aLo on (from 0).
+   METHOD OrderCount( nHandle, aLo, aHi ) INLINE __DataUnsupported( ::ClassName(), "ORDERCOUNT" ), 0
+   METHOD OrderCountBefore( nHandle, aLo, cKey, nRecno ) INLINE ;
+      __DataUnsupported( ::ClassName(), "ORDERCOUNTBEFORE" ), 0
+   METHOD OrderSelect( nHandle, aLo, nK ) INLINE __DataUnsupported( ::ClassName(), "ORDERSELECT" )
+   // Record nRecord's entry changed (before the order is read again): its new key cKey (NIL: none, a record its FOR
+   // leaves out); whether it was kept (.F.: after an error it raised).
+   METHOD OrderKey( nHandle, nRecord, cKey ) INLINE __DataUnsupported( ::ClassName(), "ORDERKEY" ), .F.
    METHOD Close() INLINE NIL
 ENDCLASS

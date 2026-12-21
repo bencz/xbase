@@ -176,6 +176,11 @@ typedef struct xb_text_open {
   int create;
   const xb_item *delimiter;
 } xb_text_open;
+/* rdd/objdriver.c: sends `message` to the table object of an area of a driver written in xBase, its value into `r`
+ * (rooted by the caller): 1 when no error is pending after it (rdd/objindex.c's orders). */
+int xb_obj_table_send(xb_ctx *ctx, xb_area *a, const char *message, xb_item *r, uint32_t argc, const xb_item *args);
+/* A message to such a table whose value tells whether it did: anything but .F. after no error. */
+int xb_obj_table_done(xb_ctx *ctx, xb_area *a, const char *message, uint32_t argc, const xb_item *args);
 /* Opens a table (`text` NULL) or a text file in area `n` without an alias, for the copies between files (COPY TO,
  * APPEND FROM): as xb_area_open otherwise; a text file that cannot be created is a Create error (1004). */
 int xb_area_open_with(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *path, int readonly, int exclusive,

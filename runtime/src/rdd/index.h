@@ -24,6 +24,7 @@ typedef struct xb_index_info {
   uint32_t keyLen, keyDec;
   int unique, descend;
   int partial;                     /* built from some records only (NEXT, RECORD, REST, USECURRENT): CDX notes it */
+  int whole;                       /* a build's: every record was offered to it (no scope, WHILE or EVAL stopped it) */
   int custom;                      /* its entries are the program's (ordKeyAdd(), ordKeyDel()), not kept by changes */
   int production;                  /* in the table's production file: MDX notes it in the file's header */
 } xb_index_info;
@@ -39,6 +40,9 @@ typedef struct xb_index_bound {
 
 struct xb_ifile_locks; /* rdd/ifile.h */
 
+/* An order format. The operations that may run the program's code get the context, and opening and building the
+ * work area too: those of the orders of drivers written in xBase (rdd/objindex.c) are messages to the driver's table;
+ * the files' formats use neither. */
 typedef struct xb_index_format {
   const char *ext;    /* ".ntx" */
   int lockScheme;     /* the lock scheme (rdd.h) of its files and tables by default: its number */
@@ -55,6 +59,10 @@ typedef struct xb_index_format {
   int32_t typeError;  /* the subcode of a key of another type (0: 1026) */
   int alwaysOpens;    /* the production file opens with the table whatever SET AUTOPEN, none of its orders controlling
                          whatever SET AUTORDER (Clipper's DBFMDX) */
+  int noFiles;        /* its bags are no files (the orders of drivers written in xBase): none is erased or looked for
+                         on the disk (a missing one opens as XB_FERR_NOT_FOUND). Its callbacks run the driver's code,
+                         whose error handlers may close the area: one that ends with the area closed fails (0, or -1
+                         for a cursor's), touching neither the tag nor the bag; the caller then touches no order */
 
   /* Keys. The length and decimals of a key of value `v` (its type known); a value's key (`*used`: the bytes a SEEK
    * compares, fewer for a shorter string), 0 when its type is not the order's; a key's value again (a number with
@@ -74,61 +82,67 @@ typedef struct xb_index_format {
    * else in the file at `path`, opened (`fresh`: made anew, else the tag is added or replaced); the tag in `*tag`.
    * Removing takes a tag out of its bag (ordDestroy()); a bag left without tags, and an untagged format's, is the
    * caller's to erase once closed. `locks`: the file's shared locks, its table's lock scheme's (rdd.h). */
-  int (*open)(const char *path, int readonly, int exclusive, const struct xb_ifile_locks *locks, xb_bag **out,
-              int32_t *err);
+  int (*open)(xb_ctx *ctx, struct xb_area *a, const char *path, int readonly, int exclusive,
+              const struct xb_ifile_locks *locks, xb_bag **out, int32_t *err);
   uint32_t (*tag_count)(const xb_bag *b);
   xb_tag *(*tag_at)(xb_bag *b, uint32_t i, xb_index_info *info, const char **name);
-  int (*build)(xb_bag **bag, const char *path, const char *name, int fresh, const xb_index_info *info,
-               const unsigned char *keys, const uint32_t *recnos, uint32_t count, uint32_t records, int readonly,
-               int exclusive, const struct xb_ifile_locks *locks, xb_tag **tag, int32_t *err);
-  int (*remove)(xb_bag *b, xb_tag *t, int32_t *err);
+  int (*build)(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *path, const char *name, int fresh,
+               const xb_index_info *info, const unsigned char *keys, const uint32_t *recnos, uint32_t count,
+               uint32_t records, int readonly, int exclusive, const struct xb_ifile_locks *locks, xb_tag **tag,
+               int32_t *err);
+  int (*remove)(xb_ctx *ctx, xb_bag *b, xb_tag *t, int32_t *err);
   /* Makes the tag custom or not (info.custom) in its file, under the write lock; a format without custom orders has
    * none. */
-  int (*set_custom)(xb_tag *t, int on, int32_t *err);
+  int (*set_custom)(xb_ctx *ctx, xb_tag *t, int on, int32_t *err);
   /* The key type, once the order's key was evaluated on opening (CDX trims keys by it). */
   void (*set_type)(xb_tag *t, char type);
   /* Holds the bag's lock (shared: `write` or read) across several operations of its tags, which then take it no
    * more themselves, until let go (what changed is written then); nested holds count and keep the first's kind (a
    * read hold allows no change). 0 after an error. */
-  int (*hold)(xb_bag *b, int write, int32_t *err);
-  int (*let_go)(xb_bag *b, int32_t *err);
+  int (*hold)(xb_ctx *ctx, xb_bag *b, int write, int32_t *err);
+  int (*let_go)(xb_ctx *ctx, xb_bag *b, int32_t *err);
   /* Writes the pages and the header that changed; flush and close the bag. */
-  int (*flush)(xb_bag *b, int32_t *err);
+  int (*flush)(xb_ctx *ctx, xb_bag *b, int32_t *err);
   /* Has the system write the file to the disk (COMMIT, after flush; nothing for a bag open read-only). */
-  int (*sync)(xb_bag *b, int32_t *err);
-  int (*close)(xb_bag *b, int32_t *err);
+  int (*sync)(xb_ctx *ctx, xb_bag *b, int32_t *err);
+  int (*close)(xb_ctx *ctx, xb_bag *b, int32_t *err);
   /* The file's handle (dbOrderInfo( DBOI_FILEHANDLE )). */
   xb_file (*handle)(const xb_bag *b);
 
   /* The cursor of a tag. Each returns 1 on an entry (its record number in `recno`), 0 when there is none there (an
    * empty order, past either end), -1 after a file error (in `err`). */
-  int (*first)(xb_tag *t, uint32_t *recno, int32_t *err);
-  int (*last)(xb_tag *t, uint32_t *recno, int32_t *err);
-  int (*next)(xb_tag *t, uint32_t *recno, int32_t *err);
-  int (*prev)(xb_tag *t, uint32_t *recno, int32_t *err);
+  int (*first)(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err);
+  int (*last)(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err);
+  int (*next)(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err);
+  int (*prev)(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err);
   /* The first entry whose key's first `len` bytes come at or after `key` (`last`: the last one whose first `len`
    * bytes come at or before it). */
-  int (*seek)(xb_tag *t, const unsigned char *key, size_t len, int last, uint32_t *recno, int32_t *err);
+  int (*seek)(xb_ctx *ctx, xb_tag *t, const unsigned char *key, size_t len, int last, uint32_t *recno, int32_t *err);
   /* The entry (key, recno), or the first after where it would be. */
-  int (*find)(xb_tag *t, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err);
+  int (*find)(xb_ctx *ctx, xb_tag *t, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err);
   /* The entries not before `lo` and before `hi` (NULL: no bound that side); not before `lo` and before the cursor's
    * entry; the cursor on entry `k` (from 0) of those not before `lo`. */
-  int (*count)(xb_tag *t, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n, int32_t *err);
-  int (*count_before)(xb_tag *t, const xb_index_bound *lo, uint64_t *n, int32_t *err);
-  int (*select)(xb_tag *t, const xb_index_bound *lo, uint64_t k, uint32_t *recno, int32_t *err);
+  int (*count)(xb_ctx *ctx, xb_tag *t, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n, int32_t *err);
+  int (*count_before)(xb_ctx *ctx, xb_tag *t, const xb_index_bound *lo, uint64_t *n, int32_t *err);
+  int (*select)(xb_ctx *ctx, xb_tag *t, const xb_index_bound *lo, uint64_t k, uint32_t *recno, int32_t *err);
   /* The key of the entry the cursor is on (keyLen bytes; NULL when it is on none), until the cursor moves; whether
    * the cursor is on record `recno`'s entry with nothing changed since it got there. */
   const unsigned char *(*key)(xb_tag *t);
   int (*at)(const xb_tag *t, uint32_t recno);
   /* A record's entry changes: the one of key `old` goes, one of `key` comes (NULL: none), in one operation; the
    * cursor is then on none. Adding an entry a unique order has the key of is nothing. */
-  int (*replace)(xb_tag *t, const unsigned char *old, const unsigned char *key, uint32_t recno, int32_t *err);
+  int (*replace)(xb_ctx *ctx, xb_tag *t, const unsigned char *old, const unsigned char *key, uint32_t recno,
+                 int32_t *err);
+  /* Whether an order just opened has keys the table's rows no longer give (others than the work areas changed them):
+   * the work area builds it again before it is used. NULL: never. */
+  int (*stale)(const xb_tag *t);
 } xb_index_format;
 
 extern const xb_index_format xb_index_ntx;
 extern const xb_index_format xb_index_ndx;
 extern const xb_index_format xb_index_cdx;
 extern const xb_index_format xb_index_mdx;
+extern const xb_index_format xb_index_object; /* rdd/objindex.c */
 
 /* A number's key in CDX files and NDX keys in memory: its double, big-endian, the sign bit set for one not below zero
  * (minus zero is zero), every bit turned for a negative one, so that bytes compare as the numbers do. */
@@ -141,6 +155,10 @@ extern const xb_index_format xb_index_mdx;
 void xb_index_double_key_shape(const xb_item *v, char type, uint32_t *len, uint32_t *dec);
 int xb_index_double_value_key(const xb_index_info *info, const xb_item *v, unsigned char *out, size_t *used);
 void xb_index_double_key_value(const xb_index_info *info, const unsigned char *key, uint16_t dec, xb_item *r);
+/* Their order (CDX's, the orders of drivers written in xBase): the bytes', the other way round for a descending order,
+ * stored ascending. */
+int xb_index_bytes_compare(const xb_index_info *info, const unsigned char *a, const unsigned char *b, size_t len);
+int xb_index_stored_ascending(const xb_index_info *info);
 
 static inline void xb_index_number_key(double d, unsigned char *out) {
   if (d == 0) d = 0; /* minus zero */

@@ -63,7 +63,8 @@ arrays of the functions over a browse), `button.ch` (provided), `ord.ch` (provid
 `assert.ch` (provided: `ASSERT`, nothing with `NDEBUG`), `simpleio.ch` (provided: `?`, `??` through `OutStd()`, `ACCEPT`
 from the standard input), `blob.ch` (provided: values by pointer and the root of FlexFile memo files too,
 [rdd.md](rdd.md#information-functions)); xbase's own `terminal.ch` (provided: what a terminal driver uses,
-[terminal.md](terminal.md#drivers-written-in-xbase)).
+[terminal.md](terminal.md#drivers-written-in-xbase)) and `dborder.ch` (provided: what a data driver that keeps orders
+uses, [rdd.md](rdd.md#drivers-written-in-xbase)).
 
 ## Functions
 

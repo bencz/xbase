@@ -1146,8 +1146,10 @@ static int load(xb_bag *b, int32_t *err) {
   return 1;
 }
 
-static int mdx_open(const char *path, int readonly, int exclusive, const xb_ifile_locks *locks, xb_bag **out,
+static int mdx_open(xb_ctx *ctx, struct xb_area *a, const char *path, int readonly, int exclusive,
+                    const xb_ifile_locks *locks, xb_bag **out,
                     int32_t *err) {
+  XB_UNUSED(ctx); XB_UNUSED(a);
   xb_shared *s;
   if (!xb_shared_open(path, readonly, exclusive, 0, &s, err)) return 0;
   xb_bag *b = bag_new(s, readonly, exclusive, locks);
@@ -1319,14 +1321,24 @@ static xb_tag *find_tag(const xb_bag *b, const char *name) {
   return NULL;
 }
 
-static int mdx_hold(xb_bag *b, int write, int32_t *err) { return xb_ifile_hold(&b->file, write, err); }
+static int mdx_hold(xb_ctx *ctx, xb_bag *b, int write, int32_t *err) {
+  XB_UNUSED(ctx);
+  return xb_ifile_hold(&b->file, write, err);
+}
 
-static int mdx_let_go(xb_bag *b, int32_t *err) { return xb_ifile_let_go(&b->file, err); }
+static int mdx_let_go(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
+  return xb_ifile_let_go(&b->file, err);
+}
 
-static int mdx_flush(xb_bag *b, int32_t *err) { return b->readonly || (rebuild_done(b, err) && write_all(b, err)); }
+static int mdx_flush(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
+  return b->readonly || (rebuild_done(b, err) && write_all(b, err));
+}
 
-static int mdx_close(xb_bag *b, int32_t *err) {
-  int ok = mdx_flush(b, err);
+static int mdx_close(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
+  int ok = mdx_flush(ctx, b, err);
   int32_t closeErr = 0;
   if (!xb_shared_close(b->file.s, &closeErr) && ok) {
     *err = closeErr;
@@ -1340,9 +1352,11 @@ static int mdx_close(xb_bag *b, int32_t *err) {
  * the slot of the tag of that name. The file is made anew when `fresh` and when it holds no MDX file; made anew in a
  * bag already open (REINDEX), the tags added after make it anew again with all of them, as Clipper's REINDEX lays it
  * out. A file made here is made exclusive, then opened as asked. */
-static int mdx_build(xb_bag **bag, const char *path, const char *name, int fresh, const xb_index_info *info,
+static int mdx_build(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *path, const char *name, int fresh,
+                     const xb_index_info *info,
                      const unsigned char *keys, const uint32_t *recnos, uint32_t count, uint32_t records, int readonly,
                      int exclusive, const xb_ifile_locks *locks, xb_tag **tag, int32_t *err) {
+  XB_UNUSED(ctx); XB_UNUSED(a);
   XB_UNUSED(records);
   /* A key's text past its room is refused: Clipper's DBFMDX keeps its first 221 bytes, which it then cannot read */
   if (strlen(name) > XB_INDEX_NAME_MAX || info->keyLen > MDX_KEY_MAX || strlen(info->key) > MDX_T_KEY_MAX ||
@@ -1377,7 +1391,7 @@ static int mdx_build(xb_bag **bag, const char *path, const char *name, int fresh
       b->rebuildFrom = b->ndead;
     }
   }
-  int held = ok && mdx_hold(b, 1, err);
+  int held = ok && mdx_hold(ctx, b, 1, err);
   ok = held;
   if (ok && !*bag && !made) {
     if (!load(b, err)) { /* an empty file is made anew; another one is no MDX file to lose */
@@ -1425,20 +1439,20 @@ static int mdx_build(xb_bag **bag, const char *path, const char *name, int fresh
   int released = 1;
   if (held) {
     b->file.heldWrote = 1;
-    released = mdx_let_go(b, err);
+    released = mdx_let_go(ctx, b, err);
   }
   ok = ok && released;
   if (ok && b->exclusive) ok = write_all(b, err);
   if (!*bag) {
     if (!ok) {
       abandon(&b->file);
-      mdx_close(b, &ignored);
+      mdx_close(ctx, b, &ignored);
       return 0;
     }
     if (made && !exclusive) { /* made exclusive: opened again shared */
-      if (!mdx_close(b, err) || !mdx_open(path, 0, 0, locks, &b, err)) return 0;
+      if (!mdx_close(ctx, b, err) || !mdx_open(ctx, a, path, 0, 0, locks, &b, err)) return 0;
       if (!(t = find_tag(b, name))) {
-        mdx_close(b, &ignored);
+        mdx_close(ctx, b, &ignored);
         *err = XB_FERR_FAILURE;
         return 0;
       }
@@ -1461,7 +1475,8 @@ static xb_tag *mdx_tag_at(xb_bag *b, uint32_t i, xb_index_info *info, const char
 
 static void mdx_set_type(xb_tag *t, char type) { t->info.type = type; }
 
-static int mdx_remove(xb_bag *b, xb_tag *t, int32_t *err) {
+static int mdx_remove(xb_ctx *ctx, xb_bag *b, xb_tag *t, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!rebuild_done(b, err)) return 0;
   if (!b->exclusive) { /* as for a new tag */
     *err = XB_FERR_ACCESS;
@@ -1472,24 +1487,30 @@ static int mdx_remove(xb_bag *b, xb_tag *t, int32_t *err) {
   return xb_ifile_finish(&b->file, 1, 1, err) && (!b->exclusive || write_all(b, err));
 }
 
-static int mdx_sync(xb_bag *b, int32_t *err) { return b->readonly || xb_platform_file_sync(b->file.f, err); }
+static int mdx_sync(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
+  return b->readonly || xb_platform_file_sync(b->file.f, err);
+}
 
 static xb_file mdx_handle(const xb_bag *b) { return b->file.f; }
 
 /* The cursor's operations: under the lock when shared (begin, finish). */
-static int mdx_first(xb_tag *t, uint32_t *recno, int32_t *err) {
+static int mdx_first(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!enter(t, XB_LOCK_READ, err)) return -1;
   int r = go_edge(t, 0, recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
-static int mdx_last(xb_tag *t, uint32_t *recno, int32_t *err) {
+static int mdx_last(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!enter(t, XB_LOCK_READ, err)) return -1;
   int r = go_edge(t, 1, recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
-static int mdx_next(xb_tag *t, uint32_t *recno, int32_t *err) {
+static int mdx_next(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!enter(t, XB_LOCK_READ, err)) return -1;
   int r;
   if (!t->displaced) r = go_step(t, 0, recno, err);
@@ -1498,26 +1519,32 @@ static int mdx_next(xb_tag *t, uint32_t *recno, int32_t *err) {
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
-static int mdx_prev(xb_tag *t, uint32_t *recno, int32_t *err) {
+static int mdx_prev(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!enter(t, XB_LOCK_READ, err)) return -1;
   int r = t->displaced && !t->on ? go_edge(t, 1, recno, err) : go_step(t, 1, recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
-static int mdx_seek(xb_tag *t, const unsigned char *key, size_t len, int last, uint32_t *recno, int32_t *err) {
+static int mdx_seek(xb_ctx *ctx, xb_tag *t, const unsigned char *key, size_t len, int last, uint32_t *recno,
+                    int32_t *err) {
+  XB_UNUSED(ctx);
   if (!enter(t, XB_LOCK_READ, err)) return -1;
   int r = seek_key(t, key, len, last, recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
-static int mdx_find(xb_tag *t, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err) {
+static int mdx_find(xb_ctx *ctx, xb_tag *t, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!enter(t, XB_LOCK_READ, err)) return -1;
   int r = find_entry(t, key, recno, found, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
 /* A count with no bounds is kept while the tag does not change (exclusive: nobody else changes it). */
-static int mdx_count(xb_tag *t, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n, int32_t *err) {
+static int mdx_count(xb_ctx *ctx, xb_tag *t, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n,
+                     int32_t *err) {
+  XB_UNUSED(ctx);
   if (!enter(t, XB_LOCK_READ, err)) return 0;
   int whole = !lo && !hi && t->bag->exclusive;
   if (whole && t->totalAt == t->changes + 1) {
@@ -1532,12 +1559,14 @@ static int mdx_count(xb_tag *t, const xb_index_bound *lo, const xb_index_bound *
   return finish(t->bag, ok, err);
 }
 
-static int mdx_count_before(xb_tag *t, const xb_index_bound *lo, uint64_t *n, int32_t *err) {
+static int mdx_count_before(xb_ctx *ctx, xb_tag *t, const xb_index_bound *lo, uint64_t *n, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!enter(t, XB_LOCK_READ, err)) return 0;
   return finish(t->bag, count_to_cursor(t, lo, n, err), err);
 }
 
-static int mdx_select(xb_tag *t, const xb_index_bound *lo, uint64_t k, uint32_t *recno, int32_t *err) {
+static int mdx_select(xb_ctx *ctx, xb_tag *t, const xb_index_bound *lo, uint64_t k, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!enter(t, XB_LOCK_READ, err)) return -1;
   int r = select_entry(t, lo, k, recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
@@ -1547,7 +1576,9 @@ static const unsigned char *mdx_key(xb_tag *t) { return t->on ? t->onKey : NULL;
 
 static int mdx_at(const xb_tag *t, uint32_t recno) { return t->on && t->placed == t->changes && t->onRecno == recno; }
 
-static int mdx_replace(xb_tag *t, const unsigned char *old, const unsigned char *key, uint32_t recno, int32_t *err) {
+static int mdx_replace(xb_ctx *ctx, xb_tag *t, const unsigned char *old, const unsigned char *key, uint32_t recno,
+                       int32_t *err) {
+  XB_UNUSED(ctx);
   if (!enter(t, XB_LOCK_WRITE, err)) return 0;
   int ok = (!old || delete_entry(t, old, recno, err)) && (!key || insert_entry(t, key, recno, err));
   return finish(t->bag, ok, err);

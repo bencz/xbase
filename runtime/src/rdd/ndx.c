@@ -832,19 +832,22 @@ static int begin(xb_tag *x, int kind, int32_t *err) { return xb_ifile_begin(&x->
 
 static int finish(xb_tag *x, int ok, int wrote, int32_t *err) { return xb_ifile_finish(&x->file, ok, wrote, err); }
 
-static int ndx_first(xb_tag *x, uint32_t *recno, int32_t *err) {
+static int ndx_first(xb_ctx *ctx, xb_tag *x, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(x, XB_LOCK_READ, err)) return -1;
   int r = go_first(x, recno, err);
   return finish(x, r >= 0, 0, err) ? r : -1;
 }
 
-static int ndx_last(xb_tag *x, uint32_t *recno, int32_t *err) {
+static int ndx_last(xb_ctx *ctx, xb_tag *x, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(x, XB_LOCK_READ, err)) return -1;
   int r = go_last(x, recno, err);
   return finish(x, r >= 0, 0, err) ? r : -1;
 }
 
-static int ndx_next(xb_tag *x, uint32_t *recno, int32_t *err) {
+static int ndx_next(xb_ctx *ctx, xb_tag *x, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(x, XB_LOCK_READ, err)) return -1;
   int r;
   if (!x->displaced) r = x->on ? go_next(x, recno, err) : 0;
@@ -853,19 +856,23 @@ static int ndx_next(xb_tag *x, uint32_t *recno, int32_t *err) {
   return finish(x, r >= 0, 0, err) ? r : -1;
 }
 
-static int ndx_prev(xb_tag *x, uint32_t *recno, int32_t *err) {
+static int ndx_prev(xb_ctx *ctx, xb_tag *x, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(x, XB_LOCK_READ, err)) return -1;
   int r = !x->on ? go_last(x, recno, err) : go_prev(x, recno, err);
   return finish(x, r >= 0, 0, err) ? r : -1;
 }
 
-static int ndx_seek(xb_tag *x, const unsigned char *key, size_t len, int last, uint32_t *recno, int32_t *err) {
+static int ndx_seek(xb_ctx *ctx, xb_tag *x, const unsigned char *key, size_t len, int last, uint32_t *recno,
+                    int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(x, XB_LOCK_READ, err)) return -1;
   int r = seek_key(x, key, len, last, recno, err);
   return finish(x, r >= 0, 0, err) ? r : -1;
 }
 
-static int ndx_find(xb_tag *x, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err) {
+static int ndx_find(xb_ctx *ctx, xb_tag *x, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(x, XB_LOCK_READ, err)) return -1;
   int r;
   if (x->on && !x->displaced && x->onRecno == recno && memcmp(x->onKey, key, x->info.keyLen) == 0)
@@ -876,7 +883,9 @@ static int ndx_find(xb_tag *x, const unsigned char *key, uint32_t recno, uint32_
 
 /* A count with no bounds is kept while the index does not change (no entry added or removed here, no operation of
  * a shared file, which may have found another program's change). */
-static int ndx_count(xb_tag *x, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n, int32_t *err) {
+static int ndx_count(xb_ctx *ctx, xb_tag *x, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n,
+                     int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(x, XB_LOCK_READ, err)) return 0;
   int whole = !lo && !hi;
   if (whole && x->totalAt == x->changes + 1) {
@@ -891,18 +900,22 @@ static int ndx_count(xb_tag *x, const xb_index_bound *lo, const xb_index_bound *
   return finish(x, ok, 0, err);
 }
 
-static int ndx_count_before(xb_tag *x, const xb_index_bound *lo, uint64_t *n, int32_t *err) {
+static int ndx_count_before(xb_ctx *ctx, xb_tag *x, const xb_index_bound *lo, uint64_t *n, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(x, XB_LOCK_READ, err)) return 0;
   return finish(x, count_to_cursor(x, lo, n, err), 0, err);
 }
 
-static int ndx_select(xb_tag *x, const xb_index_bound *lo, uint64_t k, uint32_t *recno, int32_t *err) {
+static int ndx_select(xb_ctx *ctx, xb_tag *x, const xb_index_bound *lo, uint64_t k, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(x, XB_LOCK_READ, err)) return -1;
   int r = select_entry(x, lo, k, recno, err);
   return finish(x, r >= 0, 0, err) ? r : -1;
 }
 
-static int ndx_replace(xb_tag *x, const unsigned char *old, const unsigned char *key, uint32_t recno, int32_t *err) {
+static int ndx_replace(xb_ctx *ctx, xb_tag *x, const unsigned char *old, const unsigned char *key, uint32_t recno,
+                       int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(x, XB_LOCK_WRITE, err)) return 0;
   int ok = (!old || delete_entry(x, old, recno, err)) && (!key || insert_entry(x, key, recno, err));
   x->on = 0;
@@ -918,12 +931,20 @@ struct xb_bag {
   xb_tag *tag;
 };
 
-static int ndx_hold(xb_bag *b, int write, int32_t *err) { return xb_ifile_hold(&b->tag->file, write, err); }
+static int ndx_hold(xb_ctx *ctx, xb_bag *b, int write, int32_t *err) {
+  XB_UNUSED(ctx);
+  return xb_ifile_hold(&b->tag->file, write, err);
+}
 
-static int ndx_let_go(xb_bag *b, int32_t *err) { return xb_ifile_let_go(&b->tag->file, err); }
+static int ndx_let_go(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
+  return xb_ifile_let_go(&b->tag->file, err);
+}
 
-static int ndx_open(const char *path, int readonly, int exclusive, const xb_ifile_locks *locks, xb_bag **out,
+static int ndx_open(xb_ctx *ctx, struct xb_area *a, const char *path, int readonly, int exclusive,
+                    const xb_ifile_locks *locks, xb_bag **out,
                     int32_t *err) {
+  XB_UNUSED(ctx); XB_UNUSED(a);
   xb_tag *t;
   if (!open_tag(path, readonly, exclusive, locks, &t, err)) return 0;
   xb_bag *b = malloc(sizeof *b);
@@ -947,9 +968,11 @@ static xb_tag *ndx_tag_at(xb_bag *b, uint32_t i, xb_index_info *info, const char
 
 /* A new file each time (one order per file: the caller closed one of the name): its header and an empty root leaf,
  * then the entries added one by one, in the order given. */
-static int ndx_build(xb_bag **bag, const char *path, const char *name, int fresh, const xb_index_info *info,
+static int ndx_build(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *path, const char *name, int fresh,
+                     const xb_index_info *info,
                      const unsigned char *keys, const uint32_t *recnos, uint32_t n, uint32_t records, int readonly,
                      int exclusive, const xb_ifile_locks *locks, xb_tag **tag, int32_t *err) {
+  XB_UNUSED(ctx); XB_UNUSED(a);
   (void)name;
   (void)fresh;
   (void)records;
@@ -972,14 +995,15 @@ static int ndx_build(xb_bag **bag, const char *path, const char *name, int fresh
   for (uint32_t i = 0; ok && i < n; ++i) ok = insert_entry(x, keys + (size_t)i * info->keyLen, recnos[i], err);
   int32_t ignored;
   if (!close_tag(x, ok ? err : &ignored) || !ok) return 0;
-  if (!ndx_open(path, readonly, exclusive, locks, bag, err)) return 0;
+  if (!ndx_open(ctx, a, path, readonly, exclusive, locks, bag, err)) return 0;
   (*bag)->tag->info.type = info->type;
   *tag = (*bag)->tag;
   return 1;
 }
 
 /* The file's one order: the file goes with it. */
-static int ndx_remove(xb_bag *b, xb_tag *t, int32_t *err) {
+static int ndx_remove(xb_ctx *ctx, xb_bag *b, xb_tag *t, int32_t *err) {
+  XB_UNUSED(ctx);
   (void)b;
   (void)t;
   (void)err;
@@ -988,11 +1012,18 @@ static int ndx_remove(xb_bag *b, xb_tag *t, int32_t *err) {
 
 static void ndx_set_type(xb_tag *t, char type) { t->info.type = type; }
 
-static int ndx_flush(xb_bag *b, int32_t *err) { return flush_tag(b->tag, err); }
+static int ndx_flush(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
+  return flush_tag(b->tag, err);
+}
 
-static int ndx_sync(xb_bag *b, int32_t *err) { return b->tag->readonly || xb_platform_file_sync(b->tag->file.f, err); }
+static int ndx_sync(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
+  return b->tag->readonly || xb_platform_file_sync(b->tag->file.f, err);
+}
 
-static int ndx_close(xb_bag *b, int32_t *err) {
+static int ndx_close(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
   int ok = close_tag(b->tag, err);
   free(b);
   return ok;

@@ -3,6 +3,7 @@
 #include "core/shared.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 xb_object *xb_object_new(const xb_class *cls) {
@@ -164,14 +165,17 @@ void xb_runtime_perform(xb_ctx *ctx, xb_item *r, size_t member, uint32_t argc, x
 
 void xb_object_send(xb_ctx *ctx, xb_item *r, const xb_item *receiver, const char *message, uint32_t argc,
                     const xb_item *args) {
-  xb_item argv[XB_SEND_ARGS + 1];
+  xb_item inPlace[XB_SEND_ARGS + 1];
+  uint32_t n = argc + 1;
+  xb_item *argv = n <= XB_SEND_ARGS + 1 ? inPlace : malloc(n * sizeof *argv);
+  if (!argv) xb_gc_fatal("out of memory");
   argv[0] = *receiver;
-  for (uint32_t k = 0; k < argc && k < XB_SEND_ARGS; ++k) argv[k + 1] = args[k];
-  uint32_t n = argc < XB_SEND_ARGS ? argc + 1 : XB_SEND_ARGS + 1;
+  for (uint32_t k = 0; k < argc; ++k) argv[k + 1] = args[k];
   for (uint32_t k = 0; k < n; ++k) xb_gc_root_push(ctx, &argv[k]);
   xb_set_nil(r);
   xb_op_send(ctx, r, message, n, argv);
   xb_gc_root_pop(ctx, n);
+  if (argv != inPlace) free(argv);
 }
 
 void xb_op_send(xb_ctx *ctx, xb_item *r, const char *message, uint32_t argc, xb_item *argv) {

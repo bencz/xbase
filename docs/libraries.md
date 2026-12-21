@@ -72,9 +72,9 @@ written into the SQL; parameters left over, a value of another type and a string
 end there) are `SQLITE/0`. `QueryAsync()` and `ExecuteAsync()` are tasks on the pool
 ([data.md](data.md#the-common-layer)); `Begin()`, `Commit()`, `Rollback()` and `Transaction( bWork )` its transactions;
 `Tables()` (but SQLite's own, sorted), `Exists()` (any letter case), `Drop()`, `Supports()` (`TRANSACTIONS`, `SQL`,
-`DELETED`); `Close()`, after which it is `DATA/1007` `Database closed`. `Create( cName, aStruct )` makes a table of a
-structure as `dbCreate()` takes it: its fields as columns `CHARACTER( n )`, `NUMERIC( l, d )`, `DATE`, `BOOLEAN`,
-`TEXT`, between the record number `XB_RECNO` (`INTEGER PRIMARY KEY`) and the deleted mark `XB_DELETED`.
+`DELETED`, `ORDERS`); `Close()`, after which it is `DATA/1007` `Database closed`. `Create( cName, aStruct )` makes a
+table of a structure as `dbCreate()` takes it: its fields as columns `CHARACTER( n )`, `NUMERIC( l, d )`, `DATE`,
+`BOOLEAN`, `TEXT`, between the record number `XB_RECNO` (`INTEGER PRIMARY KEY`) and the deleted mark `XB_DELETED`.
 
 Its tables (`Table( cName )`, a `SqliteTable`; a view's rows too) are `Table`s of the common layer: `Structure()` gives
 a column's declared type as a field (`CHARACTER( n )` and the like a character field, `NUMERIC( l, d )` and `DECIMAL` a
@@ -105,9 +105,10 @@ statements runs (`SQLITE/0`). `RecNo()` is the rowid, `LastRec()` the largest; a
 program, or by `DELETE` in a table without the deleted mark) is a blank deleted record, which `SET DELETED` hides; each
 one is a step of a move, as a deleted record of a `DBF` table is. A record is read as the area moves to it, each value
 as a `DBF` field of its column's field holds it (a longer string cut, a number rounded to the field's decimals, one too
-wide 0); a field's name is its column's, in upper case and cut to 10 letters (two that become one are the area's open
-error). `REPLACE` changes the record, written as one `UPDATE` when the area leaves it, commits or closes (a row no
-longer there, removed meanwhile or renumbered by a `PACK` in another area: `SQLITE/0`); `APPEND BLANK` inserts a row of
+wide 0; a character field's column read as its text, a number's as SQLite writes it, a blob's bytes up to a NUL); a
+field's name is its column's, in upper case and cut to 10 letters (two that become one are the area's open error).
+`REPLACE` changes the record, written as one `UPDATE` when the area leaves it, commits or closes (a row no longer there,
+removed meanwhile or renumbered by a `PACK` in another area: `SQLITE/0`); `APPEND BLANK` inserts a row of
 the columns' defaults (a column that takes no NULL and has no default refuses it: `SQLITE/19`). `DELETE` and `RECALL`
 set the deleted mark (in a table without it `DELETE` removes the row and `RECALL` is `DATA/1001`); `PACK` removes the
 marked rows and numbers the others from 1 again, in their order, in one savepoint (a table without the mark: nothing),
@@ -115,10 +116,17 @@ so a record number another area or table kept may name another row after it; `ZA
 `FLock()` succeed without locking, and `EXCLUSIVE` keeps no one out: SQLite serializes the writes itself. A view and a
 table `WITHOUT ROWID` are no work areas (`DATA/1001`), nor is a table the database has not (`DATA/1002`). Statements of
 one SQL statement stay prepared (the 64 used last, per database) to run again, as moving from record to record does;
-each change is SQLite's own transaction, so a copy of many records runs much faster between `Begin()` and `Commit()`. It
-needs SQLite 3.33 or later (`UPDATE ... FROM`). *(Planned)*: orders (`INDEX ON` as an index of SQLite's, `SEEK`),
-`dbExists()`, `dbDrop()` and `dbRename()` of its tables, cancellation of a statement through a task's token
-(`sqlite3_interrupt`), blobs with NUL bytes; a table whose name has `/`, `\` or `:` is no work area.
+each change is SQLite's own transaction, so a copy of many records runs much faster between `Begin()` and `Commit()`.
+Its tables keep orders (`INDEX ON`, `SET INDEX`, `SEEK`, scopes, relations, `REINDEX`, `ordDestroy()`) as indexes of
+SQLite's, on the key's expression when SQLite computes its bytes as xBase does (character fields, in a database of
+UTF-8 text), else on a key column xBase fills, their definitions in the table `XB_ORDERS`
+([data.md](data.md#sql-engines)); a database's changes that span several statements (an order made or removed, `PACK`,
+`Create()`, `Drop()`, a table's `Insert()` and `Change()`) run in one savepoint with the connection held
+(`Atomic( bWork )`: kept, or undone when the work gives `.F.` or ends in an error or a `BREAK`, which goes on to the
+caller). Names that start with `XB_` are xbase's: no table or field of the program's has one. It needs SQLite 3.35 or
+later (`UPDATE ... FROM`, `ALTER TABLE ... DROP COLUMN`). *(Planned)*: `dbExists()`, `dbDrop()` and `dbRename()` of its
+tables, cancellation of a statement through a task's token (`sqlite3_interrupt`), blobs with NUL bytes; a table whose
+name has `/`, `\` or `:` is no work area.
 
 Its tests are `libs/sqlite/tests/` (the library tests of [testing.md](testing.md)), left out of a build that finds no
 `sqlite3` library.

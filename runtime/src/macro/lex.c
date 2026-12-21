@@ -2,6 +2,8 @@
  * preprocessor lexer), from a string. */
 #include "macro/macro.h"
 
+#include "core/text.h"
+
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +12,6 @@ static int is_digit(char c) { return c >= '0' && c <= '9'; }
 static int is_alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 static int is_ident_start(char c) { return is_alpha(c) || c == '_'; }
 static int is_ident_char(char c) { return is_ident_start(c) || is_digit(c); }
-static int is_hex(char c) { return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 
 void xb_mlex_init(mlexer *lx, const char *src, size_t len) {
   lx->pos = src;
@@ -38,12 +39,12 @@ static void lex_number(mlexer *lx, mtoken *t) {
   const char *p = lx->pos;
   char buf[64];
   t->isUnsigned = 0;
-  if (at(lx, 0, '0') && (at(lx, 1, 'x') || at(lx, 1, 'X')) && lx->pos + 2 < lx->end && is_hex(lx->pos[2])) {
+  if (at(lx, 0, '0') && (at(lx, 1, 'x') || at(lx, 1, 'X')) && lx->pos + 2 < lx->end && xb_hex_digit(lx->pos[2]) >= 0) {
     p += 2;
     uint64_t v = 0;
     int over = 0;
-    for (; p < lx->end && is_hex(*p); ++p) {
-      unsigned d = is_digit(*p) ? (unsigned)(*p - '0') : (unsigned)((*p | 0x20) - 'a' + 10);
+    for (; p < lx->end && xb_hex_digit(*p) >= 0; ++p) {
+      unsigned d = (unsigned)xb_hex_digit(*p);
       if (v >> 60) over = 1; /* past 64 bits */
       v = v * 16 + d;
     }

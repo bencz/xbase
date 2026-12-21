@@ -36,6 +36,16 @@ int xb_index_double_value_key(const xb_index_info *info, const xb_item *v, unsig
   }
 }
 
+int xb_index_bytes_compare(const xb_index_info *info, const unsigned char *a, const unsigned char *b, size_t len) {
+  int c = memcmp(a, b, len);
+  return info->descend ? -c : c;
+}
+
+int xb_index_stored_ascending(const xb_index_info *info) {
+  XB_UNUSED(info);
+  return 0;
+}
+
 void xb_index_double_key_value(const xb_index_info *info, const unsigned char *key, uint16_t dec, xb_item *r) {
   switch (info->type) {
   case 'C': xb_set_str(r, xb_str_new((const char *)key, info->keyLen)); return;

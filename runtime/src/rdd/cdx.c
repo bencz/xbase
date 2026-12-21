@@ -653,17 +653,6 @@ static int cdx_at(const xb_tag *t, uint32_t recno) {
   return t->on && t->placed == t->bag->changes && t->recno == recno;
 }
 
-/* The tag's order: bytes, the other way round for a descending tag. */
-static int cdx_compare(const xb_index_info *info, const unsigned char *a, const unsigned char *b, size_t len) {
-  int c = memcmp(a, b, len);
-  return info->descend ? -c : c;
-}
-
-static int cdx_stored_descending(const xb_index_info *info) {
-  (void)info;
-  return 0; /* a descending tag is stored ascending */
-}
-
 /* A tag's expression from the header's text area: `len` bytes at `pos` (the length field less 1), up to a NUL,
  * trailing blanks left out. */
 static void header_text(const unsigned char *h, uint32_t pos, uint32_t len, char *out) {
@@ -848,19 +837,30 @@ static int begin(xb_bag *b, int kind, int32_t *err) { return xb_ifile_begin(&b->
 
 static int finish(xb_bag *b, int ok, int32_t *err) { return xb_ifile_finish(&b->file, ok, 0, err); }
 
-static int cdx_hold(xb_bag *b, int write, int32_t *err) { return xb_ifile_hold(&b->file, write, err); }
+static int cdx_hold(xb_ctx *ctx, xb_bag *b, int write, int32_t *err) {
+  XB_UNUSED(ctx);
+  return xb_ifile_hold(&b->file, write, err);
+}
 
-static int cdx_let_go(xb_bag *b, int32_t *err) { return xb_ifile_let_go(&b->file, err); }
+static int cdx_let_go(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
+  return xb_ifile_let_go(&b->file, err);
+}
 
-static int cdx_flush(xb_bag *b, int32_t *err) {
+static int cdx_flush(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
   if (b->readonly) return 1;
   return write_pages(b, err) && (!b->exclusive || write_head(b, err));
 }
 
-static int cdx_sync(xb_bag *b, int32_t *err) { return b->readonly || xb_platform_file_sync(b->file.f, err); }
+static int cdx_sync(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
+  return b->readonly || xb_platform_file_sync(b->file.f, err);
+}
 
-static int cdx_close(xb_bag *b, int32_t *err) {
-  int ok = cdx_flush(b, err);
+static int cdx_close(xb_ctx *ctx, xb_bag *b, int32_t *err) {
+  XB_UNUSED(ctx);
+  int ok = cdx_flush(ctx, b, err);
   int32_t closeErr = 0;
   if (!xb_shared_close(b->file.s, &closeErr) && ok) {
     *err = closeErr;
@@ -873,37 +873,44 @@ static int cdx_close(xb_bag *b, int32_t *err) {
 static xb_file cdx_handle(const xb_bag *b) { return b->file.f; }
 
 /* The cursor's operations, each under the file's read lock. */
-static int cdx_first(xb_tag *t, uint32_t *recno, int32_t *err) {
+static int cdx_first(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(t->bag, XB_LOCK_READ, err)) return -1;
   int r = go_edge(t, descending(t), recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
-static int cdx_last(xb_tag *t, uint32_t *recno, int32_t *err) {
+static int cdx_last(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(t->bag, XB_LOCK_READ, err)) return -1;
   int r = go_edge(t, !descending(t), recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
-static int cdx_next(xb_tag *t, uint32_t *recno, int32_t *err) {
+static int cdx_next(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(t->bag, XB_LOCK_READ, err)) return -1;
   int r = go_step(t, descending(t), recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
-static int cdx_prev(xb_tag *t, uint32_t *recno, int32_t *err) {
+static int cdx_prev(xb_ctx *ctx, xb_tag *t, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(t->bag, XB_LOCK_READ, err)) return -1;
   int r = go_step(t, !descending(t), recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
-static int cdx_seek(xb_tag *t, const unsigned char *key, size_t len, int last, uint32_t *recno, int32_t *err) {
+static int cdx_seek(xb_ctx *ctx, xb_tag *t, const unsigned char *key, size_t len, int last, uint32_t *recno,
+                    int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(t->bag, XB_LOCK_READ, err)) return -1;
   int r = tag_seek(t, key, len, last, recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
 }
 
-static int cdx_find(xb_tag *t, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err) {
+static int cdx_find(xb_ctx *ctx, xb_tag *t, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(t->bag, XB_LOCK_READ, err)) return -1;
   int r = tag_find(t, key, recno, found, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
@@ -911,7 +918,9 @@ static int cdx_find(xb_tag *t, const unsigned char *key, uint32_t recno, uint32_
 
 /* A count with no bounds is kept while the bag does not change (no change of any of its tags here, none of another
  * program's found by begin): the format holds no counts, and counting reads every leaf. */
-static int cdx_count(xb_tag *t, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n, int32_t *err) {
+static int cdx_count(xb_ctx *ctx, xb_tag *t, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n,
+                     int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(t->bag, XB_LOCK_READ, err)) return 0;
   int whole = !lo && !hi;
   if (whole && t->totalAt == t->bag->changes + 1) {
@@ -926,12 +935,14 @@ static int cdx_count(xb_tag *t, const xb_index_bound *lo, const xb_index_bound *
   return finish(t->bag, ok, err);
 }
 
-static int cdx_count_before(xb_tag *t, const xb_index_bound *lo, uint64_t *n, int32_t *err) {
+static int cdx_count_before(xb_ctx *ctx, xb_tag *t, const xb_index_bound *lo, uint64_t *n, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(t->bag, XB_LOCK_READ, err)) return 0;
   return finish(t->bag, tag_count_before(t, lo, n, err), err);
 }
 
-static int cdx_select(xb_tag *t, const xb_index_bound *lo, uint64_t k, uint32_t *recno, int32_t *err) {
+static int cdx_select(xb_ctx *ctx, xb_tag *t, const xb_index_bound *lo, uint64_t k, uint32_t *recno, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(t->bag, XB_LOCK_READ, err)) return -1;
   int r = tag_select(t, lo, k, recno, err);
   return finish(t->bag, r >= 0, err) ? r : -1;
@@ -1839,7 +1850,9 @@ static int tree_remove(xb_bag *b, xb_tag *t, const unsigned char *k, uint32_t re
   return fix_up(b, t, &tr, flags, err);
 }
 
-static int cdx_replace(xb_tag *t, const unsigned char *old, const unsigned char *key, uint32_t recno, int32_t *err) {
+static int cdx_replace(xb_ctx *ctx, xb_tag *t, const unsigned char *old, const unsigned char *key, uint32_t recno,
+                       int32_t *err) {
+  XB_UNUSED(ctx);
   xb_bag *b = t->bag;
   if (!begin(b, XB_LOCK_WRITE, err)) return 0;
   int ok = (!old || tree_remove(b, t, old, recno, err)) && (!key || tree_add(b, t, key, recno, err));
@@ -1847,7 +1860,8 @@ static int cdx_replace(xb_tag *t, const unsigned char *old, const unsigned char 
   return finish(b, ok, err);
 }
 
-static int cdx_set_custom(xb_tag *t, int on, int32_t *err) {
+static int cdx_set_custom(xb_ctx *ctx, xb_tag *t, int on, int32_t *err) {
+  XB_UNUSED(ctx);
   xb_bag *b = t->bag;
   if (!begin(b, XB_LOCK_WRITE, err)) return 0;
   t->options = (unsigned char)(on ? t->options | CDX_OPT_CUSTOM : t->options & ~CDX_OPT_CUSTOM);
@@ -1909,7 +1923,8 @@ static int remove_tag(xb_bag *b, xb_tag *t, int32_t *err) {
   return ok;
 }
 
-static int cdx_remove(xb_bag *b, xb_tag *t, int32_t *err) {
+static int cdx_remove(xb_ctx *ctx, xb_bag *b, xb_tag *t, int32_t *err) {
+  XB_UNUSED(ctx);
   if (!begin(b, XB_LOCK_WRITE, err)) return 0;
   return finish(b, remove_tag(b, t, err), err);
 }
@@ -2006,8 +2021,10 @@ static int load(xb_bag *b, int32_t *err) {
   return read_directory(b, err);
 }
 
-static int cdx_open(const char *path, int readonly, int exclusive, const xb_ifile_locks *locks, xb_bag **out,
+static int cdx_open(xb_ctx *ctx, struct xb_area *a, const char *path, int readonly, int exclusive,
+                    const xb_ifile_locks *locks, xb_bag **out,
                     int32_t *err) {
+  XB_UNUSED(ctx); XB_UNUSED(a);
   xb_shared *s;
   if (!xb_shared_open(path, readonly, exclusive, 0, &s, err)) return 0;
   xb_bag *b = bag_new(s, readonly, exclusive, locks);
@@ -2031,9 +2048,11 @@ static int cdx_open(const char *path, int readonly, int exclusive, const xb_ifil
 /* Tag `name` from the sorted entries, in the bag open in `*bag` or in the file at `path`: added, or replacing the
  * tag of that name. The file is made anew when `fresh`, when it holds no CDX file, and when its only tag is
  * replaced. A file made here is made exclusive, then opened as asked. */
-static int cdx_build(xb_bag **bag, const char *path, const char *name, int fresh, const xb_index_info *info,
+static int cdx_build(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *path, const char *name, int fresh,
+                     const xb_index_info *info,
                      const unsigned char *keys, const uint32_t *recnos, uint32_t count, uint32_t records, int readonly,
                      int exclusive, const xb_ifile_locks *locks, xb_tag **tag, int32_t *err) {
+  XB_UNUSED(ctx); XB_UNUSED(a);
   if (strlen(name) > CDX_NAME) {
     *err = XB_FERR_FAILURE;
     return 0;
@@ -2057,7 +2076,7 @@ static int cdx_build(xb_bag **bag, const char *path, const char *name, int fresh
     b->file.heldOk = 1;
     fresh = 1;
   } else {
-    ok = cdx_hold(b, 1, err);
+    ok = cdx_hold(ctx, b, 1, err);
   }
   if (ok && !*bag && !made && !load(b, err)) { /* an empty file is made anew; another one is no CDX file to lose */
     for (uint32_t i = 0; i < b->ntags; ++i) free(b->tags[i]);
@@ -2077,20 +2096,20 @@ static int cdx_build(xb_bag **bag, const char *path, const char *name, int fresh
     if (ok && (fresh || !b->ntags)) ok = start_file(b, err);
     if (ok) ok = add_tag(b, name, info, keys, recnos, count, records, &t, err);
     if (!ok) b->file.heldOk = 0;
-    int released = cdx_let_go(b, err);
+    int released = cdx_let_go(ctx, b, err);
     ok = ok && released;
   }
   if (!*bag) {
     int32_t ignored;
     if (!ok) { /* what a failed build left half done is not written */
       forget(b);
-      cdx_close(b, &ignored);
+      cdx_close(ctx, b, &ignored);
       return 0;
     }
     if (made && !exclusive) { /* made exclusive: opened again shared */
-      if (!cdx_close(b, err) || !cdx_open(path, 0, 0, locks, &b, err)) return 0;
+      if (!cdx_close(ctx, b, err) || !cdx_open(ctx, a, path, 0, 0, locks, &b, err)) return 0;
       if (!(t = find_tag(b, name))) {
-        cdx_close(b, &ignored);
+        cdx_close(ctx, b, &ignored);
         *err = XB_FERR_FAILURE;
         return 0;
       }
@@ -2113,8 +2132,8 @@ const xb_index_format xb_index_cdx = {
     .key_shape = xb_index_double_key_shape,
     .value_key = xb_index_double_value_key,
     .key_value = xb_index_double_key_value,
-    .compare = cdx_compare,
-    .stored_descending = cdx_stored_descending,
+    .compare = xb_index_bytes_compare,
+    .stored_descending = xb_index_stored_ascending,
     .open = cdx_open,
     .tag_count = cdx_tag_count,
     .tag_at = cdx_tag_at,

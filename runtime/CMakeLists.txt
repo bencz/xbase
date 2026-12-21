@@ -54,6 +54,7 @@ add_library(xbrt STATIC
   src/rdd/ndx.c
   src/rdd/ntx.c
   src/rdd/objdriver.c
+  src/rdd/objindex.c
   src/rdd/ordcmd.c
   src/rdd/relation.c
   src/rdd/tablefiles.c

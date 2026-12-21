@@ -26,6 +26,19 @@ static inline int xb_buffer_add(xb_buffer *b, const char *p, size_t n) {
   return 1;
 }
 
+/* The hexadecimal digit of `v` (0 to 15): a letter in upper case (`upper`) or lower case. */
+static inline char xb_hex_char(unsigned v, int upper) {
+  return (char)(v < 10 ? '0' + v : (upper ? 'A' : 'a') + v - 10);
+}
+
+/* A hexadecimal digit's value (either letter case), -1 for another character. */
+static inline int xb_hex_digit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return -1;
+}
+
 /* What a buffer for a write of a few values (the console's, a device's) holds in place before it grows. */
 #define XB_TEXT_IN_PLACE 256u
 

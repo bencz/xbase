@@ -83,6 +83,7 @@ static int record_key(xb_ctx *ctx, xb_area *a, xb_order *o, unsigned char *out, 
 }
 
 static void order_error(xb_ctx *ctx, xb_area *a, const xb_order *o, int32_t gencode, int32_t subcode, int32_t err) {
+  if (a->closed || xb_pending(ctx)) return; /* a driver written in xBase raised its own (closed: `o` may be gone) */
   xb_error_of(ctx, a->rdd->name, gencode, subcode, "", o->bag->path, err, 0, 0, NULL, 0, NULL);
 }
 
@@ -164,11 +165,11 @@ static xb_order *order_new(xb_order_bag *bag, char *name) {
   return o;
 }
 
-static int bag_release(xb_order_bag *b, int32_t *err);
+static int bag_release(xb_ctx *ctx, xb_order_bag *b, int32_t *err);
 
 /* Frees the order and gives up its place in its bag. 0 after the bag's close error (in `err`). */
-static int order_free(xb_order *o, int32_t *err) {
-  int ok = bag_release(o->bag, err);
+static int order_free(xb_ctx *ctx, xb_order *o, int32_t *err) {
+  int ok = bag_release(ctx, o->bag, err);
   free(o->name);
   free(o);
   return ok;
@@ -293,7 +294,7 @@ static int write_sorted(xb_ctx *ctx, xb_area *a, xb_order *o, collected *c, int 
     free(kept);
   }
   xb_ifile_locks locks;
-  int ok = o->format->build(&o->bag->bag, o->bag->path, o->name, fresh, &o->info, keys, recnos, n,
+  int ok = o->format->build(ctx, a, &o->bag->bag, o->bag->path, o->name, fresh, &o->info, keys, recnos, n,
                             a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH), a->readonly, !a->shared, scheme_locks(a, &locks),
                             &o->tag, err);
   free(order);
@@ -412,6 +413,7 @@ static int collect(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditio
     ok = walk ? xb_area_step_raw(ctx, a, 1) >= 0 : xb_area_goto(ctx, a, ++taken);
     if (!ok || a->closed) return 0;
   }
+  o->info.whole = !walk && a->eof; /* every record offered: no scope, no stop, none appended meanwhile */
   return 1;
 }
 
@@ -419,13 +421,14 @@ static int collect(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditio
 static int build(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions *cond, int fresh) {
   collected c = {NULL, NULL, 0, 0};
   o->info.partial = cond->next > 0 || cond->record > 0 || cond->rest || cond->current;
+  o->info.whole = 0;
   xb_area_pin(a);
   int ok = collect(ctx, a, o, cond, &c) && !a->closed;
   a->keysIncluded = 0;
   int32_t err = 0;
   int written = ok ? write_sorted(ctx, a, o, &c, fresh, &err) : 1;
   if (written < 0) xb_area_memory_error(ctx, "ORDCREATE");
-  else if (!written) xb_error_of(ctx, a->rdd->name, EG_CREATE, 1004, "", o->bag->path, err, 0, 0, NULL, 0, NULL);
+  else if (!written) order_error(ctx, a, o, EG_CREATE, 1004, err);
   ok = ok && written > 0;
   xb_area_unpin(a);
   free(c.keys);
@@ -457,18 +460,18 @@ static xb_order_bag *bag_new(const xb_area *a, const char *path) {
 }
 
 /* One order less in the bag: the file closes with the last. 0 after a close error (in `err`). */
-static int bag_release(xb_order_bag *b, int32_t *err) {
+static int bag_release(xb_ctx *ctx, xb_order_bag *b, int32_t *err) {
   if (--b->orders) return 1;
-  int ok = !b->bag || b->format->close(b->bag, err);
+  int ok = !b->bag || b->format->close(ctx, b->bag, err);
   free(b->path);
   free(b);
   return ok;
 }
 
 /* A bag no order took: its file closed (a failure to close is not the caller's to raise). */
-static void bag_drop(xb_order_bag *b) {
+static void bag_drop(xb_ctx *ctx, xb_order_bag *b) {
   int32_t ignored = 0;
-  if (b->bag) b->format->close(b->bag, &ignored);
+  if (b->bag) b->format->close(ctx, b->bag, &ignored);
   free(b->path);
   free(b);
 }
@@ -531,20 +534,31 @@ xb_order *xb_order_create(xb_ctx *ctx, xb_area *a, const char *path, const char 
   xb_gc_root_pop(ctx, 2);
   if (!ok) {
     int32_t ignored;
-    order_free(o, &ignored);
+    order_free(ctx, o, &ignored);
     return NULL;
   }
   return o;
 }
 
-uint32_t xb_order_open(xb_ctx *ctx, xb_area *a, const char *path, xb_order ***out) {
+/* An order just opened whose keys are no longer the rows' (its format says so) built again from all the records (its
+ * blocks rooted by the caller); a read-only area's used as it is. 0 after an error (raised). */
+static int stale_rebuilt(xb_ctx *ctx, xb_area *a, xb_order *o) {
+  if (!o->format->stale || a->readonly || !o->format->stale(o->tag)) return 1;
+  xb_order_conditions all;
+  xb_order_conditions_clear(&all);
+  return build(ctx, a, o, &all, 0);
+}
+
+/* xb_order_open(); `quiet`: a bag of no files that is missing is no error (none opens). */
+static uint32_t order_open(xb_ctx *ctx, xb_area *a, const char *path, int quiet, xb_order ***out) {
   const xb_index_format *format = a->rdd->index;
   xb_bag *file = NULL;
   xb_ifile_locks locks;
   for (uint16_t tries = 1;; ++tries) {
     int32_t err = 0;
-    if (format->open(path, a->readonly, !a->shared, scheme_locks(a, &locks), &file, &err)) break;
-    if (xb_error_of(ctx, a->rdd->name, EG_OPEN, 1003, "", path, err, XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries,
+    if (format->open(ctx, a, path, a->readonly, !a->shared, scheme_locks(a, &locks), &file, &err)) break;
+    if (a->closed || (quiet && format->noFiles && err == XB_FERR_NOT_FOUND) ||
+        xb_error_of(ctx, a->rdd->name, EG_OPEN, 1003, "", path, err, XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries,
                     NULL) != 2)
       return 0;
   }
@@ -552,7 +566,7 @@ uint32_t xb_order_open(xb_ctx *ctx, xb_area *a, const char *path, xb_order ***ou
   bag->bag = file;
   uint32_t n = format->tag_count(file), made = 0;
   if (!n) { /* a file of no order */
-    bag_drop(bag);
+    bag_drop(ctx, bag);
     return 0;
   }
   xb_order **list = malloc((n ? n : 1) * sizeof *list);
@@ -567,18 +581,25 @@ uint32_t xb_order_open(xb_ctx *ctx, xb_area *a, const char *path, xb_order ***ou
     o->tag = tag;
     o->info = info;
     list[made++] = o;
-    ok = order_ready(ctx, a, o);
+    xb_gc_root_push(ctx, &o->key); /* in no area's list yet, while the others' keys and builds run code */
+    xb_gc_root_push(ctx, &o->cond);
+    ok = order_ready(ctx, a, o) && stale_rebuilt(ctx, a, o);
   }
+  xb_gc_root_pop(ctx, 2 * made);
   if (!ok || a->closed) { /* the last order freed closes the file; none made (the area closed meanwhile: an error
                             * handler of the opening did it), it is closed here */
     int32_t ignored;
-    for (uint32_t i = 0; i < made; ++i) order_free(list[i], &ignored);
-    if (!made) bag_drop(bag);
+    for (uint32_t i = 0; i < made; ++i) order_free(ctx, list[i], &ignored);
+    if (!made) bag_drop(ctx, bag);
     free(list);
     return 0;
   }
   *out = list;
   return made;
+}
+
+uint32_t xb_order_open(xb_ctx *ctx, xb_area *a, const char *path, xb_order ***out) {
+  return order_open(ctx, a, path, 0, out);
 }
 
 /* Builds an order again from the records: an untagged format's file made anew; a tagged one's file made anew with
@@ -587,7 +608,7 @@ uint32_t xb_order_open(xb_ctx *ctx, xb_area *a, const char *path, xb_order ***ou
 static int rebuild(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions *cond, int first) {
   int32_t err = 0;
   if (o->format->tagged) return build(ctx, a, o, cond, first);
-  int ok = !o->bag->bag || o->format->close(o->bag->bag, &err);
+  int ok = !o->bag->bag || o->format->close(ctx, o->bag->bag, &err);
   o->bag->bag = NULL;
   o->tag = NULL;
   if (!ok) order_error(ctx, a, o, EG_WRITE, 1011, err);
@@ -660,7 +681,7 @@ int xb_order_close(xb_ctx *ctx, xb_area *a, xb_order *o) {
   char *path = malloc(strlen(o->bag->path) + 1); /* for the error: the bag may go with the order */
   if (!path) xb_gc_fatal("out of memory");
   strcpy(path, o->bag->path);
-  int ok = order_free(o, &err);
+  int ok = order_free(ctx, o, &err);
   if (!ok) xb_error_of(ctx, a->rdd->name, EG_WRITE, 1011, "", path, err, 0, 0, NULL, 0, NULL);
   free(path);
   return ok;
@@ -669,12 +690,14 @@ int xb_order_close(xb_ctx *ctx, xb_area *a, xb_order *o) {
 int xb_order_destroy(xb_ctx *ctx, xb_area *a, xb_order *o) {
   int32_t err = 0;
   xb_order_bag *b = o->bag;
-  if (!o->format->remove(b->bag, o->tag, &err)) {
+  if (!o->format->remove(ctx, b->bag, o->tag, &err)) {
+    if (a->closed) return 0; /* a format of no files ran code that closed it: `o` may be gone */
     order_error(ctx, a, o, EG_WRITE, 1011, err);
     xb_order_close(ctx, a, o);
     return 0;
   }
-  int erase = !o->format->tagged || !o->format->tag_count(b->bag), production = b->production;
+  int erase = !o->format->noFiles && (!o->format->tagged || !o->format->tag_count(b->bag));
+  int production = b->production;
   char *path = malloc(strlen(b->path) + 1);
   if (!path) xb_gc_fatal("out of memory");
   strcpy(path, b->path);
@@ -733,10 +756,13 @@ void xb_area_open_production(xb_ctx *ctx, xb_area *a) {
   int32_t err = 0;
   const xb_db_settings *db = &ctx->env->settings->db;
   int always = a->rdd->index && a->rdd->index->alwaysOpens;
-  if ((!db->autoOpen && !always) || !a->production || !xb_platform_path_id(a->production, &id, &err)) return;
+  const xb_index_format *f = a->rdd->index;
+  if ((!db->autoOpen && !always) || !a->production ||
+      (!f->noFiles && !xb_platform_path_id(a->production, &id, &err))) /* no files: the bag opens if it is there */
+    return;
   int64_t focus = always ? 0 : db->autoOrder;
   xb_order **list = NULL;
-  uint32_t n = xb_order_open(ctx, a, a->production, &list);
+  uint32_t n = order_open(ctx, a, a->production, 1, &list);
   for (uint32_t i = 0; i < n; ++i) {
     if (a->closed) xb_order_close(ctx, a, list[i]);
     else xb_area_add_order(a, list[i]);
@@ -747,25 +773,26 @@ void xb_area_open_production(xb_ctx *ctx, xb_area *a) {
 
 /* The cursor's operations (rdd/index.h) in the order navigation walks: the file's, or the other way round while SET
  * DESCENDING turned the order (`flip`). Turned, a bound is the same key on the other side of its matches. */
-static int cur_edge(xb_order *o, int dir, uint32_t *recno, int32_t *err) {
-  return (dir > 0) != o->flip ? o->format->first(o->tag, recno, err) : o->format->last(o->tag, recno, err);
+static int cur_edge(xb_ctx *ctx, xb_order *o, int dir, uint32_t *recno, int32_t *err) {
+  return (dir > 0) != o->flip ? o->format->first(ctx, o->tag, recno, err) : o->format->last(ctx, o->tag, recno, err);
 }
 
-static int cur_step(xb_order *o, int dir, uint32_t *recno, int32_t *err) {
-  return (dir > 0) != o->flip ? o->format->next(o->tag, recno, err) : o->format->prev(o->tag, recno, err);
+static int cur_step(xb_ctx *ctx, xb_order *o, int dir, uint32_t *recno, int32_t *err) {
+  return (dir > 0) != o->flip ? o->format->next(ctx, o->tag, recno, err) : o->format->prev(ctx, o->tag, recno, err);
 }
 
-static int cur_seek(xb_order *o, const unsigned char *key, size_t len, int last, uint32_t *recno, int32_t *err) {
-  return o->format->seek(o->tag, key, len, last != o->flip, recno, err);
+static int cur_seek(xb_ctx *ctx, xb_order *o, const unsigned char *key, size_t len, int last, uint32_t *recno,
+                    int32_t *err) {
+  return o->format->seek(ctx, o->tag, key, len, last != o->flip, recno, err);
 }
 
 /* Turned: the entry, else the file's entry before where it would be. */
-static int cur_find(xb_order *o, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err) {
-  int r = o->format->find(o->tag, key, recno, found, err);
-  if (!o->flip || r < 0) return r;
+static int cur_find(xb_ctx *ctx, xb_order *o, const unsigned char *key, uint32_t recno, uint32_t *found, int32_t *err) {
+  int r = o->format->find(ctx, o->tag, key, recno, found, err);
+  if (r < 0 || !o->flip) return r; /* failed first: a format of no files may have closed the area, `o` with it */
   const unsigned char *k = r > 0 ? o->format->key(o->tag) : NULL;
   if (k && *found == recno && o->format->compare(&o->info, k, key, o->info.keyLen) == 0) return 1;
-  return r > 0 ? o->format->prev(o->tag, found, err) : o->format->last(o->tag, found, err);
+  return r > 0 ? o->format->prev(ctx, o->tag, found, err) : o->format->last(ctx, o->tag, found, err);
 }
 
 static const xb_index_bound *turned(const xb_index_bound *b, xb_index_bound *t) {
@@ -775,42 +802,47 @@ static const xb_index_bound *turned(const xb_index_bound *b, xb_index_bound *t) 
   return t;
 }
 
-static int cur_count(xb_order *o, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n, int32_t *err) {
+static int cur_count(xb_ctx *ctx, xb_order *o, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n,
+                     int32_t *err) {
   xb_index_bound l, h;
-  return o->flip ? o->format->count(o->tag, turned(hi, &l), turned(lo, &h), n, err)
-                 : o->format->count(o->tag, lo, hi, n, err);
+  return o->flip ? o->format->count(ctx, o->tag, turned(hi, &l), turned(lo, &h), n, err)
+                 : o->format->count(ctx, o->tag, lo, hi, n, err);
 }
 
 /* Lets go of the bag's read hold taken for two operations that must see the file as one (shared: another program
  * may change it between them); `r` the result so far, which an error of the let go makes `bad`. */
-static int let_go(xb_order *o, int r, int bad, int32_t *err) {
+static int let_go(xb_ctx *ctx, xb_order *o, int r, int bad, int32_t *err) {
   int32_t letGo = 0;
-  if (o->format->let_go(o->bag->bag, &letGo) || r == bad) return r;
+  if (o->format->let_go(ctx, o->bag->bag, &letGo) || r == bad) return r;
   *err = letGo;
   return bad;
 }
 
 /* Turned: the file's entries after the cursor's and before the bound's place. */
-static int cur_count_before(xb_order *o, const xb_index_bound *lo, uint64_t *n, int32_t *err) {
-  if (!o->flip) return o->format->count_before(o->tag, lo, n, err);
+static int cur_count_before(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_index_bound *lo, uint64_t *n,
+                            int32_t *err) {
+  if (!o->flip) return o->format->count_before(ctx, o->tag, lo, n, err);
   uint64_t before, upTo;
   xb_index_bound h;
-  if (!o->format->hold(o->bag->bag, 0, err)) return 0;
-  int ok = o->format->count_before(o->tag, NULL, &before, err) &&
-           o->format->count(o->tag, NULL, turned(lo, &h), &upTo, err);
+  if (!o->format->hold(ctx, o->bag->bag, 0, err)) return 0;
+  int ok = o->format->count_before(ctx, o->tag, NULL, &before, err) &&
+           o->format->count(ctx, o->tag, NULL, turned(lo, &h), &upTo, err);
+  if (a->closed) return 0; /* a format of no files ran code that closed it: `o` may be gone */
   if (ok) *n = upTo > before ? upTo - before - 1 : 0;
-  return let_go(o, ok, 0, err);
+  return let_go(ctx, o, ok, 0, err);
 }
 
 /* Turned: the k-th from the bound's place back. */
-static int cur_select(xb_order *o, const xb_index_bound *lo, uint64_t k, uint32_t *recno, int32_t *err) {
-  if (!o->flip) return o->format->select(o->tag, lo, k, recno, err);
+static int cur_select(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_index_bound *lo, uint64_t k, uint32_t *recno,
+                      int32_t *err) {
+  if (!o->flip) return o->format->select(ctx, o->tag, lo, k, recno, err);
   uint64_t n;
   xb_index_bound h;
-  if (!o->format->hold(o->bag->bag, 0, err)) return -1;
-  int r = o->format->count(o->tag, NULL, turned(lo, &h), &n, err) ? 0 : -1;
-  if (r == 0 && k < n) r = o->format->select(o->tag, NULL, n - 1 - k, recno, err);
-  return let_go(o, r, -1, err);
+  if (!o->format->hold(ctx, o->bag->bag, 0, err)) return -1;
+  int r = o->format->count(ctx, o->tag, NULL, turned(lo, &h), &n, err) ? 0 : -1;
+  if (r == 0 && k < n) r = o->format->select(ctx, o->tag, NULL, n - 1 - k, recno, err);
+  if (a->closed) return -1;
+  return let_go(ctx, o, r, -1, err);
 }
 
 /* Keys compared in the order navigation walks. */
@@ -832,13 +864,13 @@ static int sync(xb_ctx *ctx, xb_area *a, xb_order *o, uint32_t *found) {
   const unsigned char *k = at ? o->format->key(o->tag) : NULL; /* shared: another program may have changed the key */
   if (k && o->format->compare(&o->info, k, key, o->info.keyLen) == 0) return 1;
   int32_t err = 0;
-  int r = cur_find(o, key, a->recno, found, &err);
+  int r = cur_find(ctx, o, key, a->recno, found, &err);
   if (r >= 0 && o->info.custom && (r == 0 || *found != a->recno)) { /* the program's entry may have any key */
     uint32_t rec;
-    int w = o->format->first(o->tag, &rec, &err);
-    while (w > 0 && rec != a->recno) w = o->format->next(o->tag, &rec, &err);
+    int w = o->format->first(ctx, o->tag, &rec, &err);
+    while (w > 0 && rec != a->recno) w = o->format->next(ctx, o->tag, &rec, &err);
     if (w > 0) *found = rec;
-    r = w != 0 ? w : cur_find(o, key, a->recno, found, &err); /* none: where its key would be */
+    r = w != 0 ? w : cur_find(ctx, o, key, a->recno, found, &err); /* none: where its key would be */
   }
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   return r;
@@ -902,7 +934,7 @@ static const xb_index_bound *scope_bound(const xb_order_scope *sc, int past, xb_
 static int edge(xb_ctx *ctx, xb_area *a, xb_order *o, int dir, uint32_t *recno) {
   int32_t err = 0;
   const xb_order_scope *sc = &o->scope[dir > 0 ? 0 : 1];
-  int r = sc->set ? cur_seek(o, sc->key, sc->used, dir < 0, recno, &err) : cur_edge(o, dir, recno, &err);
+  int r = sc->set ? cur_seek(ctx, o, sc->key, sc->used, dir < 0, recno, &err) : cur_edge(ctx, o, dir, recno, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   return r > 0 && scope_place(o) ? 0 : r;
 }
@@ -930,7 +962,7 @@ int xb_order_step(xb_ctx *ctx, xb_area *a, xb_order *o, int dir, uint32_t *recno
     *recno = found;
     return in_scope(ctx, a, o, dir, recno);
   }
-  r = cur_step(o, dir, recno, &err);
+  r = cur_step(ctx, o, dir, recno, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   return r > 0 ? in_scope(ctx, a, o, dir, recno) : r;
 }
@@ -949,7 +981,7 @@ int xb_order_seek(xb_ctx *ctx, xb_area *a, xb_order *o, const unsigned char *key
   *match = 0;
   if (!refresh_scope(ctx, a, o)) return -1;
   int32_t err = 0;
-  int r = cur_seek(o, key, used, last, recno, &err);
+  int r = cur_seek(ctx, o, key, used, last, recno, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   int place = r > 0 ? scope_place(o) : 0;
   if (place) return place < 0 ? edge(ctx, a, o, 1, recno) : 0; /* before the scope: its first entry; past it: none */
@@ -961,7 +993,7 @@ int xb_order_seek(xb_ctx *ctx, xb_area *a, xb_order *o, const unsigned char *key
  * (raised). */
 static int scoped_step(xb_ctx *ctx, xb_area *a, xb_order *o, int dir, uint32_t *recno) {
   int32_t err = 0;
-  int r = cur_step(o, dir, recno, &err);
+  int r = cur_step(ctx, o, dir, recno, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   return r > 0 ? in_scope(ctx, a, o, dir, recno) : r;
 }
@@ -986,7 +1018,7 @@ int xb_order_wild(xb_ctx *ctx, xb_area *a, xb_order *o, const char *mask, size_t
   const unsigned char *k = r > 0 ? o->format->key(o->tag) : NULL;
   if (k && fixed && cur_compare(o, k, lead, fixed) * dir < 0) { /* before the keys that start so */
     int32_t err = 0;
-    r = cur_seek(o, lead, fixed, dir < 0, recno, &err);
+    r = cur_seek(ctx, o, lead, fixed, dir < 0, recno, &err);
     if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
     if (r > 0) r = in_scope(ctx, a, o, dir, recno);
   }
@@ -1017,7 +1049,7 @@ int xb_order_count(xb_ctx *ctx, xb_area *a, xb_order *o, uint64_t *n) {
   if (!refresh_scope(ctx, a, o)) return 0;
   xb_index_bound top, bottom;
   int32_t err = 0;
-  if (cur_count(o, scope_bound(&o->scope[0], 0, &top), scope_bound(&o->scope[1], 1, &bottom), n, &err))
+  if (cur_count(ctx, o, scope_bound(&o->scope[0], 0, &top), scope_bound(&o->scope[1], 1, &bottom), n, &err))
     return 1;
   order_error(ctx, a, o, EG_READ, 1010, err);
   return 0;
@@ -1032,7 +1064,7 @@ int xb_order_position(xb_ctx *ctx, xb_area *a, xb_order *o, uint64_t *n) {
   if (r <= 0 || found != a->recno || scope_place(o)) return r >= 0; /* no entry, or outside the scope */
   xb_index_bound top;
   int32_t err = 0;
-  if (!cur_count_before(o, scope_bound(&o->scope[0], 0, &top), n, &err)) {
+  if (!cur_count_before(ctx, a, o, scope_bound(&o->scope[0], 0, &top), n, &err)) {
     order_error(ctx, a, o, EG_READ, 1010, err);
     return 0;
   }
@@ -1046,7 +1078,7 @@ int xb_order_nth(xb_ctx *ctx, xb_area *a, xb_order *o, uint64_t n, uint32_t *rec
   if (!refresh_scope(ctx, a, o)) return 0;
   xb_index_bound top;
   int32_t err = 0;
-  int r = cur_select(o, scope_bound(&o->scope[0], 0, &top), n - 1, recno, &err);
+  int r = cur_select(ctx, a, o, scope_bound(&o->scope[0], 0, &top), n - 1, recno, &err);
   if (r < 0) order_error(ctx, a, o, EG_READ, 1010, err);
   if (r <= 0 || scope_place(o)) *recno = 0; /* past the scope's bottom */
   return r >= 0;
@@ -1063,7 +1095,7 @@ int xb_order_skip_unique(xb_ctx *ctx, xb_area *a, xb_order *o, int dir) {
     const unsigned char *k = o->format->key(o->tag);
     if (k) memcpy(key, k, o->info.keyLen);
     while (k) {
-      r = cur_step(o, dir, &recno, &err);
+      r = cur_step(ctx, o, dir, &recno, &err);
       if (r > 0 && scope_place(o)) r = 0;
       k = r > 0 ? o->format->key(o->tag) : NULL;
       if (k && o->format->compare(&o->info, k, key, o->info.keyLen) != 0) break;
@@ -1098,16 +1130,19 @@ int xb_order_key_change(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_item *val
   if (!in || (value && !xb_order_value_key(o, value, key, &used))) return 1;
   int32_t err = 0, letGo = 0;
   uint32_t found = 0;
-  if (!o->format->hold(o->bag->bag, 1, &err)) {
+  if (!o->format->hold(ctx, o->bag->bag, 1, &err)) {
     order_error(ctx, a, o, EG_WRITE, 1011, err);
     return 0;
   }
-  int r = o->format->find(o->tag, key, a->recno, &found, &err);
+  int r = o->format->find(ctx, o->tag, key, a->recno, &found, &err);
+  if (a->closed) return 0; /* a format of no files ran code that closed it: `o` may be gone */
   const unsigned char *k = r > 0 ? o->format->key(o->tag) : NULL;
   int there = k && found == a->recno && o->format->compare(&o->info, k, key, o->info.keyLen) == 0;
   if (!add) *done = there;
-  int ok = r >= 0 && (there == add || o->format->replace(o->tag, add ? NULL : key, add ? key : NULL, a->recno, &err));
-  if (!o->format->let_go(o->bag->bag, &letGo) && ok) {
+  int ok = r >= 0 && (there == add || o->format->replace(ctx, o->tag, add ? NULL : key, add ? key : NULL, a->recno,
+                                                         &err));
+  if (a->closed) return 0;
+  if (!o->format->let_go(ctx, o->bag->bag, &letGo) && ok) {
     err = letGo;
     ok = 0;
   }
@@ -1159,7 +1194,7 @@ static int entry_changed(const xb_order *o) {
 /* The orders of bag `b`, from the k-th of the area on: their entries move, under one hold of the bag's lock. */
 static int apply_bag(xb_ctx *ctx, xb_area *a, uint32_t k, uint32_t evaluated, xb_order_bag *b) {
   int32_t err = 0;
-  if (!b->format->hold(b->bag, 1, &err)) {
+  if (!b->format->hold(ctx, b->bag, 1, &err)) {
     order_error(ctx, a, a->orders[k], EG_WRITE, 1011, err);
     return 0;
   }
@@ -1168,12 +1203,13 @@ static int apply_bag(xb_ctx *ctx, xb_area *a, uint32_t k, uint32_t evaluated, xb
   for (uint32_t j = k; !failed && j < evaluated; ++j) {
     xb_order *o = a->orders[j];
     if (o->bag != b || !entry_changed(o)) continue;
-    if (!o->format->replace(o->tag, o->oldIn ? o->old : NULL, o->nowIn ? o->now : NULL, a->recno, &err)) {
+    if (!o->format->replace(ctx, o->tag, o->oldIn ? o->old : NULL, o->nowIn ? o->now : NULL, a->recno, &err)) {
+      if (a->closed) return 0; /* a format of no files ran code that closed it: the orders may be gone */
       failed = o;
       failure = err;
     }
   }
-  if (!b->format->let_go(b->bag, &err) && !failed) {
+  if (!b->format->let_go(ctx, b->bag, &err) && !failed) {
     failed = a->orders[k];
     failure = err;
   }
@@ -1214,7 +1250,8 @@ int xb_area_orders_commit(xb_ctx *ctx, xb_area *a) {
   for (uint32_t k = 0; k < a->norders; ++k) {
     int32_t err = 0;
     const xb_order *o = a->orders[k];
-    if (o->bag->bag && (!o->format->flush(o->bag->bag, &err) || (hard && !o->format->sync(o->bag->bag, &err)))) {
+    if (o->bag->bag && (!o->format->flush(ctx, o->bag->bag, &err) || (hard && !o->format->sync(ctx, o->bag->bag,
+                                          &err)))) {
       order_error(ctx, a, a->orders[k], EG_WRITE, 1011, err);
       return 0;
     }

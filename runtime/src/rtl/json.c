@@ -11,6 +11,7 @@
 #include "xbrt_int.h"
 
 #include "core/codepage.h"
+#include "core/text.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -119,7 +120,6 @@ static void put_line(encoder *e, uint32_t depth) {
  * UTF-8, read in the codepage (in UTF-8, a byte that starts no valid sequence is U+FFFD, as everywhere in the
  * runtime). */
 static void put_string(encoder *e, const char *s, size_t n) {
-  static const char hex[] = "0123456789abcdef";
   put_char(e, '"');
   size_t from = 0, i = 0;
   while (i < n) {
@@ -142,7 +142,7 @@ static void put_string(encoder *e, const char *s, size_t n) {
       char u[4];
       put(e, u, xb_cp_encode(xb_codepage_utf8(), code, u));
     } else {
-      char esc[6] = {'\\', 0, '0', '0', hex[c >> 4], hex[c & 15]};
+      char esc[6] = {'\\', 0, '0', '0', xb_hex_char(c >> 4, 0), xb_hex_char(c & 15, 0)};
       size_t k = 2;
       switch (c) {
         case '"': esc[1] = '"'; break;
@@ -431,10 +431,9 @@ static int32_t hex4(const decoder *d, size_t at) {
   if (d->len - at < 4) return -1;
   int32_t v = 0;
   for (size_t k = 0; k < 4; ++k) {
-    char c = d->s[at + k], lower = (char)(c | 0x20);
-    if (is_digit(c)) v = v * 16 + (c - '0');
-    else if (lower >= 'a' && lower <= 'f') v = v * 16 + (lower - 'a' + 10);
-    else return -1;
+    int digit = xb_hex_digit(d->s[at + k]);
+    if (digit < 0) return -1;
+    v = v * 16 + digit;
   }
   return v;
 }

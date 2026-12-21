@@ -64,7 +64,8 @@ touching the rest (SQL engines later), each as a library when it needs one.
 - `transfer.c`, `transfer.prg`, `text.c`: the copies between files and the text file drivers ([Copies between
   files](#copies-between-files)); `list.prg`: `LIST` and `DISPLAY` ([LIST and DISPLAY](#list-and-display));
   `forms.prg`: `REPORT FORM` and `LABEL FORM` ([REPORT FORM and LABEL FORM](#report-form-and-label-form)).
-- `drivers.prg`, `objdriver.c`: drivers written in xBase ([Drivers written in xBase](#drivers-written-in-xbase)).
+- `drivers.prg`, `objdriver.c`, `objindex.c`: drivers written in xBase and their orders ([Drivers written in
+  xBase](#drivers-written-in-xbase)).
 - `tables.prg`, `query.c`: the `DBF` engine of the common data layer and an alias as an object ([data.md](data.md)).
 - `tablefiles.c`: a table's files as files, `dbExists`, `dbDrop`, `dbRename` ([A table's files](#a-tables-files)).
 
@@ -166,10 +167,12 @@ record order).
 An order is a tag of an order file, a bag (`xb_order_bag`, shared by the area's orders in it and closed with the last of
 them), in its driver's format (`xb_rdd.index`, `index.h`): NTX (`ntx.c`, one order per file, named by the file), NDX
 (`ndx.c`, dBASE III's, one order per file) CDX (`cdx.c`, the named tags of one file) or MDX (`mdx.c`, dBASE IV's, the
-same). The format has the keys (their length for a value, a value's key bytes, a key's value again, their comparison in
-the order's order, and whether its file stores a descending order the other way round), the files (open with their tags,
-build a tag from sorted entries, remove a tag, flush, close, and a hold of the file's lock across several operations)
-and each tag's cursor (first, last, next, prev, seek, find, the counts and the n-th entry, the entry's key, an entry
+same); a driver written in xBase that keeps orders has the format of no files `objindex.c`, whose bags and tags are its
+table's ([Drivers written in xBase](#drivers-written-in-xbase)). The format has the keys (their length for a value, a
+value's key bytes, a key's value again, their comparison in the order's order, and whether its file stores a descending
+order the other way round), the files (open with their tags, build a tag from sorted entries, remove a tag, flush,
+close, and a hold of the file's lock across several operations) and each tag's cursor (first, last, next, prev, seek,
+find, the counts and the n-th entry, the entry's key, an entry
 replaced by another); every cursor operation works in the order's own order, whatever the file stores. A record's change
 evaluates every order's new key first, then moves the entries that changed bag by bag, each bag's lock held once for all
 its orders (an order whose new key could not be had stops the change for it and the orders after it; an error of the
@@ -520,14 +523,32 @@ nRecord, lOn )`, `Pack()`, `Zap()`, `LastUpdate()`, `Close()`; what a table does
   pending: the operation fails, and the work area raises nothing more.
 - `Close()` runs whatever is pending (`CLOSE ALL` after an area's error, `QUIT`); an error it raises replaces what was
   pending. A table whose `Fields()` fails is closed.
+- A driver whose `Orders()` is `.T.` keeps orders (`INDEX ON`, `SET INDEX`, `SEEK`, scopes, relations, `REINDEX`,
+  `ordDestroy()`: all a work area does with a file's): its orders have the format `rdd/objindex.c`, of no files, whose
+  operations are messages to the table, documented in `DriverTable` (`drivers.prg`), their arrays and codes in
+  `include/dborder.ch` (which the C side includes too). A key travels as its bytes in hexadecimal, whatever its type:
+  their order is the key's (the bytes of the `CDX` format, compared as bytes), so the driver needs no rule of the
+  key's type. `OrderBag( cBag )` gives a bag's orders (`ORDER_*`: a handle, the tag, the key and `FOR` texts, the
+  flags, the key's length and decimals as made, whether its keys are stale) or NIL, as a missing file; the table's own
+  bag, named as the table, opens with it as a production file does. `OrderCreate()` gets the order's definition, the
+  keys of the records it holds as the work area computed them, with their record numbers, and whether every record was
+  offered (no scope, `WHILE`, `NEXT` or `EVAL` stopped the build), and gives the order's handle; the driver keeps
+  those keys (`OrderKey()` gives it a record's new one when its entry changes) or computes the same bytes itself. The
+  cursor's messages (`OrderMove()`, `OrderSeek()`, `OrderFind()`, `OrderCount()`, `OrderCountBefore()`,
+  `OrderSelect()`) work in the order's own order, equal keys by record number; `OrderKey()` gives whether it kept the
+  key (`.F.` after an error it raised). An answer that is none of the protocol's is `<driver>/1012` `Corruption
+  detected`. An order a bag reports stale is built again as it opens (`xb_index_format.stale`; a read-only area's is
+  used as it is). The messages run the driver's code, so an error handler may close the area while one runs: the format
+  then fails touching neither the tag nor the bag, and the work area, which keeps the area pinned (as for its blocks),
+  touches no order once it is closed. Custom orders are none.
 
 The objects stay for the run (roots of the collector), shared between threads. The `DbfDatabase` engine
 ([data.md](data.md)) takes `RddSetDefault()` only when it is a driver of `.dbf` tables, `DBFNTX` otherwise.
 
 The runtime's driver `QUERY` is one (`rdd/queryarea.prg`): `USE QUERY` opens a query's elements through it
 ([data.md](data.md#work-areas-and-queries)), and it opens nothing else. A library's engine has its own: `libs/sqlite`'s
-`SQLITE` opens a SQLite table by the path its database's `AreaFile()` gives ([libraries.md](libraries.md#sqlite),
-[data.md](data.md#work-areas-and-queries)); *(planned)* PostgreSQL's.
+`SQLITE` opens a SQLite table by the path its database's `AreaFile()` gives, its orders indexes of SQLite's
+([libraries.md](libraries.md#sqlite), [data.md](data.md#sql-engines)); *(planned)* PostgreSQL's.
 
 ## LIST and DISPLAY
 
@@ -1438,11 +1459,12 @@ Queries (LINQ) over tables and work areas, an alias as an object (`cli:Where( ..
   (every tag's entries in order, one per record, each the record's key).
 - Big-endian: the formats are cross-compiled for a big-endian target and, where an emulator is available, run there
   against the same files.
-- SQL engines *(planned)*, each in three ways: as SQL alone (`CREATE TABLE`, `INSERT`, `SELECT` with conditions, joins
-  and order, the results checked); as `DBF` (the same programs as the `DBF` tests, under `SET DATABASE`, with the
-  same output); and mixed (a table made by SQL read with `USE`, navigation and fields, and one made with `dbCreate` and
-  `REPLACE` read by `SELECT`), so that types, record numbers, deletion, blanks and `NULL`, widths and decimals agree
-  both ways.
+- SQL engines, each in three ways: as SQL alone (`CREATE TABLE`, `INSERT`, `SELECT` with conditions, joins and order,
+  the results checked); as `DBF` (the same work on a `DBF` table and on the engine's, the lines compared); and mixed (a
+  table made by SQL read with `USE`, navigation and fields, and one made with `dbCreate` and `REPLACE` read by
+  `SELECT`), so that types, record numbers, deletion, blanks and `NULL`, widths and decimals agree both ways. SQLite's
+  are `libs/sqlite/tests/`: `sqlite_engine` (SQL), `sqlite_areas` (mixed) and `sqlite_orders` (its orders as
+  `DBFCDX`'s); *(planned)* the `DBF` tests themselves under `SET DATABASE`, and PostgreSQL's.
 
 ## Order of the work
 

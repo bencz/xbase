@@ -713,7 +713,7 @@ void xbf_DBORDERINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
       int32_t err = 0;
       xb_area_pin(a);
       int ok = xb_area_cold(ctx, a) && !a->closed;
-      if (ok && !o->format->set_custom(o->tag, v->v.l, &err))
+      if (ok && !o->format->set_custom(ctx, o->tag, v->v.l, &err))
         xb_error_of(ctx, a->rdd->name, EG_WRITE, 1011, "", o->bag->path, err, 0, 0, NULL, 0, NULL);
       else if (ok) o->info.custom = v->v.l != 0;
       xb_area_unpin(a);

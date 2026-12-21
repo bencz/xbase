@@ -326,9 +326,9 @@ void xb_runtime_perform(xb_ctx *ctx, xb_item *r, size_t member, uint32_t argc, x
 /* An instance of a class: one item per variable, each starting as its rule's
  * empty value (NIL, .F., "" or 0). */
 xb_object *xb_object_new(const xb_class *cls);
-/* `message` sent to `receiver` with `argc` arguments (at most XB_SEND_ARGS), all rooted while it runs; its value into
- * `r` (NIL first), which the caller roots. */
-#define XB_SEND_ARGS 3
+/* `message` sent to `receiver` with `argc` arguments, all rooted while it runs; its value into `r` (NIL first), which
+ * the caller roots. Up to XB_SEND_ARGS of them are copied on the stack, more into memory of their own. */
+#define XB_SEND_ARGS 12
 void xb_object_send(xb_ctx *ctx, xb_item *r, const xb_item *receiver, const char *message, uint32_t argc,
                     const xb_item *args);
 /* Variable `k` of an object that other threads may reach, read whole, or written (the value shared first) under the

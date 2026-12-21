@@ -4,6 +4,7 @@
 // collector go on while SQLite works; a worker that waits hands its place to another). One connection serves every
 // flow that uses the object: its Mutex keeps each statement, and what it changed, whole. An error SQLite reports is
 // SQLITE/<its result code>, the description its message.
+#include "dborder.ch"
 #include "dbstruct.ch"
 #include "error.ch"
 #include "set.ch"
@@ -17,6 +18,29 @@
 #define STATEMENTS_MOST 64           // the prepared statements a database keeps for their SQL to run again
 #define RECORDS_MOST    4294967294   // the last record number a work area has (rdd/objdriver.c: UINT32_MAX - 1)
 #define ENGINE          "SQLITE"     // the engine's name, its work areas' driver's, its names' in their paths
+#define OWN_PREFIX      "XB_"        // a column or table of xbase's own (record number, deleted mark, keys, orders)
+#define CATALOG         "XB_ORDERS"  // the orders' definitions: the table, the bag, the tag, ... (SqliteAreaTable)
+
+// An order of a work area's table (SqliteAreaTable:aOrders): its bag and tag, key and FOR texts, flags, key length (its
+// definition as the area opened it), the SQL of its key (the key's bytes in hexadecimal: the engine's expression, or
+// its key column), its rows' condition, and the database's version of its orders that SQL was read in (nOrders).
+#define O_BAG      1
+#define O_TAG      2
+#define O_KEY      3
+#define O_FOR      4
+#define O_UNIQUE   5
+#define O_DESC     6
+#define O_LEN      7
+#define O_COLUMN   8
+#define O_SQL      9
+#define O_WHERE    10
+#define O_SQLS     11   // the SQL of its moves of each shape (ORDER_MOVE_*, M_FIND), made once
+#define O_VERSION  12
+#define O_SIZE     12
+
+// The move to an entry, or the first after where it would be (OrderFind()): the shape after dborder.ch's moves.
+#define M_FIND    ( ORDER_MOVE_PREV + 1 )
+#define M_SHAPES  M_FIND
 
 STATIC s_hNamed // the databases whose tables work areas open, by the name their paths start with (AreaFile())
 STATIC s_oNamed // their Mutex
@@ -57,11 +81,16 @@ CLASS SqliteDatabase INHERIT Database
    METHOD Each( cSql, aParams, bRow ) INLINE ::Run( cSql, aParams, bRow )[ 1 ]
    // Runs the statements of cSql (aParams bound): { whether they all ran, the rows they changed }.
    METHOD Statements( cSql, aParams ) INLINE ::Run( cSql, aParams )
-   // bWork's value, run with the connection the object's alone (its Mutex held): what a statement leaves on the
-   // connection (LastRowid()) read before another flow's statement runs.
-   METHOD Locked( bWork )
-   // The rowid of the row the last INSERT made (in Locked()'s work).
+   // bWork's value, run with the connection the object's alone (its Mutex held: what a statement leaves on the
+   // connection, LastRowid(), read before another flow's statement runs) in a savepoint: its changes kept, or undone
+   // when it gives .F. (its value then .F.) or ends in an error or a BREAK, which goes on to the caller's RECOVER.
+   METHOD Atomic( bWork )
+   // The rowid of the row the last INSERT made (in Atomic()'s work).
    METHOD LastRowid() INLINE sqlite3_last_insert_rowid( ::Handle() )
+   // The version of its tables' orders: every change of their definitions through it (made, removed, forgotten)
+   // makes it another (OrdersChanged()), so that the work areas see an order another one made again.
+   VAR nOrders INIT 0 READONLY
+   METHOD OrdersChanged() INLINE ++::nOrders
    // Where the commands find table cName (USE, dbCreate() under SET DATABASE or USE ... DATABASE): through the driver
    // SQLITE, its path the database's name in the process and the table's, "SQLITE<n>/cName" (the table's name the
    // work area's alias without one).
@@ -107,17 +136,27 @@ METHOD Handle() CLASS SqliteDatabase
    ENDIF
 RETURN ::pDb
 
-METHOD Locked( bWork ) CLASS SqliteDatabase
-   LOCAL xResult
+METHOD Atomic( bWork ) CLASS SqliteDatabase
+   LOCAL xResult := .F., lDone := .F.
    SYNCHRONIZED ::oLock
-      xResult := Eval( bWork )
+      ::Execute( "SAVEPOINT xb_atomic" )
+      BEGIN SEQUENCE
+         xResult := Eval( bWork )
+         lDone := !( ValType( xResult ) == "L" .AND. ! xResult )
+      ALWAYS
+         IF ! lDone
+            ::Execute( "ROLLBACK TO xb_atomic" )
+         ENDIF
+         ::Execute( "RELEASE xb_atomic" )
+      END SEQUENCE
    END
-RETURN xResult
+RETURN IIF( lDone, xResult, .F. )
 
 // The names of its tables (but SQLite's own), sorted.
 METHOD Tables() CLASS SqliteDatabase
    LOCAL aNames := {}
    ::Each( "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' " + ;
+           "AND name NOT LIKE '" + StrTran( OWN_PREFIX, "_", "\_" ) + "%' ESCAPE '\' " + ;
            "ORDER BY name", {}, {| a, x | AAdd( aNames, x[ 1 ] ) } )
 RETURN aNames
 
@@ -136,10 +175,12 @@ METHOD Create( cName, aStruct ) CLASS SqliteDatabase
       RETURN __DataReadonly( cName )
    ENDIF
    aStruct := IIF( ValType( aStruct ) == "A", AClone( aStruct ), aStruct )
-   IF ! __dbStructFits( aStruct ) // its names and sizes then as the table keeps them
+   IF ! __dbStructFits( aStruct ) .OR. Own( cName ) .OR. ; // its names and sizes then as the table keeps them
+      AScan( aStruct, {| f | Own( f[ DBS_NAME ] ) } ) > 0
       RETURN Raised( "DBCMD", EG_ARG, 1014, "Argument error", "CREATE " + cName )
    ENDIF
-   IF ! ::Each( "DROP TABLE IF EXISTS " + Quoted( cName ) + "; " + CreateSql( cName, aStruct ) )
+   IF ! ::Atomic( {|| ::Each( "DROP TABLE IF EXISTS " + Quoted( cName ) + "; " + CreateSql( cName, aStruct ) ) .AND. ;
+                      Forgotten( Self, cName ) } )
       RETURN NIL
    ENDIF
 RETURN ::Table( cName )
@@ -148,12 +189,21 @@ METHOD Drop( cName ) CLASS SqliteDatabase
    IF ::lReadonly
       RETURN __DataReadonly( cName )
    ENDIF
-RETURN ::Each( "DROP TABLE " + Quoted( cName ) )
+RETURN ::Atomic( {|| ::Each( "DROP TABLE " + Quoted( cName ) ) .AND. Forgotten( Self, cName ) } )
 
-// Transactions and SQL, the deleted mark of the tables it makes; no record locks, no orders.
+// Whether cName is one of xbase's names (OWN_PREFIX), which the program's tables and fields do not take.
+STATIC FUNCTION Own( cName )
+RETURN Upper( Left( cName, Len( OWN_PREFIX ) ) ) == OWN_PREFIX
+
+// The catalog's orders of table cName forgotten (its indexes and key columns went with it): whether they were.
+STATIC FUNCTION Forgotten( oDb, cName )
+   oDb:OrdersChanged()
+RETURN ! oDb:Exists( CATALOG ) .OR. oDb:Each( "DELETE FROM " + CATALOG + " WHERE TBL = ? COLLATE NOCASE", { cName } )
+
+// Transactions and SQL, the deleted mark of the tables it makes, orders of its tables' work areas; no record locks.
 METHOD Supports( cFeature ) CLASS SqliteDatabase
    LOCAL cName := IIF( ValType( cFeature ) $ "CM", Upper( AllTrim( cFeature ) ), "" )
-RETURN cName == "TRANSACTIONS" .OR. cName == "SQL" .OR. cName == "DELETED"
+RETURN cName == "TRANSACTIONS" .OR. cName == "SQL" .OR. cName == "DELETED" .OR. cName == "ORDERS"
 
 // The rows the statements of cSql give (aParams bound), as a Queryable of rows of their columns.
 METHOD Query( cSql, aParams ) CLASS SqliteDatabase
@@ -405,26 +455,43 @@ METHOD Columns() CLASS SqliteTable
    ENDIF
    ::oDatabase:Each( "SELECT name, type FROM pragma_table_info( ? )", { ::cName }, {| a, x | ;
       IIF( Upper( x[ 1 ] ) == MARK_COLUMN, lMarks := .T., ;
-           IIF( Upper( x[ 1 ] ) == RECNO_COLUMN, NIL, AAdd( aFields, FieldOf( x[ 1 ], x[ 2 ] ) ) ) ) } )
+           IIF( Own( x[ 1 ] ), NIL, ;
+                AAdd( aFields, FieldOf( x[ 1 ], x[ 2 ] ) ) ) ) } )
 RETURN { aFields, lMarks, lRowid }
 
 // A row of the values hValues gives its fields (by name, any letter case), checked first (a name of no field is
 // BASE/1003, a value its field does not take SQLITE/1020: nothing written); its rowid, 0 after an error.
 METHOD Insert( hValues ) CLASS SqliteTable
-   LOCAL aColumns := ::Columns(), aNames := {}, aParams := {}, oDb := ::oDatabase, cSql
+RETURN RowInserted( Self, hValues, .T. )
+
+// Insert()'s work: lStale when the rows' keys of the table's column orders are no longer kept (Staled()), as
+// SqliteAreaTable's appends, which keep them, are not.
+STATIC FUNCTION RowInserted( oTable, hValues, lStale )
+   LOCAL aColumns := oTable:Columns(), aNames := {}, aParams := {}, oDb := oTable:oDatabase, cSql, cName := oTable:cName
+   LOCAL nRowid := 0
    IF aColumns == NIL
       RETURN 0
    ENDIF
    IF oDb:lReadonly
-      __DataReadonly( ::cName )
+      __DataReadonly( cName )
       RETURN 0
    ENDIF
    IF ! Fitted( hValues, aColumns[ 1 ], aNames, aParams )
       RETURN 0
    ENDIF
-   cSql := "INSERT INTO " + Quoted( ::cName ) + IIF( Empty( aNames ), " DEFAULT VALUES", ;
+   cSql := "INSERT INTO " + Quoted( cName ) + IIF( Empty( aNames ), " DEFAULT VALUES", ;
            " (" + Listed( aNames, "" ) + ") VALUES (" + Listed( aNames, "?" ) + ")" )
-RETURN oDb:Locked( {|| IIF( oDb:Each( cSql, aParams ), oDb:LastRowid(), 0 ) } )
+   IF ! oDb:Atomic( {|| nRowid := IIF( oDb:Each( cSql, aParams ), oDb:LastRowid(), 0 ), ;
+                        nRowid > 0 .AND. ( ! lStale .OR. Staled( oDb, cName ) ) } )
+      RETURN 0 // undone
+   ENDIF
+RETURN nRowid
+
+// The table's orders whose keys are xBase's (in key columns) marked as no longer the rows': the work area that opens
+// them builds them again. Whether they were (none: .T.).
+STATIC FUNCTION Staled( oDb, cName )
+RETURN ! oDb:Exists( CATALOG ) .OR. ;
+       oDb:Each( "UPDATE " + CATALOG + " SET STALE = 1 WHERE TBL = ? COLLATE NOCASE AND KEYCOL = 1", { cName } )
 
 // The rows every block of aTests keeps.
 METHOD Rows( aTests ) CLASS SqliteTable
@@ -449,7 +516,7 @@ RETURN __QueryKept( aPairs, aTests )
 // gives one from the row), or deletes them with lDelete (marks them, in a table with the deleted mark): the rows read
 // and changed in one savepoint with the connection the object's alone (all of them or none). How many.
 METHOD Change( aTests, xChanges, lDelete ) CLASS SqliteTable
-   LOCAL aColumns := ::Columns(), oDb := ::oDatabase, oSelf := Self
+   LOCAL aColumns := ::Columns(), oDb := ::oDatabase, oSelf := Self, nChanged
    IF aColumns == NIL
       RETURN 0
    ENDIF
@@ -464,35 +531,33 @@ METHOD Change( aTests, xChanges, lDelete ) CLASS SqliteTable
    IF ! lDelete .AND. ValType( xChanges ) == "H" .AND. ! Fitted( xChanges, aColumns[ 1 ], {}, {} )
       RETURN 0
    ENDIF
-RETURN oDb:Locked( {|| Changed( oDb, oSelf, aColumns, aTests, xChanges, lDelete ) } )
+   nChanged := oDb:Atomic( {|| Changed( oDb, oSelf, aColumns, aTests, xChanges, lDelete ) } )
+RETURN IIF( ValType( nChanged ) == "N", nChanged, 0 )
 
-// The work of Change(), the connection held.
+// The work of Change(), in a savepoint: how many rows it changed.
 STATIC FUNCTION Changed( oDb, oTable, aColumns, aTests, xChanges, lDelete )
-   LOCAL aPairs := {}, a, hValues, aNames, aParams, lDone := .F., cTable := Quoted( oTable:cName )
-   oDb:Execute( "SAVEPOINT xb_change" )
-   BEGIN SEQUENCE
-      aPairs := oTable:Pairs( aTests, aColumns )
-      FOR EACH a IN aPairs
-         IF lDelete
-            oDb:Execute( IIF( aColumns[ 2 ], "UPDATE " + cTable + " SET " + MARK_COLUMN + " = 1", ;
-                              "DELETE FROM " + cTable ) + " WHERE rowid = ?", { a[ 1 ] } )
-            LOOP
+   LOCAL aPairs := oTable:Pairs( aTests, aColumns ), a, hValues, aNames, aParams, cTable := Quoted( oTable:cName )
+   FOR EACH a IN aPairs
+      IF lDelete
+         IF ! oDb:Each( IIF( aColumns[ 2 ], "UPDATE " + cTable + " SET " + MARK_COLUMN + " = 1", ;
+                             "DELETE FROM " + cTable ) + " WHERE rowid = ?", { a[ 1 ] } )
+            RETURN .F.
          ENDIF
-         hValues := IIF( ValType( xChanges ) == "B", Eval( xChanges, a[ 2 ] ), xChanges )
-         aNames := {}
-         aParams := {}
-         IF Fitted( hValues, aColumns[ 1 ], aNames, aParams ) .AND. ! Empty( aNames )
-            AAdd( aParams, a[ 1 ] )
-            oDb:Execute( "UPDATE " + cTable + " SET " + Listed( aNames, "= ?" ) + " WHERE rowid = ?", aParams )
-         ENDIF
-      NEXT
-      lDone := .T.
-   ALWAYS
-      IF ! lDone
-         oDb:Execute( "ROLLBACK TO xb_change" )
+         LOOP
       ENDIF
-      oDb:Execute( "RELEASE xb_change" )
-   END SEQUENCE
+      hValues := IIF( ValType( xChanges ) == "B", Eval( xChanges, a[ 2 ] ), xChanges )
+      aNames := {}
+      aParams := {}
+      IF Fitted( hValues, aColumns[ 1 ], aNames, aParams ) .AND. ! Empty( aNames )
+         AAdd( aParams, a[ 1 ] )
+         IF ! oDb:Each( "UPDATE " + cTable + " SET " + Listed( aNames, "= ?" ) + " WHERE rowid = ?", aParams )
+            RETURN .F.
+         ENDIF
+      ENDIF
+   NEXT
+   IF ! lDelete .AND. ! Empty( aPairs ) .AND. ! Staled( oDb, oTable:cName )
+      RETURN .F.
+   ENDIF
 RETURN Len( aPairs )
 
 // The SQL that makes table cName of the fields aStruct (checked, its names and sizes as the table keeps them): its
@@ -794,6 +859,8 @@ RETURN IIF( oDb == NIL .OR. Empty( cName ), NIL, { oDb, oDb:Spelled( cName ) } )
 STATIC CLASS SqliteDriver INHERIT DatabaseDriver
    EXPORTED:
    METHOD Open( cPath, lReadonly, lExclusive )
+   // Its tables keep orders (INDEX ON, SEEK: SqliteAreaTable's Order... methods).
+   METHOD Orders() INLINE .T.
    // dbCreate()'s table, made by the database (its Create()).
    METHOD Create( cPath, aStruct )
 ENDCLASS
@@ -850,7 +917,23 @@ STATIC CLASS SqliteAreaTable INHERIT DriverTable
    METHOD Pack()
    METHOD Zap()
    METHOD Close() INLINE ::Write(), NIL
+   METHOD OrderBag( cBag )
+   METHOD OrderCreate( cBag, cTag, cKey, cFor, lUnique, lDescending, lFresh, cKeys, aRecnos, nKeyLen, nKeyDec, ;
+                       lWhole )
+   METHOD OrderRemove( nHandle )
+   METHOD OrderMove( nHandle, nHow, cKey, nRecno )
+   METHOD OrderSeek( nHandle, cKey, nLen, lLast )
+   METHOD OrderFind( nHandle, cKey, nRecno )
+   METHOD OrderCount( nHandle, aLo, aHi )
+   METHOD OrderCountBefore( nHandle, aLo, cKey, nRecno )
+   METHOD OrderSelect( nHandle, aLo, nK )
+   METHOD OrderKey( nHandle, nRecord, cKey )
    HIDDEN:
+   VAR aOrders INIT {}      // its orders (O_*), by their handles
+   METHOD Ordered( cBag, cTag, cKey, cFor, lUnique, lDescending, nLen, lColumn, cSql )
+   METHOD Order( nHandle )
+   METHOD Moved( aOrder, aConds, lBack, nSkip, nShape )
+   METHOD Counted( aOrder, aConds )
    VAR oDb
    VAR cName                // its name
    VAR cTable               // its name in SQL, quoted
@@ -871,8 +954,8 @@ METHOD New( oDb, cName, aColumns ) CLASS SqliteAreaTable
    ::cTable := Quoted( cName )
    ::aFields := aColumns[ 1 ]
    ::lMarks := aColumns[ 2 ]
-   ::cRead := "SELECT rowid, " + Listed( Names( ::aFields ), "" ) + IIF( ::lMarks, ", " + MARK_COLUMN, "" ) + ;
-              " FROM " + ::cTable + " WHERE rowid = ?"
+   ::cRead := "SELECT rowid, " + Joined( ColumnsRead( ::aFields ), ", " ) + ;
+              IIF( ::lMarks, ", " + MARK_COLUMN, "" ) + " FROM " + ::cTable + " WHERE rowid = ?"
 RETURN Self
 
 METHOD LastRec() CLASS SqliteAreaTable
@@ -927,7 +1010,7 @@ METHOD Append() CLASS SqliteAreaTable
    IF ! ::Write()
       RETURN 0
    ENDIF
-   nRowid := SqliteTable():New( ::oDb, ::cName ):Insert( { => } )
+   nRowid := RowInserted( SqliteTable():New( ::oDb, ::cName ), { => }, .F. )
    IF nRowid > RECORDS_MOST
       Failure( NIL, SQLITE_OK, EG_LIMIT, "APPEND", "A rowid past the records a work area numbers: " + ::cName )
       RETURN 0
@@ -964,30 +1047,437 @@ RETURN .T.
 // table), in one savepoint; a table without the mark has none to remove.
 METHOD Pack() CLASS SqliteAreaTable
    LOCAL oDb := ::oDb, cTable := ::cTable
-RETURN ::Write() .AND. ( ! ::lMarks .OR. oDb:Locked( {|| Packed( oDb, cTable ) } ) )
+RETURN ::Write() .AND. ( ! ::lMarks .OR. oDb:Atomic( {|| Packed( oDb, cTable ) } ) )
 
 METHOD Zap() CLASS SqliteAreaTable
    AFill( ::aChanged, .F. )
 RETURN ::oDb:Each( "DELETE FROM " + ::cTable )
 
-// PACK's work, the connection held: whether the marked rows were removed and the others numbered again, the rowids
-// first made negative so that no new number meets an old one.
+// PACK's work, in a savepoint: whether the marked rows were removed and the others numbered again, the rowids first
+// made negative so that no new number meets an old one.
 STATIC FUNCTION Packed( oDb, cTable )
-   LOCAL lDone := .F.
-   oDb:Execute( "SAVEPOINT xb_pack" )
-   BEGIN SEQUENCE
-      lDone := oDb:Each( "DELETE FROM " + cTable + " WHERE " + MarkedSql() + "; " + ;
-                         "UPDATE " + cTable + " SET rowid = -rowid; " + ;
-                         "UPDATE " + cTable + " SET rowid = m.n FROM (SELECT rowid AS r, " + ;
-                         "row_number() OVER (ORDER BY rowid DESC) AS n FROM " + cTable + ") AS m " + ;
-                         "WHERE " + cTable + ".rowid = m.r" )
-   ALWAYS
-      IF ! lDone
-         oDb:Execute( "ROLLBACK TO xb_pack" )
+RETURN oDb:Each( "DELETE FROM " + cTable + " WHERE " + MarkedSql() + "; " + ;
+                 "UPDATE " + cTable + " SET rowid = -rowid; " + ;
+                 "UPDATE " + cTable + " SET rowid = m.n FROM (SELECT rowid AS r, " + ;
+                 "row_number() OVER (ORDER BY rowid DESC) AS n FROM " + cTable + ") AS m " + ;
+                 "WHERE " + cTable + ".rowid = m.r" )
+
+// The orders of bag cBag (the catalog's, in the order they were made): { aOrder, ... } (dborder.ch's ORDER_*), NIL
+// when the bag has none.
+METHOD OrderBag( cBag ) CLASS SqliteAreaTable
+   LOCAL aFound := {}, aBag := {}, a, aOrder
+   IF ! ::oDb:Exists( CATALOG )
+      RETURN NIL
+   ENDIF
+   ::oDb:Each( "SELECT TAG, KEYEXPR, CONDEXPR, UNIQ, DESCEND, KEYCOL, KEYSQL, KEYLEN, KEYDEC, STALE FROM " + CATALOG + ;
+               " WHERE TBL = ? COLLATE NOCASE AND BAG = ? COLLATE NOCASE ORDER BY ID", { ::cName, cBag }, ;
+               {| n, x | AAdd( aFound, x ) } )
+   FOR EACH a IN aFound
+      aOrder := Array( ORDER_SIZE )
+      aOrder[ ORDER_HANDLE ] := ::Ordered( cBag, a[ 1 ], a[ 2 ], a[ 3 ], a[ 4 ] == 1, a[ 5 ] == 1, a[ 8 ], ;
+                                           a[ 6 ] == 1, a[ 7 ] )
+      aOrder[ ORDER_TAG ] := a[ 1 ]
+      aOrder[ ORDER_KEY ] := a[ 2 ]
+      aOrder[ ORDER_FOR ] := a[ 3 ]
+      aOrder[ ORDER_UNIQUE ] := a[ 4 ] == 1
+      aOrder[ ORDER_DESCEND ] := a[ 5 ] == 1
+      aOrder[ ORDER_KEYLEN ] := a[ 8 ]
+      aOrder[ ORDER_KEYDEC ] := a[ 9 ]
+      aOrder[ ORDER_STALE ] := a[ 10 ] == 1
+      AAdd( aBag, aOrder )
+   NEXT
+RETURN IIF( Empty( aBag ), NIL, aBag )
+
+// The handle of order cTag of bag cBag, known to this table from now on as described (one of the bag and tag again:
+// the same handle).
+METHOD Ordered( cBag, cTag, cKey, cFor, lUnique, lDescending, nLen, lColumn, cSql ) CLASS SqliteAreaTable
+   LOCAL aOrder := Array( O_SIZE ), nAt
+   aOrder[ O_BAG ] := cBag
+   aOrder[ O_TAG ] := cTag
+   aOrder[ O_KEY ] := cKey
+   aOrder[ O_FOR ] := cFor
+   aOrder[ O_UNIQUE ] := lUnique
+   aOrder[ O_DESC ] := lDescending
+   aOrder[ O_LEN ] := nLen
+   Defined( aOrder, lColumn, cSql )
+   aOrder[ O_VERSION ] := ::oDb:nOrders
+   nAt := AScan( ::aOrders, {| a | Upper( a[ O_BAG ] ) == Upper( cBag ) .AND. Upper( a[ O_TAG ] ) == Upper( cTag ) } )
+   IF nAt == 0
+      AAdd( ::aOrders, aOrder )
+      RETURN Len( ::aOrders )
+   ENDIF
+   ::aOrders[ nAt ] := aOrder
+RETURN nAt
+
+// Order nHandle with the SQL the catalog has for it now: made again by another work area of the database since (its
+// version of the orders changed), its new key column or index. NIL after an error (raised) when the catalog no longer
+// has it as this area opened it (removed, or another definition of the name). Another connection's change is seen
+// as SQLite's error of a key column or index no longer there (their names are never another order's).
+METHOD Order( nHandle ) CLASS SqliteAreaTable
+   LOCAL aOrder := ::aOrders[ nHandle ], nVersion := ::oDb:nOrders, a
+   IF aOrder[ O_VERSION ] == nVersion
+      RETURN aOrder
+   ENDIF
+   ::oDb:Each( "SELECT KEYEXPR, CONDEXPR, UNIQ, DESCEND, KEYLEN, KEYCOL, KEYSQL FROM " + CATALOG + ;
+               " WHERE TBL = ? COLLATE NOCASE AND BAG = ? COLLATE NOCASE AND TAG = ? COLLATE NOCASE", ;
+               { ::cName, aOrder[ O_BAG ], aOrder[ O_TAG ] }, {| n, x | a := x } )
+   IF a == NIL .OR. !( a[ 1 ] == aOrder[ O_KEY ] ) .OR. !( a[ 2 ] == aOrder[ O_FOR ] ) .OR. ;
+      ( a[ 3 ] == 1 ) != aOrder[ O_UNIQUE ] .OR. ( a[ 4 ] == 1 ) != aOrder[ O_DESC ] .OR. a[ 5 ] != aOrder[ O_LEN ]
+      Raised( ENGINE, EG_CORRUPTION, SQLITE_OK, "Order changed by another user", aOrder[ O_BAG ] + ":" + ;
+              aOrder[ O_TAG ] )
+      RETURN NIL
+   ENDIF
+   Defined( aOrder, a[ 6 ] == 1, a[ 7 ] )
+   aOrder[ O_VERSION ] := nVersion
+RETURN aOrder
+
+// aOrder's SQL: its key's (lColumn: a key column's), and its rows' (a column order's those with a key; a unique one's
+// entries the first row of each key of those: Composed()), its moves' made again.
+STATIC FUNCTION Defined( aOrder, lColumn, cSql )
+   aOrder[ O_COLUMN ] := lColumn
+   aOrder[ O_SQL ] := cSql
+   aOrder[ O_WHERE ] := IIF( lColumn, cSql + " IS NOT NULL", "1" )
+   aOrder[ O_SQLS ] := Array( M_SHAPES )
+RETURN NIL
+
+// Order cTag of bag cBag made (lFresh: the bag's others removed first; one of the name replaced): an index of the
+// engine's on the key when the dialect computes it exactly as xBase does (Translated()) for every record (a whole
+// build, no FOR condition), else a key column of its own, its keys those given (cKeys: nKeyLen bytes each in
+// hexadecimal, of the records aRecnos), indexed; its definition in the catalog. Its handle, NIL after an error.
+METHOD OrderCreate( cBag, cTag, cKey, cFor, lUnique, lDescending, lFresh, cKeys, aRecnos, nKeyLen, nKeyDec, ;
+                    lWhole ) CLASS SqliteAreaTable
+   LOCAL oDb := ::oDb, cName := ::cName, cExpr, cSql
+   IF oDb:lReadonly
+      __DataReadonly( cName )
+      RETURN NIL
+   ENDIF
+   cExpr := IIF( lWhole .AND. Empty( cFor ), Translated( oDb, cKey, ::aFields, nKeyLen ), NIL )
+   cSql := oDb:Atomic( {|| OrderMade( oDb, cName, cBag, cTag, cKey, cFor, lUnique, lDescending, lFresh, cKeys, ;
+                                      aRecnos, nKeyLen, nKeyDec, cExpr ) } )
+   IF ValType( cSql ) != "C"
+      RETURN NIL
+   ENDIF
+RETURN ::Ordered( cBag, cTag, cKey, cFor, lUnique, lDescending, nKeyLen, cExpr == NIL, cSql )
+
+METHOD OrderRemove( nHandle ) CLASS SqliteAreaTable
+   LOCAL aOrder := ::Order( nHandle ), oDb := ::oDb, cName := ::cName
+   IF aOrder == NIL
+      RETURN .F.
+   ENDIF
+   IF oDb:lReadonly
+      __DataReadonly( cName )
+      RETURN .F.
+   ENDIF
+RETURN oDb:Atomic( {|| DroppedOrders( oDb, cName, aOrder[ O_BAG ], aOrder[ O_TAG ] ) } )
+
+METHOD OrderMove( nHandle, nHow, cKey, nRecno ) CLASS SqliteAreaTable
+   LOCAL aOrder := ::Order( nHandle )
+   DO CASE
+   CASE aOrder == NIL
+      RETURN NIL
+   CASE nHow == ORDER_MOVE_NEXT
+      RETURN ::Moved( aOrder, { EntryCond( aOrder, ">", cKey, nRecno ) }, .F., 0, nHow )
+   CASE nHow == ORDER_MOVE_PREV
+      RETURN ::Moved( aOrder, { EntryCond( aOrder, "<", cKey, nRecno ) }, .T., 0, nHow )
+   ENDCASE
+RETURN ::Moved( aOrder, {}, nHow == ORDER_MOVE_LAST, 0, nHow )
+
+METHOD OrderSeek( nHandle, cKey, nLen, lLast ) CLASS SqliteAreaTable
+   LOCAL aOrder := ::Order( nHandle )
+   IF aOrder == NIL
+      RETURN NIL
+   ENDIF
+RETURN ::Moved( aOrder, { PrefixCond( aOrder, IIF( lLast, "<=", ">=" ), cKey, nLen ) }, lLast, 0, NIL )
+
+METHOD OrderFind( nHandle, cKey, nRecno ) CLASS SqliteAreaTable
+   LOCAL aOrder := ::Order( nHandle )
+   IF aOrder == NIL
+      RETURN NIL
+   ENDIF
+RETURN ::Moved( aOrder, { EntryCond( aOrder, ">=", cKey, nRecno ) }, .F., 0, M_FIND )
+
+METHOD OrderCount( nHandle, aLo, aHi ) CLASS SqliteAreaTable
+   LOCAL aOrder := ::Order( nHandle )
+   IF aOrder == NIL
+      RETURN 0
+   ENDIF
+RETURN ::Counted( aOrder, { BoundCond( aOrder, aLo, .F. ), BoundCond( aOrder, aHi, .T. ) } )
+
+METHOD OrderCountBefore( nHandle, aLo, cKey, nRecno ) CLASS SqliteAreaTable
+   LOCAL aOrder := ::Order( nHandle )
+   IF aOrder == NIL
+      RETURN 0
+   ENDIF
+RETURN ::Counted( aOrder, { BoundCond( aOrder, aLo, .F. ), ;
+                            IIF( cKey == NIL, NIL, EntryCond( aOrder, "<", cKey, nRecno ) ) } )
+
+METHOD OrderSelect( nHandle, aLo, nK ) CLASS SqliteAreaTable
+   LOCAL aOrder := ::Order( nHandle )
+   IF aOrder == NIL
+      RETURN NIL
+   ENDIF
+RETURN ::Moved( aOrder, { BoundCond( aOrder, aLo, .F. ) }, .F., nK, NIL )
+
+// Record nRecord's entry changed: the record written (an order on the engine's expression follows it), and a column
+// order's key cKey with it.
+METHOD OrderKey( nHandle, nRecord, cKey ) CLASS SqliteAreaTable
+   LOCAL aOrder := ::Order( nHandle )
+   IF aOrder == NIL .OR. ! ::Write()
+      RETURN .F.
+   ENDIF
+   IF ! aOrder[ O_COLUMN ]
+      RETURN .T.
+   ENDIF
+RETURN ::oDb:Each( "UPDATE " + ::cTable + " SET " + aOrder[ O_SQL ] + " = ? WHERE rowid = ?", { cKey, nRecord } )
+
+// The entry of aOrder's (and conditions aConds') that comes first in its own order (lBack: last), past nSkip of
+// them: { nRecno, cKey }, NIL for none. A move of shape nShape (ORDER_MOVE_*, M_FIND) has the same SQL each time,
+// kept in the order.
+METHOD Moved( aOrder, aConds, lBack, nSkip, nShape ) CLASS SqliteAreaTable
+   LOCAL cDir, aQuery, cSql := IIF( nShape == NIL, NIL, aOrder[ O_SQLS ][ nShape ] ), aEntry
+   aQuery := Composed( aOrder, aConds, cSql == NIL )
+   IF cSql == NIL
+      cDir := IIF( aOrder[ O_DESC ] != lBack, " DESC", " ASC" )
+      cSql := "SELECT " + aQuery[ 1 ] + ", " + aOrder[ O_SQL ] + " FROM " + ::cTable + aQuery[ 2 ] + ;
+              " ORDER BY " + aOrder[ O_SQL ] + cDir + IIF( aOrder[ O_UNIQUE ], "", ", rowid" + cDir ) + ;
+              " LIMIT 1" + IIF( nSkip > 0, " OFFSET " + LTrim( Str( nSkip ) ), "" )
+      IF nShape != NIL
+         aOrder[ O_SQLS ][ nShape ] := cSql
       ENDIF
-      oDb:Execute( "RELEASE xb_pack" )
+   ENDIF
+   ::oDb:Each( cSql, aQuery[ 3 ], {| a, x | aEntry := x } )
+RETURN aEntry
+
+// How many entries of aOrder's (and conditions aConds') there are.
+METHOD Counted( aOrder, aConds ) CLASS SqliteAreaTable
+   LOCAL aQuery := Composed( aOrder, aConds, .T. ), nCount := 0
+   ::oDb:Each( IIF( aOrder[ O_UNIQUE ], "SELECT count(*) FROM (SELECT 1 FROM " + ::cTable + aQuery[ 2 ] + ")", ;
+                    "SELECT count(*) FROM " + ::cTable + aQuery[ 2 ] ), aQuery[ 3 ], {| a, x | nCount := x[ 1 ] } )
+RETURN nCount
+
+// The SQL of aOrder's entries meeting conditions aConds (EntryCond(), PrefixCond(); NIL: none): { cRecno, cFrom,
+// aParams }, the record number of an entry and the text after FROM's table (lText .F.: the parameters alone, the
+// texts NIL). A unique order's entry is the first row of each key: its rows grouped by key, an entry's condition on
+// the group (HAVING) and a condition of the key alone on the rows, which the index serves.
+STATIC FUNCTION Composed( aOrder, aConds, lText )
+   LOCAL cRecno := IIF( aOrder[ O_UNIQUE ], "min(rowid)", "rowid" ), cWhere := aOrder[ O_WHERE ], cHaving := ""
+   LOCAL aWhere := {}, aHaving := {}, aCond, cKey := aOrder[ O_SQL ]
+   FOR EACH aCond IN aConds
+      DO CASE
+      CASE aCond == NIL
+      CASE aCond[ 1 ] .AND. aOrder[ O_UNIQUE ] // an entry: ( key, record number ) cOp ( ?, ? ), on the groups
+         IF lText
+            cWhere += " AND " + cKey + " " + Left( aCond[ 2 ], 1 ) + "= ?"
+            cHaving += IIF( Empty( cHaving ), " HAVING ", " AND " ) + "(" + cKey + ", " + cRecno + ") " + ;
+                       aCond[ 2 ] + " (?, ?)"
+         ENDIF
+         AAdd( aWhere, aCond[ 3 ] )
+         AAdd( aHaving, aCond[ 3 ] )
+         AAdd( aHaving, aCond[ 4 ] )
+      CASE aCond[ 1 ] // as a range of the key, which the engine's index on an expression serves (a row value it scans)
+         IF lText
+            cWhere += " AND " + cKey + " " + Left( aCond[ 2 ], 1 ) + "= ? AND (" + cKey + " " + ;
+                      Left( aCond[ 2 ], 1 ) + " ? OR rowid " + aCond[ 2 ] + " ?)"
+         ENDIF
+         AAdd( aWhere, aCond[ 3 ] )
+         AAdd( aWhere, aCond[ 3 ] )
+         AAdd( aWhere, aCond[ 4 ] )
+      OTHERWISE // the key alone
+         IF lText
+            cWhere += " AND " + aCond[ 2 ]
+         ENDIF
+         AEval( aCond[ 3 ], {| x | AAdd( aWhere, x ) } )
+      ENDCASE
+   NEXT
+   AEval( aHaving, {| x | AAdd( aWhere, x ) } )
+   IF ! lText
+      RETURN { NIL, NIL, aWhere }
+   ENDIF
+RETURN { cRecno, " WHERE " + cWhere + IIF( aOrder[ O_UNIQUE ], " GROUP BY " + cKey + cHaving, "" ), aWhere }
+
+// The SQL operator of cOp (>, >=, <, <=) in aOrder's own order: turned for a descending one.
+STATIC FUNCTION OwnOp( aOrder, cOp )
+   IF ! aOrder[ O_DESC ]
+      RETURN cOp
+   ENDIF
+RETURN IIF( Left( cOp, 1 ) == ">", "<", ">" ) + SubStr( cOp, 2 )
+
+// The entries cOp the entry (cKey, nRecno) in aOrder's own order: { .T., cSqlOp, cKey, nRecno }.
+STATIC FUNCTION EntryCond( aOrder, cOp, cKey, nRecno )
+RETURN { .T., OwnOp( aOrder, cOp ), cKey, nRecno }
+
+// The entries whose key's first nLen bytes (cKey: theirs, in hexadecimal) come cOp in aOrder's own order: { .F.,
+// cSql, aParams }. A key's first bytes come at or after those, or before them, when the whole key does; they come
+// after them when the key comes at or after their successor (Successor()), and at or before them when the key comes
+// before it: each a comparison of the whole key, which the index serves.
+STATIC FUNCTION PrefixCond( aOrder, cOp, cKey, nLen )
+   LOCAL cSqlOp := OwnOp( aOrder, cOp ), cNext
+   IF nLen >= aOrder[ O_LEN ] .OR. cSqlOp == ">=" .OR. cSqlOp == "<"
+      RETURN { .F., aOrder[ O_SQL ] + " " + cSqlOp + " ?", { cKey } }
+   ENDIF
+   cNext := Successor( cKey )
+   DO CASE
+   CASE cNext == NIL // none of the key's bytes count: every key comes at or before them, none after
+      RETURN { .F., IIF( cSqlOp == "<=", "1", "0" ), {} }
+   CASE cSqlOp == "<="
+      RETURN { .F., aOrder[ O_SQL ] + " < ?", { cNext } }
+   ENDCASE
+RETURN { .F., aOrder[ O_SQL ] + " >= ?", { cNext } }
+
+// The first text after every text that starts with c (hexadecimal digits): c with its last character the next one
+// (none is the last of all); NIL for "".
+STATIC FUNCTION Successor( c )
+   IF Len( c ) == 0
+      RETURN NIL
+   ENDIF
+RETURN Left( c, Len( c ) - 1 ) + Chr( Asc( Right( c, 1 ) ) + 1 )
+
+// The entries from bound aBound on (lHi: before it), NIL for no bound (dborder.ch's ORDER_BOUND_*).
+STATIC FUNCTION BoundCond( aOrder, aBound, lHi )
+   IF ValType( aBound ) != "A"
+      RETURN NIL
+   ENDIF
+   IF aBound[ ORDER_BOUND_WHOLE ] // the entry ( key, record number ) itself
+      RETURN EntryCond( aOrder, IIF( lHi, "<", ">=" ), aBound[ ORDER_BOUND_KEY ], aBound[ ORDER_BOUND_RECNO ] )
+   ENDIF
+RETURN PrefixCond( aOrder, IIF( lHi, IIF( aBound[ ORDER_BOUND_PAST ], "<=", "<" ), ;
+                                IIF( aBound[ ORDER_BOUND_PAST ], ">", ">=" ) ), aBound[ ORDER_BOUND_KEY ], ;
+                   aBound[ ORDER_BOUND_LEN ] )
+
+// The work of OrderCreate(), in a savepoint: the SQL of the order's key (cExpr's, else its key column's), .F. after
+// an error. The index and the key column are named by the definition's number in the catalog, which no other order
+// gets after it (AUTOINCREMENT): a stale definition built again keeps its number, so its place among the bag's.
+STATIC FUNCTION OrderMade( oDb, cName, cBag, cTag, cKey, cFor, lUnique, lDescending, lFresh, cKeys, aRecnos, nKeyLen, ;
+                           nKeyDec, cExpr )
+   LOCAL cTable := Quoted( cName ), cIndex, cSql := cExpr, k, nWidth := 2 * nKeyLen, nId, nKept
+   IF ! oDb:Each( "CREATE TABLE IF NOT EXISTS " + CATALOG + " (ID INTEGER PRIMARY KEY AUTOINCREMENT, TBL TEXT, " + ;
+                  "BAG TEXT, TAG TEXT, KEYEXPR TEXT, CONDEXPR TEXT, UNIQ INTEGER, DESCEND INTEGER, KEYCOL INTEGER, " + ;
+                  "KEYSQL TEXT, KEYLEN INTEGER, KEYDEC INTEGER, STALE INTEGER)" ) .OR. ;
+      ( ! lFresh .AND. ! oDb:Each( "SELECT ID FROM " + CATALOG + " WHERE TBL = ? COLLATE NOCASE AND BAG = ? " + ;
+                                   "COLLATE NOCASE AND TAG = ? COLLATE NOCASE AND STALE = 1", { cName, cBag, cTag }, ;
+                                   {| n, x | nKept := x[ 1 ] } ) ) .OR. ;
+      ! DroppedOrders( oDb, cName, cBag, IIF( lFresh, NIL, cTag ) ) .OR. ;
+      ! oDb:Each( "INSERT INTO " + CATALOG + " (ID, TBL, BAG, TAG, KEYEXPR, CONDEXPR, UNIQ, DESCEND, KEYCOL, " + ;
+                  "KEYLEN, KEYDEC, STALE) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)", ;
+                  { nKept, cName, cBag, cTag, cKey, cFor, lUnique, lDescending, cExpr == NIL, nKeyLen, nKeyDec } )
+      RETURN .F.
+   ENDIF
+   nId := oDb:LastRowid()
+   cIndex := OwnName( "I", nId )
+   IF cExpr != NIL
+      IF ! oDb:Each( "CREATE INDEX " + cIndex + " ON " + cTable + " (" + cSql + ")" )
+         RETURN .F.
+      ENDIF
+   ELSE
+      cSql := OwnName( "K", nId )
+      IF ! oDb:Each( "ALTER TABLE " + cTable + " ADD COLUMN " + cSql + " TEXT" )
+         RETURN .F.
+      ENDIF
+      FOR k := 1 TO Len( aRecnos )
+         IF ! oDb:Each( "UPDATE " + cTable + " SET " + cSql + " = ? WHERE rowid = ?", ;
+                        { SubStr( cKeys, ( k - 1 ) * nWidth + 1, nWidth ), aRecnos[ k ] } )
+            RETURN .F.
+         ENDIF
+      NEXT
+      IF ! oDb:Each( "CREATE INDEX " + cIndex + " ON " + cTable + " (" + cSql + ") WHERE " + cSql + " IS NOT NULL" )
+         RETURN .F.
+      ENDIF
+   ENDIF
+   IF ! oDb:Each( "UPDATE " + CATALOG + " SET KEYSQL = ? WHERE ID = ?", { cSql, nId } )
+      RETURN .F.
+   ENDIF
+   oDb:OrdersChanged()
+RETURN cSql
+
+// The name of the index (cKind "I") or key column ("K") of the catalog's order nId: unique in the database, an
+// identifier SQL needs no quotes for (a quoted name of no column would be read as a string).
+STATIC FUNCTION OwnName( cKind, nId )
+RETURN OWN_PREFIX + cKind + "_" + LTrim( Str( nId ) )
+
+// The orders of table cName's bag cBag (cTag: that one alone) removed: their indexes, their key columns, their
+// definitions. Whether they were.
+STATIC FUNCTION DroppedOrders( oDb, cName, cBag, cTag )
+   LOCAL aFound := {}, a, aParams := { cName, cBag }
+   LOCAL cWhere := " WHERE TBL = ? COLLATE NOCASE AND BAG = ? COLLATE NOCASE"
+   IF ! oDb:Exists( CATALOG )
+      RETURN .T.
+   ENDIF
+   IF cTag != NIL
+      cWhere += " AND TAG = ? COLLATE NOCASE"
+      AAdd( aParams, cTag )
+   ENDIF
+   IF ! oDb:Each( "SELECT ID, KEYCOL, KEYSQL FROM " + CATALOG + cWhere, aParams, {| n, x | AAdd( aFound, x ) } )
+      RETURN .F.
+   ENDIF
+   oDb:OrdersChanged()
+   FOR EACH a IN aFound
+      IF ! oDb:Each( "DROP INDEX IF EXISTS " + OwnName( "I", a[ 1 ] ) ) .OR. ;
+         ( a[ 2 ] == 1 .AND. ValType( a[ 3 ] ) == "C" .AND. ;
+           ! oDb:Each( "ALTER TABLE " + Quoted( cName ) + " DROP COLUMN " + a[ 3 ] ) )
+         RETURN .F.
+      ENDIF
+   NEXT
+RETURN oDb:Each( "DELETE FROM " + CATALOG + cWhere, aParams )
+
+// The SQL of key cKey's bytes in hexadecimal when the dialect computes them exactly as xBase does for every row
+// (KeyPart(): character fields, nKeyLen bytes in all, in a database of UTF-8 text, which its blobs' bytes are); NIL
+// otherwise.
+STATIC FUNCTION Translated( oDb, cKey, aFields, nKeyLen )
+   LOCAL bKey, oTree, aPart, cEncoding := ""
+   oDb:Each( "PRAGMA encoding", {}, {| a, x | cEncoding := x[ 1 ] } )
+   IF !( cEncoding == "UTF-8" )
+      RETURN NIL
+   ENDIF
+   BEGIN SEQUENCE WITH {| e | Break( e ) }
+      bKey := &( "{|| " + cKey + " }" )
+   RECOVER
+      RETURN NIL
    END SEQUENCE
-RETURN lDone
+   oTree := bKey:Expression()
+   aPart := IIF( oTree == NIL, NIL, KeyPart( oTree:Body, aFields ) )
+RETURN IIF( aPart == NIL .OR. aPart[ 2 ] != nKeyLen, NIL, "hex(" + aPart[ 1 ] + ")" )
+
+// A part of a key as SQL that computes its bytes as xBase does (a blob): { cSql, nLength }, NIL for one it does not. A
+// character field (a name of the table's, as a key reads it): its column's text as the work areas read it (CAST(col
+// AS TEXT), up to a NUL byte), padded with blanks and cut to the field's length; character parts joined with +.
+STATIC FUNCTION KeyPart( oNode, aFields )
+   LOCAL aField, cText, cLen, aLeft, aRight
+   DO CASE
+   CASE oNode:Kind() == "VARIABLE" .AND. oNode:Scope == "NAME"
+      aField := FieldNamed( oNode:Name, aFields )
+      IF aField == NIL .OR. !( aField[ DBS_TYPE ] == "C" )
+         RETURN NIL
+      ENDIF
+      cText := "CAST(" + TextRead( aField ) + " AS BLOB)"
+      cLen := LTrim( Str( aField[ DBS_LEN ] ) )
+      RETURN { "substr(CAST(coalesce(CASE WHEN instr(" + cText + ", X'00') > 0 THEN substr(" + cText + ", 1, " + ;
+               "instr(" + cText + ", X'00') - 1) ELSE " + cText + " END, X'') || X'" + ;
+               Replicate( "20", aField[ DBS_LEN ] ) + "' AS BLOB), 1, " + cLen + ")", aField[ DBS_LEN ] }
+   CASE oNode:Kind() == "BINARY" .AND. oNode:Operator == "+"
+      aLeft := KeyPart( oNode:Left, aFields )
+      aRight := KeyPart( oNode:Right, aFields )
+      IF aLeft != NIL .AND. aRight != NIL
+         RETURN { "CAST(" + aLeft[ 1 ] + " || " + aRight[ 1 ] + " AS BLOB)", aLeft[ 2 ] + aRight[ 2 ] }
+      ENDIF
+   ENDCASE
+RETURN NIL
+
+// The columns of aFields as the work areas read them (TextRead()).
+STATIC FUNCTION ColumnsRead( aFields )
+   LOCAL aColumns := {}, a
+   FOR EACH a IN aFields
+      AAdd( aColumns, IIF( a[ DBS_TYPE ] == "C", TextRead( a ), Quoted( a[ DBS_NAME ] ) ) )
+   NEXT
+RETURN aColumns
+
+// A character field's column as the work areas read it: its text (a number's or a blob's as SQLite writes it).
+STATIC FUNCTION TextRead( aField )
+RETURN "CAST(" + Quoted( aField[ DBS_NAME ] ) + " AS TEXT)"
+
+// The field of aFields named cName (any letter case), NIL for none.
+STATIC FUNCTION FieldNamed( cName, aFields )
+   LOCAL nAt := AScan( aFields, {| f | Upper( f[ DBS_NAME ] ) == Upper( cName ) } )
+RETURN IIF( nAt == 0, NIL, aFields[ nAt ] )
 
 // Whether a row's deleted mark marks it: a number not 0 (NULL, and a value of another kind, do not).
 STATIC FUNCTION Marked( xMark )

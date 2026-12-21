@@ -7,6 +7,7 @@
 #include "rdd/rdd.h"
 
 #include "core/text.h"
+#include "rdd/index.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +31,13 @@ typedef struct object_table {
 static const object_rdd *driver_of(const xb_rdd *rdd) { return (const object_rdd *)rdd; }
 static object_table *table_of(const xb_area *a) { return xb_area_state(a); }
 
+static int send(xb_ctx *ctx, const xb_item *receiver, const char *message, xb_item *r, uint32_t argc,
+                const xb_item *args);
+
+int xb_obj_table_send(xb_ctx *ctx, xb_area *a, const char *message, xb_item *r, uint32_t argc, const xb_item *args) {
+  return send(ctx, &table_of(a)->table, message, r, argc, args);
+}
+
 /* Sends `message` to `receiver`, its value into `r` (rooted by the caller): 1 when no error is pending after it. */
 static int send(xb_ctx *ctx, const xb_item *receiver, const char *message, xb_item *r, uint32_t argc,
                 const xb_item *args) {
@@ -37,8 +45,7 @@ static int send(xb_ctx *ctx, const xb_item *receiver, const char *message, xb_it
   return !xb_pending(ctx);
 }
 
-/* A message to the area's table whose value tells whether it did: anything but .F. after no error. */
-static int done(xb_ctx *ctx, xb_area *a, const char *message, uint32_t argc, const xb_item *args) {
+int xb_obj_table_done(xb_ctx *ctx, xb_area *a, const char *message, uint32_t argc, const xb_item *args) {
   xb_item r;
   xb_set_nil(&r);
   xb_gc_root_push(ctx, &r);
@@ -177,7 +184,7 @@ static uint32_t obj_lastrec(xb_ctx *ctx, xb_area *a, uint32_t upTo) {
 static int obj_go(xb_ctx *ctx, xb_area *a, uint32_t recno, int32_t *err) {
   xb_item arg;
   xb_set_int(&arg, recno);
-  int ok = done(ctx, a, "GOTO", 1, &arg);
+  int ok = xb_obj_table_done(ctx, a, "GOTO", 1, &arg);
   object_table *t = table_of(a);
   t->blank = !ok || recno < 1 || recno > t->last;
   *err = 0;
@@ -188,12 +195,12 @@ static int obj_flush(xb_ctx *ctx, xb_area *a, int header, int32_t *err) {
   xb_item arg;
   xb_set_logical(&arg, header);
   *err = 0;
-  return done(ctx, a, "FLUSH", 1, &arg);
+  return xb_obj_table_done(ctx, a, "FLUSH", 1, &arg);
 }
 
 static int obj_sync(xb_ctx *ctx, xb_area *a, int32_t *err) {
   *err = 0;
-  return done(ctx, a, "SYNC", 0, NULL);
+  return xb_obj_table_done(ctx, a, "SYNC", 0, NULL);
 }
 
 /* Append() answering what the table's AppendLocked() gives is the conflict a DBF table's append lock meets (a shared
@@ -214,7 +221,7 @@ static int obj_lock(xb_ctx *ctx, xb_area *a, uint32_t recno, int on, int32_t *er
   xb_item args[2];
   xb_set_int(&args[0], recno);
   xb_set_logical(&args[1], on);
-  int ok = done(ctx, a, "LOCK", 2, args);
+  int ok = xb_obj_table_done(ctx, a, "LOCK", 2, args);
   *err = ok || xb_pending(ctx) ? 0 : XB_FERR_LOCKED; /* held by another user */
   return ok;
 }
@@ -250,7 +257,7 @@ static int obj_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v, in
   if (fi->type == 'M') args[1] = *v;
   else xb_field_decode(fi, bytes, &args[1]);
   xb_gc_root_push(ctx, &args[1]);
-  int ok = done(ctx, a, "PUT", 2, args);
+  int ok = xb_obj_table_done(ctx, a, "PUT", 2, args);
   xb_gc_root_pop(ctx, 1);
   return ok ? r : XB_PUT_FAILED;
 }
@@ -325,20 +332,20 @@ static int obj_deleted(xb_ctx *ctx, xb_area *a) {
 static void obj_set_deleted(xb_ctx *ctx, xb_area *a, int deleted) {
   xb_item arg;
   xb_set_logical(&arg, deleted);
-  done(ctx, a, "SETDELETED", 1, &arg);
+  xb_obj_table_done(ctx, a, "SETDELETED", 1, &arg);
 }
 
 /* PACK and ZAP change the count: the one known is asked again at the next move. */
 static int obj_pack(xb_ctx *ctx, xb_area *a, int32_t *err) {
   *err = 0;
   table_of(a)->last = 0;
-  return done(ctx, a, "PACK", 0, NULL);
+  return xb_obj_table_done(ctx, a, "PACK", 0, NULL);
 }
 
 static int obj_zap(xb_ctx *ctx, xb_area *a, int32_t *err) {
   *err = 0;
   table_of(a)->last = 0;
-  return done(ctx, a, "ZAP", 0, NULL);
+  return xb_obj_table_done(ctx, a, "ZAP", 0, NULL);
 }
 
 static uint32_t obj_header_size(xb_ctx *ctx, xb_area *a) {
@@ -387,6 +394,9 @@ void xbf___RDDREGISTER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
   od->self = argv[0];
   xb_share(&od->self); /* every thread's work areas reach it */
   xb_gc_add_root(&od->self, 1);
+  xb_item orders;
+  xb_set_nil(&orders);
+  int sent = send(ctx, &od->self, "ORDERS", &orders, 0, NULL); /* its tables keep orders: rdd/objindex.c */
   od->rdd = (xb_rdd){.name = od->name,
                      .ext = "",
                      .lockScheme = XB_LOCKS_CLIPPER,
@@ -415,7 +425,8 @@ void xbf___RDDREGISTER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
                      .record_size = obj_record_size,
                      .last_update = obj_last_update,
                      .set_production = obj_set_production,
-                     .mark = obj_mark};
+                     .mark = obj_mark,
+                     .index = sent && orders.type == XB_T_LOGICAL && orders.v.l ? &xb_index_object : NULL};
   int registered =
       xb_rdd_register(&od->rdd, xb_db_logical_arg(argc, argv, 2), xb_db_logical_arg(argc, argv, 3));
   if (!registered) xb_set_nil(&od->self); /* not registered: no longer kept for the program */

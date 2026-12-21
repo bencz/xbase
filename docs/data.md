@@ -2,7 +2,8 @@
 
 *(Done: [expression trees](#expression-trees), [queries](#queries) and their [syntax](#query-syntax), [the common
 layer](#the-common-layer) with the `DBF` engine, an alias as an object and `AREA`, [the drivers'
-registry](#drivers) with drivers written in C or in xBase. The rest is planned: the design the work follows.)*
+registry](#drivers) with drivers written in C or in xBase, and SQLite's engine with its work areas and their orders
+([SQL engines](#sql-engines)). The rest is planned: the design the work follows.)*
 
 One layer of classes over every database engine, `DBF` included, on which queries (LINQ) run, with the commands of the
 language (`USE`, `SKIP`, `SEEK`, `REPLACE`, `INDEX ON` and the rest, [rdd.md](rdd.md)) unchanged and working beside
@@ -22,7 +23,8 @@ libraries on the same layer, and run a query in the database when it can be tran
    `USE ... DATABASE`, `SET DATABASE` ([Work areas and queries](#work-areas-and-queries)).
 5. **Drivers by name** (done): a registry of the work areas' drivers and an interface for drivers written in xBase, so
    that a library's engine serves the commands ([Drivers](#drivers)).
-6. **SQL engines** as libraries (planned): `libs/sqlite`, then `libs/pgsql` ([SQL engines](#sql-engines)).
+6. **SQL engines** as libraries: `libs/sqlite` (done: the engine, work areas, orders), then `libs/pgsql` (planned)
+   ([SQL engines](#sql-engines)).
 
 ## Expression trees
 
@@ -313,7 +315,7 @@ aSP := cli:Where( {| c | c:CIDADE == "SP" } ):Select( {| c | c:NOME } ):ToArray(
   a bag named without a directory in the directory of the path the database gave the table, whatever `SET DATABASE` says
   later. `SET DATABASE TO` alone returns to the files' own places (`SET DEFAULT`, `SET PATH`). An engine without work
   areas has no `AreaFile()` (`DATA/1001`). Programs written for `DBF` run on another engine with that one line, as its
-  driver serves the names `AreaFile()` gives (*(planned)*, with the SQL engines).
+  driver serves the names `AreaFile()` gives (SQLite's does, [SQL engines](#sql-engines)).
 
 ## Drivers
 
@@ -325,10 +327,10 @@ name; `USE ... VIA` and `RddSetDefault()` find them by name. A driver is written
 `xbrt.h` (versioned with the ABI), or in xBase, by inheriting `DatabaseDriver`, whose messages the runtime sends
 through an adapter, as it does the terminal's object drivers ([rdd.md](rdd.md#drivers-written-in-xbase)).
 
-*(Planned, with the SQL engines)*: a work area over a library's engine moves on that engine's cursor. What only the
-file formats have (the file protocol's locks, `PACK` of deleted records, order files) is the driver's to have or not,
-and `Supports()` tells; how `RecNo()`, `DELETE` and `RLock()` map onto each SQL engine is decided with that engine
-([SQL engines](#sql-engines)).
+A work area over a library's engine moves on that engine's rows (SQLite's: a record read by its row id, an ordered
+move one statement on an index of the engine's). What only the file formats have (the file protocol's locks, `PACK` of
+deleted records, order files) is the driver's to have or not, and `Supports()` tells; how `RecNo()`, `DELETE` and
+`RLock()` map onto each SQL engine is decided with that engine ([SQL engines](#sql-engines)).
 
 ## SQL engines
 
@@ -346,9 +348,51 @@ arithmetic, string concatenation, `$`, and a fixed table of functions with an ex
 (`Upper()`, `Lower()`, `AllTrim()`, `SubStr()`, `Left()`, `Year()`, ...); a `Where` is split at its `.AND.` terms, the
 terms it translates run in the database and the others in memory on the rows that come back; after an operator that runs
 in memory, the operators that follow run there too. A statement awaited runs as a task on the pool (`ExecuteAsync`), and
-*(planned)* `EnumerateAsync` fetches its rows in blocks as `AWAIT FOR EACH` asks for them. `INDEX ON` translates its key
-the same way (an index of the engine on that expression, navigation in its order, `SEEK` a bound comparison); a key it
-cannot translate is an error that says so.
+*(planned)* `EnumerateAsync` fetches its rows in blocks as `AWAIT FOR EACH` asks for them. Done: the narrowing of the
+leading `Where` blocks (comparisons of a field with a value, the blocks deciding). *(Planned)*: the exact translation (a
+`Where` whose terms all translate decided by the database alone), and with it `OrderBy`, `ThenBy`, `Skip`, `Take` and
+`Count` as `ORDER BY`, `LIMIT` and `count(*)`, one translator per dialect shared with the orders.
+
+Orders of a work area over an SQL engine (`INDEX ON`, `SEEK`, an ordered `SKIP`, scopes, `SET RELATION`, `REINDEX`,
+`ordDestroy()`): an index format of the runtime's, the orders of the drivers written in xBase (`rdd/objindex.c`), sits
+where NTX and CDX sit, so the work area does with such an order all it does with a file's; its operations (make, open
+and remove an order, first, last, next, previous, seek, find, count, select, a record's entry changing) are messages to
+the driver's table ([rdd.md](rdd.md#drivers-written-in-xbase)), which answers them in SQL:
+
+- the keys travel as their bytes in hexadecimal (the bytes of the `CDX` format, whose order is the key's), and the
+  order's SQL key is those bytes in hexadecimal too, so the engine compares them as the work area does, for every type
+  and codepage;
+- a key whose bytes the dialect computes exactly as xBase does, for every row whoever wrote it, is an index of the
+  engine on that expression, kept by the engine whoever writes the table: in SQLite, character fields (one, or several
+  joined with `+`) in a database of UTF-8 text, a field's bytes those of its column's text as the work area reads it
+  (a number's text as SQLite writes it, a blob's bytes up to a NUL) padded with blanks and cut to its width, built over
+  every record (no scope, `WHILE`, `NEXT` or `EVAL` stopped it) with no `FOR`;
+- any other key (`Upper()`, `Str()`, a number, a date, a function of the program's, ...), a key with a `FOR` condition,
+  and an order built over part of the records, is computed by xBase, as `DBF` computes its keys, into a column of the
+  table's for the order (NULL for a record it leaves out), with an index of the engine on it. The work areas keep it.
+  A write through the engine's `Table` (`Insert()`, a query's `Update()`) marks the table's such orders stale, and a
+  work area that opens one builds it again from every record (a read-only one uses it as it is); another program's SQL
+  leaves it as it was until `REINDEX`. *(Planned)*: a `FOR` the provider translates exactly as the index's `WHERE`,
+  with the translator of the queries;
+- the cursor is SQL in the index's order, equal keys by record number: a move is one statement (`WHERE key >= ? AND
+  (key > ? OR rowid > ?) ORDER BY key, rowid LIMIT 1`, a range the engine's index serves, as it does not a row value
+  over an expression), made once per order and shape and kept prepared; a seek of the key's first bytes compares the
+  whole key with the bytes or with their successor (the first text after all that start with them), so the index serves
+  it too. A descending order is the index walked backwards. A unique order's entries are the first row of each key
+  whatever changed since it was made (`GROUP BY key` with `min(rowid)`), where a `DBF` order keeps the entries it was
+  given until `REINDEX`;
+- the orders' definitions (bag, tag, key and `FOR` texts, unique, descending, the key's SQL, length and decimals,
+  stale) are rows of the database's table `XB_ORDERS`, by table and bag: `SET INDEX TO` opens a bag's, and the table's
+  own bag, named as the table, opens with it as a production file does. A definition's number `<n>` names its key column
+  `XB_K_<n>` and its index `XB_I_<n>`, never another order's (no number is given twice); a stale order built again
+  keeps its number, so its place among the bag's, as `REINDEX` keeps it (an `INDEX ON` of a tag the bag has puts it
+  last, as `DBFCDX` does). Names that start with `XB_` are xbase's, left out of the tables and fields the engine lists.
+  Making a table again (`dbCreate()`, `Create()`) or dropping it forgets its orders. Custom orders are none;
+- a work area sees what another area of its database made of its orders since it last used one (the database counts
+  the changes of its orders' definitions): an order made again with the same definition is used as it is now (its new
+  key column), and one removed, or defined anew under its name, is `SQLITE/0` `Order changed by another user`. A change
+  through another connection (another program, another `Database():Open()` of the file) is SQLite's error of the key
+  column or index no longer there, never another order's keys.
 
 Engines in order: SQLite (`libs/sqlite`, the system's `libsqlite3`, [libraries.md](libraries.md#sqlite)), then
 PostgreSQL (`libs/pgsql`, `libpq`; tests against a temporary container). SQLite's, as decided with the owner: `RecNo()`
@@ -357,9 +401,9 @@ marks a row in a deleted-mark column of a table its engine makes (`RECALL` unmar
 and numbers the rest from 1 again, `SET DELETED` hides them), and removes it at once in a table without the column
 (`RECALL` then `DATA/1001`); `RLock()`, `FLock()` and `UNLOCK` succeed without locking (`Supports( "RECORD LOCKS" )` is
 `.F.`: SQLite serializes the writes itself). Done: the binding, the engine of the common layer (its `Database` and its
-tables, queries narrowed in SQL) and the work-area driver `SQLITE` (`USE`, `SET DATABASE`, `USE ... DATABASE`);
-*(planned)* its orders (`INDEX ON`, `SEEK`), `dbExists()`, `dbDrop()` and `dbRename()` of its tables (an entry of the
-driver's for each), and the provider's translation beyond the narrowing comparisons.
+tables, queries narrowed in SQL) and the work-area driver `SQLITE` (`USE`, `SET DATABASE`, `USE ... DATABASE`) with its
+orders; *(planned)* `dbExists()`, `dbDrop()` and `dbRename()` of its tables (an entry of the driver's for each), and the
+provider's translation beyond the narrowing comparisons.
 
 ## Tests
 
@@ -371,7 +415,7 @@ driver's for each), and the provider's translation beyond the narrowing comparis
   errors: `tests/run/data_use_query.prg`); `USE ... DATABASE`, `SET DATABASE` (each command's files, the names that
   keep their places, a read-only database, threads, the errors: `tests/run/data_set_database.prg`); *(planned)*
   programs written for `DBF` run under `SET DATABASE` of an SQL engine with the same output.
-- SQL engines *(planned)*, as [rdd.md](rdd.md#tests) lists: as SQL alone, as `DBF`, and mixed.
+- SQL engines, as [rdd.md](rdd.md#tests) lists: as SQL alone, as `DBF`, and mixed.
 
 ## Order of the work
 
