@@ -57,6 +57,9 @@ void xb_sched_workers(uint32_t *alive, uint32_t *runAtOnce, uint32_t *most);
 
 /* The tasks the queues hold, for the collector (every other thread stopped): `mark` may move them. */
 void xb_sched_mark(int (*mark)(xb_item *));
+/* An operation waits on the poller (io/io.c): the pool made, and a worker woken (or started) to serve the poller
+ * unless one serves it. */
+void xb_sched_io_interest(void);
 
 /* rtl/tasks.c: runs the task in `*task` (rooted) on `ctx` when it is still to start, else nothing; cancels one that
  * will never run. */

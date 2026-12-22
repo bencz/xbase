@@ -28,6 +28,7 @@ add_library(xbrt STATIC
   src/platform/netaddr.c
   src/platform/random.c
   src/gc/gc.c
+  src/io/io.c
   src/types/array.c
   src/types/block.c
   src/types/class.c
@@ -121,10 +122,12 @@ include(CMakePushCheckState)
 # The system libraries the runtime needs, and so every program: names, or the linker's arguments (the runtime's module
 # file, below, gives them to xbc's link step).
 if(WIN32)
-  target_sources(xbrt PRIVATE src/platform/win32/platform.c src/platform/win32/net.c)
+  target_sources(xbrt PRIVATE src/platform/win32/platform.c src/platform/win32/net.c
+                              src/platform/win32/poller.c)
   set(XB_RUNTIME_SYSTEM_LIBS shell32 synchronization ws2_32) # CommandLineToArgvW; WaitOnAddress; Winsock
 else()
-  target_sources(xbrt PRIVATE src/platform/posix/platform.c src/platform/posix/net.c)
+  target_sources(xbrt PRIVATE src/platform/posix/platform.c src/platform/posix/net.c
+                              src/platform/posix/poller.c)
   find_package(Threads REQUIRED)
   set(XB_RUNTIME_SYSTEM_LIBS m ${CMAKE_THREAD_LIBS_INIT} ${CMAKE_DL_LIBS}) # libm; threads; dlopen (the FFI)
   # Atomic operations of every size the runtime uses (platform/atomic.h); a target without native ones for some size

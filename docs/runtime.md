@@ -2253,7 +2253,8 @@ services below, which tasks are built on too ([concurrency.md](concurrency.md)).
   window's cells, cursor, size and title; elsewhere it does not open. Each object is made by its `init` function,
   which fails only for lack of memory or system objects, and freed by its `destroy` function. None of these locks is
   recursive: the thread holding one never asks for it again, not even for a second read lock, which would wait behind a
-  waiting writer.
+  waiting writer. Sockets (`net.c` per platform, the addresses in `netaddr.c`) and the poller (`poller.c`: epoll,
+  kqueue, `WSAPoll`) are [concurrency.md](concurrency.md#sockets)'s.
 - UTF-16's surrogates (`platform/utf16.h`): one rule, the platform layers' and the runtime's (the FFI's `WSTRING`,
   codepages, JSON's `\u` escapes, the Windows console's keys).
 - Atomic operations (`platform/atomic.h`) on ordinary 8-bit, 32-bit, 64-bit, `size_t` and pointer fields, so that

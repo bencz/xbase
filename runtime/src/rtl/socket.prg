@@ -3,7 +3,8 @@
 // family of the address it first binds, listens or connects to) and a kind (SOCKET_STREAM, SOCKET_DATAGRAM); the
 // system's socket is made when the family is known. An operation that fails gives NIL, .F. or -1 and keeps why
 // (Error(), SystemError(), ErrorText()), as the file functions keep FError(); a time limit is in milliseconds (NIL:
-// none).
+// none). Each operation that may wait has an asynchronous form, ...Async, a task of what the blocking one gives, which
+// a CancellationToken (oToken) may cancel; its socket waits in the runtime's I/O reactor, no thread blocked meanwhile.
 #include "socket.ch"
 
 STATIC s_aTexts := { "it would wait", "connection refused", "connection reset", "connection closed", ;
@@ -33,6 +34,13 @@ CLASS Socket
    METHOD ReceiveFrom( nMax, nTimeout, cHost, nPort )
    // A datagram to cHost and nPort: the bytes sent, -1 after an error.
    METHOD SendTo( cData, cHost, nPort )
+   ASYNC METHOD AcceptAsync( oToken )
+   ASYNC METHOD ConnectAsync( cHost, nPort, oToken )
+   METHOD ReceiveAsync( nMax, oToken )
+   METHOD SendAsync( cData, oToken )
+   // A task of a datagram's { cData, cAddress, nPort }, NIL after an error.
+   METHOD ReceiveFromAsync( nMax, oToken )
+   METHOD SendToAsync( cData, cHost, nPort, oToken )
    METHOD Shutdown( nHow )
    // Closed (an operation waiting on it in another flow ends, SOCKET_EINVALID); a second Close() is nothing.
    METHOD Close()
@@ -57,6 +65,11 @@ CLASS Socket
    METHOD Errors()
    METHOD Failed( nError, nSystem )
    METHOD Handle() INLINE ::aError := NIL, ::hSocket
+   METHOD Accepted( hNew )
+   METHOD Targets( cHost )
+   METHOD Ready( nFamily )
+   METHOD Destination( cHost )
+   METHOD Missing( nError, xValue )
 ENDCLASS
 
 METHOD New( nFamily, nKind ) CLASS Socket
@@ -110,12 +123,22 @@ METHOD Listen( cHost, nPort, nBacklog ) CLASS Socket
 RETURN __SocketBind( h, aFound[ 1 ][ 1 ], IIF( ValType( nPort ) == "N", nPort, 0 ) ) .AND. __SocketListen( h, nBacklog )
 
 METHOD Accept( nTimeout ) CLASS Socket
-   LOCAL hNew, oNew
    IF ::hSocket == NIL
       ::Failed( SOCKET_EINVALID )
       RETURN NIL
    ENDIF
-   hNew := __SocketAccept( ::Handle(), nTimeout )
+RETURN ::Accepted( __SocketAccept( ::Handle(), nTimeout ) )
+
+ASYNC METHOD AcceptAsync( oToken ) CLASS Socket
+   IF ::hSocket == NIL
+      ::Failed( SOCKET_EINVALID )
+      RETURN NIL
+   ENDIF
+RETURN ::Accepted( AWAIT __SocketAcceptAsync( ::Handle(), oToken ) )
+
+// The Socket of an accepted connection's handle (NIL: none).
+METHOD Accepted( hNew ) CLASS Socket
+   LOCAL oNew
    IF hNew == NIL
       RETURN NIL
    ENDIF
@@ -127,20 +150,9 @@ RETURN oNew
 // Each address in turn until one connects: the first with the socket as it is (its options set), the next ones with a
 // new socket of their family (a socket whose connection failed is not used again); the last one's error stays.
 METHOD Connect( cHost, nPort, nTimeout ) CLASS Socket
-   LOCAL aFound, a, h
-   IF Empty( cHost )
-      ::Failed( SOCKET_EINVALID )
-      RETURN .F.
-   ENDIF
-   IF ( aFound := ::Addresses( cHost ) ) == NIL
-      RETURN .F.
-   ENDIF
-   FOR EACH a IN aFound
-      IF ::hSocket != NIL .AND. ( ! __SocketIsOpen( ::hSocket ) .OR. ! a[ 2 ] == ::nFamily )
-         __SocketClose( ::hSocket )
-         ::hSocket := NIL
-      ENDIF
-      IF ( h := ::Opened( a[ 2 ] ) ) != NIL .AND. __SocketConnect( ::Handle(), a[ 1 ], nPort, nTimeout )
+   LOCAL a, h
+   FOR EACH a IN ::Targets( cHost )
+      IF ( h := ::Ready( a[ 2 ] ) ) != NIL .AND. __SocketConnect( ::Handle(), a[ 1 ], nPort, nTimeout )
          RETURN .T.
       ENDIF
       IF h != NIL
@@ -149,38 +161,98 @@ METHOD Connect( cHost, nPort, nTimeout ) CLASS Socket
    NEXT
 RETURN .F.
 
+ASYNC METHOD ConnectAsync( cHost, nPort, oToken ) CLASS Socket
+   LOCAL a, h
+   FOR EACH a IN ::Targets( cHost )
+      IF ( h := ::Ready( a[ 2 ] ) ) != NIL .AND. AWAIT __SocketConnectAsync( ::Handle(), a[ 1 ], nPort, oToken )
+         RETURN .T.
+      ENDIF
+      IF h != NIL
+         __SocketClose( h )
+      ENDIF
+   NEXT
+RETURN .F.
+
+// The addresses to connect to ({} after an error, kept).
+METHOD Targets( cHost ) CLASS Socket
+   LOCAL aFound
+   IF Empty( cHost )
+      ::Failed( SOCKET_EINVALID )
+      RETURN {}
+   ENDIF
+   aFound := ::Addresses( cHost )
+RETURN IIF( aFound == NIL, {}, aFound )
+
+// The handle to connect with to an address of family nFamily: the socket as it is when it is open and of that family,
+// else a new one.
+METHOD Ready( nFamily ) CLASS Socket
+   IF ::hSocket != NIL .AND. ( ! __SocketIsOpen( ::hSocket ) .OR. ! nFamily == ::nFamily )
+      __SocketClose( ::hSocket )
+      ::hSocket := NIL
+   ENDIF
+RETURN ::Opened( nFamily )
+
 METHOD Receive( nMax, nTimeout ) CLASS Socket
    IF ::hSocket == NIL
-      ::Failed( SOCKET_ENOTCONN )
-      RETURN NIL
+      RETURN ::Missing( SOCKET_ENOTCONN, NIL )
    ENDIF
 RETURN __SocketReceive( ::Handle(), IIF( ValType( nMax ) == "N", nMax, 4096 ), nTimeout )
 
+METHOD ReceiveAsync( nMax, oToken ) CLASS Socket
+   IF ::hSocket == NIL
+      RETURN TaskFromResult( ::Missing( SOCKET_ENOTCONN, NIL ) )
+   ENDIF
+RETURN __SocketReceiveAsync( ::Handle(), IIF( ValType( nMax ) == "N", nMax, 4096 ), oToken )
+
 METHOD Send( cData, nTimeout ) CLASS Socket
    IF ::hSocket == NIL
-      ::Failed( SOCKET_ENOTCONN )
-      RETURN -1
+      RETURN ::Missing( SOCKET_ENOTCONN, -1 )
    ENDIF
 RETURN __SocketSend( ::Handle(), cData, nTimeout )
 
+METHOD SendAsync( cData, oToken ) CLASS Socket
+   IF ::hSocket == NIL
+      RETURN TaskFromResult( ::Missing( SOCKET_ENOTCONN, -1 ) )
+   ENDIF
+RETURN __SocketSendAsync( ::Handle(), cData, oToken )
+
 METHOD ReceiveFrom( nMax, nTimeout, cHost, nPort ) CLASS Socket
    IF ::hSocket == NIL
-      ::Failed( SOCKET_EINVALID )
-      RETURN NIL
+      RETURN ::Missing( SOCKET_EINVALID, NIL )
    ENDIF
 RETURN __SocketReceive( ::Handle(), IIF( ValType( nMax ) == "N", nMax, 65536 ), nTimeout, @cHost, @nPort )
 
+METHOD ReceiveFromAsync( nMax, oToken ) CLASS Socket
+   IF ::hSocket == NIL
+      RETURN TaskFromResult( ::Missing( SOCKET_EINVALID, NIL ) )
+   ENDIF
+RETURN __SocketReceiveAsync( ::Handle(), IIF( ValType( nMax ) == "N", nMax, 65536 ), oToken, .T. )
+
 METHOD SendTo( cData, cHost, nPort ) CLASS Socket
-   LOCAL aFound, h
+   LOCAL cTo := ::Destination( cHost )
+RETURN IIF( cTo == NIL, -1, __SocketSend( ::Handle(), cData, NIL, cTo, nPort ) )
+
+METHOD SendToAsync( cData, cHost, nPort, oToken ) CLASS Socket
+   LOCAL cTo := ::Destination( cHost )
+RETURN IIF( cTo == NIL, TaskFromResult( -1 ), __SocketSendAsync( ::Handle(), cData, oToken, cTo, nPort ) )
+
+// The numeric address a datagram goes to, the socket opened in its family: NIL after an error (kept).
+METHOD Destination( cHost ) CLASS Socket
+   LOCAL aFound
    IF Empty( cHost )
       ::Failed( SOCKET_EINVALID )
-      RETURN -1
+      RETURN NIL
    ENDIF
    aFound := ::Addresses( cHost )
-   IF aFound == NIL .OR. ( h := ::Opened( aFound[ 1 ][ 2 ] ) ) == NIL
-      RETURN -1
+   IF aFound == NIL .OR. ::Opened( aFound[ 1 ][ 2 ] ) == NIL
+      RETURN NIL
    ENDIF
-RETURN __SocketSend( ::Handle(), cData, NIL, aFound[ 1 ][ 1 ], nPort )
+RETURN aFound[ 1 ][ 1 ]
+
+// xValue, what an operation gives that found no socket (its error nError kept).
+METHOD Missing( nError, xValue ) CLASS Socket
+   ::Failed( nError )
+RETURN xValue
 
 METHOD Shutdown( nHow ) CLASS Socket
    IF ::hSocket == NIL

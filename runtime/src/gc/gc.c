@@ -114,6 +114,7 @@
 
 #include "core/memvar.h"
 #include "core/sched.h"
+#include "io/io.h"
 #include "core/shared.h"
 
 #include "rdd/rdd.h"
@@ -1921,6 +1922,7 @@ static void mark_roots(void) {
   xb_memvar_publics_each(mark_root, NULL);
   xb_env_parked_each(heap.contexts, mark_env, heap.full);
   xb_sched_mark(mark_item);
+  xb_io_mark(mark_item);
   for (size_t i = heap.finalizedHead; i < heap.finalizedLen; ++i) mark_item(&heap.finalized[i]);
 }
 

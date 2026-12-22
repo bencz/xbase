@@ -745,3 +745,23 @@ static void run_socket_close(void *p) { xb_os_socket_close(*(xb_socket *)p); }
 void xb_platform_socket_close(xb_socket s) {
   if (s != XB_SOCKET_NONE) xb_blocking_run(run_socket_close, &s);
 }
+
+typedef struct os_poller_wait {
+  xb_poller p;
+  xb_poll_event *events;
+  int max;
+  int64_t ns;
+  int r;
+} os_poller_wait;
+
+static void run_poller_wait(void *p) {
+  os_poller_wait *a = p;
+  a->r = xb_os_poller_wait(a->p, a->events, a->max, a->ns);
+}
+
+int xb_platform_poller_wait(xb_poller p, xb_poll_event *events, int max, int64_t ns) {
+  if (ns == 0) return xb_os_poller_wait(p, events, max, 0); /* a look: no wait to hand over */
+  os_poller_wait a = {p, events, max, ns, 0};
+  xb_sleeping_run(run_poller_wait, &a);
+  return a.r;
+}

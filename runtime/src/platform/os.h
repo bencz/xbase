@@ -5,6 +5,8 @@
 
 #include "platform/platform.h"
 
+#include <limits.h>
+
 int xb_os_file_open(const char *path, int32_t mode, xb_file *f, int32_t *err);
 int xb_os_file_open_always(const char *path, int32_t mode, xb_file *f, int32_t *err);
 int xb_os_file_create(const char *path, int32_t attr, xb_file *f, int32_t *err);
@@ -46,6 +48,7 @@ int xb_os_spool_ready(void);
 int64_t xb_os_input_read(void *buf, size_t n, int64_t ns);
 int64_t xb_os_console_read(xb_console_event *events, size_t n, int64_t ns);
 int xb_os_socket_wait(xb_socket s, int write, int64_t ns, xb_sock_error *err);
+int xb_os_poller_wait(xb_poller p, xb_poll_event *events, int max, int64_t ns);
 void xb_os_socket_close(xb_socket s);
 int xb_os_resolve(const char *host, int family, int kind, xb_sockaddr *out, uint32_t max, uint32_t *count,
                   xb_sock_error *err);
@@ -53,5 +56,13 @@ int xb_os_resolve(const char *host, int family, int kind, xb_sockaddr *out, uint
  * bytes, added to `out` (`*count` of them) unless it is there already or is no IPv4 or IPv6 one: whether it was. */
 int xb_os_net_start(void);
 int xb_os_address_take(xb_sockaddr *out, uint32_t *count, const void *sa, size_t len);
+
+/* A wait of `ns` nanoseconds as the whole milliseconds the systems' waits take (poll, epoll, WSAPoll): rounded up, so
+ * that a wait never ends before its time; < 0 (no limit): -1; past INT_MAX milliseconds: INT_MAX. */
+static inline int xb_os_wait_ms(int64_t ns) {
+  if (ns < 0) return -1;
+  int64_t ms = ns / XB_NS_PER_MS + (ns % XB_NS_PER_MS != 0);
+  return ms > INT_MAX ? INT_MAX : (int)ms;
+}
 
 #endif

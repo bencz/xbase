@@ -1,0 +1,27 @@
+
+listen .T.
+echo clients         64 .T.         64
+connect .T.          0
+accepted .T. .T.
+big waiting .T. .T.
+big    2097152          4    2097156 .T.
+receives in order AAAAA BBBBB
+canceled .T. .T.
+next receive after
+canceled before .T.
+kept kept
+accept time limit .T. .T. Task canceled
+next accept .T.
+dropped socket closed .T.          0
+wrong arguments NIL .T. .F. .T.         -1 .T.
+no token       9024 SOCKET:RECEIVEASYNC
+closed while receiving .T. NIL .T.
+client sees the end .T.
+closed while accepting .T. NIL .T.
+after close NIL .T.
+refused .F. .T.
+not connected NIL .T.         -1 .T.
+udp bind .T. .T.
+udp sent          4
+udp got ping 127.0.0.1 .T.
+udp cut         10 .T.

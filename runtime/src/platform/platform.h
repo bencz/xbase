@@ -502,4 +502,25 @@ int xb_platform_address_text(const xb_sockaddr *a, char *out, size_t max, uint16
 int xb_platform_resolve(const char *host, int family, int kind, xb_sockaddr *out, uint32_t max, uint32_t *count,
                         xb_sock_error *err);
 
+/* The poller of sockets (platform/<platform>/poller.c; docs/concurrency.md#io-reactor): epoll on Linux, kqueue on
+ * macOS and the BSDs, WSAPoll on Windows. xb_platform_poller_arm sets what socket `s` waits for (XB_POLL_READ: data,
+ * a connection, the end; XB_POLL_WRITE: room, a connection made or failed), one shot: reported once, then nothing
+ * until it is armed again; `key` comes back with its event; `*added` (0 the first time) says the socket is known to
+ * the poller. xb_platform_poller_forget drops a socket before it closes. xb_platform_poller_wait gives up to `max`
+ * events once some come, waiting up to `ns` nanoseconds (< 0: no limit; 0: not at all): their count (it blocks:
+ * xb_sleeping_run, unless `ns` is 0); xb_platform_poller_wake ends a wait from another thread. */
+typedef struct xb_poller_impl *xb_poller;
+#define XB_POLL_READ 1u
+#define XB_POLL_WRITE 2u
+#define XB_POLL_EVENTS 64 /* the most events one wait gives */
+typedef struct xb_poll_event {
+  void *key;
+  uint32_t ready; /* XB_POLL_READ, XB_POLL_WRITE (an error or the end: both) */
+} xb_poll_event;
+int xb_platform_poller_open(xb_poller *p);
+int xb_platform_poller_arm(xb_poller p, xb_socket s, void *key, uint32_t want, int *added);
+void xb_platform_poller_forget(xb_poller p, xb_socket s);
+int xb_platform_poller_wait(xb_poller p, xb_poll_event *events, int max, int64_t ns);
+void xb_platform_poller_wake(xb_poller p);
+
 #endif

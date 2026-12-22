@@ -341,18 +341,22 @@ EXTERN FUNCTION ThreadStart( bWork, ... ) NATIVE CHECKED
 // codes are socket.ch's
 EXTERN FUNCTION Socket() NATIVE
 EXTERN FUNCTION __SocketAccept( hSocket, [nTimeout] ) NATIVE
+EXTERN FUNCTION __SocketAcceptAsync( hSocket, [oToken] ) NATIVE
 EXTERN FUNCTION __SocketAddress( hSocket, [lPeer] ) NATIVE
 EXTERN FUNCTION __SocketBind( hSocket, [cAddress], [nPort] ) NATIVE
 EXTERN FUNCTION __SocketClose( hSocket ) NATIVE
 EXTERN FUNCTION __SocketConnect( hSocket, cAddress, nPort, [nTimeout] ) NATIVE
+EXTERN FUNCTION __SocketConnectAsync( hSocket, cAddress, nPort, [oToken] ) NATIVE
 EXTERN FUNCTION __SocketError( hSocket ) NATIVE
 EXTERN FUNCTION __SocketIsOpen( hSocket ) NATIVE
 EXTERN FUNCTION __SocketListen( hSocket, [nBacklog] ) NATIVE
 EXTERN FUNCTION __SocketOpen( [nFamily], [nKind] ) NATIVE
 EXTERN FUNCTION __SocketOption( hSocket, nOption, xValue ) NATIVE
 EXTERN FUNCTION __SocketReceive( hSocket, nMax, [nTimeout], [@cAddress], [@nPort] ) NATIVE
+EXTERN FUNCTION __SocketReceiveAsync( hSocket, nMax, [oToken], [lFrom] ) NATIVE
 EXTERN FUNCTION __SocketResolve( cHost, [nFamily], [nKind], [@aError] ) NATIVE
 EXTERN FUNCTION __SocketSend( hSocket, cData, [nTimeout], [cAddress], [nPort] ) NATIVE
+EXTERN FUNCTION __SocketSendAsync( hSocket, cData, [oToken], [cAddress], [nPort] ) NATIVE
 EXTERN FUNCTION __SocketShutdown( hSocket, [nHow] ) NATIVE
 
 // Databases (work areas)

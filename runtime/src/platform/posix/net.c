@@ -341,7 +341,7 @@ int xb_os_socket_wait(xb_socket s, int write, int64_t ns, xb_sock_error *err) {
     if (until >= 0) {
       int64_t left = until - xb_platform_monotonic_ns();
       if (left < 0) left = 0;
-      ms = left / XB_NS_PER_MS > INT32_MAX ? INT32_MAX : (int)((left + XB_NS_PER_MS - 1) / XB_NS_PER_MS);
+      ms = xb_os_wait_ms(left);
     }
     int r = poll(&p, 1, ms);
     if (r > 0) break; /* ready, or an error the operation reports */

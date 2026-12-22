@@ -57,6 +57,7 @@
 #include "core/codepage.h"
 #include "core/sched.h"
 #include "core/sync.h"
+#include "io/io.h"
 #include "term/screen.h"
 
 #include <stdlib.h>
@@ -65,6 +66,8 @@
 #define RUNQ 256u
 #define WORKERS_MAX 1024u
 #define GLOBAL_FIRST 61u
+/* A worker that runs tasks looks at the poller once every IO_LOOK tasks while operations wait and no one serves it. */
+#define IO_LOOK 64u
 #define SURPLUS_IDLE_NS ((int64_t)2000 * XB_NS_PER_MS)
 #define LONG_TASK_NS ((int64_t)20 * XB_NS_PER_MS)
 #define MONITOR_NS ((int64_t)10 * XB_NS_PER_MS)
@@ -103,6 +106,7 @@ typedef struct worker {
   int fromNext;        /* its owner's only: whether the task found last came from `next` */
   worker_eye eye;      /* its owner's only, while it searches: the victim whose `next` it waits to take */
   uint32_t ticks;
+  uint32_t ioTicks;    /* its owner's only: tasks run since it last looked at the poller */
   uint32_t seed;       /* where its search for a victim starts */
   struct worker *idleNext;
 } worker;
@@ -422,16 +426,28 @@ static int may_spawn_locked(int64_t now) {
   return now - lastSpawn >= (delay < SPAWN_MAX_NS ? delay : SPAWN_MAX_NS);
 }
 
-/* An idle worker woken, or a new one started when it may be, for work that waits; when none may start yet, the
- * monitor, which looks again while work waits, is made to watch. */
-static void wake_or_spawn(void) {
+/* Who serves the poller now (docs/concurrency.md#io-reactor): a worker, the monitor (&monitorPolls), or NULL. One at a
+ * time: a worker about to park waits in it, a worker that runs tasks or the monitor looks at it without waiting. */
+static void *pollerOwner;
+static uint32_t monitorPolls;
+
+static int poller_claim(void *who) {
+  void *none = NULL;
+  return xb_atomic_casptr(&pollerOwner, &none, who, XB_SEQ_CST);
+}
+
+static void poller_release(void) { xb_atomic_storeptr(&pollerOwner, NULL, XB_SEQ_CST); }
+
+/* An idle worker woken, or (`spawn`) a new one started when it may be, for work that waits; when none may start yet,
+ * the monitor, which looks again while work waits, is made to watch. A worker waiting in the poller is woken there. */
+static void wake_worker(int spawn) {
   int deferred = 0;
   xb_mutex_lock(&poolLock);
   worker *w = idle;
   if (w) {
     idle = w->idleNext;
     xb_atomic_add32(&counts.active.n, 1, XB_ACQ_REL); /* for it: a second submission sees it active */
-  } else {
+  } else if (spawn) {
     int64_t now = xb_platform_monotonic_ns();
     /* deferred to the monitor, which runs on the timers' thread: at once when that thread could not start */
     if (!may_spawn_locked(now) && xb_atomic_load32(&timerRunning, XB_ACQUIRE)) deferred = 1;
@@ -439,11 +455,20 @@ static void wake_or_spawn(void) {
   }
   xb_mutex_unlock(&poolLock);
   if (w) {
-    xb_atomic_store32(&w->wake, 1, XB_RELEASE);
+    xb_atomic_store32(&w->wake, 1, XB_SEQ_CST);
+    if (xb_atomic_loadptr(&pollerOwner, XB_SEQ_CST) == w) xb_io_wake(); /* it waits in the poller */
     xb_park_wake(&w->wake, 1);
   } else if (deferred && xb_atomic_load32(&timerIdle, XB_SEQ_CST)) {
     timers_wake();
   }
+}
+
+static void wake_or_spawn(void) { wake_worker(1); }
+
+/* A worker that served the poller goes to run what it finished: an idle one serves it meanwhile (none idle: the
+ * workers that run tasks look at it, IO_LOOK). */
+static void poller_handover(void) {
+  if (xb_io_waiting() && !xb_atomic_loadptr(&pollerOwner, XB_SEQ_CST)) wake_worker(0);
 }
 
 /* `w` off the idle list, by itself: 0 when a waker took it off first (it wakes it). */
@@ -457,8 +482,11 @@ static int idle_remove(worker *w) {
   return found;
 }
 
-/* Parks `w`, which found nothing to run: 1 when it is active again, 0 when it is to end (not counted active). */
-static int park(worker *w) {
+/* Parks `w`, which found nothing to run: 1 when it is active again, 0 when it is to end (not counted active). While
+ * operations wait on the poller and no one serves it, it waits in the poller instead (a waker wakes it there), running
+ * what the events finish. */
+static int park(xb_ctx *ctx, worker *w) {
+  xb_io_closes(); /* what the reactor's threads left to close */
   xb_mutex_lock(&poolLock);
   w->idleNext = idle;
   idle = w;
@@ -477,7 +505,24 @@ static int park(worker *w) {
       return 1; /* its waker counted it active */
     }
     int surplus = xb_atomic_load32(&total, XB_ACQUIRE) > xb_atomic_load32(&target, XB_ACQUIRE);
-    if (surplus && xb_platform_monotonic_ns() - since >= SURPLUS_IDLE_NS && idle_remove(w)) return 0;
+    if (surplus && xb_platform_monotonic_ns() - since >= SURPLUS_IDLE_NS && idle_remove(w)) {
+      poller_handover(); /* it may have served the poller till now */
+      return 0;
+    }
+    if (xb_io_waiting() && !xb_atomic_load32(&stopping, XB_ACQUIRE) && poller_claim(w)) {
+      if (!xb_atomic_load32(&w->wake, XB_SEQ_CST)) /* a waker that came first saw no owner: it woke the park */
+        xb_io_poll(ctx, surplus ? SURPLUS_IDLE_NS : -1);
+      poller_release();
+      xb_io_closes();
+      int leaves = xb_atomic_load32(&w->wake, XB_SEQ_CST) != 0; /* woken: it runs what its waker found */
+      if (!leaves && xb_atomic_load32(&counts.queued.n, XB_SEQ_CST) && idle_remove(w)) {
+        xb_atomic_add32(&counts.active.n, 1, XB_ACQ_REL); /* what the events finished: in its own queue, say */
+        leaves = 1;
+        xb_atomic_store32(&w->wake, 1, XB_RELAXED); /* taken back at the loop's top */
+      }
+      if (leaves) poller_handover(); /* an idle worker serves the poller meanwhile */
+      continue;
+    }
     xb_park_wait_blocking(&w->wake, 0, surplus ? SURPLUS_IDLE_NS : -1);
   }
 }
@@ -551,8 +596,20 @@ static void worker_body(xb_ctx *ctx, void *arg) {
     }
     void *t = find_work(w);
     if (!t) t = search(ctx, w);
-    if (t) run_task(ctx, w, t);
-    else if (!park(w)) break;
+    if (t) {
+      run_task(ctx, w, t);
+      if (++w->ioTicks >= IO_LOOK) { /* operations that wait are served under load too */
+        w->ioTicks = 0;
+        if (xb_io_waiting() && poller_claim(w)) {
+          xb_io_poll(ctx, 0);
+          poller_release();
+          poller_handover(); /* no worker waited in it: an idle one may now */
+          xb_io_closes();
+        }
+      }
+    } else if (!park(ctx, w)) {
+      break;
+    }
   }
   hand_back(w);
   me = NULL;
@@ -935,6 +992,7 @@ static void timer_fire(xb_ctx *ctx, void *t, int64_t deadline, int ending_now) {
 
 static void timer_body(xb_ctx *ctx, void *arg) {
   XB_UNUSED(arg);
+  int64_t lastSweep = xb_platform_monotonic_ns();
   for (;;) {
     uint32_t seen = xb_atomic_load32(&timerWake, XB_ACQUIRE);
     if (xb_atomic_load32(&stopping, XB_ACQUIRE) || (xb_pending_get(ctx) & XB_PENDING_QUIT)) break;
@@ -945,10 +1003,27 @@ static void timer_body(xb_ctx *ctx, void *arg) {
       xb_pending_clear(ctx, XB_PENDING_UNWIND & ~(uint32_t)XB_PENDING_QUIT); /* what the firing left */
     }
     int inCall = monitor();
+    if (xb_io_waiting()) {
+      if (poller_claim(&monitorPolls)) { /* every worker busy: the operations ready go on */
+        xb_io_poll(ctx, 0);
+        poller_release();
+        poller_handover();
+      }
+      int64_t now = xb_platform_monotonic_ns();
+      if (now - lastSweep >= XB_IO_SWEEP_NS) {
+        lastSweep = now;
+        xb_io_sweep(ctx);
+      }
+    }
+    if (xb_io_closes_pending()) wake_worker(0); /* left by the monitor's tries: a worker closes them as it parks */
     /* tasks wait: the monitor looks every MONITOR_NS, every CALL_LOOK_NS while a worker is in a CALL */
     int watching = xb_atomic_load32(&counts.queued.n, XB_ACQUIRE) != 0;
     int64_t now = xb_platform_monotonic_ns(), slice = watching ? inCall ? CALL_LOOK_NS : MONITOR_NS : -1;
     if (next >= 0 && (slice < 0 || next - now < slice)) slice = next - now > 0 ? next - now : 0;
+    if (xb_io_waiting()) { /* no worker waits in the poller: the monitor looks at it as it looks at the queues */
+      int64_t most = xb_atomic_loadptr(&pollerOwner, XB_SEQ_CST) ? XB_IO_SWEEP_NS : MONITOR_NS;
+      if (slice < 0 || slice > most) slice = most;
+    }
     /* Not watching, it says so before it reads the count again, as a submission counts its task before it reads that:
      * one of the two sees the other, and a submission that finds every worker busy wakes it. */
     xb_atomic_store32(&timerIdle, !watching, XB_SEQ_CST);
@@ -961,6 +1036,7 @@ void xb_sched_stop(void) {
   if (!xb_atomic_load32(&target, XB_ACQUIRE)) return; /* the pool was never made */
   xb_atomic_store32(&stopping, 1, XB_SEQ_CST);
   timers_wake();
+  xb_io_wake();
   xb_mutex_lock(&poolLock);
   worker *w = idle;
   idle = NULL;
@@ -1019,4 +1095,12 @@ void xb_sched_mark(int (*mark)(xb_item *)) {
   for (size_t k = 0; k < gLen; ++k) mark_slot(&global[(gHead + k) % gCap], mark);
   for (uint32_t sh = 0; sh < TIMER_SHARDS; ++sh)
     for (size_t k = 0; k < timerShards[sh].len; ++k) mark_slot(&timerShards[sh].heap[k].target, mark);
+}
+
+void xb_sched_io_interest(void) {
+  xb_once(&poolMade, make_pool);
+  timers_start();
+  /* an idle worker serves the poller; none idle, the workers that run tasks look at it, and a new one starts only when
+   * none runs (all of them blocked, or none made yet) */
+  if (!xb_atomic_loadptr(&pollerOwner, XB_SEQ_CST)) wake_worker(xb_atomic_load32(&counts.active.n, XB_SEQ_CST) == 0);
 }

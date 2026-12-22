@@ -45,7 +45,8 @@ Setup, build and run commands are in the top-level [README.md](../README.md); ag
 | `runtime/src/rdd/` | work areas, the DBF, SDF and DELIM drivers, memos, NTX, NDX and CDX orders, the database commands, drivers written in xBase, SIx's functions of tables ([rdd.md](rdd.md)) |
 | `runtime/src/term/` | the terminal layer: the screen model, the keyboard's queue, the registry, the Stream driver ([terminal.md](terminal.md); the VT and Dump drivers are `libs/gt`'s) |
 | `runtime/src/macro/` | the macro operator: expression compiler, stack machine, text substitution, `Type()` ([runtime.md](runtime.md#macro-operator)) |
-| `runtime/src/platform/` | operating-system interface (`platform.h`) and one directory per platform |
+| `runtime/src/io/` | the I/O reactor: the poller's waits and the socket operations waiting on it ([concurrency.md](concurrency.md#io-reactor)) |
+| `runtime/src/platform/` | operating-system interface (`platform.h`; sockets and the poller: `net.c`, `netaddr.c`, `poller.c`) and one directory per platform |
 | `tests/run`, `tests/pp`, `tests/fail`, `tests/warn`, `tests/ast`, `tests/xir`, `tests/codegen`, `tests/platform`, `tests/ffi`, `tests/pty`, `tests/package` | execution, preprocessor, compile-failure, warning, AST, xIR, code generation, platform, FFI, terminal and package tests ([testing.md](testing.md)) |
 | `bench/` | benchmark programs and the `bench` target ([testing.md](testing.md#benchmarks)) |
 | `libs/` | the libraries xbase provides ([libraries.md](libraries.md)) |

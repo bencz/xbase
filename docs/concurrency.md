@@ -425,9 +425,9 @@ the tasks.
 
 ### Sockets
 
-Done, blocking (`rtl/socket.prg` over `rtl/sockets.c`, the platform's sockets in `platform/<platform>/net.c`; the codes
-in `socket.ch`, shared by the C side and the program); *(planned)* their asynchronous methods, on the poller of
-[I/O reactor](#io-reactor).
+Done, blocking and asynchronous (`rtl/socket.prg` over `rtl/sockets.c`, the platform's sockets in
+`platform/<platform>/net.c`; the codes in `socket.ch`, shared by the C side and the program; the asynchronous methods
+wait in the [I/O reactor](#io-reactor)).
 
 - `Socket():New( [nFamily], [nKind] )`: `SOCKET_IPV4`, `SOCKET_IPV6`, or `SOCKET_ANY` (the default: the family of the
   first address it binds, listens or connects to); `SOCKET_STREAM` (TCP, the default) or `SOCKET_DATAGRAM` (UDP). The
@@ -462,6 +462,27 @@ in `socket.ch`, shared by the C side and the program); *(planned)* their asynchr
   wait (a linger), on the blocking side. A socket the program no longer reaches is closed by the collector (its
   handle's destructor): one held only by a variable no code reads again may close before its other end is done, so a
   program keeps its sockets until it `Close()`s them.
+- `AcceptAsync( [oToken] )`, `ConnectAsync( cHost, nPort, [oToken] )`, `ReceiveAsync( [nMax], [oToken] )`,
+  `SendAsync( cData, [oToken] )`, `ReceiveFromAsync( [nMax], [oToken] )` (a datagram's `{ cData, cAddress, nPort }`)
+  and `SendToAsync( cData, cHost, nPort, [oToken] )`: a task of what the blocking method gives (`AWAIT` it), wrong
+  arguments too (`SOCKET_EINVALID`), its error kept the same way; no time limit (a `CancellationTokenSource`'s
+  `CancelAfter()` gives one). An operation that can end at once ends in the call (a socket with data waiting answers a
+  receive there), its task completed already; else its socket waits in the reactor, no thread blocked meanwhile, and the
+  operation is tried again whenever the poller says the socket is ready.
+- A socket's asynchronous operations wait in two lines, receives (and accepts) and sends, each served in the order
+  they came, one at a time: a send waiting for room goes whole before the next send's first byte, two receives get
+  their bytes in the order they were asked, and a reader and a writer of a connection go on at once. A blocking
+  operation takes no place in them.
+- The token cancels a wait: the task of `ReceiveAsync`, `SendAsync`, `ReceiveFromAsync` and `SendToAsync` is
+  canceled; `AcceptAsync` and `ConnectAsync` are `ASYNC` methods, whose `AWAIT` of the canceled operation raises the
+  cancellation (`Task canceled`), which fails their task. Each try claims the task first, so that nothing a try took is
+  lost to a cancellation (bytes received, a connection accepted: the next operation gets them). A token that is no
+  token is `BASE/9024` (`SOCKET:RECEIVEASYNC`, ...).
+- A close ends the operations that wait, and one whose try meets the close, with `SOCKET_EINVALID`, as it ends a
+  blocking wait. A socket keeps one error, its last operation's: with a receive and a send under way at once, `Error()`
+  is the one that ended last.
+- The blocking and the asynchronous forms share each operation's try (`rtl/sockets.c`): the blocking one waits for its
+  socket on the blocking side between tries, the asynchronous one in the reactor.
 
 ### Channels
 
@@ -505,25 +526,45 @@ sent and not received yet (without it, or 0: any number; a capacity below 0, pas
 
 ### I/O reactor
 
-*(Planned, phase 5; the design below is the one the work follows.)* One poller for the process, the system's
-(epoll on Linux, kqueue on macOS and the BSDs, one I/O completion port on Windows), which no thread of its own serves:
+Done (`runtime/src/io/`, the pollers in `platform/<platform>/poller.c`): one poller for the process, the system's
+(epoll on Linux, kqueue on macOS and the BSDs, `WSAPoll` on Windows; *(planned)* an I/O completion port there), which
+no thread of its own serves:
 
-- A worker that finds nothing to run, before it parks, waits in the poller instead (one worker at a time: the
-  others park as today), with the next timer's deadline as its limit; what it finds ready becomes tasks it runs or
-  hands to the others. A submission that finds a worker waiting in the poller wakes it through the poller itself
-  (an `eventfd`, `EVFILT_USER`, `PostQueuedCompletionStatus`), so a worker is never asleep in the poller while work
-  waits. Workers that run tasks look at the poller without waiting every so many tasks (as they look at the pool's
-  queue), and so does the monitor when none waits in it, so that ready connections are served under load too.
-- The interface is completion-based (an operation is started, its end delivered), which IOCP and io_uring are and
-  which epoll and kqueue give by trying the operation when the socket is ready: `xb_io_accept`, `xb_io_connect`,
-  `xb_io_recv`, `xb_io_send`, each completing a task (`AWAIT` of it in the program), a token canceling it. An
-  operation that can finish at once finishes at once (no task suspended, no poller call): a socket with data waiting
-  answers a read in the caller.
-- Sockets live in the platform layer (done: [Sockets](#sockets), their blocking side), the poller and the
-  operations in `runtime/src/io/`. The program sees them as the runtime's class `Socket` (its blocking methods done,
-  its `...Async` ones with the poller), on which the libraries (TLS, HTTP, WebSocket, database clients) build.
-- Later, measured: io_uring on Linux (multishot accept and receive, buffers provided to the kernel so that an idle
-  connection holds no read buffer), and a poller per worker if one poller is shown to be the limit.
+- A worker that finds nothing to run, before it parks, waits in the poller instead while operations wait on it (one
+  worker at a time, `core/sched.c`: the others park as before), with no limit (a surplus worker's: its idle time).
+  What it finds ready is tried there: an operation that ends completes its task, whose continuation goes to the
+  worker's own queue; when tasks wait to run, or a waker woke it, the worker leaves the poller to run them and wakes an
+  idle worker to serve the poller meanwhile. A submission that wakes the worker waiting in the poller wakes it through
+  the poller itself (an `eventfd`, `EVFILT_USER` or a pipe where kqueue has none, a datagram to the poller's own
+  loopback socket on Windows), so a worker is never asleep in the poller while work waits.
+- When no worker waits in the poller, workers that run tasks look at it without waiting every 64 tasks, and the monitor
+  every 10 ms; after such a look an idle worker is woken to wait in it. An operation that starts to wait wakes an idle
+  worker for the poller when none serves it, and starts one only when no worker runs (all of them blocked, or none made
+  yet). Timers stay the monitor's.
+- A socket's operations wait in two lines, its readers' and its writers' ([Sockets](#sockets)), each held by one flow
+  at a time: the poller's owner trying the operation at its head, or a new operation tried at once because its line was
+  empty; the others wait behind. The poller's interest is armed one shot (`EPOLLONESHOT`; kqueue's `EV_ONESHOT`, the
+  direction no one waits on disabled; a socket dropped from `WSAPoll`'s list once reported), under the socket's lock,
+  with what the lines no one holds wait for, after an operation joined its line or a flow gave its line back: an event
+  never comes for a line no one waits on, and none is lost between a try that found the socket not ready and the wait
+  (armed then, the poller reports a socket ready already). A socket the poller refuses ends its operations.
+- On Windows, a wait polls every socket armed and reports at most 64 (the others stay armed for the next wait); a
+  report drops the socket only under the key it was armed with (a socket closed meanwhile whose number another took
+  keeps that one's entry); and since `WSAPoll` before Windows 10 2004 reports no connection that failed, the sockets
+  that wait to write are reported ready every 100 ms (a deadline wakes do not move), each try looking for itself.
+- The operations are the sockets' (`rtl/sockets.c`): the reactor keeps them in their sockets' lines, tries them when
+  the poller says so, and ends those of a socket that closes; each keeps its socket in use while it waits (the system's
+  socket is not closed under it). A waiting operation's task, handle and data are roots of the collector (`xb_io_mark`,
+  beside the scheduler's); a token's cancellation leaves the operation in its line until the next event of its socket,
+  the next operation of it, or the monitor's sweep, once a second while operations wait, so that a canceled operation
+  on a quiet socket keeps neither its socket nor its task (one the program dropped is then collected, and closes).
+- A socket's reactor memory goes with the socket's last use, freed at the poller's next wait, after which no event
+  names it. A last use that ends on the reactor's own thread (an operation tried by the poller's owner, the monitor's
+  sweep) leaves the system's close, which may wait (a linger), to a worker: done after it leaves the poller or as it
+  parks.
+- Later, measured: an I/O completion port on Windows (completion-based operations), io_uring on Linux (multishot
+  accept and receive, buffers provided to the kernel so that an idle connection holds no read buffer), and a poller
+  per worker if one poller is shown to be the limit.
 
 ## Shared objects
 
