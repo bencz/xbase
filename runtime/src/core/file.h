@@ -29,6 +29,9 @@ int xb_file_copy_within(xb_file f, int64_t from, int64_t to, int64_t len, int32_
  * stay). */
 int xb_file_move_tail(xb_file f, uint32_t size, uint32_t first, uint32_t from, uint32_t *shift, int32_t *err);
 
+/* `*text` (`*len` bytes) without the blanks around it. */
+void xb_file_unblank(const char **text, size_t *len);
+
 /* Where the last component of `len` bytes of `name` starts (`*start`) and where its extension, the part from its last
  * '.', starts (`*ext`; `len` when it has none). */
 void xb_file_name_parts(const char *name, size_t len, size_t *start, size_t *ext);

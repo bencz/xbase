@@ -51,6 +51,13 @@ static inline uint32_t xb_get_le32(const unsigned char *p) {
   return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+static inline void xb_put_be24(unsigned char *p, uint32_t v) {
+  for (int i = 0; i < 3; ++i) p[i] = (unsigned char)(v >> 8 * (2 - i));
+}
+static inline uint32_t xb_get_be24(const unsigned char *p) {
+  return (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | (uint32_t)p[2];
+}
+
 static inline void xb_put_be32(unsigned char *p, uint32_t v) {
   for (int i = 0; i < 4; ++i) p[i] = (unsigned char)(v >> 8 * (3 - i));
 }

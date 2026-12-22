@@ -758,6 +758,13 @@ checked against CA-Clipper 5.3, key by key (`tests/run/get_*.prg`).
   run `MenuModal()` from that item and its shortcuts run their item. A left click on the menu's bar runs the menu; on
   the GET read, in a text GET, moves the cursor to that column; on another GET that may be edited, leaves for it
   (`GE_MOUSEHIT`), the reader of a control or a browse acting on the place clicked.
+- The reference's `Accelerator( aGetList, nKey, [aMsg] )` and `HitTest( aGetList, nRow, nCol, [aMsg] )` (Clipper
+  5.3's `READ` keeps them to itself, so `REQUEST` of either does not link there): the position of the GET of the list
+  an Alt key's accelerator, or a left click at the screen position, sends the `READ` to by the rules above (the
+  accelerator from the GET read, `GetActive()`, round, never to that GET itself; the first GET clicked; that GET's WHEN
+  evaluated, which must let it be edited); 0 for none, for a key that is no accelerator, a position that is not two
+  numbers and a list that is no array of GETs. Neither moves the `READ` (`aMsg`, the reference's message row, is not
+  needed: `tests/run/get_jumps.prg`).
 - The reference's `ReadStats( nItem, [xNew] )` (`rtl/getsys.prg`): the state of the `READ` that runs by the reference's
   numbers (`NIL` outside one): 1 `Updated()`, 2 `SET FORMAT`'s block, 3 `ReadKill()`, 4 and 5 whether the moves came
   past the first and the last GET, 6 the last move's direction (`GE_UP`, `GE_DOWN`), 7 the last GET read, 8 the active

@@ -1021,6 +1021,7 @@ int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f) {
   f->handle = d->f;
   f->loaded = d->loaded;
   f->dirty = d->dirty;
+  f->hasProduction = (d->header[DBF_FLAGS] & DBF_HAS_PRODUCTION) != 0;
   f->memoExt = d->hasMemo ? d->memoExt : xb_dbf_memo_ext(ctx, mf);
   f->hasMemo = d->hasMemo;
   f->memoHandle = d->hasMemo ? mf->handle(d->memo) : 0;

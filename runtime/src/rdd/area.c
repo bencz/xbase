@@ -527,6 +527,7 @@ static int area_open_found(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const cha
   xb_set_str(&a->filter_text, xb_str_empty());
   xb_set_nil(&a->locate);
   xb_set_nil(&a->object);
+  xb_set_nil(&a->six);
   xb_area_close(ctx, n); /* what an error block opened there meanwhile */
   if (n > ctx->env->areaCap) {
     uint32_t cap = ctx->env->areaCap ? ctx->env->areaCap : 16;
@@ -542,10 +543,14 @@ static int area_open_found(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const cha
   if (rdd->index && rdd->index->tagged) {
     a->production = xb_file_path_replace_ext(path, rdd->index->ext);
     xb_area_pin(a);
-    xb_area_open_production(ctx, a);
+    int ok = xb_area_open_production(ctx, a);
     int closed = a->closed;
     xb_area_unpin(a);
     if (closed) return 0;
+    if (!ok) { /* the production file the table's header names is not there: no table opened */
+      xb_area_close(ctx, n);
+      return 0;
+    }
   }
   return xb_area_top(ctx, a);
 }
@@ -579,6 +584,7 @@ void xb_areas_mark(xb_env *env, int (*mark)(xb_item *)) {
     mark(&a->filter_text);
     mark(&a->locate);
     mark(&a->object);
+    mark(&a->six);
     for (uint32_t i = 0; a->endValues && i < a->nfields; ++i) mark(&a->endValues[i]);
     if (!a->closed && a->rdd->mark) a->rdd->mark(a, mark);
     xb_order_conditions *c = &a->pending;

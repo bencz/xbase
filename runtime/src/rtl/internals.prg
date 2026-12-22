@@ -17,6 +17,15 @@ RETURN NIL
 FUNCTION SysInit()
 RETURN NIL
 
+// CLIPPER530(): the mark every module CA-Clipper 5.3 compiles links against (REQUEST CLIPPER530 links there), and
+// CLIPPER520(), 5.2's, which 5.3 has not: so that programs and REQUESTs written for either link. Nothing; NIL (a call
+// of Clipper's crashes).
+FUNCTION CLIPPER530()
+RETURN NIL
+
+FUNCTION CLIPPER520()
+RETURN NIL
+
 // Word( nNumber ): a number as CALL passes a 16-bit integer to its procedure (CALL ... WITH Word( 30000 )): its integer
 // part. A value that is not a number is BASE/1091, which cannot be substituted (Clipper's).
 FUNCTION Word( nNumber )

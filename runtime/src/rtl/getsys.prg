@@ -424,8 +424,8 @@ STATIC FUNCTION Clicked( oGet, nKey, oAt, bAt, aGetList, oMenu, nMsgRow, nMsgLef
       ( nItem := oMenu:hitTest( nRow, nCol ) ) != 0
       MenuModal( oMenu, nItem, nMsgRow, nMsgLeft, nMsgRight, cMsgColor )
    ELSEIF ( nHit := oAt:hitTest( nRow, nCol ) ) == HTNOWHERE
-      oGet:exitState := IIf( ValType( aGetList ) == "A" .AND. ;
-         Jumped( aGetList, 1, Len( aGetList ), {| o | WhereOn( o, nRow, nCol ) } ), GE_MOUSEHIT, GE_NOEXIT )
+      oGet:exitState := IIf( ValType( aGetList ) == "A" .AND. Jumped( ClickJump( aGetList, nRow, nCol ) ), ;
+                             GE_MOUSEHIT, GE_NOEXIT )
    ENDIF
    IF bAt != NIL
       Eval( bAt, nHit )
@@ -460,34 +460,65 @@ RETURN
 // first after oGet, the GET read, and round (every GET of the list from the first when oGet is none of them), which
 // is then jumped to.
 STATIC FUNCTION Accelerated( aGetList, oGet, nKey )
+RETURN Jumped( AcceleratorJump( aGetList, oGet, nKey ) )
+
+// The jump an Alt key's accelerator makes from oGet (Accelerated()): { nGet, HTNOWHERE }, NIL for none.
+STATIC FUNCTION AcceleratorJump( aGetList, oGet, nKey )
    LOCAL cKey := __AltKeyChar( nKey ), nAt := AScan( aGetList, {| o | o == oGet } )
    IF cKey == ""
-      RETURN .F.
+      RETURN NIL
    ENDIF
-RETURN Jumped( aGetList, nAt + 1, Len( aGetList ) - IIf( nAt == 0, 0, 1 ), ;
-               {| o | IIf( __CaptionKey( CaptionOf( o ) ) == cKey, HTNOWHERE, NIL ) } )
+RETURN JumpTarget( aGetList, nAt + 1, Len( aGetList ) - IIf( nAt == 0, 0, 1 ), ;
+                   {| o | IIf( __CaptionKey( CaptionOf( o ) ) == cKey, HTNOWHERE, NIL ) } )
+
+// The jump a left click at a screen position makes (Clicked()): { nGet, nHit }, NIL for none.
+STATIC FUNCTION ClickJump( aGetList, nRow, nCol )
+RETURN JumpTarget( aGetList, 1, Len( aGetList ), {| o | WhereOn( o, nRow, nCol ) } )
+
+// Accelerator( aGetList, nKey, [aMsg] ) (the reference's; Clipper 5.3's GET system keeps it to itself): the position of
+// the GET of aGetList an Alt key's accelerator sends the READ to from the GET read (GetActive(); without one, from the
+// first), by READ's rule; 0 for none, for a key that is no accelerator and for a list that is not an array of GETs.
+FUNCTION Accelerator( aGetList, nKey )
+   LOCAL aJump := IIf( IsGetList( aGetList ), AcceleratorJump( aGetList, s_oActive, nKey ), NIL )
+RETURN IIf( aJump == NIL, 0, aJump[ JUMP_GET ] )
+
+// HitTest( aGetList, nRow, nCol, [aMsg] ) (the reference's; Clipper 5.3's keeps it to itself): the position of the GET
+// of aGetList a left click at the screen position sends the READ to, by READ's rule (the first GET there, whose WHEN
+// lets it be edited); 0 for none.
+FUNCTION HitTest( aGetList, nRow, nCol )
+   LOCAL aJump := IIf( IsGetList( aGetList ) .AND. ValType( nRow ) == "N" .AND. ValType( nCol ) == "N", ;
+                       ClickJump( aGetList, nRow, nCol ), NIL )
+RETURN IIf( aJump == NIL, 0, aJump[ JUMP_GET ] )
+
+// Whether a value is a list of GETs: an array, not empty, of Get objects (of a class that inherits Get too).
+STATIC FUNCTION IsGetList( xList )
+RETURN ValType( xList ) == "A" .AND. ! Empty( xList ) .AND. ;
+       AScan( xList, {| o | ! ObjIsKindOf( o, "GET" ) } ) == 0
 
 // A GET's caption, its control's for a GET of a control ("" for none).
 STATIC FUNCTION CaptionOf( oGet )
    LOCAL xCaption := IIf( IsControl( oGet:control ), oGet:control:caption, oGet:caption )
 RETURN IIf( ValType( xCaption ) $ "CM", xCaption, "" )
 
-// Whether a GET of aGetList is to be jumped to: of nCount GETs from the one at nFirst round, the first bWhere places
-// (it gives where on the GET, NIL for none), when its WHEN lets it be edited. The jump is kept for Settle() and the
-// GET's reader.
-STATIC FUNCTION Jumped( aGetList, nFirst, nCount, bWhere )
+// The GET of aGetList to jump to: of nCount GETs from the one at nFirst round, the first bWhere places (it gives where
+// on the GET, NIL for none), when its WHEN lets it be edited: { nGet, nHit }; NIL for none.
+STATIC FUNCTION JumpTarget( aGetList, nFirst, nCount, bWhere )
    LOCAL nAt, nHit, i
    FOR i := 0 TO nCount - 1
       nAt := ( nFirst + i - 1 ) % Len( aGetList ) + 1
       IF ( nHit := Eval( bWhere, aGetList[ nAt ] ) ) != NIL
-         IF WhenPassed( aGetList[ nAt ] )
-            s_aJump := { nAt, nHit }
-            RETURN .T.
-         ENDIF
-         EXIT
+         RETURN IIf( WhenPassed( aGetList[ nAt ] ), { nAt, nHit }, NIL )
       ENDIF
    NEXT
-RETURN .F.
+RETURN NIL
+
+// Whether there is a jump (JumpTarget()'s): it is kept for Settle() and the GET's reader.
+STATIC FUNCTION Jumped( aJump )
+   IF aJump == NIL
+      RETURN .F.
+   ENDIF
+   s_aJump := aJump
+RETURN .T.
 
 // Where the click that sent the READ to the GET read was on it (HTNOWHERE: none), taken.
 STATIC FUNCTION JumpHit()

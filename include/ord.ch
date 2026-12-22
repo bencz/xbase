@@ -53,6 +53,14 @@
 #define DBOI_AUTOORDER        63 /* Set( _SET_AUTORDER ) */
 #define DBOI_AUTOSHARE        64 /* Set( _SET_AUTOSHARE ) */
 
+/* sx_IndexType()'s kinds of order files, the reference's numbers: none, a file of one order (NTX, NDX), FoxPro's
+ * compact one (none here), a file of several orders (CDX, MDX) */
+#define DBOI_TYPE_UNDEF       -1
+#define DBOI_TYPE_NONE        0
+#define DBOI_TYPE_NONCOMPACT  1
+#define DBOI_TYPE_COMPACT     2
+#define DBOI_TYPE_COMPOUND    3
+
 /* dbFieldInfo()'s, as Clipper's ord.ch has them: the same as dbstruct.ch's, so that either or both may be included */
 #define DBS_NAME 1
 #define DBS_TYPE 2

@@ -19,8 +19,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void set_text(xb_item *ret, const char *s) { xb_set_str(ret, xb_str_new(s, strlen(s))); }
-
 /* An information function's argument error (a code that is not a number, ...): DBCMD/`subcode`. */
 static void info_arg_error(xb_ctx *ctx, int32_t subcode, const char *fn, uint32_t argc, xb_item *argv) {
   xb_error_of(ctx, XB_DBCMD, EG_ARG, subcode, fn, NULL, 0, 0, argc, argv, 0, NULL);
@@ -36,7 +34,7 @@ static void version(xb_item *ret, const char *driver, int detailed) {
   char text[64];
   int n = snprintf(text, sizeof text, "%d.%d.%d", XB_VERSION_MAJOR, XB_VERSION_MINOR, XB_VERSION_PATCH);
   if (detailed && n > 0 && (size_t)n < sizeof text) snprintf(text + n, sizeof text - (size_t)n, " (%s)", driver);
-  set_text(ret, text);
+  xb_set_text(ret, text);
 }
 
 /* A block number (a BLOB pointer) of an argument: 0 for none or what is not one. */
@@ -167,7 +165,7 @@ static void blob_info(xb_ctx *ctx, xb_area *a, int64_t info, uint32_t argc, xb_i
     block = pointer_of(x);
     if (block && !xb_fpt_head(m, block, &type, &len, &err)) block = len = 0; /* no memo of the file: none */
     if (info == DBI_BLOB_DIRECT_LEN) xb_set_int(ret, len);
-    else set_text(ret, block ? xb_flex_type_letter(type) : "?");
+    else xb_set_text(ret, block ? xb_flex_type_letter(type) : "?");
     break;
   case DBI_BLOB_INTEGRITY:
   case DBI_BLOB_RECOVER: { /* whether the free list is sound; RECOVER writes it again with its sound areas (NIL) */
@@ -206,9 +204,9 @@ void xbf_DBINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   case DBI_LASTUPDATE: xb_set_date(ret, a->rdd->last_update(ctx, a)); break;
   case DBI_GETRECSIZE: xb_set_int(ret, a->rdd->record_size(ctx, a)); break;
   case DBI_GETLOCKARRAY: xb_db_lock_list(ret, a); break;
-  case DBI_TABLEEXT: set_text(ret, a->rdd->ext); break;
+  case DBI_TABLEEXT: xb_set_text(ret, a->rdd->ext); break;
   case DBI_FULLPATH:
-    if (dbf) set_text(ret, f.path);
+    if (dbf) xb_set_text(ret, f.path);
     break;
   case DBI_ISFLOCK: xb_set_logical(ret, a->flocked); break;
   case DBI_CHILDCOUNT: xb_set_int(ret, a->nrelations); break;
@@ -224,10 +222,10 @@ void xbf_DBINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   case DBI_VALIDBUFFER:
     if (dbf) xb_set_logical(ret, f.loaded);
     break;
-  case DBI_ALIAS: set_text(ret, a->alias); break;
+  case DBI_ALIAS: xb_set_text(ret, a->alias); break;
   case DBI_SHARED: xb_set_logical(ret, a->shared); break;
   case DBI_MEMOEXT:
-    if (memo) set_text(ret, f.memoExt);
+    if (memo) xb_set_text(ret, f.memoExt);
     break;
   case DBI_MEMOHANDLE:
     if (memo && f.hasMemo) xb_set_int(ret, (int64_t)f.memoHandle);
@@ -334,7 +332,7 @@ void xbf_DBFIELDINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   int memo = fi && fi->type == 'M';
   switch (info) {
   case DBS_NAME:
-    if (fi) set_text(ret, fi->name);
+    if (fi) xb_set_text(ret, fi->name);
     break;
   case DBS_TYPE:
     if (fi) xb_set_str(ret, xb_str_new(&fi->type, 1));
@@ -371,7 +369,7 @@ void xbf_DBFIELDINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     }
     if (info == DBS_BLOB_POINTER) set_pointer(ret, block);
     else if (info == DBS_BLOB_LEN) xb_set_int(ret, len);
-    else set_text(ret, block ? xb_flex_type_letter(type) : "C");
+    else xb_set_text(ret, block ? xb_flex_type_letter(type) : "C");
     break;
   }
   default: unsupported(ctx, a); break; /* DBS_BLOB_OFFSET too, as Clipper's */
@@ -555,13 +553,13 @@ void xbf_RDDINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   switch (xb_num_to_i64(&argv[0])) {
   case RDDI_ISDBF:
   case RDDI_CANPUTREC: xb_set_logical(ret, dbf); break;
-  case RDDI_DELIMITER: set_text(ret, rdd->delimited ? "\"" : ""); break;
-  case RDDI_SEPARATOR: set_text(ret, rdd->delimited ? "," : ""); break;
-  case RDDI_TABLEEXT: set_text(ret, rdd->ext ? rdd->ext : ""); break;
-  case RDDI_MEMOEXT: set_text(ret, mf ? xb_dbf_memo_ext(ctx, mf) : ""); break;
+  case RDDI_DELIMITER: xb_set_text(ret, rdd->delimited ? "\"" : ""); break;
+  case RDDI_SEPARATOR: xb_set_text(ret, rdd->delimited ? "," : ""); break;
+  case RDDI_TABLEEXT: xb_set_text(ret, rdd->ext ? rdd->ext : ""); break;
+  case RDDI_MEMOEXT: xb_set_text(ret, mf ? xb_dbf_memo_ext(ctx, mf) : ""); break;
   case RDDI_ORDBAGEXT:
-  case RDDI_ORDEREXT: set_text(ret, ix ? ix->ext : ""); break;
-  case RDDI_ORDSTRUCTEXT: set_text(ret, ix && ix->tagged ? ix->ext : ""); break;
+  case RDDI_ORDEREXT: xb_set_text(ret, ix ? ix->ext : ""); break;
+  case RDDI_ORDSTRUCTEXT: xb_set_text(ret, ix && ix->tagged ? ix->ext : ""); break;
   case RDDI_LOCAL: xb_set_logical(ret, 1); break;
   case RDDI_REMOTE:
   case RDDI_LARGEFILE: xb_set_logical(ret, 0); break;

@@ -58,6 +58,7 @@ add_library(xbrt STATIC
   src/rdd/objindex.c
   src/rdd/ordcmd.c
   src/rdd/relation.c
+  src/rdd/sixorders.c
   src/rdd/tablefiles.c
   src/rdd/text.c
   src/rdd/transfer.c
@@ -148,8 +149,8 @@ set(XB_RUNTIME_PRG src/rtl/achoice.prg src/rtl/alert.prg src/rtl/arrays.prg src/
     src/rtl/expressions.prg src/rtl/files.prg src/rtl/get.prg src/rtl/getsys.prg src/rtl/internals.prg
     src/rtl/keyboard.prg src/rtl/languages.prg src/rtl/memoedit.prg src/rtl/menu.prg src/rtl/menubar.prg
     src/rtl/queries.prg src/rtl/screen.prg src/rtl/tbrowse.prg src/rtl/terminal.prg src/rtl/time.prg
-    src/rdd/drivers.prg src/rdd/forms.prg src/rdd/list.prg src/rdd/queryarea.prg src/rdd/tables.prg
-    src/rdd/transfer.prg)
+    src/rdd/drivers.prg src/rdd/forms.prg src/rdd/list.prg src/rdd/queryarea.prg src/rdd/sixorders.prg
+    src/rdd/tables.prg src/rdd/transfer.prg)
 foreach(prg ${XB_RUNTIME_PRG})
   get_filename_component(stem ${prg} NAME_WE)
   set(obj ${CMAKE_CURRENT_BINARY_DIR}/${stem}_prg.o)

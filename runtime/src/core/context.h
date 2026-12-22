@@ -45,6 +45,8 @@ typedef struct xb_db_settings {
   uint32_t memoBlock;
   char memoExt[XB_MEMO_EXT_MOST + 1];
   int strictRead, optimize, autoOpen;
+  int strictStruct;  /* sx_StrXCheck(): USE opens the production order file when the table's header says it has one */
+  int turbo;         /* sx_SetTurbo(): kept and told only (orders are always read under their locks) */
   int hardCommit;    /* SET HARDCOMMIT: COMMIT has the system write the files to the disk */
   int64_t lockScheme; /* SET DBFLOCKSCHEME: the lock scheme of the tables opened next (rdd/rdd.h; 0: the drivers') */
   int64_t autoOrder, autoShare;
@@ -78,11 +80,11 @@ typedef struct xb_settings {
   int32_t  videoMode;       /* SET VIDEOMODE's mode, kept for Set() alone (-1: none) */
   /* The settings' texts, one after the other, each NUL-terminated (xb_settings_text, in the order of XB_SET_TEXT_*):
    * the SET DATE FORMAT picture first (xb_settings_date_format), then SET DEFAULT's and SET PATH's texts as they were
-   * set. */
+   * set, then SET TIME FORMAT's picture. */
   char     texts[];
 } xb_settings;
 
-enum { XB_SET_TEXT_DATE, XB_SET_TEXT_DEFAULT, XB_SET_TEXT_PATH, XB_SET_TEXTS };
+enum { XB_SET_TEXT_DATE, XB_SET_TEXT_DEFAULT, XB_SET_TEXT_PATH, XB_SET_TEXT_TIME, XB_SET_TEXTS };
 
 /* The SET DATE FORMAT picture of the settings: their first text. */
 static inline const char *xb_settings_date_format(const xb_settings *s) { return s->texts; }

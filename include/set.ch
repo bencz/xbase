@@ -56,6 +56,7 @@
 #define _SET_DIRSEPARATOR  104 /* the reference's: the separator standing for the system's in them (docs/runtime.md) */
 #define _SET_HARDCOMMIT    106 /* the reference's: COMMIT has the system write the files to the disk (docs/rdd.md) */
 #define _SET_DBFLOCKSCHEME 108 /* the reference's: the lock scheme of tables opened next (DB_DBFLOCK_*, dbinfo.ch) */
+#define _SET_TIMEFORMAT    116 /* the reference's: the picture of a time ("hh:mm:ss.fff"), kept for Set() alone */
 
 #define _SET_LANGUAGE   200 /* the language of the runtime's texts: "EN" (the default), "PT", "ES" */
 #define _SET_CODEPAGE   201 /* how the text functions read strings: "UTF8" (the default), "CP437", "CP850", "CP1252",

@@ -195,8 +195,6 @@ void xbf_ERRORLEVEL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (argc) xb_exit_code_set(xb_is_number(&argv[0]) ? xb_num_wrap_int32(&argv[0]) : 0);
 }
 
-static void set_text(xb_item *ret, const char *s) { xb_set_str(ret, xb_str_new(s, strlen(s))); }
-
 /* Version(): xbase's name and version, as Clipper's gives its own ("Clipper (R) 5.3 Intl."). */
 void xbf_VERSION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
@@ -204,7 +202,7 @@ void xbf_VERSION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argv);
   char text[32];
   snprintf(text, sizeof text, "xbase %d.%d.%d", XB_VERSION_MAJOR, XB_VERSION_MINOR, XB_VERSION_PATCH);
-  set_text(ret, text);
+  xb_set_text(ret, text);
 }
 
 /* OS(): the operating system's name and version ("Linux 6.8.0"; Clipper's "DOS 5.00"). */
@@ -214,7 +212,7 @@ void xbf_OS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argv);
   char text[256];
   xb_platform_os_name(text, sizeof text);
-  set_text(ret, text);
+  xb_set_text(ret, text);
 }
 
 /* Memory( [nExp] ): the memory free, in kilobytes: the physical memory free now, for every nExp (Clipper's tell its

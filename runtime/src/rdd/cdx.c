@@ -688,6 +688,7 @@ static int read_tag(xb_bag *b, xb_tag *t, uint32_t header, int32_t *err) {
   t->info.keyLen = t->keyLen;
   t->info.unique = (t->options & CDX_OPT_UNIQUE) != 0;
   t->info.custom = (t->options & CDX_OPT_CUSTOM) != 0;
+  t->info.partial = (t->options & CDX_OPT_PARTIAL) != 0;
   t->info.descend = xb_get_le16(h + CDX_DESCEND) != 0;
   t->fill = ' ';
   return 1;

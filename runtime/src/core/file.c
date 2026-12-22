@@ -90,8 +90,7 @@ char *xb_file_path_with_ext(const char *name, size_t len, const char *ext) {
   return joined(name, len, ext, stem < len ? 0 : strlen(ext), letter_case(name, start, len) > 0);
 }
 
-/* `*text` (`*len` bytes) without the blanks around it. */
-static void unblank(const char **text, size_t *len) {
+void xb_file_unblank(const char **text, size_t *len) {
   while (*len && **text == ' ') {
     ++*text;
     --*len;
@@ -119,7 +118,7 @@ static int path_dir(const char *list, uint32_t i, const char **dir, size_t *len)
     size_t n = strcspn(list, ",;");
     *dir = list;
     *len = n;
-    unblank(dir, len);
+    xb_file_unblank(dir, len);
     if (*len && i-- == 0) return 1;
     if (!list[n]) return 0;
     list += n + 1;
@@ -167,7 +166,7 @@ char *xb_file_place(xb_ctx *ctx, const char *name, size_t len, const char *ext, 
   const char *dir = xb_settings_text(s, XB_SET_TEXT_DEFAULT);
   size_t dirLen = strlen(dir);
   if (i == 0) {
-    unblank(&dir, &dirLen);
+    xb_file_unblank(&dir, &dirLen);
   } else if (!path_dir(xb_settings_text(s, XB_SET_TEXT_PATH), i - 1, &dir, &dirLen)) {
     free(file);
     return NULL;

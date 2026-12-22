@@ -541,6 +541,7 @@
 #command SET DATE [TO] JAPANESE        => _DFSET( "yyyy/mm/dd", "yy/mm/dd" )
 #command SET DATE [TO] USA             => _DFSET( "mm-dd-yyyy", "mm-dd-yy" )
 #command SET DATE FORMAT [TO] <f>      => Set( _SET_DATEFORMAT, <f> )
+#command SET TIME FORMAT [TO] <f>      => Set( _SET_TIMEFORMAT, <f> )
 #command SET CENTURY <x:ON,OFF,&>      => __SetCentury( <(x)> )
 #command SET LANGUAGE TO <x>           => Set( _SET_LANGUAGE, <(x)> )
 #command SET CODEPAGE TO <x>           => Set( _SET_CODEPAGE, <(x)> )

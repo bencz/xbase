@@ -116,6 +116,7 @@ struct xb_area {
   uint32_t mapBytes;
   xb_item locate;           /* the FOR block of the last LOCATE, for CONTINUE (a root) */
   xb_item object;           /* its WorkArea object (rdd/tables.prg) once asked for, NIL before (a root) */
+  xb_item six;              /* the sections of its table's INI file _sx_IniInit() read (a hash), NIL before (a root) */
   xb_order **orders;        /* the orders open (rdd/order.h), malloc'ed */
   uint32_t norders, order;  /* order: the controlling one, from 1; 0 for the record order */
   int hot;                  /* the current record changes: the orders keep its keys from before (xb_area_hot) */
@@ -123,6 +124,10 @@ struct xb_area {
   xb_order_conditions pending; /* ordCondSet()'s, for the next order made */
   uint32_t keying;          /* key, condition or filter blocks running: the orders may not change meanwhile */
   uint32_t keysIncluded;    /* the keys the order being made has taken so far (DBOI_KEYSINCLUDED), 0 otherwise */
+  xb_order *making;         /* the order being made (INDEX ON, REINDEX, PACK, ZAP: rdd/order.c), NULL otherwise */
+  int64_t makingEvery;      /* its EVERY (sx_Step()) */
+  uint32_t remaking;        /* the area's orders are being made again (REINDEX, PACK, ZAP: sx_IsReindex()) */
+  int turbo;                /* sx_TurboArea(): 0 as sx_SetTurbo() says, 1 off, 2 on; kept and told only */
   char *placedDir;          /* opened through a database (SET DATABASE, USE ... DATABASE): the directory part of the
                                path it gave the table ("" for none), where its order bags named without one are; else
                                NULL */
@@ -403,13 +408,14 @@ static inline int xb_field_true(char c) { return c == 'T' || c == 't' || c == 'Y
 int xb_field_number_text(const char *s, size_t n, uint32_t dec);
 
 /* What dbInfo() tells of a table of the DBF driver (rdd/dbf.c): its path as opened, its file's handle, whether the
- * current record's bytes are read and whether they changed since, the extension of its memo file (or of one its
- * driver would make), and when it has one, that file's handle and block size, the file and its format (rdd/memo.h).
- * 0 for a table of another driver. */
+ * current record's bytes are read and whether they changed since, whether its header tells of a production order
+ * file, the extension of its memo file (or of one its driver would make), and when it has one, that file's handle and
+ * block size, the file and its format (rdd/memo.h). 0 for a table of another driver. */
 typedef struct xb_dbf_facts {
   const char *path;
   xb_file handle;
   int loaded, dirty;
+  int hasProduction;
   const char *memoExt;
   int hasMemo;
   xb_file memoHandle;
