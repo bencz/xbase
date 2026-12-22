@@ -9,6 +9,8 @@
 #include <llvm/Analysis/TargetLibraryInfo.h>
 #include <llvm/IR/Constants.h>
 
+#include <algorithm>
+
 using namespace llvm;
 
 namespace xb {
@@ -91,6 +93,14 @@ void CodeGen::cExtensions(CallInst *call, const std::vector<std::optional<CType>
   }
 }
 
+// The module's slot that keeps a LIBRARY function's address: named by its files (a NUL between two, `|` in the name)
+// and its symbol.
+static std::string slotName(const std::string &file, const std::string &symbol) {
+  std::string name = "xb.ffi.slot." + file + "." + symbol;
+  std::replace(name.begin(), name.end(), '\0', '|');
+  return name;
+}
+
 // The address of a C function: a LIBRARY's, from the module's slot for it (the runtime finds it the first time: on
 // failure the error is raised and the code goes to `fail`), else the symbol the linker resolves.
 Value *CodeGen::cAddress(const std::string &symbol, const std::string &file, FunctionType *ty, bool stdcall,
@@ -102,11 +112,11 @@ Value *CodeGen::cAddress(const std::string &symbol, const std::string &file, Fun
       f->setCallingConv(cConvention(stdcall));
     return callee.getCallee();
   }
-  std::string slotName = "xb.ffi.slot." + file + "." + symbol;
-  GlobalVariable *slot = mod_.getNamedGlobal(slotName);
+  std::string name = slotName(file, symbol);
+  GlobalVariable *slot = mod_.getNamedGlobal(name);
   if (!slot)
-    slot = new GlobalVariable(mod_, ptrTy_, false, GlobalValue::InternalLinkage, ConstantPointerNull::get(ptrTy_),
-                              slotName);
+    slot =
+        new GlobalVariable(mod_, ptrTy_, false, GlobalValue::InternalLinkage, ConstantPointerNull::get(ptrTy_), name);
   // The names to look for (xb_ffi_symbol): a STDCALL function of 32-bit x86 Windows may be exported decorated with
   // its arguments' bytes (`argBytes`: each C argument's, a structure by value whole, rounded up to 4; no hidden
   // pointer a structure returns through), by MinGW (name@8) or by MSVC (_name@8); the system's libraries export the
@@ -122,9 +132,10 @@ Value *CodeGen::cAddress(const std::string &symbol, const std::string &file, Fun
   BasicBlock *find = newBlock("c.find"), *found = newBlock("c.found");
   b_.CreateCondBr(b_.CreateIsNull(kept), find, found);
   b_.SetInsertPoint(find);
-  Value *looked = b_.CreateCall(rtFfiSymbol_, {ctx, ret, slot, b_.CreateGlobalString(file, ".xb.cfile", 0, &mod_),
-                                               b_.CreateGlobalString(names, ".xb.csym", 0, &mod_), fnName, argc,
-                                               argv});
+  // The files to load, in order, each ended by a NUL, the list by an empty one, as the names.
+  Value *files = b_.CreateGlobalString(file + '\0', ".xb.cfile", 0, &mod_);
+  Value *symbols = b_.CreateGlobalString(names, ".xb.csym", 0, &mod_);
+  Value *looked = b_.CreateCall(rtFfiSymbol_, {ctx, ret, slot, files, symbols, fnName, argc, argv});
   BasicBlock *lookedEnd = b_.GetInsertBlock();
   b_.CreateCondBr(b_.CreateIsNull(looked), fail, found);
   b_.SetInsertPoint(found);
@@ -158,7 +169,7 @@ Function *CodeGen::cRelease(const COwner &o) {
   if (o.file.empty()) {
     address = mod_.getOrInsertFunction(o.symbol, ty).getCallee();
   } else {
-    GlobalVariable *slot = mod_.getNamedGlobal("xb.ffi.slot." + o.file + "." + o.symbol);
+    GlobalVariable *slot = mod_.getNamedGlobal(slotName(o.file, o.symbol));
     LoadInst *kept = b_.CreateAlignedLoad(ptrTy_, slot, dl_.getPointerABIAlignment(0));
     kept->setAtomic(AtomicOrdering::Acquire);
     address = kept;

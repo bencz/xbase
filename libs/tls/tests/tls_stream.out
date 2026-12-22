@@ -1,0 +1,34 @@
+
+contexts .T. .T.          0          0
+handshake .T. .T. .T. .T. .T. .T.
+version TLSv1.3 TLSv1.3 alpn [][]
+host [localhost] [localhost]          0          0
+addresses .T. .T.
+client to server          5 hello
+server to client          5 world
+empty send          0          0
+nMax abcd efgh ij
+large    1048576 .T.
+small sends          6       1800 .T.
+both ways    1048576    1048576 .T. .T.
+canceled .T. Task canceled
+after cancel after cancel
+time limit NIL .T. timed out
+after time limit after time limit          0
+wrong         -1 .T. NIL .T. NIL .T.
+token       9024
+again .F. .T. authenticated already
+shutdown .T. []          0
+after shutdown after shutdown         -1 .T.
+close_notify []          0 .T. .F.         -1 .T.
+closed .F. NIL .T. NIL
+before truncation last
+truncated NIL .T. the other side ended the stream without a close_notify
+waiting .T.
+closed while waiting NIL .T.
+nested .T. .T. inner .F. .F.
+async .T. .T. TLSv1.3 ping pong
+before         -1 .T. not authenticated NIL .F. .F. .T.
+unconnected .F. .T.
+server context for a client .F.
+no host .F.

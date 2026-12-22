@@ -180,7 +180,7 @@ and awaitable database operations, in the phases of [concurrency.md](concurrency
 
 - Sockets: a `Socket` class over the asynchronous I/O layer (io_uring or epoll, kqueue, IOCP): TCP and UDP, client
   and server, IPv4 and IPv6, with blocking methods and awaitable ones (`AWAIT oSocket:ReadAsync( nBytes )`); TLS
-  after it. It needs classes and the async runtime.
+  over it is done (`libs/tls`, [libraries.md](libraries.md#tls)). It needs classes and the async runtime.
 - Regular expressions, compression, serialization of values in other forms, translation of messages (i18n). JSON is
   done, in the runtime: values and objects of classes, written and read ([json.md](json.md)).
 

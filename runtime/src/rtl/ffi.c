@@ -37,18 +37,29 @@ void *xb_ffi_symbol(xb_ctx *ctx, xb_item *ret, void **slot, const char *file, co
   void *found = xb_atomic_loadptr(slot, XB_ACQUIRE);
   if (found) return found;
   char why[512], text[1024];
-  why[0] = '\0';
-  void *library = xb_platform_library_open(file, why, sizeof why);
+  void *library = NULL;
+  const char *loaded = file; /* the files in turn until one loads */
+  size_t told = 0;           /* the text so far: each file that did not load, and why */
+  text[0] = '\0';
+  while (*loaded) {
+    why[0] = '\0';
+    library = xb_platform_library_open(loaded, why, sizeof why);
+    if (library) break;
+    if (told < sizeof text) {
+      int n = snprintf(text + told, sizeof text - told, "%s%s: %s", told ? "; " : "Cannot load ", loaded, why);
+      told += n > 0 ? (size_t)n : 0;
+    }
+    loaded += strlen(loaded) + 1;
+  }
   if (!library) {
-    snprintf(text, sizeof text, "Cannot load %s: %s", file, why);
     xb_ffi_fail(ctx, ret, fn, EG_OPEN, XB_CODE_FFI_LIBRARY, text, file, argc, argv);
     return NULL;
   }
   for (const char *name = symbol; !found && *name; name += strlen(name) + 1)
     found = xb_platform_library_symbol(library, name);
   if (!found) {
-    snprintf(text, sizeof text, "No function %s in %s", symbol, file);
-    xb_ffi_fail(ctx, ret, fn, EG_NOFUNC, XB_CODE_FFI_SYMBOL, text, file, argc, argv);
+    snprintf(text, sizeof text, "No function %s in %s", symbol, loaded);
+    xb_ffi_fail(ctx, ret, fn, EG_NOFUNC, XB_CODE_FFI_SYMBOL, text, loaded, argc, argv);
     return NULL;
   }
   xb_atomic_storeptr(slot, found, XB_RELEASE); /* two threads that both look find the same address */

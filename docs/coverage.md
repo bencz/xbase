@@ -236,6 +236,9 @@ workers alive, its target and its most), **TaskYield** (the `Task` object's `Res
 Sockets ([concurrency.md](concurrency.md#sockets), xbase's): **Socket** (TCP streams and UDP datagrams over IPv4 and
 IPv6; the codes of `socket.ch`).
 
+TLS, the `tls` library ([libraries.md](libraries.md#tls), xbase's): **TlsStream** (TLS over any stream, client and
+server, ALPN and SNI), **TlsClientContext**, **TlsServerContext** (the codes of `tls.ch`).
+
 Objects ([runtime.md](runtime.md#classes)): **ClassAssociate** (`ASSOCIATE CLASS`), **Enumerable** (the class
 collections inherit; the built-in types' classes are `SCALAR CLASS`es), **OrderedEnumerable** (the class of `OrderBy`'s
 ordered sequences), **ObjHasMethod**, **ObjHasVar**, **ObjImplements**, **ObjIsKindOf**, **ObjMethods**, **ObjSend**,

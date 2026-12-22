@@ -31,6 +31,8 @@ errors:
            1       9057 .T. FT_VALUE Owned pointer released FT_VALUE
           21       9055 .T. NOLIBRARY Cannot load xb-no-such-library-anywhere NOLIBRARY
           12       9056 .T. NOFUNCTION No function ft_no_such_function NOFUNCTION
+          21       9055 .T. NOLIBRARIES Cannot load xb-no-such-library-anywhere NOLIBRARIES .T. xb-no-such-library-anywhere
+second library:         -3        -56
 substituted:         99        99
 arguments:
            1       9054 .T. FT_WORD Argument error FT_WORD N         12         12

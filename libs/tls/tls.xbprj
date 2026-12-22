@@ -1,0 +1,3 @@
+# TLS over the streams of the stream contract (docs/libraries.md#tls): TlsStream and its contexts, through OpenSSL 3.
+type = library
+sources = tls.prg

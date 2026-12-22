@@ -131,3 +131,148 @@ name has `/`, `\` or `:` is no work area.
 
 Its tests are `libs/sqlite/tests/` (the library tests of [testing.md](testing.md)), left out of a build that finds no
 `sqlite3` library.
+
+## tls
+
+TLS over any byte stream, client and server, through OpenSSL 3 and the FFI ([ffi.md](ffi.md)): `libs/tls/openssl.ch`
+declares the C functions it calls, `libs/tls/tls.prg` its classes, `include/tls.ch` (a standard header) its codes.
+OpenSSL never touches the stream: each connection's SSL object reads and writes two memory BIOs, and the library moves
+their bytes to and from the stream with the stream's own methods, so a `TlsStream` over a `Socket` waits in the I/O
+reactor as the socket does ([concurrency.md](concurrency.md#io-reactor)), and a `TlsStream` may wrap any stream of the
+contract below (another `TlsStream` too).
+
+```
+#include "tls.ch"
+oCtx := TlsClientContext():New( { "ALPN" => { "h2", "http/1.1" } } )   // once, for every connection
+oSock := Socket():New()
+oSock:Connect( "example.com", 443 )
+oTls := TlsStream():New( oSock )
+IF AWAIT oTls:AuthenticateAsClientAsync( "example.com", oCtx )
+   AWAIT oTls:SendAsync( cRequest )
+   cAnswer := AWAIT oTls:ReceiveAsync()   // "" once the server sent its close_notify
+ENDIF
+```
+
+**The stream contract**, which `Socket` follows and `TlsStream` follows over the stream it wraps, so that code written
+for one takes the other: `ReceiveAsync( [nMax], [oToken] )` (a task of up to nMax bytes once some came, 4096 by
+default, 16 MB at most; `""` once the other side ended the stream; NIL after an error), `SendAsync( cData, [oToken] )`
+(a task of the bytes sent: all of them unless an error, -1 after an error before any), `Receive( [nMax], [nTimeout] )`
+and `Send( cData, [nTimeout] )` (the same, blocking, nTimeout in milliseconds), `Shutdown( [nHow] )`, `Close()` (and
+`Dispose()`), `IsOpen()`, `Error()`, `SystemError()`, `ErrorText()`, `LocalAddress()`, `RemoteAddress()`. A stream
+serves its `SendAsync()` calls in the order they came, and its `ReceiveAsync()` calls likewise; a canceled
+`ReceiveAsync()` loses no bytes.
+
+| `TlsStream` | Does |
+|---|---|
+| `New( oStream )` | TLS over oStream, a connected stream of the contract |
+| `AuthenticateAsClientAsync( cHost, [oContext], [oToken] )`, `AuthenticateAsClient( cHost, [oContext], [nTimeout] )` | the client's handshake with the host cHost (a name, or an address: what the certificate must be for; SNI sends a name, never an address), with the context oContext (without it, one of the system's trust, made once for the program): `.T.`, or `.F.` with the error kept |
+| `AuthenticateAsServerAsync( oContext, [oToken] )`, `AuthenticateAsServer( oContext, [nTimeout] )` | the server's handshake, with its `TlsServerContext` |
+| the contract's methods | over the protected connection, once authenticated |
+| `NegotiatedProtocol()` | the ALPN protocol the handshake chose (`"h2"`, `"http/1.1"`), on both sides; `""` when none |
+| `Version()`, `HostName()`, `IsAuthenticated()`, `InnerStream()` | the protocol's version (`"TLSv1.3"`); the host name (a client's, given; a server's, the one the client asked for, `""` when none); whether the handshake succeeded; the stream underneath |
+
+`TlsClientContext():New( [hOptions] )` and `TlsServerContext():New( cCertFile, cKeyFile, [hOptions] )` hold what many
+connections share, made once: OpenSSL's `SSL_CTX`, its trust, certificate, key and protocols. A context that could not
+be made says why (`IsValid()`, `Error()`, `ErrorText()`), and a handshake with it fails with that error. The options
+(keys in upper case; another key is an error of the context):
+
+| Option | Of | Meaning |
+|---|---|---|
+| `"CAFILE"`, `"CADIR"` | client | a PEM file of the authorities to trust, a folder of them as OpenSSL reads one (named by their hashes) |
+| `"SYSTEMCA"` | client | whether the system's authorities are trusted: by default when neither `CAFILE` nor `CADIR` is given, else only with `.T.` |
+| `"UNSAFE_NO_VERIFICATION"` | client | `.T.`: neither the peer's certificate nor its name is checked. For tests only: anyone between the two sides reads and changes everything |
+| `"ALPN"` | both | the protocols' names (1 to 255 bytes each): a client's offered in its order, a server's in its order of preference (512 bytes with a byte each at most) |
+| `"MINVERSION"` | both | `TLS_VERSION_12` (the default) or `TLS_VERSION_13` |
+| `"PASSWORD"` | server | the password of an encrypted key (without it such a key does not load: never a prompt) |
+
+- A client checks the server's certificate chain against its trust, and the certificate's names against cHost
+  (`X509_VERIFY_PARAM_set1_host`, without partial wildcards; an address against the certificate's addresses). The
+  system's trust is OpenSSL's default places (`SSL_CTX_set_default_verify_paths`: its installation's `cert.pem` and
+  `certs/`, which a Linux distribution points at its bundle and Homebrew and MacPorts fill with theirs); on Windows,
+  whose store OpenSSL does not read, the certificates of the system store `ROOT` are added (through `crypt32.dll`).
+- A server's `cCertFile` is its certificate chain (PEM: its own certificate, then the intermediate authorities'),
+  `cKeyFile` its private key (PEM, encrypted or not), checked against the certificate. `AddHost( cName, oContext )`
+  serves the clients that ask for cName (SNI: a name in any letter case, or `*.domain` for the names one label longer)
+  with oContext's certificate and protocols; `ForHost( cName )` gives the context a name gets (this one for any other).
+  The choice runs in OpenSSL's server name callback (`EXTERN C CALLBACK`): 64 contexts with hosts may live at once.
+- ALPN: the server picks the first of its protocols the client offers (`SSL_select_next_proto`); none in common ends
+  the handshake with the `no_application_protocol` alert, `TLS_EALPN` on both sides. Without the server's protocols, or
+  the client's, no protocol is chosen (`""`).
+- Renegotiation is refused; TLS 1.3's messages after the handshake (session tickets, key updates) are read by the
+  receives as they come, and an answer OpenSSL makes to one goes out in its place among the records.
+
+**Errors.** An operation that fails gives NIL, `.F.` or -1 and keeps why, as a socket does: `Error()` is a code of
+`tls.ch` (from 101), or the code of the stream underneath when that failed (`socket.ch`'s `SOCKET_*`, which a closed
+`TlsStream` (`SOCKET_EINVALID`), a time limit (`SOCKET_ETIMEOUT`) and a send after this side's close_notify
+(`SOCKET_ECLOSED`) give too); `ErrorText()` its text (OpenSSL's reason, with the certificate check's for those
+errors); `SystemError()` OpenSSL's error code, or the certificate check's (`X509_V_ERR_*`). An error of OpenSSL's ends
+the connection: every operation after it gives that error again.
+
+| Code | Meaning |
+|---|---|
+| `TLS_ELIBRARY` | OpenSSL 3 cannot be loaded (a context's error) |
+| `TLS_ECONTEXT` | a context's certificate, key, authorities or option is wrong |
+| `TLS_EHANDSHAKE` | the handshake failed: no version or cipher in common, the peer's alert (a client that refused the certificate), the stream ended during it |
+| `TLS_EUNTRUSTED`, `TLS_ENAME`, `TLS_EEXPIRED` | the peer's certificate leads to no trusted authority; is not for the name or address asked for; has expired or is not valid yet |
+| `TLS_EALPN` | no ALPN protocol in common |
+| `TLS_ETRUNCATED` | the other side ended the stream without a close_notify: what came may be cut short (OpenSSL 3's rule) |
+| `TLS_EPROTOCOL` | an error of the protocol after the handshake (a record that does not decrypt, an alert) |
+| `TLS_ESTATE` | not allowed now: before the handshake, a second handshake, a send after a canceled one |
+
+**Closing.** `Shutdown( [nHow] )` sends the close_notify (`SOCKET_SHUT_WRITE` or `SOCKET_SHUT_BOTH`, the default),
+then shuts the stream down as nHow says: receives go on until the other side's close_notify, which a receive gives as
+`""`. `Close()` sends the close_notify (waiting up to a second for it to go), frees the SSL object and closes the
+stream: an operation that waits on it ends, with the stream's error.
+
+**Concurrency.** A `TlsStream` takes one reader and one writer at once (HTTP/1.1, WebSocket and HTTP/2 do both), as a
+socket does; more receives (or sends) at once wait in line, served in the order they came, a send going whole before
+the next one's first byte. OpenSSL's SSL object is not safe for two threads at once: the stream's `Mutex` is held for
+each call into OpenSSL (a handshake step, a read, a write, a shutdown) and never across an `AWAIT`, and the records a
+call made are handed to the stream underneath (`SendAsync()`, which queues them) before the lock is released, so they
+go out in the order OpenSSL made them whichever flow made them: a writer's data, a reader's answer to a key update.
+The two lines are `Mutex`es held across the `AWAIT`s of an operation (`HoldAsync()`, which the token cancels). A
+receive reads what OpenSSL has decrypted already, else awaits the stream for up to a record's bytes (16 KB), writes
+them into the input BIO and reads again; a send encrypts 64 KB at a time and awaits each part's send, so a large one
+holds no more than that. A memory BIO takes every byte and renegotiation is refused, so a read never waits for a write
+nor a write for a read.
+
+**Cancellation and time limits.** A token cancels a handshake (the connection then failed), a receive (nothing is lost:
+the bytes still to come are the next receive's) or a send: one canceled once its records went to the stream (OpenSSL
+counted them sent) may leave the other side a part of a record, and the stream takes no more sends (`TLS_ESTATE`).
+The asynchronous methods are `ASYNC` methods: `AWAIT` of a canceled one raises the cancellation (`BASE/9026`), which
+fails its task, as with a socket's `ConnectAsync()`. The blocking forms run the asynchronous ones with a token
+canceled after nTimeout milliseconds and wait for them; the time running out gives `SOCKET_ETIMEOUT`.
+
+**Platforms.** The library is loaded at the first call (`LIBRARY` with the files tried in order,
+[ffi.md](ffi.md#libraries)): `libssl.so.3` on Linux and the BSDs (then `libssl.so.4`, OpenSSL 4, whose functions this
+library calls are the same); on macOS `libssl.3.dylib` beside the program (`@executable_path`), where dyld looks, then
+Homebrew's (`/opt/homebrew/opt/openssl@3/lib`, `/usr/local/opt/openssl@3/lib`) and MacPorts' (`/opt/local/lib`); on
+Windows `libssl-3-x64.dll` (`libssl-3-arm64.dll` on ARM64, `libssl-3.dll` on 32-bit x86) with its `libcrypto`, the
+DLLs the program ships beside its executable. On Windows libcrypto's functions come from its DLL; elsewhere through
+libssl's handle (`dlsym` finds the symbols of the libraries a library loaded), so both come from one installation. A
+system without them gets `TLS_ELIBRARY` from every context.
+
+Its tests are `libs/tls/tests/` (the library tests of [testing.md](testing.md)), left out of a build that finds no
+`libssl.so.3` or `libssl.3.dylib`: a server and a client in one program over loopback sockets, with the certificates
+of `libs/tls/tests/certs/`, made for the tests only (their keys are public: never trust `ca.pem` anywhere else). These
+`openssl` commands (OpenSSL 3.4 or later), run in that folder with `$T` a scratch folder, make them again with new
+keys:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout $T/ca.key -out ca.pem \
+  -not_before 20250101000000Z -not_after 21250101000000Z -subj "/CN=xbase TLS test CA (test only)" \
+  -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign
+# For each n: server (names DNS:localhost,IP:127.0.0.1, CN localhost, valid 2025 to 2125), other
+# (DNS:other.test,DNS:*.wild.test, CN other.test, 2025 to 2125), expired (as server, 2020 to 2021):
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout $n.key -out $T/$n.csr \
+  -subj "/CN=$cn (xbase TLS test only)"
+printf "subjectAltName=$names\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n" > $T/ext.cnf
+printf "keyUsage=critical,digitalSignature\n" >> $T/ext.cnf
+openssl x509 -req -in $T/$n.csr -CA ca.pem -CAkey $T/ca.key -set_serial 0x$(openssl rand -hex 8) -out $n.pem \
+  -not_before $from -not_after $to -extfile $T/ext.cnf
+# Then the server's key, encrypted:
+openssl pkey -in server.key -out server-pass.key -aes-256-cbc -passout pass:xbase-test
+```
+
+*(Planned)*: client certificates (a server that asks for them, a client context that gives one), certificates and
+keys from memory, session resumption on the client.

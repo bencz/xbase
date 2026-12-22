@@ -34,7 +34,7 @@ fixed width (`INT8`: -128 to 127). Attributes:
 
 | Attribute | Meaning |
 |---|---|
-| `LIBRARY "file"` | the function is in that shared library, loaded at the first call of the function; without it the linker resolves the symbol (the C library, a library given with `-l`) |
+| `LIBRARY "file", ...` | the function is in that shared library, loaded at the first call of the function; several files are tried in order, the first that loads being the one (`"libssl.3.dylib", "/opt/homebrew/lib/libssl.3.dylib"`: where the systems or their package managers put a library); without it the linker resolves the symbol (the C library, a library given with `-l`) |
 | `NAME "symbol"` | the C symbol, when it differs from the name the program calls (the `A`/`W` variants of the Windows API, a name the runtime has already: `GetEnv`); without it the name as written in the declaration. With `LIBRARY`, a `STDCALL` function of 32-bit x86 Windows is also looked for under the decorated names a DLL may export it by, `name@N` (MinGW) and `_name@N` (MSVC), `N` the bytes of its arguments |
 | `CDECL`, `STDCALL` | the calling convention: `STDCALL` is the Windows API's on 32-bit x86 Windows and the C convention everywhere else; `CDECL`, the default, is the target's C convention |
 | `BLOCKING` | the call may wait (a database, the network): other threads, and the collector, go on while it runs (`xb_ffi_blocking`, which runs it as `xb_blocking_run`); so do the calls of an owner declared `BLOCKING` that release owned pointers |
@@ -235,10 +235,11 @@ the address it receives (as `realloc` does) is no `OWNED BY` parameter.
 
 ## Libraries
 
-`LIBRARY "file"`: the thunk keeps the function's address in a slot of the module (`xb.ffi.slot.<file>.<symbol>`). The
-first call asks the runtime (`xb_ffi_symbol`), which loads the library (`xb_platform_library_open`: `dlopen` with
-`RTLD_NOW | RTLD_LOCAL`, `LoadLibraryW`) and finds the symbol; a library is never unloaded. A library that cannot be
-loaded, or a symbol that is not in it, is an error of the call ([Errors](#errors)), never a program that fails to start;
+`LIBRARY "file", ...`: the thunk keeps the function's address in a slot of the module (`xb.ffi.slot.<files>.<symbol>`,
+the files separated by `|`). The first call asks the runtime (`xb_ffi_symbol`), which loads the library
+(`xb_platform_library_open`: `dlopen` with `RTLD_NOW | RTLD_LOCAL`, `LoadLibraryW`), the files in order until one
+loads, and finds the symbol in that one; a library is never unloaded. A library none of whose files loads, or a symbol
+that is not in the one that loaded, is an error of the call ([Errors](#errors)), never a program that fails to start;
 the next call tries again.
 
 ## Errors
@@ -252,8 +253,8 @@ as the operation. The error block may give the call's result instead (`canSubsti
 | Error | Code | Description |
 |---|---|---|
 | an argument of a type its parameter does not take | `BASE/1` (`EG_ARG`) 9054 | `Argument error`, or what was wrong: `More values than fields`, `No such field`, `More elements than an array holds`, `Memory C keeps keeps no object alive: store oValue:Address()` |
-| a library that cannot be loaded | `BASE/21` (`EG_OPEN`) 9055 | `Cannot load <file>: <the system's reason>`; `filename` the file |
-| a function not in the library | `BASE/12` (`EG_NOFUNC`) 9056 | `No function <symbol> in <file>`; `filename` the file |
+| a library that cannot be loaded | `BASE/21` (`EG_OPEN`) 9055 | `Cannot load <file>: <the system's reason>`, each file so (`; ` between them); `filename` the first file |
+| a function not in the library | `BASE/12` (`EG_NOFUNC`) 9056 | `No function <symbol> in <file>`, the file that loaded; `filename` that file |
 | an owned pointer released, or the memory it kept used | `BASE/1` (`EG_ARG`) 9057 | `Owned pointer released` |
 | a STRUCTURE, UNION or CALLBACK another module declares otherwise | `BASE/1` (`EG_ARG`) 9060 | `<STRUCTURE, UNION or CALLBACK> <name> declared otherwise elsewhere` |
 | a pointer's elements of no count indexed, counted or enumerated | `BASE/1` (`EG_ARG`) 9061 | `Pointer of no count: AsArray( n ) first` |

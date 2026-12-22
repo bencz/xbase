@@ -79,8 +79,9 @@ foreach(t ${XB_RUN_TESTS})
 endforeach()
 
 # FFI tests (docs/ffi.md): each tests/ffi/<name>.prg calls the C functions of a test library (ffi/ffitest.c, built
-# here), which it loads at run time (LIBRARY: the generated ffitest.ch makes FT_FROM the library's LIBRARY clause) and
-# links (FT_FROM nothing); each variant built as xbc builds by default and with -O0, all four giving <name>.out.
+# here), which it loads at run time (LIBRARY: the generated ffitest.ch makes FT_FROM the library's LIBRARY clause,
+# FT_FILE its file) and links (FT_FROM nothing); each variant built as xbc builds by default and with -O0, all four
+# giving <name>.out.
 add_library(xbffitest SHARED ffi/ffitest.c)
 xb_target_warnings(xbffitest)
 target_compile_options(xbffitest PRIVATE ${XB_TARGET_C_FLAGS}) # the programs' target, as the runtime's
@@ -94,8 +95,8 @@ foreach(variant loaded linked)
   if(variant STREQUAL "loaded")
     set(from FT_LIBRARY)
   endif()
-  file(GENERATE OUTPUT ${dir}/ffitest.ch
-       CONTENT "#define FT_LIBRARY LIBRARY \"$<TARGET_FILE:xbffitest>\"\n#define FT_FROM ${from}\n")
+  set(header "#define FT_FILE \"$<TARGET_FILE:xbffitest>\"\n#define FT_LIBRARY LIBRARY FT_FILE\n")
+  file(GENERATE OUTPUT ${dir}/ffitest.ch CONTENT "${header}#define FT_FROM ${from}\n")
   foreach(program calls structs byvalue callbacks)
     foreach(level "" O0)
       set(name ffi.${program}.${variant})
@@ -469,16 +470,18 @@ set_tests_properties(package.program PROPERTIES FIXTURES_REQUIRED package)
 if(NOT MSVC)
 
 # The libraries' own tests (libs/<library>/tests/<name>.prg, expecting <name>.out), as programs xbc compiles and links
-# with their library (--lib), at -O0 and -O2. The sqlite library's need the system's SQLite library (libsqlite3): without
-# it they are left out.
+# with their library (--lib), at -O0 and -O2, run with the tests' folder as their argument (the files they read). The
+# sqlite library's need the system's SQLite library (libsqlite3), the tls library's OpenSSL 3's libssl: without it they
+# are left out.
 find_library(XB_SQLITE3_LIBRARY NAMES sqlite3)
+find_library(XB_OPENSSL3_LIBRARY NAMES libssl.so.3 libssl.3.dylib)
 file(GLOB XB_LIBRARY_TESTS ${PROJECT_SOURCE_DIR}/libs/*/tests/*.prg)
 foreach(src ${XB_LIBRARY_TESTS})
   get_filename_component(name ${src} NAME_WE)
   get_filename_component(dir ${src} DIRECTORY)
   get_filename_component(library ${dir} DIRECTORY)
   get_filename_component(library ${library} NAME)
-  if(library STREQUAL "sqlite" AND NOT XB_SQLITE3_LIBRARY)
+  if((library STREQUAL "sqlite" AND NOT XB_SQLITE3_LIBRARY) OR (library STREQUAL "tls" AND NOT XB_OPENSSL3_LIBRARY))
     continue()
   endif()
   foreach(level 0 2)
@@ -490,7 +493,7 @@ foreach(src ${XB_LIBRARY_TESTS})
     set(workdir ${CMAKE_CURRENT_BINARY_DIR}/libs/${library}/work${level}/${name})
     file(MAKE_DIRECTORY ${workdir})
     add_test(NAME lib${level}.${library}.${name}
-      COMMAND ${CMAKE_COMMAND} -DEXE=${exe} -DEXPECTED=${dir}/${name}.out -DEXPECTED_RC=0
+      COMMAND ${CMAKE_COMMAND} "-DEXE=${exe};${dir}" -DEXPECTED=${dir}/${name}.out -DEXPECTED_RC=0
               -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
       WORKING_DIRECTORY ${workdir})
   endforeach()

@@ -81,6 +81,8 @@ EXTERN C FUNCTION ft_echo( s AS CSTRING ) AS CSTRING FT_FROM
 EXTERN C FUNCTION UpperAt( buf AS BUFFER ) FT_FROM NAME "ft_upper"
 EXTERN C FUNCTION NoLibrary() LIBRARY "xb-no-such-library-anywhere"
 EXTERN C FUNCTION NoFunction() FT_LIBRARY NAME "ft_no_such_function"
+EXTERN C FUNCTION NoLibraries() LIBRARY "xb-no-such-library-anywhere", "xb-nor-this-one"
+EXTERN C FUNCTION SecondWiden( v AS INT8 ) AS INT32 LIBRARY "xb-no-such-library-anywhere", FT_FILE NAME "ft_widen8"
 
 PROCEDURE Main()
    Integers()
@@ -280,6 +282,9 @@ STATIC PROCEDURE Errors()
    Try( {|| ft_value( q ) } )
    Try( {|| NoLibrary() } )
    Try( {|| NoFunction() } )
+   Try( {|| NoLibraries() } )
+   ?? "", "xb-nor-this-one" $ oLast:description, oLast:filename
+   ? "second library:", SecondWiden( -3 ), SecondWiden( 200 )
    ? "substituted:", Substituted()
    ? "arguments:"
    q := 12

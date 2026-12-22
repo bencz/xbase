@@ -115,7 +115,8 @@ struct CSignature {
   CTypeRef result;              // VOID: none
   COwner resultOwner;           // the result's OWNED BY (a pointer)
   std::string symbol;           // NAME "symbol", else the declared name as written
-  std::string file;             // LIBRARY "file": loaded at the first call (empty: the linker resolves the symbol)
+  std::string file;             // LIBRARY "file", ...: loaded at the first call, the files tried in order, each ended
+                                // by a NUL but the last (empty: the linker resolves the symbol)
   bool stdcall = false;         // STDCALL (32-bit Windows' API); else the target's C convention
   bool blocking = false;        // BLOCKING: other threads (and the collector) go on while it runs
   std::string structure;        // NAME() of a STRUCTURE: its name (upper-cased)

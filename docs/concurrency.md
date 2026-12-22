@@ -455,8 +455,9 @@ wait in the [I/O reactor](#io-reactor)).
 - A time limit is in milliseconds (NIL: none); a wait runs on the blocking side (`xb_platform_socket_wait`: `poll`,
   `select` on Windows, which reports a connection that failed), its worker's place given to another task meanwhile.
   An operation that fails gives NIL, `.F.` or -1 and keeps why, as the file functions keep `FError()`: `Error()`
-  (`SOCKET_E*`: refused, reset, closed, timed out, ...), `SystemError()` (the system's code), `ErrorText()`; an
-  operation on a socket closed already is `SOCKET_EINVALID`.
+  (`SOCKET_E*`: refused, reset, closed, timed out, ...), `SystemError()` (the system's code), `ErrorText()` (the code's
+  text, which `TextOf( nError )` gives of any code, for the streams over sockets); an operation on a socket closed
+  already is `SOCKET_EINVALID`.
 - A socket an operation of another flow waits on may be closed: the close shuts it down (a wait ends at once where
   that wakes it) and every wait looks whether its socket was closed each 100 ms (a listener's `Accept()` on macOS and
   Windows, which a shutdown does not wake), ending with `SOCKET_EINVALID`; the system's socket goes when the last
@@ -735,9 +736,9 @@ task, in two threads or in two programs.
 
 In `libs/` ([architecture.md](architecture.md#libraries-written-in-xbase)), on top of the reactor: `Socket` (TCP and
 UDP, server and client, awaitable and blocking methods), an HTTP/1.1 server and client (parser and writer in C,
-keep-alive, pipelining, chunked bodies, streaming; HTTP/2 later), WebSocket, TLS through the system's library (OpenSSL
-on POSIX, Schannel on Windows, the system's on macOS), and clients for PostgreSQL and MySQL. JSON is the runtime's
-([json.md](json.md)).
+keep-alive, pipelining, chunked bodies, streaming; HTTP/2 later), WebSocket, TLS (done: `libs/tls`, OpenSSL 3 on every
+system, over any stream through memory BIOs, [libraries.md](libraries.md#tls)), and clients for PostgreSQL and MySQL.
+JSON is the runtime's ([json.md](json.md)).
 
 ## Testing and measurement
 
@@ -780,7 +781,7 @@ Each phase ends with its tests, its benchmarks measured before and after, the do
 6. **The database**: awaitable operations on the blocking pool for every driver, lock waits with timeouts and tokens,
    cursors as asynchronous enumerators, the `AWAIT` commands; then the shared page cache, read-ahead and the inline
    fast path; SQLite (RDD step 7).
-7. **Libraries**: HTTP server and client, WebSocket, TLS, database clients (JSON is done, in the runtime:
+7. **Libraries**: HTTP server and client, WebSocket, TLS (done), database clients (JSON is done, in the runtime:
    [json.md](json.md)); the HTTP benchmark with 100,000 connections.
 8. **The collector at scale**: parallel marking and lazy sweeping, then concurrent marking and arenas, against the
    pause and memory targets of phase 7's benchmarks.

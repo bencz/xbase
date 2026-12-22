@@ -31,7 +31,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 80u
+#define XB_ABI_VERSION 81u
 
 /* xbase's version: the project's (the top CMakeLists.txt reads it here), __XBASE__'s and Version()'s. */
 #define XB_VERSION_MAJOR 0
@@ -709,8 +709,9 @@ static inline uint32_t xb_funcref_refs(const xb_funcref *f) { return f->native ?
  * the function's name as errors show it, `argc` and `argv` the thunk's own; argument `k` past `argc` is NIL, and one
  * that is a reference gives the value it designates.
  * xb_ffi_symbol: the address of a LIBRARY function, found once and kept in `*slot` (the library loaded the first
- * time); NULL with the error raised (EG_OPEN, EG_NOFUNC) and its result in `ret` when there is none. `symbol` is the
- * names to look for in order, each ended by a NUL, the list by an empty one (a STDCALL function's decorated names).
+ * time); NULL with the error raised (EG_OPEN, EG_NOFUNC) and its result in `ret` when there is none. `file` is the
+ * libraries to load, tried in order until one loads (its symbol looked for there only), and `symbol` the names to look
+ * for in order (a STDCALL function's decorated names): each ended by a NUL, the list by an empty one.
  * The conversions of an argument, into `*out`: 1, or 2 when `*out` is memory the thunk gives to xb_ffi_free after
  * the call (a copy of a string's bytes), or 0 with the argument error raised (its result in `ret`). NIL is 0, NULL or
  * .F.; an integer type takes a number (xb_num_to_c_bits: a double toward zero, an unsigned integer as its bits),

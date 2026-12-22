@@ -986,7 +986,7 @@ bool Parser::parseCType(CTypeRef &out) {
   return true;
 }
 
-// EXTERN C FUNCTION name( [@]p1 AS ctype, ... ) [AS ctype] [LIBRARY "file"] [NAME "symbol"] [CDECL | STDCALL]
+// EXTERN C FUNCTION name( [@]p1 AS ctype, ... ) [AS ctype] [LIBRARY "file", ...] [NAME "symbol"] [CDECL | STDCALL]
 // [BLOCKING] [OWNED BY name] (docs/ffi.md): a C function, its parameters' and result's C types (common/CTypes.h).
 // Every argument may be left out (NIL: 0, NULL); `@` before a parameter: the variable's value goes in, C's comes back.
 std::optional<ExternDecl> Parser::parseExternC() {
@@ -1055,8 +1055,16 @@ std::optional<ExternDecl> Parser::parseExternC() {
   };
   while (at(Tok::Ident)) {
     const std::string &attr = cur().upper;
-    if (attr == "LIBRARY") {
+    if (attr == "LIBRARY") { // LIBRARY "file", "other", ...: the files tried in order, the first that loads
       if (!text(c.file)) return fail("LIBRARY needs the library's file, a string");
+      advance();
+      while (accept(Tok::Comma)) {
+        if (!at(Tok::String) || cur().text.empty()) return fail("LIBRARY needs the library's file, a string");
+        c.file += '\0';
+        c.file += cur().text;
+        advance();
+      }
+      continue;
     } else if (attr == "NAME") {
       if (!text(c.symbol)) return fail("NAME needs the C symbol, a string");
     } else if (attr == "CDECL") {

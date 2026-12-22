@@ -54,7 +54,9 @@ CLASS Socket
    METHOD Kind() INLINE ::nKind
    METHOD Error() INLINE ::Errors()[ 1 ]
    METHOD SystemError() INLINE ::Errors()[ 2 ]
-   METHOD ErrorText()
+   METHOD ErrorText() INLINE ::TextOf( ::Error() )
+   // The text of an error code of socket.ch's ("" for one it has not), for the streams over sockets (libs/tls).
+   METHOD TextOf( nError )
    HIDDEN:
    VAR hSocket
    VAR nFamily INIT SOCKET_ANY
@@ -283,9 +285,8 @@ METHOD Errors() CLASS Socket
 RETURN IIF( ::aError != NIL .OR. ::hSocket == NIL, IIF( ::aError == NIL, { SOCKET_OK, 0 }, ::aError ), ;
             __SocketError( ::hSocket ) )
 
-METHOD ErrorText() CLASS Socket
-   LOCAL nError := ::Error()
-RETURN IIF( nError >= 1 .AND. nError <= Len( s_aTexts ), s_aTexts[ nError ], "" )
+METHOD TextOf( nError ) CLASS Socket
+RETURN IIF( ValType( nError ) == "N" .AND. nError >= 1 .AND. nError <= Len( s_aTexts ), s_aTexts[ nError ], "" )
 
 // An error found here (no operation of the handle's): kept until the next operation of the handle's.
 METHOD Failed( nError, nSystem ) CLASS Socket
