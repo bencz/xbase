@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 512 of 562 done. Commands (`std.ch` families): 157 of 157 done.
+Functions: 554 of 562 done. Commands (`std.ch` families): 157 of 157 done.
 
 ## Statements (grammar)
 
@@ -92,28 +92,29 @@ extension of Harbour's: [rdd.md](rdd.md#orders)), **ordSkipUnique**, **ordWildSe
 **RDDSYS**, **RecCount**, **RecNo**, **RecSize**, **RLock**, **SDF**, **Select**, **Used**, **_DBF**, **_DBFCDX**,
 **_dtxCondSet**
 
-### Databases (SIx/HiPer-SEEK extensions) (73 of 115 done)
+### Databases (SIx/HiPer-SEEK extensions) (115 of 115 done)
 
-SIx 3's functions of orders, keys and drivers: [rdd.md](rdd.md#six-functions); HiPer-SEEK indexes:
-[rdd.md](rdd.md#hiper-seek-indexes).
+SIx 3's functions of orders, keys and drivers: [rdd.md](rdd.md#six-functions); of tables, memos, locks, encryption,
+compression and triggers: [rdd.md](rdd.md#six-tables); HiPer-SEEK indexes: [rdd.md](rdd.md#hiper-seek-indexes).
 
 **hs_Add**, **hs_Close**, **hs_Create**, **hs_Delete**, **hs_Filter**, **hs_IfDel**, **hs_Index**, **hs_KeyCount**,
 **hs_Next**, **hs_Open**, **hs_Replace**, **hs_Set**, **hs_Undelete**, **hs_Verify**, **hs_Version** (HiPer-SEEK
 indexes: [rdd.md](rdd.md#hiper-seek-indexes)), **rdd_Count**, **rdd_Info**, **rdd_Name**, **sxChar**, **sxDate**,
-**sxLog**, **sxNum**, **sx_AutoOpen**, **sx_AutoShare**, *sx_Blob2File*, **sx_Chill**, **sx_ClrScope**, *sx_Compress*,
-*sx_dbCreate*, *sx_DbfDecrypt*, *sx_DbfEncrypt*, *sx_Decompress*, *sx_Decrypt*, *sx_DefTrigger*, **sx_Descend**,
-**sx_DToP**, *sx_Encrypt*, **sx_Error**, *sx_FCompress*, *sx_FDecompress*, *sx_File2Blob*, **sx_FileOrder**,
-**sx_FNameParser**, **sx_Freeze**, *sx_GetLocks*, *sx_IDType*, **sx_IndexCount**, **sx_IndexName**, **sx_IndexType**,
-**sx_IniHeader**, *sx_IsDBT*, *sx_IsFLocked*, *sx_IsLocked*, *sx_IsMyROX*, *sx_IsReadonly*, **sx_IsReindex**,
-*sx_IsROXLock*, *sx_IsSem*, *sx_IsShared*, **sx_I_IndexName**, **sx_I_TagName**, **sx_KeyAdd**, **sx_KeyCount**,
-**sx_KeyData**, **sx_KeyDrop**, **sx_KeyGoto**, **sx_KeyNo**, **sx_KeySincluded**, **sx_KeySkip**, *sx_KillSem*,
-**sx_KillTag**, *sx_LockRetry*, *sx_MakeSem*, *sx_MemoBlk*, *sx_MemoExt*, *sx_MemoPack*, **sx_PToD**, *sx_Rlock*,
-*sx_Rollback*, *sx_ROXLock*, *sx_ROXUnlock*, **sx_SeekLast**, **sx_SetFileOrd**, *sx_SetMemoBlock*, *sx_SetPass*,
-**sx_SetScope**, **sx_SetTag**, *sx_SetTrigger*, **sx_SetTurbo**, **sx_SkipUnique**, **sx_SlimFast**, **sx_SortOption**,
-**sx_Step**, **sx_StrXCheck**, *sx_TableName*, *sx_TableType*, **sx_TagCount**, **sx_TagInfo**, **sx_TagNo**,
-**sx_TagOrder**, **sx_Tags**, **sx_TagUnique**, **sx_Thermometer**, **sx_TurboArea**, *sx_Unlock*, **sx_Version**,
-*sx_VFGet*, *sx_VSigLen*, **sx_Warm**, **sx_WildMatch**, **sx_WildSeek**, **_sxOpenInit**, **_sx_IniInit**,
-*_sx_StrCompress*, *_sx_StrDecompress*
+**sxLog**, **sxNum**, **sx_AutoOpen**, **sx_AutoShare**, **sx_Blob2File**, **sx_Chill**, **sx_ClrScope**,
+**sx_Compress**, **sx_dbCreate**, **sx_DbfDecrypt**, **sx_DbfEncrypt**, **sx_Decompress**, **sx_Decrypt**,
+**sx_DefTrigger**, **sx_Descend**, **sx_DToP**, **sx_Encrypt**, **sx_Error**, **sx_FCompress**, **sx_FDecompress**,
+**sx_File2Blob**, **sx_FileOrder**, **sx_FNameParser**, **sx_Freeze**, **sx_GetLocks**, **sx_IDType**,
+**sx_IndexCount**, **sx_IndexName**, **sx_IndexType**, **sx_IniHeader**, **sx_IsDBT**, **sx_IsFLocked**,
+**sx_IsLocked**, **sx_IsMyROX**, **sx_IsReadonly**, **sx_IsReindex**, **sx_IsROXLock**, **sx_IsSem**, **sx_IsShared**,
+**sx_I_IndexName**, **sx_I_TagName**, **sx_KeyAdd**, **sx_KeyCount**, **sx_KeyData**, **sx_KeyDrop**, **sx_KeyGoto**,
+**sx_KeyNo**, **sx_KeySincluded**, **sx_KeySkip**, **sx_KillSem**, **sx_KillTag**, **sx_LockRetry**, **sx_MakeSem**,
+**sx_MemoBlk**, **sx_MemoExt**, **sx_MemoPack**, **sx_PToD**, **sx_Rlock**, **sx_Rollback**, **sx_ROXLock**,
+**sx_ROXUnlock**, **sx_SeekLast**, **sx_SetFileOrd**, **sx_SetMemoBlock**, **sx_SetPass**, **sx_SetScope**,
+**sx_SetTag**, **sx_SetTrigger**, **sx_SetTurbo**, **sx_SkipUnique**, **sx_SlimFast**, **sx_SortOption**, **sx_Step**,
+**sx_StrXCheck**, **sx_TableName**, **sx_TableType**, **sx_TagCount**, **sx_TagInfo**, **sx_TagNo**, **sx_TagOrder**,
+**sx_Tags**, **sx_TagUnique**, **sx_Thermometer**, **sx_TurboArea**, **sx_Unlock**, **sx_Version**, **sx_VFGet**,
+**sx_VSigLen**, **sx_Warm**, **sx_WildMatch**, **sx_WildSeek**, **_sxOpenInit**, **_sx_IniInit**, **_sx_StrCompress**,
+**_sx_StrDecompress**
 
 ### Dates and times (13 of 13 done)
 

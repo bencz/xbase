@@ -941,6 +941,8 @@ static int ndx_let_go(xb_ctx *ctx, xb_bag *b, int32_t *err) {
   return xb_ifile_let_go(&b->tag->file, err);
 }
 
+static int ndx_busy(xb_bag *b, int32_t *err) { return xb_ifile_busy(&b->tag->file, err); }
+
 static int ndx_open(xb_ctx *ctx, struct xb_area *a, const char *path, int readonly, int exclusive,
                     const xb_ifile_locks *locks, xb_bag **out,
                     int32_t *err) {
@@ -982,7 +984,7 @@ static int ndx_build(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *p
   put_header(info, esz, (NDX_PAGE - NDX_COUNT) / esz, number, h);
   memset(h + NDX_PAGE, 0, NDX_PAGE);
   xb_shared *sf = NULL;
-  if (!xb_shared_open(path, 0, 1, 1, &sf, err)) return 0;
+  if (!xb_shared_open(path, 0, 1, XB_SHARED_MAKE, &sf, err)) return 0;
   int ok = xb_platform_file_write_at(xb_shared_handle(sf), 0, h, sizeof h, err);
   int32_t closeErr = 0;
   if (!xb_shared_close(sf, &closeErr) && ok) {
@@ -1063,6 +1065,7 @@ const xb_index_format xb_index_ndx = {
     .set_type = ndx_set_type,
     .hold = ndx_hold,
     .let_go = ndx_let_go,
+    .busy = ndx_busy,
     .flush = ndx_flush,
     .sync = ndx_sync,
     .close = ndx_close,

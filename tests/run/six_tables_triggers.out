@@ -1,0 +1,107 @@
+
+pending 
+  trig          1          1          0 C six_trg          4        0
+  trig          2          1          0 U NIL          3 SIX_TRG       1
+after use SIX_TRG MYTRIG
+  trig          4          1          0 U NIL          3 SIX_TRG       1
+appended
+  trig          9          1          1 C abc          4 SIX_TRG       1
+replaced the value the trigger left is written
+  trig         10          1          1 C ABC                 4 SIX_TRG       1
+read [ABC       ] the value the trigger left is read
+  trig         10          1          2 N     0          4 SIX_TRG       1
+read2     0
+  trig          9          1          3 C memo          4 SIX_TRG       1
+  trig         10          1          3 M MEMO          4 SIX_TRG       1
+memo [MEMO]
+  trig          5          1          0 U NIL          3 SIX_TRG       1
+  trig          6          1          0 U NIL          3 SIX_TRG       1
+  trig          3          1          0 U NIL          3 SIX_TRG       1
+commit
+veto append
+  trig          4          1          0 U NIL          3 SIX_TRG       1
+  veto
+after veto append       1          1 .F.
+  trig          9          1          1 C zzz          4 SIX_TRG       1
+  veto
+  trig          9          1          1 C yyy          4 SIX_TRG       1
+  veto
+put via fieldput NIL
+  trig         10          1          1 C ABC                 4 SIX_TRG       1
+after veto put [ABC       ]
+  trig         10          1          1 C ABC                 4 SIX_TRG       1
+  veto
+  trig         10          1          1 C ABC                 4 SIX_TRG       1
+  veto
+get via fieldget [ABC       ]
+after veto get [ABC       ]
+  trig          5          1          0 U NIL          3 SIX_TRG       1
+  veto
+after veto delete .F.
+after veto recall .T.
+  trig          8          1          0 U NIL          3 SIX_TRG       1
+  veto
+after veto zap          1
+  trig          7          1          0 U NIL          3 SIX_TRG       1
+  veto
+after veto pack          1 .T.
+  trig          3          1          0 U NIL          3 SIX_TRG       1
+  trig         11          1          0 U NIL          3 SIX_TRG       1
+  veto
+after veto close .T. SIX_TRG
+  trig         11          1          0 U NIL          3 SIX_TRG       1
+  veto
+  trig         11          1          0 U NIL          3 SIX_TRG       1
+  veto
+after veto close all .T. SIX_TRG
+  trig         11          1          0 U NIL          3 SIX_TRG       1
+  veto
+after veto use over it .T. SIX_TRG MYTRIG
+settrigger disable MYTRIG
+enable MYTRIG
+  trig          3          1          0 U NIL          3 SIX_TRG       2
+  trig          4          1          0 U NIL          3 SIX_TRG       2
+remove MYTRIG 
+enable none  
+install  MYTRIG
+install unknown MYTRIG 
+install back  MYTRIG
+bad   MYTRIG MYTRIG MYTRIG
+  trig          3          1          0 U NIL          3 SIX_TRG       5
+  trig         11          1          0 U NIL          3 SIX_TRG       5
+  trig         12          1          0 U NIL          3        0
+no area   .F.
+pending veto use
+  trig          1          1          0 C six_trg          4        0
+  veto
+after veto use .F. .F.
+  ren          1          1          0 six_trg
+  ren          2          1          0 NIL
+renamed use .T. SIX_TRG six_trg.dbf
+  ren         11          1          0 NIL
+  ren         12          1          0 NIL
+  ren          1          1          0 six_trg
+  ren          2          1          0 NIL
+  ren         11          1          0 NIL
+  ren         12          1          0 NIL
+taken once 
+cleared 
+other driver 
+no driver DBCMD       2019 Argument error
+deftrigger .T. .T.
+deftrig use .T. 
+  err          1
+  err          2
+err in trigger Argument error +
+.T.
+  err         11
+  err         12
+  num          1
+numtrig .F.
+  trig          1          3          0 C six_trg          4        0
+  trig          2          3          0 U NIL          3 OTHER       1
+area          3 OTHER
+  trig         11          3          0 U NIL          3 OTHER       1
+  trig         12          3          0 U NIL          3        0
+  update       1  1  0  0  0  0
+end

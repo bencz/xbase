@@ -110,7 +110,7 @@ static int dbt_create(const char *path, uint32_t blockSize, int32_t *err) {
   unsigned char file[2 * DBT_BLOCK] = {0}; /* the header and an empty block, as Clipper makes the file */
   xb_put_le32(file, 1);
   xb_shared *s;
-  if (!xb_shared_open(path, 0, 1, 1, &s, err)) return 0;
+  if (!xb_shared_open(path, 0, 1, XB_SHARED_MAKE, &s, err)) return 0;
   int ok = xb_platform_file_write_at(xb_shared_handle(s), 0, file, sizeof file, err);
   int32_t closeErr = 0;
   if (!xb_shared_close(s, &closeErr) && ok) {

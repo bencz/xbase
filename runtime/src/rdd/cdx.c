@@ -848,6 +848,8 @@ static int cdx_let_go(xb_ctx *ctx, xb_bag *b, int32_t *err) {
   return xb_ifile_let_go(&b->file, err);
 }
 
+static int cdx_busy(xb_bag *b, int32_t *err) { return xb_ifile_busy(&b->file, err); }
+
 static int cdx_flush(xb_ctx *ctx, xb_bag *b, int32_t *err) {
   XB_UNUSED(ctx);
   if (b->readonly) return 1;
@@ -2083,7 +2085,7 @@ static int cdx_build(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *p
     int32_t ignored;
     made = fresh || !xb_platform_path_id(path, &id, &ignored);
     xb_shared *s;
-    if (!xb_shared_open(path, 0, made || exclusive, made, &s, err)) return 0;
+    if (!xb_shared_open(path, 0, made || exclusive, made ? XB_SHARED_MAKE : 0, &s, err)) return 0;
     b = bag_new(s, 0, exclusive, locks);
   }
   if (made) { /* nobody else has the file: no lock to take */
@@ -2158,6 +2160,7 @@ const xb_index_format xb_index_cdx = {
     .set_type = cdx_set_type,
     .hold = cdx_hold,
     .let_go = cdx_let_go,
+    .busy = cdx_busy,
     .flush = cdx_flush,
     .sync = cdx_sync,
     .close = cdx_close,

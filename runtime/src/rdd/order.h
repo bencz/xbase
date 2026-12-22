@@ -16,6 +16,7 @@ typedef struct xb_order_bag {
   int production;                /* the table's production file (a tagged format's, named as the table) */
   xb_file_id id;                 /* the file's identity, when `known` (a format of files, the file there) */
   int known;
+  uint32_t rox;                  /* holds of its read lock the program took (sx_ROXLock()), let go when it closes */
 } xb_order_bag;
 
 /* A file named to find among the area's order files (xb_bag_name_of): its path and, when the file is there, its
@@ -111,6 +112,10 @@ uint32_t xb_area_add_order(xb_area *a, xb_order *o);
  * a DBF table's when its header says it has one); SET AUTORDER's order of it controlling (none when there is no such
  * order; an error raised). 0 when the file the header names could not be opened (the error raised): the USE fails. */
 int xb_area_open_production(xb_ctx *ctx, xb_area *a);
+/* The order a function's first two arguments name in area `a` (rdd/ordcmd.c): a position from 1, or a name (any
+ * letter case) in the file the second names when it does; NIL or none the controlling order, and so is 0 unless
+ * `zeroNone`. Its position from 1, 0 for none. */
+uint32_t xb_order_arg(xb_ctx *ctx, const xb_area *a, uint32_t argc, const xb_item *argv, int zeroNone);
 /* The area's order named by `len` bytes of `name` (any letter case; the name an order gets from them), in bag `bag`
  * (NULL: any): its position from 1, 0 for none. */
 uint32_t xb_area_order_named(const xb_area *a, const char *name, size_t len, const xb_order_bag *bag);

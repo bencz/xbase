@@ -132,8 +132,10 @@ static void env_free(xb_ctx *ctx, xb_env *env) {
   if (env->privates) free(env->privates); /* most environments never had these */
   if (env->areas) free(env->areas);
   xb_hsx_close_all(env);
+  free(env->pendingOpen);
   env->privates = NULL;
   env->areas = NULL;
+  env->pendingOpen = NULL;
   env->opening = NULL;
   if (!env->borrowsSettings) settings_release(env->settings);
   env->settings = NULL;

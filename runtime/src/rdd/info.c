@@ -40,7 +40,7 @@ static void version(xb_item *ret, const char *driver, int detailed) {
 /* A block number (a BLOB pointer) of an argument: 0 for none or what is not one. */
 static uint32_t pointer_of(const xb_item *v) {
   int64_t n = v && xb_is_number(v) ? xb_num_to_i64(v) : 0;
-  return n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0;
+  return xb_recno_of(n);
 }
 
 /* A pointer as Clipper gives it: an integer of 10 columns (stored so in an array: rdd/flex.h). */
@@ -254,7 +254,7 @@ static int record_arg(const xb_area *a, uint32_t argc, const xb_item *argv, uint
   }
   if (!xb_is_number(&argv[k])) return 0;
   int64_t n = xb_num_to_i64(&argv[k]);
-  *recno = n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0;
+  *recno = xb_recno_of(n);
   return 1;
 }
 
@@ -496,6 +496,7 @@ void xbf_DBFILEGET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_item v;
   xb_set_nil(&v);
   xb_gc_root_push(ctx, &v);
+  xb_area_pin(a); /* a trigger's GET event may close it */
   int ok = xb_area_field_get(ctx, a, (uint32_t)k, &v);
   if (ok && v.type != XB_T_STRING) {
     xb_error_of(ctx, a->rdd->name, EG_DATATYPE, 1020, "DBFILEGET", NULL, 0, 0, 0, NULL, 0, NULL);
@@ -503,6 +504,7 @@ void xbf_DBFILEGET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   }
   ok = ok && write_out(ctx, a->rdd->name, argv[1].v.s, xb_num_to_i64(&argv[2]) == FILEGET_APPEND, xb_str_data(v.v.s),
                        v.v.s->len);
+  xb_area_unpin(a);
   xb_gc_root_pop(ctx, 1);
   xb_set_logical(ret, ok);
 }

@@ -4,6 +4,7 @@
 #include "rdd/flex.h"
 #include "rdd/memo.h"
 #include "rdd/order.h"
+#include "rdd/six.h"
 
 #include "core/file.h"
 #include "core/registry.h"
@@ -364,6 +365,7 @@ int xb_area_append(xb_ctx *ctx, xb_area *a, int release) {
   int32_t err = 0;
   xb_area_pin(a);
   int ok = xb_area_drop_pending(ctx, a) && !a->closed && xb_area_cold(ctx, a) && !a->closed &&
+           xb_six_trigger(ctx, a, EVENT_APPEND, 0, NULL) &&
            (!a->shared || !release || xb_area_unlock_records(ctx, a));
   uint32_t recno = 0;
   if (ok && !a->rdd->append(ctx, a, &recno, &err)) {
@@ -375,6 +377,7 @@ int xb_area_append(xb_ctx *ctx, xb_area *a, int release) {
   if (ok) {
     a->recno = recno;
     a->bof = a->eof = 0;
+    a->touched = 1;
     xb_area_left(a);
     if (a->shared && !a->flocked) add_lock(a, recno);
     xb_area_hot(ctx, a, 1); /* a new record: its keys go in when it is written */
@@ -410,7 +413,8 @@ void xb_area_unpin(xb_area *a) {
   if (--a->pins == 0 && a->closed) area_free(a);
 }
 
-/* Closes the table of `a`, already taken out of the table of areas, then raises a close error. */
+/* Closes the table of `a`, already taken out of the table of areas, then raises a close error. Its trigger's
+ * POSTCLOSE event comes in between. */
 static void close_table(xb_ctx *ctx, xb_area *a) {
   int32_t err = 0;
   int ok = a->rdd->close(ctx, a, &err);
@@ -418,29 +422,49 @@ static void close_table(xb_ctx *ctx, xb_area *a) {
   a->endValues = NULL;
   a->nfields = 0;
   a->closed = 1;
+  if (xb_six_triggered(a)) {
+    ++a->pins; /* freed below, not by the trigger's unpin */
+    xb_six_trigger(ctx, a, EVENT_POSTCLOSE, 0, NULL);
+    --a->pins;
+  }
   if (!ok) xb_area_error(ctx, a, EG_CLOSE, 1012, "", err);
   if (!a->pins) area_free(a);
 }
 
-void xb_area_close(xb_ctx *ctx, uint32_t n) {
+/* xb_area_close; `asked`: the trigger's PRECLOSE event may refuse it. Whether the area is free after. */
+static int close_area(xb_ctx *ctx, uint32_t n, int asked) {
   xb_area *a = xb_area_at(ctx, n);
-  if (!a) return;
-  xb_area_pin(a); /* the keys of a changed record, the relations' expressions, may close the area */
+  if (!a) return 1;
+  xb_area_pin(a); /* the keys of a changed record, the relations' expressions, the trigger may close the area */
+  if (xb_six_triggered(a) && xb_area_cold(ctx, a) && !a->closed &&
+      !xb_six_trigger(ctx, a, EVENT_PRECLOSE, 0, NULL) && asked && !a->closed) {
+    xb_area_unpin(a);
+    return 0;
+  }
   a->closing = 1;
   a->relPending = NULL;
-  xb_area_relations_clear(ctx, a);
+  if (!a->closed) xb_area_relations_clear(ctx, a);
   if (!a->closed) xb_area_relations_detach(ctx, a);
   if (!a->closed) xb_area_orders_close(ctx, a);
   int still = !a->closed && xb_area_at(ctx, n) == a;
   xb_area_unpin(a);
-  if (!still) return;
+  if (!still) return xb_area_at(ctx, n) == NULL;
   ctx->env->areas[n - 1] = NULL;
   close_table(ctx, a);
+  return 1;
 }
+
+void xb_area_close(xb_ctx *ctx, uint32_t n) { close_area(ctx, n, 0); }
+
+int xb_area_close_asked(xb_ctx *ctx, uint32_t n) { return close_area(ctx, n, 1); }
 
 int xb_area_orders_close(xb_ctx *ctx, xb_area *a) {
   int ok = xb_area_cold(ctx, a);
   if (a->closed) return 0;
+  if (a->hot) { /* the change could not have its keys: it goes too, never the record without them */
+    xb_dbf_rollback(ctx, a);
+    a->hot = a->touched = 0;
+  }
   while (a->norders) {
     xb_order *o = a->orders[--a->norders];
     ok = xb_order_close(ctx, a, o) && ok;
@@ -453,8 +477,23 @@ int xb_area_orders_close(xb_ctx *ctx, xb_area *a) {
 
 xb_order *xb_area_order(xb_area *a) { return a->order ? a->orders[a->order - 1] : NULL; }
 
+/* Passes over the areas at the end of a flow, after which no table opens any more. */
+#define CLOSE_PASSES 8
+
+static int any_open(const xb_ctx *ctx) {
+  for (uint32_t n = 0; n < ctx->env->areaCap; ++n)
+    if (ctx->env->areas[n]) return 1;
+  return 0;
+}
+
+/* Code the closes run (a trigger's events) may open tables, in areas passed already: they close too, and after
+ * CLOSE_PASSES passes an opening is refused, so the flow ends with every table written and closed. */
 void xb_area_close_all(xb_ctx *ctx) {
-  for (uint32_t n = 1; n <= ctx->env->areaCap; ++n) xb_area_close(ctx, n);
+  for (uint32_t pass = 1; pass <= CLOSE_PASSES + 1 && any_open(ctx); ++pass) {
+    if (pass > CLOSE_PASSES) ctx->env->areasEnding = 1;
+    for (uint32_t n = 1; n <= ctx->env->areaCap; ++n) xb_area_close(ctx, n);
+  }
+  ctx->env->areasEnding = 0;
 }
 
 int xb_area_name_legal(const char *s, size_t len) {
@@ -477,7 +516,11 @@ static void alias_error(xb_ctx *ctx, const char *alias, size_t aliasLen, int leg
 static int area_open_found(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *path, const char *alias,
                            size_t aliasLen, int readonly, int exclusive, const xb_text_open *text) {
   static XB_ALIGN8 uint64_t generations;
-  xb_area_close(ctx, n);
+  if (!xb_area_close_asked(ctx, n)) return 0; /* its trigger kept the table there */
+  if (ctx->env->areasEnding) { /* the flow's tables are closing for good (xb_area_close_all) */
+    xb_error_of(ctx, rdd->name, EG_OPEN, 1001, "", path, 0, 0, 0, NULL, 0, NULL);
+    return 0;
+  }
   aliasLen = alias ? without_trailing_blanks(alias, aliasLen) : 0;
   int legal = !alias || xb_area_name_legal(alias, aliasLen);
   uint32_t taken = alias && legal ? area_of_alias(ctx, alias, aliasLen) : 0;
@@ -898,13 +941,21 @@ int xb_area_load(xb_ctx *ctx, xb_area *a) {
   return 0;
 }
 
+/* The trigger's GET event of a value read: what it leaves in `r` is the value, whatever it returns (the reference's
+ * FieldGet()). */
+static int got(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r) {
+  if (!xb_six_triggered(a)) return 1;
+  xb_six_trigger(ctx, a, EVENT_GET, field + 1, r);
+  return !xb_pending(ctx);
+}
+
 int xb_area_field_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r) {
   int32_t err = 0;
   if (a->eof && a->endValues && a->endValues[field].type != XB_T_NIL) {
     *r = a->endValues[field];
-    return 1;
+    return got(ctx, a, field, r);
   }
-  if (a->rdd->get(ctx, a, field, r, &err)) return 1;
+  if (a->rdd->get(ctx, a, field, r, &err)) return got(ctx, a, field, r);
   xb_set_nil(r);
   xb_area_error(ctx, a, EG_READ, 1010, "", err);
   return 0;
@@ -977,7 +1028,21 @@ static int end_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
   return 1;
 }
 
+static int field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v);
+
+/* The value the trigger's PUT event leaves is the one written; nothing when it refused. */
 int xb_area_field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
+  if (!xb_six_triggered(a)) return field_put(ctx, a, field, v);
+  xb_item value = *v;
+  xb_gc_root_push(ctx, &value);
+  xb_area_pin(a);
+  int ok = xb_six_trigger(ctx, a, EVENT_PUT, field + 1, &value) && field_put(ctx, a, field, &value);
+  xb_area_unpin(a);
+  xb_gc_root_pop(ctx, 1);
+  return ok;
+}
+
+static int field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v) {
   if (a->eof) { /* the lock as for a record: the end's number */
     xb_area_pin(a);
     int ok = xb_area_record_writable(ctx, a) && end_put(ctx, a, field, v);
@@ -987,6 +1052,7 @@ int xb_area_field_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v)
   if (!xb_area_record_writable(ctx, a) || !xb_area_hot(ctx, a, 0) || a->closed) return 0;
   int32_t err = 0;
   int r = a->rdd->put(ctx, a, field, v, &err);
+  if (r == XB_PUT_OK || r == XB_PUT_WIDTH) a->touched = 1;
   if (r == XB_PUT_OK) return 1;
   if (r == XB_PUT_FAILED) {
     xb_area_error(ctx, a, EG_WRITE, 1011, "", err);

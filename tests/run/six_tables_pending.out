@@ -1,0 +1,10 @@
+
+rox .T.
+commit DBFNTX       1011         33
+skip DBFNTX       1011         33       2 q9        
+file q2         other area q2        
+after q9         .T.
+commit DBFNTX       1011         33
+close DBFNTX       1011         33
+closed .F.
+dropped q3         .T.

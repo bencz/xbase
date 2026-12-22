@@ -377,7 +377,7 @@ static int create_file(const char *path, const xb_index_info *info, const unsign
   unsigned char *e = malloc(x.entrySize);
   if (!e) xb_gc_fatal("out of memory");
   xb_shared *sf = NULL;
-  int ok = xb_shared_open(path, 0, 1, 1, &sf, err);
+  int ok = xb_shared_open(path, 0, 1, XB_SHARED_MAKE, &sf, err);
   if (ok) {
     bd.f = xb_shared_handle(sf);
     level_at(&bd, 0);
@@ -1222,6 +1222,8 @@ static int ntx_let_go(xb_ctx *ctx, xb_bag *b, int32_t *err) {
   return xb_ifile_let_go(&b->tag->file, err);
 }
 
+static int ntx_busy(xb_bag *b, int32_t *err) { return xb_ifile_busy(&b->tag->file, err); }
+
 static int ntx_open(xb_ctx *ctx, struct xb_area *a, const char *path, int readonly, int exclusive,
                     const xb_ifile_locks *locks, xb_bag **out,
                     int32_t *err) {
@@ -1399,6 +1401,7 @@ const xb_index_format xb_index_ntx = {
     .set_type = ntx_set_type,
     .hold = ntx_hold,
     .let_go = ntx_let_go,
+    .busy = ntx_busy,
     .flush = ntx_flush,
     .sync = ntx_sync,
     .close = ntx_close,

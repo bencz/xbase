@@ -75,6 +75,10 @@ static uint32_t order_or_none(xb_ctx *ctx, const xb_area *a, uint32_t argc, cons
   return order_in_bag(ctx, a, argc, argv, 0, 1);
 }
 
+uint32_t xb_order_arg(xb_ctx *ctx, const xb_area *a, uint32_t argc, const xb_item *argv, int zeroNone) {
+  return zeroNone ? order_or_none(ctx, a, argc, argv) : order_in_bag(ctx, a, argc, argv, 0, 1);
+}
+
 /* The area's first order of the file `n` names, 0 for none. */
 static uint32_t bag_open(const xb_area *a, const xb_bag_name *n) {
   for (uint32_t i = 0; i < a->norders; ++i)
@@ -555,7 +559,7 @@ void xbf_ORDKEYGOTO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   int64_t n = xb_num_to_i64(&argv[0]);
   xb_order *o = xb_area_order(a);
   if (!o) {
-    xb_set_logical(ret, xb_area_goto(ctx, a, n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0));
+    xb_set_logical(ret, xb_area_goto(ctx, a, xb_recno_of(n)));
     return;
   }
   if (n < 1) return;
