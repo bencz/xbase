@@ -1,0 +1,299 @@
+// What the server and the client share that is no stream's (docs/libraries.md#xbws): URL encoding, query strings,
+// HTTP dates, the reasons of the statuses, media types by file name, and HttpJson, the one place JSON is written and
+// read (the server's results, a request's Json(), the client's bodies).
+#include "error.ch"
+#include "xbws.ch"
+
+STATIC s_hReasons
+STATIC s_hTypes
+STATIC s_aDate        // { nUnixSecond, cHttpDate }: the Date header of the second, made once a second
+STATIC s_aDays := { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
+STATIC s_aMonths := { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+STATIC s_cHex := "0123456789ABCDEF"
+
+INIT PROCEDURE HttpUtilityInit()
+   s_hReasons := { 100 => "Continue", 101 => "Switching Protocols", 200 => "OK", 201 => "Created", ;
+                   202 => "Accepted", 203 => "Non-Authoritative Information", 204 => "No Content", ;
+                   205 => "Reset Content", 206 => "Partial Content", 300 => "Multiple Choices", ;
+                   301 => "Moved Permanently", 302 => "Found", 303 => "See Other", 304 => "Not Modified", ;
+                   307 => "Temporary Redirect", 308 => "Permanent Redirect", 400 => "Bad Request", ;
+                   401 => "Unauthorized", 402 => "Payment Required", 403 => "Forbidden", 404 => "Not Found", ;
+                   405 => "Method Not Allowed", 406 => "Not Acceptable", 408 => "Request Timeout", ;
+                   409 => "Conflict", 410 => "Gone", 411 => "Length Required", 412 => "Precondition Failed", ;
+                   413 => "Content Too Large", 414 => "URI Too Long", 415 => "Unsupported Media Type", ;
+                   416 => "Range Not Satisfiable", 417 => "Expectation Failed", 422 => "Unprocessable Content", ;
+                   426 => "Upgrade Required", 428 => "Precondition Required", 429 => "Too Many Requests", ;
+                   431 => "Request Header Fields Too Large", 500 => "Internal Server Error", ;
+                   501 => "Not Implemented", 502 => "Bad Gateway", 503 => "Service Unavailable", ;
+                   504 => "Gateway Timeout", 505 => "HTTP Version Not Supported" }
+   s_hTypes := { "html" => "text/html; charset=utf-8", "htm" => "text/html; charset=utf-8", ;
+                 "txt" => "text/plain; charset=utf-8", "css" => "text/css; charset=utf-8", ;
+                 "js" => "text/javascript; charset=utf-8", "mjs" => "text/javascript; charset=utf-8", ;
+                 "json" => "application/json; charset=utf-8", "xml" => "application/xml", ;
+                 "csv" => "text/csv; charset=utf-8", "md" => "text/markdown; charset=utf-8", ;
+                 "png" => "image/png", "jpg" => "image/jpeg", "jpeg" => "image/jpeg", "gif" => "image/gif", ;
+                 "svg" => "image/svg+xml", "ico" => "image/x-icon", "webp" => "image/webp", ;
+                 "pdf" => "application/pdf", "zip" => "application/zip", "gz" => "application/gzip", ;
+                 "wasm" => "application/wasm", "woff" => "font/woff", "woff2" => "font/woff2", ;
+                 "mp3" => "audio/mpeg", "mp4" => "video/mp4", "webm" => "video/webm" }
+   HCaseMatch( s_hTypes, .F. )
+   s_aDate := { -1, "" }
+RETURN
+
+CLASS HttpUtility
+   EXPORTED:
+   // The text of a URL's part: %XX as its byte, and with lPlus (a query or a form) "+" as a blank; NIL when a % is
+   // not followed by two hexadecimal digits.
+   METHOD UrlDecode( cText, lPlus )
+   // The bytes outside A-Z a-z 0-9 - . _ ~ as %XX (a query's or a form's value, a path's segment).
+   METHOD UrlEncode( cText )
+   // A query string's or a form's pairs ("a=1&b=2&a=3") as a hash of each name to its values' array, in order.
+   METHOD ParseQuery( cQuery )
+   // The time nUnix (seconds since 1970-01-01 UTC; now without it) as HTTP writes dates:
+   // "Sun, 06 Nov 1994 08:49:37 GMT".
+   METHOD HttpDate( nUnix )
+   // The text of a status's reason ("Not Found"), "" for one without.
+   METHOD Reason( nStatus ) INLINE HGetDef( s_hReasons, nStatus, "" )
+   // The media type of a file's name, by its extension; application/octet-stream for one not known.
+   METHOD MediaType( cFile )
+   // A number as hexadecimal digits (a chunk's size), and the value of hexadecimal digits (NIL: not all are).
+   METHOD Hex( n )
+   METHOD HexValue( cHex )
+   // Raises the HTTP error of a status (subsystem HTTP, subCode nStatus): the server answers the request with it.
+   METHOD Fail( nStatus, cDescription, cOperation )
+   // Raises again what a CATCH caught: an Error through the error block, another value through Break().
+   METHOD Raise( xError )
+   // Whether a field's name is a token (letters, digits and !#$%&'*+-.^_`|~), a method too; whether a field's value
+   // can be written: no CR, LF or NUL (a value with them would end the field, the head: a response split in two).
+   METHOD IsToken( cText )
+   // Whether a request's target is visible ASCII alone (no blank, no control).
+   METHOD IsVisible( cText )
+   METHOD IsFieldValue( cValue ) INLINE ValType( cValue ) == "C" .AND. ! Chr( 13 ) $ cValue .AND. ;
+                                        ! Chr( 10 ) $ cValue .AND. ! Chr( 0 ) $ cValue
+   // The lines of fields { { cName, cValue }, ... } as a head writes them, each ended by CRLF; NIL when one cannot be
+   // written (IsToken, IsFieldValue).
+   METHOD FieldsText( aFields )
+   // A status line: "HTTP/1.1 404 Not Found" and CRLF.
+   METHOD StatusLine( nStatus ) INLINE "HTTP/1.1 " + LTrim( Str( nStatus ) ) + " " + ::Reason( nStatus ) + CRLF
+   // The comma-separated tokens of a field's value (Connection's), trimmed and in lower case.
+   METHOD Tokens( cValue )
+   // The first value of the field named cName (any letter case) in aFields; NIL when there is none.
+   METHOD FieldValue( aFields, cName )
+   // Removes the fields named cName (any letter case) from aFields: aFields.
+   METHOD RemoveField( aFields, cName )
+   // The whole of what a source's ReadAsync( nMax, oToken ) gives until it ends: the bytes; NIL when it fails; 413
+   // when it passes nMost bytes.
+   ASYNC METHOD ReadAllAsync( oSource, nMost, oToken )
+ENDCLASS
+
+METHOD UrlDecode( cText, lPlus ) CLASS HttpUtility
+   LOCAL cOut, nAt, nHigh, nLow
+   IF lPlus == .T. .AND. "+" $ cText
+      cText := StrTran( cText, "+", " " )
+   ENDIF
+   IF ! "%" $ cText
+      RETURN cText
+   ENDIF
+   cOut := ""
+   DO WHILE ( nAt := At( "%", cText ) ) > 0
+      IF Len( cText ) < nAt + 2
+         RETURN NIL
+      ENDIF
+      nHigh := At( Upper( SubStr( cText, nAt + 1, 1 ) ), s_cHex )
+      nLow := At( Upper( SubStr( cText, nAt + 2, 1 ) ), s_cHex )
+      IF nHigh == 0 .OR. nLow == 0
+         RETURN NIL
+      ENDIF
+      cOut += Left( cText, nAt - 1 ) + Chr( ( nHigh - 1 ) * 16 + nLow - 1 )
+      cText := SubStr( cText, nAt + 3 )
+   ENDDO
+RETURN cOut + cText
+
+METHOD UrlEncode( cText ) CLASS HttpUtility
+   LOCAL cOut := "", n, i
+   FOR i := 1 TO Len( cText ) // bytes, whatever the codepage
+      n := Asc( SubStr( cText, i, 1 ) )
+      IF n >= 65 .AND. n <= 90 .OR. n >= 97 .AND. n <= 122 .OR. n >= 48 .AND. n <= 57 .OR. Chr( n ) $ "-._~"
+         cOut += Chr( n )
+      ELSE
+         cOut += "%" + SubStr( s_cHex, Int( n / 16 ) + 1, 1 ) + SubStr( s_cHex, n % 16 + 1, 1 )
+      ENDIF
+   NEXT
+RETURN cOut
+
+METHOD ParseQuery( cQuery ) CLASS HttpUtility
+   LOCAL hOut := { => }, cPair, nAt, cName, cValue
+   IF Empty( cQuery )
+      RETURN hOut
+   ENDIF
+   FOR EACH cPair IN cQuery:Split( "&" )
+      IF cPair == ""
+         LOOP
+      ENDIF
+      IF ( nAt := At( "=", cPair ) ) > 0
+         cName := ::UrlDecode( Left( cPair, nAt - 1 ), .T. )
+         cValue := ::UrlDecode( SubStr( cPair, nAt + 1 ), .T. )
+      ELSE
+         cName := ::UrlDecode( cPair, .T. )
+         cValue := ""
+      ENDIF
+      IF cName == NIL .OR. cValue == NIL
+         LOOP // a pair whose escapes are wrong is left out
+      ENDIF
+      IF cName $ hOut
+         AAdd( hOut[ cName ], cValue )
+      ELSE
+         hOut[ cName ] := { cValue }
+      ENDIF
+   NEXT
+RETURN hOut
+
+// Days since 1970-01-01 as a date (SToD's), the weekday and the time of day from the seconds.
+METHOD HttpDate( nUnix ) CLASS HttpUtility
+   LOCAL aDate := s_aDate, nNow, dDay, nSecond
+   IF nUnix == NIL
+      nNow := UnixTime()
+      IF aDate[ 1 ] == nNow
+         RETURN aDate[ 2 ]
+      ENDIF
+      nUnix := nNow
+   ENDIF
+   dDay := SToD( "19700101" ) + Int( nUnix / 86400 )
+   nSecond := nUnix % 86400
+   aDate := { nUnix, s_aDays[ DoW( dDay ) ] + ", " + StrZero( Day( dDay ), 2 ) + " " + ;
+              s_aMonths[ Month( dDay ) ] + " " + StrZero( Year( dDay ), 4 ) + " " + ;
+              StrZero( Int( nSecond / 3600 ), 2 ) + ":" + StrZero( Int( nSecond / 60 ) % 60, 2 ) + ":" + ;
+              StrZero( nSecond % 60, 2 ) + " GMT" }
+   IF nNow != NIL
+      s_aDate := aDate // one array replaced whole: a reader on another thread sees the pair of one second
+   ENDIF
+RETURN aDate[ 2 ]
+
+METHOD MediaType( cFile ) CLASS HttpUtility
+   LOCAL nDot := RAt( ".", cFile )
+RETURN IIF( nDot == 0, "application/octet-stream", ;
+            HGetDef( s_hTypes, SubStr( cFile, nDot + 1 ), "application/octet-stream" ) )
+
+METHOD Hex( n ) CLASS HttpUtility
+   LOCAL cOut := ""
+   DO WHILE .T.
+      cOut := SubStr( s_cHex, n % 16 + 1, 1 ) + cOut
+      n := Int( n / 16 )
+      IF n == 0
+         EXIT
+      ENDIF
+   ENDDO
+RETURN cOut
+
+METHOD HexValue( cHex ) CLASS HttpUtility
+   LOCAL n := 0, i, nDigit
+   IF cHex == "" .OR. Len( cHex ) > 15 // past 15 digits the value would pass what an integer holds
+      RETURN NIL
+   ENDIF
+   FOR i := 1 TO Len( cHex )
+      IF ( nDigit := At( Upper( SubStr( cHex, i, 1 ) ), s_cHex ) ) == 0
+         RETURN NIL
+      ENDIF
+      n := n * 16 + nDigit - 1
+   NEXT
+RETURN n
+
+METHOD Fail( nStatus, cDescription, cOperation ) CLASS HttpUtility
+   LOCAL oError := ErrorNew()
+   oError:severity := ES_ERROR
+   oError:genCode := EG_ARG
+   oError:subSystem := HTTP_SUBSYSTEM
+   oError:subCode := nStatus
+   oError:description := IIF( Empty( cDescription ), ::Reason( nStatus ), cDescription )
+   oError:operation := IIF( cOperation == NIL, "", cOperation )
+RETURN Eval( ErrorBlock(), oError )
+
+METHOD Raise( xError ) CLASS HttpUtility
+   IF ValType( xError ) == "O"
+      RETURN Eval( ErrorBlock(), xError )
+   ENDIF
+   Break( xError )
+RETURN NIL
+
+METHOD IsToken( cText ) CLASS HttpUtility
+   LOCAL i, n
+   IF ValType( cText ) != "C" .OR. cText == ""
+      RETURN .F.
+   ENDIF
+   FOR i := 1 TO Len( cText )
+      n := Asc( SubStr( cText, i, 1 ) )
+      IF ! ( n >= 97 .AND. n <= 122 .OR. n >= 65 .AND. n <= 90 .OR. n >= 48 .AND. n <= 57 .OR. ;
+             Chr( n ) $ "!#$%&'*+-.^_`|~" )
+         RETURN .F.
+      ENDIF
+   NEXT
+RETURN .T.
+
+METHOD IsVisible( cText ) CLASS HttpUtility
+   LOCAL i, n
+   FOR i := 1 TO Len( cText )
+      IF ( n := Asc( SubStr( cText, i, 1 ) ) ) <= 32 .OR. n >= 127
+         RETURN .F.
+      ENDIF
+   NEXT
+RETURN .T.
+
+METHOD FieldsText( aFields ) CLASS HttpUtility
+   LOCAL cOut := "", a
+   FOR EACH a IN aFields
+      IF ! ::IsToken( a[ 1 ] ) .OR. ! ::IsFieldValue( a[ 2 ] )
+         RETURN NIL
+      ENDIF
+      cOut += a[ 1 ] + ": " + a[ 2 ] + CRLF
+   NEXT
+RETURN cOut
+
+METHOD Tokens( cValue ) CLASS HttpUtility
+   LOCAL aOut := {}, cToken
+   FOR EACH cToken IN Lower( cValue ):Split( "," )
+      AAdd( aOut, AllTrim( cToken ) )
+   NEXT
+RETURN aOut
+
+METHOD FieldValue( aFields, cName ) CLASS HttpUtility
+   LOCAL a
+   FOR EACH a IN aFields
+      IF Lower( a[ 1 ] ) == Lower( cName )
+         RETURN a[ 2 ]
+      ENDIF
+   NEXT
+RETURN NIL
+
+METHOD RemoveField( aFields, cName ) CLASS HttpUtility
+   LOCAL i
+   FOR i := Len( aFields ) TO 1 STEP -1
+      IF Lower( aFields[ i ][ 1 ] ) == Lower( cName )
+         ADel( aFields, i )
+         ASize( aFields, Len( aFields ) - 1 )
+      ENDIF
+   NEXT
+RETURN aFields
+
+ASYNC METHOD ReadAllAsync( oSource, nMost, oToken ) CLASS HttpUtility
+   LOCAL cAll := "", cPart
+   DO WHILE .T.
+      IF ( cPart := AWAIT oSource:ReadAsync( BODY_READ, oToken ) ) == NIL
+         RETURN NIL
+      ELSEIF cPart == ""
+         RETURN cAll
+      ELSEIF Len( cAll ) + Len( cPart ) > nMost
+         RETURN 413
+      ENDIF
+      cAll += cPart
+   ENDDO
+RETURN cAll
+
+// The one place the library writes and reads JSON: the server's results and the client's bodies (Encode), a request's
+// and a response's Json() (Decode).
+CLASS HttpJson
+   EXPORTED:
+   METHOD Encode( xValue ) INLINE JsonEncode( xValue )
+   // The value of cText, filling oObject's variables when it is given (JsonDecode's rules); an error for text that
+   // is no JSON.
+   METHOD Decode( cText, oObject ) INLINE IIF( oObject == NIL, JsonDecode( cText ), JsonDecode( cText, oObject ) )
+ENDCLASS

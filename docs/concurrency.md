@@ -684,7 +684,8 @@ The collector ([runtime.md](runtime.md#garbage-collector)) gets, in this order:
 1. **Stop the world** (done). A collection asks every other running thread to stop (a bit of `pending` on its context,
    set atomically) and waits for each one to reach a safepoint: compiled code tests `pending` after calls and in loops
    (on each pass of a loop, or once every 1024 passes of an innermost loop without calls), the macro evaluator after
-   each operation that can fail, allocations on their slow paths; runtime loops that evaluate blocks reach those polls
+   each operation that can fail, allocations on their slow paths, a pool's worker between tasks (one that finds none it
+   can take may loop without blocking); runtime loops that evaluate blocks reach those polls
    through them, and only loops of C alone (a sort without a block) hold a collection up for as long as they run. A
    thread in a blocking operation is already stopped: the operation runs with the thread's registers saved on its stack,
    its stack's top published, and the thread does not touch the heap until it has checked for a collection on its way

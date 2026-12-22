@@ -1,0 +1,25 @@
+
+start .T.
+-- many clients at once
+  answered        300 each its own: .T. kept: .T.
+  raw connections, three pipelined requests each:        300
+-- the token of a request whose client went away
+  the handler saw it:          1
+-- a graceful stop
+  stopped in time: .T. running: .F. connections:          0
+  a request under way: 200 slow done close
+  a request under way: 200 slow done close
+  a request under way: 200 slow done close
+  a new connection: .F.
+  stopped again: .T.
+-- a stop past its time limit
+start again .T.
+  stopped in time: .F. within a second: .T. connections:          0
+  the request failed: HTTP          5
+-- Run() until another task stops it
+  it answers: run
+  Run() ended: .T. .F.
+-- one port twice
+  listens: .F. .T. .F.
+  bad URLs: .F. .F. .F.
+stop .T.

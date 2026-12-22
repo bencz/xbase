@@ -1737,6 +1737,8 @@ Conventions:
 - `Seconds()` gives the seconds since midnight, local time, to the millisecond, with SET DECIMALS decimals;
   `Time()` the local time as `"hh:mm:ss"`. `ElapsedMs()`, an xbase function, gives the milliseconds since the
   program started from a monotonic clock (`xb_program_elapsed_ms`), for timing: the difference of two calls.
+  `UnixTime()`, another, gives the seconds since 1970-01-01 00:00:00 UTC from the system's clock (C's `time()`): UTC
+  whatever the local time zone, for the dates of protocols (HTTP's `Date`).
 
 Settings live in the environment of the flow ([Threads and synchronization](#threads-and-synchronization); start: `SET
 EXACT OFF`, `SET DECIMALS TO 2`, date format `mm/dd/yy`, `SET EPOCH TO 1900`, `SET CENTURY OFF`), but for `SET

@@ -1,0 +1,16 @@
+
+GET /health    200 ok   
+POST milk      201 {"id":1,"title":"buy milk","done":false} Location: /api/todos/1  
+POST bread     201 {"id":2,"title":"bake bread","done":false} Location: /api/todos/2  
+POST no title  400 {"error":"a task has a title"}   
+POST not JSON  400 the body is no JSON: Expected a string key at byte 2 (line 1, column 2)   (no timing)
+GET all        200 [{"id":1,"title":"buy milk","done":false},{"id":2,"title":"bake bread","done":false}]   
+PUT 1 done     200 {"id":1,"title":"buy milk","done":true}   
+GET done       200 [{"id":1,"title":"buy milk","done":true}]   
+GET open       200 [{"id":2,"title":"bake bread","done":false}]   
+GET 2          200 {"id":2,"title":"bake bread","done":false}   
+DELETE 2       204    
+GET 2 again    404 {"error":"no such task"}   
+GET abc        404 Not Found   
+PATCH 1        405 Method Not Allowed  Allow: GET, HEAD, PUT, DELETE 
+stopped: .T.

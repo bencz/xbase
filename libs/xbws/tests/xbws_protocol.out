@@ -1,0 +1,159 @@
+
+start .T.
+-- keep-alive
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 /  / AHTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 / Connection: close /  / B / 
+-- pipelining: three requests in one write, the first one slow
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 4 /  / slowHTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 /  / pipedHTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 4 / Connection: close /  / fast / 
+-- bodies
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / hello world / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 13 / Connection: close /  / abc0123456789 / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 2 / Connection: close /  / 0  / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 2 / Connection: close /  / 0  / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / 1000003 end / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / 1000000 VVV / 
+-- Expect: 100-continue
+  interim: HTTP/1.1 100 Continue /  /  / 
+  -> 
+    HTTP/1.1 100 Continue /  / HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 4 / Connection: close /  / body / 
+  -> 
+    HTTP/1.1 413 Content Too Large / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 17 / Connection: close /  / Content Too Large / 
+-- malformed requests
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 505 HTTP Version Not Supported / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 26 / Connection: close /  / HTTP Version Not Supported / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 417 Expectation Failed / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 18 / Connection: close /  / Expectation Failed / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 505 HTTP Version Not Supported / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 26 / Connection: close /  / HTTP Version Not Supported / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+-- HTTP/1.0
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 / Connection: close /  / A / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 / Connection: keep-alive /  / AHTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 / Connection: close /  / B / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Connection: close /  / xyz / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 3 / Connection: close /  / old / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+-- HEAD, streams, the absolute form
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 /  / HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Transfer-Encoding: chunked /  / 1 / x / 2 / yz / 0 /  / HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Connection: close /  /  / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 / Connection: close /  / A / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 / Connection: close /  / A / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 16 / Connection: close /  / example.com ?x=1 / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Length: 0 /  / HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 / Connection: close /  / A / 
+-- responses a handler gets wrong
+  -> 
+    HTTP/1.1 500 Internal Server Error / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 /  / Internal Server ErrorHTTP/1.1 500 Internal Server Error / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 /  / Internal Server ErrorHTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 / Connection: close /  / A / 
+  over wrote          3          0
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Length: 3 /  / abc / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Transfer-Encoding: chunked /  / 4 / part /  / 
+  errors          3
+    a response field that cannot be written: X-Split
+    a response field that cannot be written: Bad Name
+    Argument error
+-- another protocol, an Upgrade
+  -> 
+    handed over with 30 bytes: PRI * HTTP/2.0\r\n\r\nSM\r\n\r\nframes (running) / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 /  / AHTTP/1.1 505 HTTP Version Not Supported / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 26 / Connection: close /  / HTTP Version Not Supported / 
+  -> 
+    HTTP/1.1 101 Switching Protocols / Upgrade: echo / Connection: Upgrade /  / PONG:PING / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 / Connection: close /  / A / 
+  -> 
+    HTTP/1.1 101 Switching Protocols / Upgrade: echo / Connection: Upgrade /  / kept:late bytes / 
+-- limits
+start small .T.
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 7 / Connection: close /  / small A / 
+  -> 
+    HTTP/1.1 414 URI Too Long / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 12 / Connection: close /  / URI Too Long / 
+  -> 
+    HTTP/1.1 404 Not Found / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 9 / Connection: close /  / Not Found / 
+  -> 
+    HTTP/1.1 414 URI Too Long / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 12 / Connection: close /  / URI Too Long / 
+  -> 
+    HTTP/1.1 431 Request Header Fields Too Large / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 31 / Connection: close /  / Request Header Fields Too Large / 
+  -> 
+    HTTP/1.1 431 Request Header Fields Too Large / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 31 / Connection: close /  / Request Header Fields Too Large / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 7 / Connection: close /  / small A / 
+  -> 
+    HTTP/1.1 413 Content Too Large / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 17 / Connection: close /  / Content Too Large / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 2000 / Connection: close /  / (2000 bytes: zzzzzz...zzzzzz) / 
+  -> 
+    HTTP/1.1 413 Content Too Large / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 17 / Connection: close /  / Content Too Large / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 1 / Connection: close /  / z / 
+-- time limits
+  -> 
+    HTTP/1.1 408 Request Timeout / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 15 / Connection: close /  / Request Timeout / 
+  -> 
+    HTTP/1.1 200 OK / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 7 /  / small A / 
+  -> (closed, nothing sent)
+     / 
+  -> 
+    HTTP/1.1 408 Request Timeout / Date: (an HTTP date) / Content-Type: text/plain; charset=utf-8 / Content-Length: 15 / Connection: close /  / Request Timeout / 
+stop .T. .T.          0          0

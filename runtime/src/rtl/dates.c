@@ -1,6 +1,8 @@
 /* Date functions of the language. */
 #include "xbrt_int.h"
 
+#include <time.h>
+
 static int64_t date_arg(xb_ctx *ctx, xb_item *ret, uint32_t argc, const xb_item *argv, const char *fn, int code,
                         int *ok) {
   if (argc >= 1 && argv[0].type == XB_T_DATE) {
@@ -53,6 +55,15 @@ void xbf_ELAPSEDMS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
   xb_set_int(ret, xb_program_elapsed_ms());
+}
+
+/* UnixTime(): the seconds since 1970-01-01 00:00:00 UTC, from the system's clock (C's time(), whose count starts
+ * there on every system the runtime supports): UTC whatever the local time zone, for the dates of protocols. */
+void xbf_UNIXTIME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  xb_set_int(ret, (int64_t)time(NULL));
 }
 
 void xbf_CTOD(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {

@@ -669,8 +669,18 @@ foreach(dir ${XB_SAMPLES})
       list(APPEND copied ${outdir}/assets/${asset})
     endforeach()
   endif()
+  # The libraries of its project file's libs lines (qualified ones too), built first.
+  file(STRINGS ${dir}/${sample}.xbprj lines REGEX "^[ \t]*[Ll][Ii][Bb][Ss](\\.[^ \t=]*)?[ \t]*=")
+  set(uses "")
+  foreach(line ${lines})
+    string(REGEX REPLACE "^[ \t]*[Ll][Ii][Bb][Ss](\\.[^ \t=]*)?[ \t]*=[ \t]*" "" line "${line}")
+    string(REGEX REPLACE "[ \t]+" ";" line "${line}")
+    foreach(library ${line})
+      list(APPEND uses xblib_${library})
+    endforeach()
+  endforeach()
   set(exe ${outdir}/${sample}${CMAKE_EXECUTABLE_SUFFIX})
-  xb_build_project(OUTPUTS ${exe} DEPENDS xblib_cli
+  xb_build_project(OUTPUTS ${exe} DEPENDS ${uses}
                    ARGS ${dir}/${sample}.xbprj --out-dir=${outdir}
                    COMMENT "xbc ${sample}.xbprj")
   add_custom_target(t_sample_${sample} ALL DEPENDS ${exe} ${copied})

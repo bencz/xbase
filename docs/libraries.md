@@ -309,3 +309,297 @@ openssl pkey -in server.key -out server-pass.key -aes-256-cbc -passout pass:xbas
 
 *(Planned)*: client certificates (a server that asks for them, a client context that gives one), certificates and
 keys from memory, session resumption on the client.
+
+## xbws
+
+A web server and an HTTP client over the runtime's asynchronous sockets ([concurrency.md](concurrency.md)): HTTP/1.0
+and HTTP/1.1, routes with parameters and constraints, middleware, results, and `HttpClient` (`libs/xbws/`: `util.prg`
+the shared helpers and the one place JSON is chosen, `reader.prg` the parsing of heads and bodies, `http1.prg` the
+HTTP/1.x connection and its exchanges, `context.prg` the request, the response and the middleware chain, `results.prg`,
+`router.prg`, `app.prg` the application, `client.prg`; `samples/webapi` is a small JSON API).
+
+```
+PROCEDURE Main()
+   LOCAL oApp := WebApplication():New(), oApi
+   oApp:Use( @Logged() )                                  // middleware: ( oCtx, oNext )
+   oApp:Get( "/", {|| "hello" } )                          // a string: text/plain
+   oApp:Get( "/users/{id:int}", @GetUser() )               // a hash, an array, an object: JSON
+   oApi := oApp:Group( "/api" )
+   oApi:Post( "/items", {| oCtx | Results():Created( "/api/items/1", oCtx:Request():Json() ) } )
+   oApp:Run( "http://127.0.0.1:8080" )                     // or AWAIT oApp:RunAsync( ... ), or Start() and Stop()
+RETURN
+
+STATIC ASYNC FUNCTION GetUser( oCtx )
+   LOCAL hUser := AWAIT FindUser( oCtx:Route( "id" ), oCtx:Token() )
+RETURN IIF( hUser == NIL, Results():NotFound(), hUser )
+```
+
+### The application
+
+`WebApplication():New()` holds the options, the routes and the middleware. Every connection is one `ASYNC` task and
+each of its reads and writes an `...Async` call of its stream, so a few hundred connections at once are a few hundred
+tasks.
+
+| Method | Does |
+|---|---|
+| `Options()` | the `WebServerOptions` (below), changed before `Start()` |
+| `Services()` | a hash the requests share (a database, settings): `oCtx:Services()` |
+| `Use( xMiddleware )` | middleware for every request, in the order added: a block or function reference evaluated with `( oCtx, oNext )`, or an object answering `Invoke( oCtx, oNext )`; it returns what a handler would, `oNext:Invoke( oCtx )` (a task) running the rest of the chain |
+| `Map( cMethods, cPattern, xHandler )` | a route (a `RouteEndpoint`) for the methods (`"GET"`, `"PUT,PATCH"`; `"*"` or `""`: any); `Get`, `Post`, `Put`, `Delete`, `Patch` the one method's |
+| `Group( cPrefix )` | a `RouteGroup`: routes under the prefix (its `Map`, `Get` ..., `Group`) with middleware of their own (`Use`) that runs after the application's for its routes alone; a group made from a group adds its prefix and middleware after its parent's |
+| `UseHttps( bWrap )` | the hook of `https://` URLs ([The stream contract](#the-stream-contract)) |
+| `AddProtocol( cName, bServe )` | another protocol of the connections ([Protocols](#protocols)) |
+| `OnError( bReport )` | the report of an error no handler took (a 500): `bReport` with `( oError, oCtx )`; by default a line `xbws: ...` on the standard error |
+| `Start( xUrls )` | listens on the URLs (a string or an array; default `http://127.0.0.1:8080`) and accepts in the background; `.F.` when one cannot be listened on (`ErrorText()`: a bad URL, a port in use, `https` without `UseHttps()`). The middleware chains are built here: routes and middleware are added before it |
+| `RunAsync( xUrls )`, `Run( xUrls )` | `Start()` (unless started), then a task that ends when the server has stopped; `Run()` waits for it |
+| `StopAsync( [nTimeout] )`, `Stop( [nTimeout] )` | stops ([Stopping](#stopping)): a task of `.T.` when every connection ended in time |
+| `Addresses()`, `Port()` | `{ { cScheme, cHost, nPort }, ... }` listened on; the first one's port (port 0 in a URL: one the system picks) |
+| `IsRunning()`, `Connections()`, `ErrorText()` | whether it runs, the connections open, why `Start()` failed |
+| `StoppingToken()`, `AbortToken()` | canceled when a stop begins, and when it aborts |
+| `HandleAsync( oExchange )` | answers one request of any transport ([Exchanges](#exchanges)) |
+
+A URL is `scheme://host[:port][/]`: the scheme `http` or `https`; the host an IPv4 address, a name, `[ipv6]`, or `*`,
+`+`, `0.0.0.0` or nothing for any IPv4 address, `[::]` for any IPv6 one; the port 80 or 443 by default.
+
+`WebServerOptions` (exported variables; times in milliseconds):
+
+| Option | Default | Past it |
+|---|---|---|
+| `MaxRequestLineSize` | 8192 | 414 |
+| `MaxHeaderSize` | 32768 (the head's bytes, the request line included) | 431 |
+| `MaxHeaderCount` | 100 | 431 |
+| `MaxBodySize` | 30000000 | 413 (a `Content-Length` past it before any byte is read) |
+| `HeaderTimeout` | 30000: a head's arrival, and the wait for a connection's first request | 408 (a connection that sent nothing is closed) |
+| `KeepAliveTimeout` | 120000: the wait for a kept connection's next request | the connection is closed |
+| `BodyTimeout` | 30000: each wait for a body's bytes | 408 |
+| `WriteTimeout` | 30000: each write | the connection is closed |
+| `ShutdownTimeout` | 30000: `Stop()`'s default | the connections are aborted |
+| `ServerName` | `"xbws"`: the `Server` field (`""`: none) | |
+| `Development` | `.F.`: a 500 says `Internal Server Error`; `.T.`: its error's text | |
+| `Backlog` | 511: the listen queue | |
+
+The time limits are each read's or write's (`CancellationTokenSource:CancelAfter`), not the handler's: a handler takes
+the time it needs, and sees its client go away through `oCtx:Token()`.
+
+### Routes
+
+A pattern is `/` and segments: a literal (matched in any letter case) or a parameter in braces that takes the whole
+segment: `{name}`, `{name:constraint...}`, `{name?}` (optional), `{name=default}` (optional, with a value), `{*name}`
+(a catch-all: the rest of the path, its segments joined with `/`, `""` when nothing is left). The parameters after an
+optional one are optional too; a catch-all is the last segment. A trailing `/` of a pattern or a path changes nothing.
+A path's segments are decoded one by one (`%2F` stays inside its segment); a wrong escape is 400.
+
+| Constraint | A segment that | Value |
+|---|---|---|
+| `int`, `long` | is an optional `-` and up to 18 digits | the number |
+| `double`, `decimal`, `float` | is an optional `-`, digits, and optionally `.` and digits | the number |
+| `bool` | is `true` or `false`, in any letter case | the logical |
+| `alpha` | is ASCII letters | the text |
+| `guid` | is 8-4-4-4-12 hexadecimal digits | the text |
+| `min(n)`, `max(n)`, `range(n,m)` | is a number in the range (an integer, after no constraint that converts) | the number |
+| `length(n)`, `length(n,m)`, `minlength(n)`, `maxlength(n)` | has as many bytes | |
+
+At each segment a literal is tried first, then the parameters with constraints, then those without, then the
+catch-alls, each kind in the order mapped; a branch that leads to no route for the request's method gives way to the
+next. A path some route matches, but not with the request's method, is 405 with `Allow` (`HEAD` beside `GET`); none is
+404. `HEAD` runs `GET`'s route when it has none of its own (the body left out, its `Content-Length` kept). The values
+are `oCtx:Route( cName, [xDefault] )` and `oCtx:RouteValues()`. A pattern that is wrong, an unknown constraint, a
+default its constraints refuse, a handler of another type, or a route mapped twice for a method is the error `HTTP/0`
+when it is mapped.
+
+A handler is a block or function reference evaluated with `oCtx` (an `ASYNC` function too), or `{ xTarget, cMethod }`:
+the method of an object, or of the object `xTarget` (a block or function reference) makes for each request; this is
+how controllers (*planned*: classes whose methods are handlers) plug in. `RouteEndpoint` has `WithName( cName )`,
+`Name()`, `WithMetadata( cKey, xValue )` and `Metadata( cKey )` for the program's own use, `Pattern()`, `MethodList()`,
+`Handler()`, `ParentGroup()`.
+
+### Handlers and results
+
+`HttpContext`: `Request()`, `Response()`, `Route()`, `RouteValues()`, `Items()` (the request's own hash, shared by its
+middleware and handler), `Services()`, `Endpoint()`, `Token()` (canceled when the client goes away or the server
+aborts), `Exchange()`, `App()`.
+
+`HttpRequest`: `Method()`, `Version()`, `Scheme()`, `Host()`, `Path()` (decoded), `RawPath()`, `RawTarget()`,
+`QueryString()`, `Query( cName, [xDefault] )` (the first value), `QueryValues( cName )`, `QueryAll()` (a hash of arrays;
+`+` is a blank; a parameter with a wrong escape is left out), `Header( cName )` (the first value, any letter case; NIL),
+`Headers()` (`{ cName, cValue }` in order), `ContentType()`, `ContentLength()`, `Body()` (its bytes),
+`Json( [oObject] )` (`JsonDecode()`'s value; a body that is no JSON is 400), `Form()` and
+`FormValue( cName, [xDefault] )` (the fields of an `application/x-www-form-urlencoded` body), `Cookies()` and
+`Cookie( cName, [xDefault] )`, `RemoteAddress()` (`{ cAddress, nPort }`). The body is read whole before the middleware
+runs (`MaxBodySize`).
+
+What a handler returns is the response: `NIL` leaves it as the handler made it through `oCtx:Response()`, a string is
+text (`text/plain; charset=utf-8`), an object with `ExecuteAsync( oCtx )` (a result) writes itself, and any other value
+(a hash, an array, a number, an object) is JSON: `HttpJson` in `util.prg` is the one place the serializer is chosen
+(`JsonEncode`, `JsonDecode`: [json.md](json.md)).
+
+| `Results():` | Response |
+|---|---|
+| `Ok( [xBody] )` | 200: a string as text, another value as JSON |
+| `Json( xValue, [nStatus] )` | JSON whatever the value (a string as a JSON string) |
+| `Text( cText, [cContentType], [nStatus] )`, `Bytes( cData, [cContentType] )` | text; bytes (`application/octet-stream`) |
+| `Created( cLocation, [xBody] )`, `Accepted( [xBody] )`, `NoContent()` | 201 with `Location`, 202, 204 |
+| `BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `UnprocessableEntity` `( [xBody] )` | 400, 401, 403, 404, 409, 422 |
+| `Status( nStatus, [xBody] )` | any status (an error's without a body: its reason as text) |
+| `Redirect( cUrl, [lPermanent], [lPreserveMethod] )` | 302 or 301; 307 or 308 with `lPreserveMethod` |
+| `File( cPath, [cContentType], [cDownloadName] )` | a file's bytes, its media type by its extension; `Content-Disposition: attachment` with a name; 404 when it does not open |
+| `Stream( xSource, [cContentType] )` | a body sent as the strings of an enumerable come (an array, a generator, an asynchronous generator, a `Channel`): chunked to HTTP/1.1 |
+
+A result's `WithHeader( cName, cValue )` adds a field. `HttpResponse`: the variable `StatusCode`, `SetHeader`,
+`AddHeader`, `Header`, `RemoveHeader`, `Headers`, `ContentType( [cType] )`, `SetCookie( cName, cValue, [hOptions] )`
+(`Path`, `/` by default, `Domain`, `MaxAge`, `Expires` in Unix seconds, `Secure`, `HttpOnly`, `SameSite`),
+`DeleteCookie( cName, [hOptions] )`, `Write( cText )` and `Body()` (a body kept, sent with its length),
+`Redirect( cUrl, [lPermanent] )`, `Clear()`; for a body sent as it is made `StartAsync()`, `WriteAsync( cData )` (a
+task of the bytes, -1 when the client is gone), `CompleteAsync()`, `HasStarted()`. A field whose name is no token or
+whose value holds CR, LF or NUL (which would split the response) is the error `HTTP/0` when it is set (a 500, reported).
+The application's responses carry `Date` and `Server`.
+
+An error a handler or middleware does not take ends the chain: the `HTTP` subsystem's error of a status 400 to 599
+(`HttpUtility():Fail( nStatus, cText )`) answers that status with its text; any other is reported (`OnError()`) and
+answered 500. The error's response replaces what the response held (the fields middleware set too); when the head went
+out already, the connection ends instead.
+
+### HTTP/1.x
+
+The requests of a connection are answered in their order, pipelined ones too: each response is sent before the next
+request's handler runs. A response's body is framed by `Content-Length` when its head has one (a result's always
+does), else chunked to an HTTP/1.1 client and delimited by the connection's end to an HTTP/1.0 one. A request's body
+comes by `Content-Length` or chunked (extensions skipped, trailer fields read and dropped, `MaxHeaderSize` bytes of
+them at most); `Expect: 100-continue` sends
+`100 Continue` when the body is first read (not when a `Content-Length` past `MaxBodySize` refuses it first). An
+HTTP/1.1 connection stays open unless `Connection: close`; an HTTP/1.0 one only with `Connection: keep-alive`, which
+the response repeats. `Host` is required of 1.1 (exactly one) and optional in 1.0. The status line says `HTTP/1.1` to
+both. A target is a path, an absolute URL (whose authority is `Host()`), or `*` for `OPTIONS` (no route: after the
+middleware, 200 without a body). A body written past its head's `Content-Length` is cut there. After a body not read
+to its end, a response shorter or longer than its `Content-Length`, a response its handler left unended (it failed
+after the head went out: a chunked body then lacks its last chunk), or a failed write, the connection ends.
+
+| Status | When |
+|---|---|
+| 400 | a request line or field that is malformed (a method or field name that is no token, a blank or control character in the target, no colon, a folded line, a bare CR or LF, a NUL), no `Host` in 1.1 or two, a body whose framing contradicts itself (`Transfer-Encoding` with `Content-Length`, differing lengths, a coding that does not end in chunked, `Transfer-Encoding` in 1.0, a length that is no number), a malformed chunk or trailer fields past `MaxHeaderSize`, a wrong escape in the path |
+| 404, 405 | no route; a route without the method (`Allow`) |
+| 408 | the head or a body's bytes did not come in time |
+| 413, 414, 431 | `MaxBodySize`; `MaxRequestLineSize`; `MaxHeaderSize` or `MaxHeaderCount` |
+| 417 | an `Expect` other than `100-continue` |
+| 500 | an error no handler took |
+| 505 | a version `HTTP/x.y` other than 1.0 and 1.1 |
+
+The statuses of the protocol (400, 408, 413, 414, 417, 431, 505) are answered without running the middleware, and but
+for a request read whole (a wrong escape in its path) with `Connection: close`.
+
+### Stopping
+
+`StopAsync( [nTimeout] )` cancels `StoppingToken()`, closes the listeners, ends the idle connections, and gives the
+requests under way (each answered with `Connection: close`) `nTimeout` milliseconds (`ShutdownTimeout`); then it cancels
+`AbortToken()` and aborts the others: their streams closed, their handlers' tokens canceled (a handler that ignores its
+token runs on, its connection no longer counted). The task's result is `.T.` when all ended in time. A stopped
+application may `Start()` again.
+
+### The stream contract
+
+The server and the client use only these methods of a connection's stream, so that any object that has them carries
+HTTP (a TLS stream, a test's wrapper); `Socket` has them all:
+
+| Method | Gives |
+|---|---|
+| `ReceiveAsync( [nMax], [oToken] )` | a task of a string: the bytes that came, `""` at the end, NIL on an error |
+| `SendAsync( cData, [oToken] )` | a task of the bytes sent, -1 on an error |
+| `Receive`, `Send`, `Shutdown`, `Close`, `IsOpen`, `Error`, `SystemError`, `ErrorText`, `LocalAddress`, `RemoteAddress` | as `Socket`'s ([concurrency.md](concurrency.md#sockets)) |
+| `NegotiatedProtocol()` | optional: the protocol TLS's ALPN chose (`"h2"`), `""` when none |
+
+`oApp:UseHttps( bWrap )` makes the stream of each connection accepted on an `https://` URL: `bWrap` is evaluated with
+`( oSocket, oApp )` and gives the stream, a task of it (a TLS handshake), or NIL (the connection is closed). After it
+the server calls no method that only `Socket` has. `HttpClient`'s `UseHttps( bWrap )` does the same for `https://`
+URLs, with `( oSocket, cHost )` (the name a certificate is checked against). *(Planned)*: the TLS stream itself
+(OpenSSL 3), wired to both hooks.
+
+### Exchanges
+
+`HandleAsync( oExchange )` answers one request whatever its transport, building the request and the response from
+these methods alone. The HTTP/1.x connection makes an `Http1Exchange` per request; another transport (HTTP/2's
+streams) makes its own:
+
+| Method | Gives |
+|---|---|
+| `Version()` | `"HTTP/1.0"`, `"HTTP/1.1"` or `"HTTP/2"` |
+| `Method()`, `Scheme()`, `Authority()`, `Path()` | the request's; `Path()` is the target with its query string |
+| `Headers()`, `Header( cName )` | `{ cName, cValue }` in arrival order; the first value (any letter case), NIL when missing |
+| `ReadAsync( [nMax], [oToken] )` | a task of the body's next bytes, `""` at its end, NIL on an error (optional `ReadFailure()`: its status, 400 or 408; `HandleAsync()` answers a body past `MaxBodySize` 413 itself) |
+| `WriteHeadAsync( nStatus, aHeaders, [oToken] )` | a task of `.T.`, `.F.` when it cannot (written already, a field that cannot be written); the transport frames the body by the fields |
+| `WriteAsync( cData, [oToken] )` | a task of the bytes written, -1 on an error |
+| `EndAsync( [aTrailers], [oToken] )` | a task: the response is ended |
+| `Token()` | canceled when the client goes away |
+| `IsHeadWritten()` | whether the head was written (sent, or queued to go with the body) |
+| `RemoteAddress()` | optional: `{ cAddress, nPort }` |
+
+`Http1Exchange` adds `TakeStreamAsync()`: a task of `{ oStream, cAlreadyRead }`, the connection's stream and the bytes
+read past the request (those `Token()`'s watch received too), taken from the connection (what was queued is sent
+first), which then ends without closing it.
+A handler that answers an `Upgrade` writes the 101 head (`WriteHeadAsync( 101, { { "Upgrade", ... }, { "Connection",
+"Upgrade" } } )`) and goes on with the stream in the new protocol: the way a WebSocket (*planned*) takes over.
+
+### Protocols
+
+`oApp:AddProtocol( cName, bServe )` gives connections to another protocol: `bServe` is evaluated with `( oStream,
+cAlreadyRead, oApp )` and returns a task, the connection's life (the stream is closed when it ends). `"h2"` takes a TLS
+stream whose `NegotiatedProtocol()` is `"h2"` (`cAlreadyRead` is `""`), and a cleartext connection whose first bytes
+are HTTP/2's preface `PRI * HTTP/2.0` CRLF CRLF `SM` CRLF CRLF (`cAlreadyRead` holds it and what followed); without
+the protocol the preface is 505. An `Upgrade: h2c` field is ignored. A protocol ends its connections' idle waits by
+`oApp:StoppingToken()` and answers their requests through `HandleAsync()`.
+
+### HttpClient
+
+```
+LOCAL oClient := HttpClient():New(), oResp
+oResp := oClient:Get( "http://127.0.0.1:8080/users/7" )            // or AWAIT oClient:GetAsync( cUrl, [oToken] )
+? oResp:StatusCode(), oResp:Header( "Content-Type" ), oResp:Json()[ "name" ]
+oResp := oClient:Post( cUrl, { "name" => "Ana" } )                  // a hash: JSON; a string: text/plain
+oResp := oClient:Send( HttpRequestMessage():New( "PATCH", cUrl, cBody, "text/csv" ):SetHeader( "X-Key", "1" ) )
+```
+
+| Member | Does |
+|---|---|
+| `GetAsync( cUrl, [oToken] )`, `PostAsync( cUrl, xBody, [cContentType], [oToken] )`, `PutAsync`, `DeleteAsync`, `SendAsync( oRequest, [oToken] )` | a task of an `HttpResponseMessage`; `Get`, `Post`, `Put`, `Delete` and `Send` wait for it |
+| `Timeout` | 100000: the milliseconds of a request, its redirects included |
+| `MaxRedirects` | 10 (0: a redirect is the response) |
+| `MaxResponseSize` | 100000000: the bytes of a body |
+| `PoolSize` | 16 idle connections kept per scheme, host and port |
+| `Version` | `"HTTP/1.1"`; `"HTTP/1.0"`: a connection per request |
+| `UserAgent` | `"xbws"` (`""`: none) |
+| `SetDefaultHeader( cName, cValue )` | a field of every request (the request's own wins) |
+| `UseHttps( bWrap )` | the hook of `https://` URLs ([The stream contract](#the-stream-contract)) |
+| `IdleConnections( [cKey] )`, `Close()` | the connections kept (of one `scheme://host:port`); closes them |
+
+A response comes by `Content-Length`, chunked, or up to the connection's end (also with a `Transfer-Encoding` that
+does not end in chunked); `Transfer-Encoding` with `Content-Length` is refused; interim responses (1xx) are skipped. A
+connection is kept when both sides keep it and the body had a length of its own. A kept one the server ended while it
+waited is passed over before the request goes; one that fails before any byte of the response sends the request
+again, once, on a new connection when its method is idempotent (`GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`, `TRACE`),
+and fails otherwise (the server may have done it). An error or a cancellation closes the connection it was on.
+Redirects (301, 302, 303, 307 and 308 with a `Location`: a URL, `//host/...`, a path, a relative path or a query) are
+followed: 303, and 301 and 302 after a `POST`, ask again with `GET` and no body; 307 and 308 with the same method and
+body. A redirect to another origin (scheme, host, port) drops the request's `Authorization`, `Proxy-Authorization` and
+`Cookie`; one from `https` to `http` is not followed (it is the response). `HttpResponseMessage`: `StatusCode()`,
+`Reason()`, `Version()`,
+`IsSuccess()`, `Headers()`, `Header( cName )`, `Cookies()` (the `Set-Cookie` values), `Body()`, `Text()`,
+`Json( [oObject] )`, `Url()` (the last one, after redirects).
+
+A request that fails raises an error of the subsystem `HTTP`; the caller's token canceled raises `BASE/9028`
+(`ThrowIfCancellationRequested()`'s):
+
+| Code | Failure |
+|---|---|
+| 1 | cannot connect, or no stream from the https hook |
+| 2 | `Timeout` passed |
+| 3 | a response that is no HTTP/1.x one, a head past 64 KB, a field that is none, a body framed wrongly |
+| 4 | more than `MaxRedirects` redirects |
+| 5 | the request could not be sent, or the connection ended before the response or its body |
+| 6 | `https` without `UseHttps()` |
+| 7 | a body past `MaxResponseSize` |
+| 8 | not an `http://` or `https://` URL (a blank or a control character in it too), or a redirect to none |
+| 9 | a request that cannot be sent: a method that is no token, a field name that is no token, a value with CR, LF or NUL |
+
+Its tests are `libs/xbws/tests/` (the library tests of [testing.md](testing.md)): servers and clients in one program
+on loopback, on ports the system picks. *(Planned)*: controllers, WebSocket (on `TakeStreamAsync()`), HTTP/2
+(`libs/xbws/http2*.prg`, through `AddProtocol( "h2" )` and the exchange), the TLS stream for `https`, multipart forms,
+compression, range requests, a cookie jar and proxies for the client.

@@ -1,0 +1,221 @@
+
+start .T. .T.          1 http
+-- routes
+  GET / -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 4 | X-Inner: done
+    [home]
+  GET /users/42 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [user 42 N]
+  GET /users/-7 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [user -7 N]
+  GET /users/bob -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 14 | X-Inner: done
+    [user named bob]
+  GET /users/me -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 2 | X-Inner: done
+    [me]
+  GET /USERS/ME -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 2 | X-Inner: done
+    [me]
+  GET /users/42/ -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [user 42 N]
+  GET /users/1234567890123456789 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 30 | X-Inner: done
+    [user named 1234567890123456789]
+  DELETE /users/5 -> 204 No Content | X-Inner: done
+    []
+  DELETE /users/0 -> 405 Method Not Allowed | Content-Type: text/plain; charset=utf-8 | Content-Length: 18 | Allow: GET, HEAD | X-Inner: done
+    [Method Not Allowed]
+  DELETE /users/bob -> 405 Method Not Allowed | Content-Type: text/plain; charset=utf-8 | Content-Length: 18 | Allow: GET, HEAD | X-Inner: done
+    [Method Not Allowed]
+  POST /users/5 -> 405 Method Not Allowed | Content-Type: text/plain; charset=utf-8 | Content-Length: 18 | Allow: GET, HEAD, DELETE | X-Inner: done
+    [Method Not Allowed]
+  GET /price/2.5 -> 200 OK | Content-Type: application/json; charset=utf-8 | Content-Length: 3 | X-Inner: done
+    [5.0]
+  GET /price/2. -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  GET /flag/TRUE -> 200 OK | Content-Type: application/json; charset=utf-8 | Content-Length: 10 | X-Inner: done
+    [{"b":true}]
+  GET /flag/yes -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  GET /code/abc -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 8 | X-Inner: done
+    [code abc]
+  GET /code/ab1 -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  GET /code/abcd -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  GET /range/10 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 8 | X-Inner: done
+    [in range]
+  GET /range/11 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 12 | X-Inner: done
+    [out of range]
+  GET /range/0 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 12 | X-Inner: done
+    [out of range]
+  GET /id/0f8fad5b-d9cb-469f-a165-70867728950e -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 41 | X-Inner: done
+    [guid 0f8fad5b-d9cb-469f-a165-70867728950e]
+  GET /id/0f8fad5b-d9cb-469f-a165-70867728950 -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  GET /id/0F8FAD5B-D9CB-469F-A165-70867728950E -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 41 | X-Inner: done
+    [guid 0F8FAD5B-D9CB-469F-A165-70867728950E]
+  GET /id/0f8fad5b-d9cb-469f-a165-7086772895-e -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  GET /id/0f8fad5b-d9cb-469f-a165-70867728950g -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  GET /page -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 6 | X-Inner: done
+    [page 1]
+  GET /page/3 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 6 | X-Inner: done
+    [page 3]
+  GET /page/x -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  GET /opt/a -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 12 | X-Inner: done
+    [opt a (none)]
+  GET /opt/a/b -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 7 | X-Inner: done
+    [opt a b]
+  GET /opt -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  GET /files -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 7 | X-Inner: done
+    [file []]
+  GET /files/a/b/c.txt -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 16 | X-Inner: done
+    [file [a/b/c.txt]]
+  PUT /things/7 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 11 | X-Inner: done
+    [PUT thing 7]
+  PATCH /things/7 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 13 | X-Inner: done
+    [PATCH thing 7]
+  GET /things/7 -> 405 Method Not Allowed | Content-Type: text/plain; charset=utf-8 | Content-Length: 18 | Allow: PUT, PATCH | X-Inner: done
+    [Method Not Allowed]
+  OPTIONS /any -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 11 | X-Inner: done
+    [any OPTIONS]
+  GET /nowhere -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  HEAD / -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 4 | X-Inner: done
+    []
+  GET /async/5 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 7 | X-Inner: done
+    [slow 10]
+  GET /ref -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [plain GET]
+  GET /method -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 15 | X-Inner: done
+    [hi from /method]
+  GET /per-request -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 22 | X-Inner: done
+    [made from /per-request]
+  GET /escaped/a%2Fb%20c -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 27 | X-Inner: done
+    [x=a/b c path=/escaped/a/b c]
+  GET /escaped/bad%zz -> 400 Bad Request | Content-Type: text/plain; charset=utf-8 | Content-Length: 11
+    [Bad Request]
+-- groups and middleware
+  GET /api/items -> 200 OK | Content-Type: application/json; charset=utf-8 | Content-Length: 45 | X-Api: 1 | X-Inner: done
+    [[{"id":1,"name":"pen"},{"id":2,"name":"ink"}]]
+  log {outer in,inner in,gate,api,inner out}
+  POST /api/items -> 201 Created | Content-Type: application/json; charset=utf-8 | Content-Length: 21 | Location: /api/items/3 | X-Api: 1 | X-Inner: done
+    [{"id":3,"name":"cap"}]
+  GET /api/admin -> 401 Unauthorized | Content-Length: 0 | X-Api: 1 | X-Inner: done
+    []
+  log {outer in,inner in,gate,api,inner out,outer in,inner in,gate,api,admin,inner out}
+  GET /api/admin/stats -> 200 OK | Content-Type: application/json; charset=utf-8 | Content-Length: 11 | X-Api: 1 | X-Inner: done
+    [{"up":true}]
+  log {outer in,inner in,gate,api,admin,inner out}
+  GET /blocked -> 403 Forbidden | Content-Type: text/plain; charset=utf-8 | Content-Length: 19 | X-Inner: done
+    [blocked by the gate]
+  log {outer in,inner in,gate,inner out}
+  GET /items/1 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 12 | X-Inner: done
+    [outer saw it]
+  GET /peer -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 36 | X-Inner: done
+    [127.0.0.1 N http 127.0.0.1: HTTP/1.1]
+-- results
+  GET /r/ok -> 200 OK | Content-Type: application/json; charset=utf-8 | Content-Length: 7 | X-Inner: done
+    [[1,2,3]]
+  GET /r/oktext -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 4 | X-Inner: done
+    [fine]
+  GET /r/json -> 202 Accepted | Content-Type: application/json; charset=utf-8 | Content-Length: 10 | X-Inner: done
+    ["a string"]
+  GET /r/text -> 200 OK | Content-Type: text/html; charset=utf-8 | Content-Length: 8 | X-Inner: done
+    [<b>x</b>]
+  GET /r/bytes -> 200 OK | Content-Type: application/octet-stream | Content-Length: 2 | X-Inner: done
+    [\x0\xFF]
+  GET /r/created -> 201 Created | Content-Type: application/json; charset=utf-8 | Content-Length: 8 | Location: /items/9 | X-Inner: done
+    [{"id":9}]
+  GET /r/nocontent -> 204 No Content | X-Inner: done
+    []
+  GET /r/notfound -> 404 Not Found | Content-Length: 0 | X-Inner: done
+    []
+  GET /r/badrequest -> 400 Bad Request | Content-Type: application/json; charset=utf-8 | Content-Length: 24 | X-Inner: done
+    [{"error":"name missing"}]
+  GET /r/status -> 418  | Content-Type: text/plain; charset=utf-8 | Content-Length: 0 | X-Inner: done
+    []
+  GET /r/redirect -> 302 Found | Content-Length: 0 | Location: /r/oktext | X-Inner: done
+    []
+  GET /r/permanent -> 308 Permanent Redirect | Content-Length: 0 | Location: /r/oktext | X-Inner: done
+    []
+  GET /r/file -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 100011 | X-Inner: done
+    body of 100011 bytes: line one
+ ... 123456789
+
+  HEAD /r/file -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 100011 | X-Inner: done
+    []
+  GET /r/download -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 100011 | X-Inner: done | Content-Disposition: attachment; filename="notes.txt"
+    body of 100011 bytes: line one
+ ... 123456789
+
+  GET /r/missing -> 404 Not Found | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [Not Found]
+  GET /r/stream -> 200 OK | Content-Type: text/plain; charset=utf-8 | Transfer-Encoding: chunked | X-Inner: done
+    [one two three]
+  GET /r/generator -> 200 OK | Content-Type: text/plain; charset=utf-8 | Transfer-Encoding: chunked | X-Inner: done
+    [line 1;line 2;line 3;]
+  GET /r/nil -> 299  | Content-Type: text/plain | Content-Length: 13 | X-Inner: done | X-Made: by hand
+    [written twice]
+  GET /r/number -> 200 OK | Content-Type: application/json; charset=utf-8 | Content-Length: 2 | X-Inner: done
+    [42]
+  GET /r/object -> 200 OK | Content-Type: application/json; charset=utf-8 | Content-Length: 18 | X-Inner: done
+    [{"WORD":"as json"}]
+  GET /r/accepted -> 202 Accepted | Content-Type: application/json; charset=utf-8 | Content-Length: 15 | X-Inner: done
+    [{"queued":true}]
+  GET /r/forbidden -> 403 Forbidden | Content-Length: 0 | X-Inner: done
+    []
+  GET /r/conflict -> 409 Conflict | Content-Type: text/plain; charset=utf-8 | Content-Length: 5 | X-Inner: done
+    [taken]
+  GET /r/unprocessable -> 422 Unprocessable Content | Content-Type: application/json; charset=utf-8 | Content-Length: 15 | X-Inner: done
+    [{"field":"age"}]
+  PATCH /patched/4 -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 9 | X-Inner: done
+    [patched 4]
+  GET /meta/x/y -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 28 | X-Inner: done
+    [meta reader - S 2 xy running]
+-- the request
+  GET /q?a=1&b=x%20y&a=2&c&d=&e=a+b&bad=%zz -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 78 | X-Inner: done
+    [[a=1&b=x%20y&a=2&c&d=&e=a+b&bad=%zz] a={1,2} b={x y} c={} d={} e={a b} a:1 z:-]
+  GET /q -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 10 | X-Inner: done
+    [[] a:- z:-]
+  GET /h -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 16 | X-Inner: done
+    [padded value|nil]
+  GET /cookies -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 18 | X-Inner: done | Set-Cookie: seen=1; Path=/; Max-Age=60; HttpOnly; SameSite=Lax | Set-Cookie: old=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT
+    [abc,dark,,(none),3]
+  POST /form -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 21 | X-Inner: done
+    [Ana Lu/S\xC3\xA3o Paulo/-/2]
+  POST /form -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 7 | X-Inner: done
+    [-/-/-/0]
+  POST /json -> 200 OK | Content-Type: application/json; charset=utf-8 | Content-Length: 30 | X-Inner: done
+    [{"a":[1,2,{"b":null}],"c":"d"}]
+  POST /json -> 400 Bad Request | Content-Type: text/plain; charset=utf-8 | Content-Length: 66
+    [the body is no JSON: Expected a value at byte 6 (line 1, column 6)]
+  POST /len -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 1 | X-Inner: done
+    [0]
+  POST /len -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 6 | X-Inner: done
+    [100000]
+-- errors
+  GET /fail -> 500 Internal Server Error | Content-Type: text/plain; charset=utf-8 | Content-Length: 21
+    [Internal Server Error]
+  GET /fail/async -> 500 Internal Server Error | Content-Type: text/plain; charset=utf-8 | Content-Length: 21
+    [Internal Server Error]
+  GET /fail -> 500 Internal Server Error | Content-Type: text/plain; charset=utf-8 | Content-Length: 28
+    [BASE/1084 Argument error (/)]
+  GET /teapot -> 418  | Content-Type: text/plain; charset=utf-8 | Content-Length: 15
+    [short and stout]
+  reported Argument error in /fail
+  reported Message not found in /fail/async
+  reported Argument error in /fail
+-- patterns that cannot be mapped
+  refused users HTTP a route's pattern starts with /
+  refused /a/{b HTTP a parameter takes a whole segment: /a/{b
+  refused /a/x{b} HTTP a parameter takes a whole segment: /a/x{b}
+  refused /a/{b?}/c HTTP only optional parameters may follow an optional one: /a/{b?}/c
+  refused /a/{*b}/c HTTP a catch-all parameter must be the last segment: /a/{*b}/c
+  refused /a/{b:nope} HTTP a constraint not known: nope
+  refused /a/{b:min} HTTP a constraint's arguments are wrong: min
+  refused /a/{b:int=x} HTTP a default breaks its parameter's constraints: {b:int=x}
+  refused /a/{:int} HTTP a parameter has a name: {:int}
+  refused / HTTP the route GET / is mapped already
+  refused handler a handler is a block, a function reference or { object, method }
+stop .T.          0

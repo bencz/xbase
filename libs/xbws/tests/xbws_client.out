@@ -1,0 +1,74 @@
+
+start .T.
+-- requests
+200 OK HTTP/1.1 .T. hello HTTP/1.1 tester .T.
+  fields: .T. 21 xbws NIL
+200 {"got":{"a":[1,2]},"type":"application/json; charset=utf-8"}          2
+200 {"got":{"raw":true},"type":"application/json"}
+200 11 []
+405 GET, HEAD
+404 .F.
+200 chunked      70011 alpha,beta,
+200       2000
+-- redirects
+200 hello HTTP/1.1 tester .T.
+200 GET [] no type
+200 POST [data] typed
+  failed: HTTP          4 more than 10 redirects
+302 /r2
+200 query step=2 at /qloc
+  within: auth Bearer t cookie c=1
+  to another origin: auth none cookie none
+-- connections kept
+  one connection: .T.          1          1          0
+  three at once: .T.          3
+  pool of one:          1
+  closed:          0
+  the server closed the kept one, a new one: .T.          1
+  a POST after it closed the kept one, a new one: .T.          1
+-- HTTP/1.0
+200 hello HTTP/1.0 tester close          0
+200 NIL      70011
+200 HTTP/1.0 until the end
+200 four          0
+200 final
+200 abc
+  failed: HTTP          3 not an HTTP/1.x response: nonsense
+  failed: HTTP          5 the connection ended before the response
+  failed: HTTP          5 the connection ended before the response's body
+  failed: HTTP          3 a response body framed wrongly
+  failed: HTTP          7 a response body past MaxResponseSize
+  failed: HTTP          3 a response field that is no field
+200 gzip coded to the end          0
+  requests the raw server read:
+    GET /a HTTP/1.1
+    GET /a HTTP/1.1
+    GET /a HTTP/1.1
+    GET /a HTTP/1.1
+    GET /a HTTP/1.1
+    GET /a HTTP/1.1
+    GET /a HTTP/1.1
+    GET /a HTTP/1.1
+    GET /a HTTP/1.1
+    GET /a HTTP/1.1
+    GET /a HTTP/1.1
+-- failures
+  failed: HTTP          1 cannot connect to 127.0.0.1:<port>: connection refused
+  failed: HTTP          8 not a URL: ftp://127.0.0.1/
+  failed: HTTP          8 not a URL: not a url
+  failed: HTTP          8 not a URL: http://127.0.0.1:99999/
+  failed: HTTP          6 https needs UseHttps()
+  failed: HTTP          8 not a URL: http://127.0.0.1:<port>/a b
+  failed: HTTP          9 not a method: GE T
+  failed: HTTP          9 a request field that cannot be sent
+  failed: HTTP          9 a request field that cannot be sent
+  failed: HTTP          2 the request timed out
+  failed: BASE       9028 Operation canceled
+  afterwards: 200
+-- https hooks with a stream of the contract only
+start https .T. https
+200 over https from 127.0.0.1
+200      50000          1
+  https to http not followed: 302 .T.
+  without the hook: .F.
+stop .T. .T.          0

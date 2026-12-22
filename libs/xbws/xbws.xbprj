@@ -1,0 +1,4 @@
+# The web server and client (docs/libraries.md#xbws): HTTP/1.0 and HTTP/1.1 over the runtime's asynchronous sockets,
+# routes, middleware, results, HttpClient.
+type = library
+sources = util.prg reader.prg http1.prg context.prg results.prg router.prg app.prg client.prg

@@ -243,9 +243,11 @@ link programs with them (no library, project or sample test there).
   (`libs/CMakeLists.txt`, `xb_add_library`, which names the archive by CMake's convention for the toolchain and gives
   it to `xbc` with `-o`; `xb_build_project` in the top-level `CMakeLists.txt`) and installs it in the target's folder of
   the modules folder ([Targets](#targets)); its tests are programs linked with it at `-O0` and `-O2`.
-- `samples/<name>/<name>.xbprj`: sample programs, built by the tests and run from `tests/samples/`: `hello`, `wordfreq`
-  (with the `cli` library), `dosui` (a full-screen customer register: menus, `GET`/`READ`, a DBF table), `linqbasics`
-  (queries over objects and arrays: the query syntax and methods, rows, groups, joins, values, awaited forms),
+- `samples/<name>/<name>.xbprj`: sample programs, built by the tests (after the libraries of their `libs` lines) and run
+  from `tests/samples/`: `hello`, `wordfreq` (with the `cli` library), `webapi` (a JSON API on the `xbws` web server;
+  `--self-test` calls it with `HttpClient` on a port the system picks), `dosui` (a full-screen customer register:
+  menus, `GET`/`READ`, a DBF table), `linqbasics` (queries over objects and arrays: the query syntax and methods, rows,
+  groups, joins, values, awaited forms),
   `linqstore` (a small store in DBF tables: queries over tables and joins with objects in memory, `Update` and `Delete`,
   a work area's alias as an object beside the classic commands; [data.md](data.md)), `invoices` (four DBF tables with
   the classic commands: `USE ... NEW`, `SELECT`, `INDEX ON`, `SEEK`, `SET RELATION`, `APPEND BLANK`, `REPLACE`, `DELETE
