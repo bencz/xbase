@@ -1814,11 +1814,10 @@ against CA-Clipper 5.3 (`tests/run/clipper_internals`, `tests/run/forms_xbase`):
   crashes Clipper's program), and `CLIPPER520()`, Clipper 5.2's mark, which 5.3 lacks (as the reference has it, so
   that programs and `REQUEST`s written for 5.2 link): nothing; NIL (`tests/run/clipper_internals`).
 
-`SYMBOL`, `cfts*`, `IOUSR_Register` and `IOUSR_SetError` are no functions of Clipper 5.3 (a `REQUEST` of one does not
-link there, nor in xbase): `SYMBOL` is the reference's class of function references, which xbase's `@Name()` values are
-([Function references](#function-references)); the `IOUSR_` functions plug a file system written in the program into
-the reference's layer of virtual files, which xbase's runtime does not have (its files go to the platform layer,
-[Files](#files)).
+`SYMBOL`, `cfts*`, `IOUSR_Register` and `IOUSR_SetError` are no functions of Clipper 5.3 (a `REQUEST` of one is
+unresolved there) and xbase has none of them either (a `REQUEST` of one does not link). A function is named in a value
+by `@Name()` ([Function references](#function-references)); files are the platform layer's ([Files](#files)), which
+takes no file system written in the program.
 
 ## Codepages
 

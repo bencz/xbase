@@ -567,6 +567,10 @@ EXTERN FUNCTION sx_WildMatch( cPattern, cValue ) NATIVE
 EXTERN FUNCTION sx_WildSeek( cPattern, [lContinue] ) NATIVE
 EXTERN FUNCTION _sx_IniInit( [nArea] ) NATIVE
 EXTERN FUNCTION _sxOpenInit( nArea, [lShared], [lReadOnly], [cAlias] ) NATIVE
+EXTERN FUNCTION __sxBagDrop( cPath ) NATIVE
+EXTERN FUNCTION __sxBagOrders( cBag ) NATIVE
+EXTERN FUNCTION __sxBags() NATIVE
+EXTERN FUNCTION __sxIni( nArea, [hSections] ) NATIVE
 EXTERN FUNCTION __sxOrderMode( nOrder, [nMode] ) NATIVE
 
 // Files, directories and environment

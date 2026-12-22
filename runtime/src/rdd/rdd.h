@@ -113,6 +113,7 @@ struct xb_area {
   xb_item filter_text;      /* its text, "" without one (a root) */
   xb_item locate;           /* the FOR block of the last LOCATE, for CONTINUE (a root) */
   xb_item object;           /* its WorkArea object (rdd/tables.prg) once asked for, NIL before (a root) */
+  xb_item six;              /* the sections of its table's INI file _sx_IniInit() read (a hash), NIL before (a root) */
   xb_order **orders;        /* the orders open (rdd/order.h), malloc'ed */
   uint32_t norders, order;  /* order: the controlling one, from 1; 0 for the record order */
   int hot;                  /* the current record changes: the orders keep its keys from before (xb_area_hot) */

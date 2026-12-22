@@ -106,11 +106,11 @@ static char *order_name(const char *text, size_t len) {
   return copy;
 }
 
-uint32_t xb_area_order_named(const xb_area *a, const char *name, size_t len, const char *path) {
+uint32_t xb_area_order_named(const xb_area *a, const char *name, size_t len, const xb_order_bag *bag) {
   char n[XB_INDEX_NAME_MAX + 1];
   name_into(name, len, n);
   for (uint32_t i = 0; i < a->norders; ++i)
-    if (strcmp(a->orders[i]->name, n) == 0 && (!path || strcmp(a->orders[i]->bag->path, path) == 0)) return i + 1;
+    if (strcmp(a->orders[i]->name, n) == 0 && (!bag || a->orders[i]->bag == bag)) return i + 1;
   return 0;
 }
 
@@ -417,6 +417,12 @@ static int collect(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditio
   return 1;
 }
 
+/* The bag's identity, as its file is now (made anew by a build, it may be another one). */
+static void bag_identify(xb_order_bag *b) {
+  int32_t err = 0;
+  b->known = !b->format->noFiles && xb_platform_path_id(b->path, &b->id, &err);
+}
+
 /* Builds the order's file from the records `cond` selects (collect()). */
 static int build(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions *cond, int fresh) {
   collected c = {NULL, NULL, 0, 0};
@@ -433,6 +439,7 @@ static int build(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions
   int written = ok ? write_sorted(ctx, a, o, &c, fresh, &err) : 1;
   if (written < 0) xb_area_memory_error(ctx, "ORDCREATE");
   else if (!written) order_error(ctx, a, o, EG_CREATE, 1004, err);
+  else bag_identify(o->bag);
   ok = ok && written > 0;
   xb_area_unpin(a);
   free(c.keys);
@@ -440,16 +447,28 @@ static int build(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions
   return ok;
 }
 
-/* The area's bag of file `path`, NULL when none of its orders is in it. */
-static xb_order_bag *bag_of(const xb_area *a, const char *path) {
+void xb_bag_name_of(xb_bag_name *n, const char *path) {
+  int32_t err = 0;
+  n->path = path;
+  n->known = xb_platform_path_id(path, &n->id, &err);
+}
+
+int xb_bag_is(const xb_order_bag *b, const xb_bag_name *n) {
+  return strcmp(b->path, n->path) == 0 || (b->known && n->known && xb_file_id_same(&b->id, &n->id));
+}
+
+xb_order_bag *xb_area_bag_named(const xb_area *a, const xb_bag_name *n) {
   for (uint32_t i = 0; i < a->norders; ++i)
-    if (strcmp(a->orders[i]->bag->path, path) == 0) return a->orders[i]->bag;
+    if (xb_bag_is(a->orders[i]->bag, n)) return a->orders[i]->bag;
   return NULL;
 }
 
-/* Whether `path` names the table's production order file. */
-static int production_path(const xb_area *a, const char *path) {
-  return a->production && strcmp(a->production, path) == 0; /* as bag_of() tells files apart */
+/* Whether bag `b` is the table's production order file. */
+static int production_bag(const xb_area *a, const xb_order_bag *b) {
+  if (!a->production) return 0;
+  xb_bag_name n;
+  xb_bag_name_of(&n, a->production);
+  return xb_bag_is(b, &n);
 }
 
 static xb_order_bag *bag_new(const xb_area *a, const char *path) {
@@ -459,7 +478,8 @@ static xb_order_bag *bag_new(const xb_area *a, const char *path) {
   if (!b->path) xb_gc_fatal("out of memory");
   strcpy(b->path, path);
   b->format = a->rdd->index;
-  b->production = production_path(a, path);
+  bag_identify(b);
+  b->production = production_bag(a, b);
   return b;
 }
 
@@ -514,7 +534,9 @@ int xb_order_conditions_taken(xb_ctx *ctx, const xb_area *a) {
 
 xb_order *xb_order_create(xb_ctx *ctx, xb_area *a, const char *path, const char *name, int fresh,
                           const xb_str *keyText, const xb_item *keyBlock, int unique) {
-  xb_order_bag *bag = bag_of(a, path);
+  xb_bag_name named;
+  xb_bag_name_of(&named, path);
+  xb_order_bag *bag = xb_area_bag_named(a, &named);
   if (!bag) bag = bag_new(a, path);
   ++bag->orders;
   xb_order *o = order_new(bag, name ? order_name(name, strlen(name)) : file_order_name(path));
@@ -553,14 +575,18 @@ static int stale_rebuilt(xb_ctx *ctx, xb_area *a, xb_order *o) {
   return build(ctx, a, o, &all, 0);
 }
 
-/* xb_order_open(); `quiet`: a bag of no files that is missing is no error (none opens). */
-static uint32_t order_open(xb_ctx *ctx, xb_area *a, const char *path, int quiet, xb_order ***out) {
+/* xb_order_open(); `quiet`: a bag of no files that is missing is no error (none opens); `*opened` (when given) whether
+ * the file opened. */
+static uint32_t order_open(xb_ctx *ctx, xb_area *a, const char *path, int quiet, xb_order ***out, int *opened) {
   const xb_index_format *format = a->rdd->index;
   xb_bag *file = NULL;
   xb_ifile_locks locks;
   for (uint16_t tries = 1;; ++tries) {
     int32_t err = 0;
-    if (format->open(ctx, a, path, a->readonly, !a->shared, scheme_locks(a, &locks), &file, &err)) break;
+    if (format->open(ctx, a, path, a->readonly, !a->shared, scheme_locks(a, &locks), &file, &err)) {
+      if (opened) *opened = 1;
+      break;
+    }
     if (a->closed || (quiet && format->noFiles && err == XB_FERR_NOT_FOUND) ||
         xb_error_of(ctx, a->rdd->name, EG_OPEN, 1003, "", path, err, XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries,
                     NULL) != 2)
@@ -603,7 +629,7 @@ static uint32_t order_open(xb_ctx *ctx, xb_area *a, const char *path, int quiet,
 }
 
 uint32_t xb_order_open(xb_ctx *ctx, xb_area *a, const char *path, xb_order ***out) {
-  return order_open(ctx, a, path, 0, out);
+  return order_open(ctx, a, path, 0, out, NULL);
 }
 
 /* Builds an order again from the records: an untagged format's file made anew; a tagged one's file made anew with
@@ -703,20 +729,24 @@ int xb_order_destroy(xb_ctx *ctx, xb_area *a, xb_order *o) {
     return 0;
   }
   int erase = !o->format->noFiles && (!o->format->tagged || !o->format->tag_count(b->bag));
-  int production = b->production;
+  int production = b->production, erased;
   char *path = malloc(strlen(b->path) + 1);
   if (!path) xb_gc_fatal("out of memory");
   strcpy(path, b->path);
   int ok = xb_order_close(ctx, a, o);
-  if (ok && erase) {
-    xb_platform_file_erase(path, &err); /* closed: a file another user still has open stays */
-    if (production && !a->closed && !a->rdd->set_production(ctx, a, 0, &err)) {
-      xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
-      ok = 0;
-    }
-  }
+  if (ok && erase) ok = xb_order_file_erase(ctx, a, path, production, &erased);
   free(path);
   return ok;
+}
+
+int xb_order_file_erase(xb_ctx *ctx, xb_area *a, const char *path, int production, int *erased) {
+  int32_t err = 0;
+  *erased = xb_platform_file_erase(path, &err); /* closed: a file another user still has open stays */
+  if (production && !a->closed && !a->rdd->set_production(ctx, a, 0, &err)) {
+    xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
+    return 0;
+  }
+  return 1;
 }
 
 int xb_area_orders_clear(xb_ctx *ctx, xb_area *a, const xb_order_bag *keep) {
@@ -757,29 +787,31 @@ int xb_area_production_open(const xb_area *a) {
   return 0;
 }
 
-void xb_area_open_production(xb_ctx *ctx, xb_area *a) {
+int xb_area_open_production(xb_ctx *ctx, xb_area *a) {
   xb_file_id id;
   int32_t err = 0;
   const xb_db_settings *db = &ctx->env->settings->db;
   int always = a->rdd->index && a->rdd->index->alwaysOpens;
   const xb_index_format *f = a->rdd->index;
   xb_dbf_facts facts;
-  if (!a->production) return;
-  if (db->strictStruct && xb_dbf_facts_of(ctx, a, &facts)) { /* the header decides: a file it names must be there */
-    if (!facts.hasProduction) return;
+  if (!a->production) return 1;
+  int strict = db->strictStruct && xb_dbf_facts_of(ctx, a, &facts), opened = 0;
+  if (strict) { /* the header decides: a file it names must be there */
+    if (!facts.hasProduction) return 1;
   } else if ((!db->autoOpen && !always) ||
              (!f->noFiles && !xb_platform_path_id(a->production, &id, &err))) { /* no files: opens if it is there */
-    return;
+    return 1;
   }
   int64_t focus = always ? 0 : db->autoOrder;
   xb_order **list = NULL;
-  uint32_t n = order_open(ctx, a, a->production, 1, &list);
+  uint32_t n = order_open(ctx, a, a->production, 1, &list, &opened);
   for (uint32_t i = 0; i < n; ++i) {
     if (a->closed) xb_order_close(ctx, a, list[i]);
     else xb_area_add_order(a, list[i]);
   }
   free(list);
   if (!a->closed && focus >= 1 && focus <= a->norders) a->order = (uint32_t)focus;
+  return opened || !strict;
 }
 
 /* The cursor's operations (rdd/index.h) in the order navigation walks: the file's, or the other way round while SET

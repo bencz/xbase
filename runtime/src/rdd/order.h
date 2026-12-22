@@ -14,7 +14,23 @@ typedef struct xb_order_bag {
   xb_bag *bag;
   uint32_t orders;               /* the area's orders in it */
   int production;                /* the table's production file (a tagged format's, named as the table) */
+  xb_file_id id;                 /* the file's identity, when `known` (a format of files, the file there) */
+  int known;
 } xb_order_bag;
+
+/* A file named to find among the area's order files (xb_bag_name_of): its path and, when the file is there, its
+ * identity, looked up once, so that a file is the same bag whatever its spelling (the letter case of a system that
+ * tells none apart, another way to its directory). */
+typedef struct xb_bag_name {
+  const char *path;
+  xb_file_id id;
+  int known;
+} xb_bag_name;
+void xb_bag_name_of(xb_bag_name *n, const char *path);
+/* Whether bag `b` is the file `n` names: the same path, or the same file. */
+int xb_bag_is(const xb_order_bag *b, const xb_bag_name *n);
+/* The area's bag of the file `n` names (xb_bag_is); NULL when none of its orders is in it. */
+xb_order_bag *xb_area_bag_named(const xb_area *a, const xb_bag_name *n);
 
 /* A bound of an order's scope: the value as given (a root; a codeblock gives it when evaluated) and its key (`used`
  * bytes compared; `set` 0: none). */
@@ -71,18 +87,30 @@ int xb_order_close(xb_ctx *ctx, xb_area *a, xb_order *o);
 /* ordDestroy(): takes the order out of its file and closes it; a file left without orders is erased, and the table's
  * header no longer tells of a production file when it was that. 0 after an error (raised). */
 int xb_order_destroy(xb_ctx *ctx, xb_area *a, xb_order *o);
+/* Erases the order file at `path`, which the area no longer has open (`*erased`: whether it went; a file another
+ * program still has open stays), and when it was the table's production file (`production`), the table's header tells
+ * of none any more. 0 after an error writing the header (raised). */
+int xb_order_file_erase(xb_ctx *ctx, xb_area *a, const char *path, int production, int *erased);
+/* The area's bag of the order file a name gives (found as ordListAdd() finds it: SET DEFAULT, SET PATH, the format's
+ * extension; one look at the disk), NULL when none of its orders is in it. */
+xb_order_bag *xb_area_bag_of_name(xb_ctx *ctx, const xb_area *a, const xb_str *name);
+/* Closes the area's orders of the order file at `path` and erases it (xb_order_file_erase): whether some were open
+ * and the file went. Not while the area's key or condition blocks run (DBCMD/1050 for `fn`); 0 after an error
+ * (raised). */
+int xb_area_bag_drop(xb_ctx *ctx, xb_area *a, const char *path, const char *fn);
 /* Closes the area's orders but those of the production file and of bag `keep` (NULL: none); none is controlling then.
  * 0 after an error (raised). */
 int xb_area_orders_clear(xb_ctx *ctx, xb_area *a, const xb_order_bag *keep);
 /* Adds an order to the area's list: after the others of its file, else a production file's first and another's
  * last. Its position, from 1. */
 uint32_t xb_area_add_order(xb_area *a, xb_order *o);
-/* USE: opens the table's production order file when there is one, unless SET AUTOPEN is off; SET AUTORDER's order of
- * it controlling (none when there is no such order; an error raised). */
-void xb_area_open_production(xb_ctx *ctx, xb_area *a);
-/* The area's order named by `len` bytes of `name` (any letter case; the name an order gets from them), in the file at
- * `path` (NULL: any): its position from 1, 0 for none. */
-uint32_t xb_area_order_named(const xb_area *a, const char *name, size_t len, const char *path);
+/* USE: opens the table's production order file when there is one, unless SET AUTOPEN is off (with sx_StrXCheck() on,
+ * a DBF table's when its header says it has one); SET AUTORDER's order of it controlling (none when there is no such
+ * order; an error raised). 0 when the file the header names could not be opened (the error raised): the USE fails. */
+int xb_area_open_production(xb_ctx *ctx, xb_area *a);
+/* The area's order named by `len` bytes of `name` (any letter case; the name an order gets from them), in bag `bag`
+ * (NULL: any): its position from 1, 0 for none. */
+uint32_t xb_area_order_named(const xb_area *a, const char *name, size_t len, const xb_order_bag *bag);
 
 /* The first (`dir` 1) or last (-1) record of the order, or the one after (before) the current record: 1 with it in
  * `recno`, 0 for none, -1 after an error (raised). */

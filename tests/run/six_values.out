@@ -11,6 +11,7 @@ version .T. .T.   /  /   [] .T. .T.
 error          0          0
 fname c /a/b/c /a/b/c.dbf c.dbf c [] [] a.b [c d.x y] [] [dir/x]
 fname case dir/NAME.EXT
+fname blanks [/a/b/Foo.Dbf] [/a/b/Foo] [Foo]
 rdd .T. .T. .T. [] [] [] []
 rddinfo default{ DBFNTX .T. .dbf .ntx .ntx .dbt } ntx{ DBFNTX .T. .dbf .ntx .ntx .dbt } cdx{ DBFCDX .T. .dbf .cdx .cdx .fpt } none{ } area{ } area{ DBFCDX .T. .dbf .cdx .cdx .fpt } logical{ }
 autoopen .T. .T. .F. .F. .F. .T. .T. .T.
@@ -22,6 +23,10 @@ flag clear          0
 not strict, flag clear          1
 not strict, file missing          0 .T.
 strict, file missing: error DBFCDX/1003 
+after the error .F. 
+error defaulted .F. 
+kill production .T.          0 .F.          0
+strict, opened .T.          0
 strictxcheck of no driver: error DBCMD/2019 SX_STRXCHECK
 turbo .F. .F. .T. .T. .F. .F. .F.
 turbo of no driver: error BASE/3012 SX_SETTURBO
@@ -39,6 +44,8 @@ not a name:
 other area:
 a copy: A=[3] B=[two words] C=[=x]
 openinit NIL SIXV
-after close: A=[3] B=[two words] C=[=x]
+after close:
 ini of a closed area: error DBCMD/2001 DBINFO
-no file .F.          0
+read again          3
+another table in the area          1          0          0
+no file          3 .F.          0

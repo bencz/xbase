@@ -22,8 +22,6 @@ void xbf_DBORDERINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv);
 /* An area's turbo flag (xb_area.turbo). */
 enum { TURBO_SETTING, TURBO_OFF, TURBO_ON };
 
-static void set_text(xb_item *ret, const char *s) { xb_set_str(ret, xb_str_new(s, strlen(s))); }
-
 static int mode_of(const xb_order *o) {
   if (o->info.custom) return SIX_MODE_FROZEN;
   return o->chill ? SIX_MODE_CHANGES : o->info.partial ? SIX_MODE_PARTIAL : SIX_MODE_FULL;
@@ -93,14 +91,14 @@ void xbf_SX_I_INDEXNAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv)
   XB_UNUSED(argc);
   XB_UNUSED(argv);
   const xb_area *a = xb_area_current(ctx);
-  set_text(ret, a && a->making ? a->making->bag->path : "");
+  xb_set_text(ret, a && a->making ? a->making->bag->path : "");
 }
 
 void xbf_SX_I_TAGNAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argc);
   XB_UNUSED(argv);
   const xb_area *a = xb_area_current(ctx);
-  set_text(ret, a && a->making ? a->making->name : "");
+  xb_set_text(ret, a && a->making ? a->making->name : "");
 }
 
 /* sx_WildMatch( cPattern, cValue ): whether cValue starts with a match of cPattern (`*` any run, `?` one character,
@@ -145,30 +143,24 @@ void xbf_SX_PTOD(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_date(ret, jd);
 }
 
-/* `*len` bytes from `*p` without the blanks before and after them. */
-static void trim(const char **p, size_t *len) {
-  while (*len && **p == ' ') {
-    ++*p;
-    --*len;
-  }
-  while (*len && (*p)[*len - 1] == ' ') --*len;
-}
-
-/* sx_FNameParser( cFile, [lPath], [lExtension] ): the file's name as SET DIRSEPARATOR, SET FILECASE and SET DIRCASE
- * change it (xb_file_name), without blanks around it, with its directory and its extension (blanks around it taken
- * away too) only when asked for; "" for what is not a string. */
+/* sx_FNameParser( cFile, [lPath], [lExtension] ): the file's name, without blanks around it, as SET DIRSEPARATOR,
+ * SET FILECASE and SET DIRCASE change it (xb_file_name), with its directory and its extension only when asked for, its
+ * name and extension without blanks around them; "" for what is not a string. */
 void xbf_SX_FNAMEPARSER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (argc < 1 || argv[0].type != XB_T_STRING) {
     xb_set_str(ret, xb_str_empty());
     return;
   }
-  char *name = xb_file_name(ctx, xb_str_data(argv[0].v.s), argv[0].v.s->len);
+  const char *given = xb_str_data(argv[0].v.s);
+  size_t givenLen = argv[0].v.s->len;
+  xb_file_unblank(&given, &givenLen);
+  char *name = xb_file_name(ctx, given, givenLen);
   size_t len = strlen(name), start, ext;
   xb_file_name_parts(name, len, &start, &ext);
   const char *stem = name + start, *extension = name + ext;
   size_t stemLen = ext - start, extLen = len - ext;
-  trim(&stem, &stemLen);
-  trim(&extension, &extLen);
+  xb_file_unblank(&stem, &stemLen);
+  xb_file_unblank(&extension, &extLen);
   int withPath = xb_db_logical_arg(argc, argv, 1), withExt = xb_db_logical_arg(argc, argv, 2);
   size_t dir = withPath ? start : 0, total = dir + stemLen + (withExt ? extLen : 0);
   xb_str *s = xb_str_alloc(total);
@@ -189,8 +181,8 @@ void xbf_SX_VERSION(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   snprintf(text, sizeof text, "%s%d.%d.%d", type == 3 ? "xbase " : "", XB_VERSION_MAJOR, XB_VERSION_MINOR,
            XB_VERSION_PATCH);
   if (type == 1) xb_set_date(ret, 0);
-  else if (type == 2) set_text(ret, "");
-  else set_text(ret, text);
+  else if (type == 2) xb_set_text(ret, "");
+  else xb_set_text(ret, text);
 }
 
 /* sx_Error(): 0. SIx's last error code; xbase's errors go to the error block. */
@@ -243,4 +235,59 @@ void xbf_SX_TURBOAREA(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   }
   xb_set_logical(ret, a->turbo == TURBO_SETTING ? ctx->env->settings->db.turbo : a->turbo == TURBO_ON);
   if (argc > 0) a->turbo = argv[0].type != XB_T_LOGICAL ? TURBO_SETTING : argv[0].v.l ? TURBO_ON : TURBO_OFF;
+}
+
+/* __sxBags(): the position among the current area's order files (in the order of their first orders) of the file of
+ * each of its orders, in their order: an array; {} without a table. */
+void xbf___SXBAGS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(argc);
+  XB_UNUSED(argv);
+  const xb_area *a = xb_area_current(ctx);
+  xb_array *bags = xb_array_alloc(a ? a->norders : 0);
+  xb_item *items = xb_array_items(bags);
+  int64_t seen = 0;
+  for (uint32_t i = 0; a && i < a->norders; ++i) {
+    uint32_t first = 0;
+    while (a->orders[first]->bag != a->orders[i]->bag) ++first;
+    xb_set_int(&items[i], first == i ? ++seen : items[first].v.i);
+  }
+  xb_set_array(ret, bags);
+}
+
+/* __sxBagOrders( cBag ): the positions of the current area's orders in the order file cBag names (found as
+ * ordListAdd() finds it, once); {} for none. */
+void xbf___SXBAGORDERS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  const xb_area *a = xb_area_current(ctx);
+  const xb_order_bag *b = a && a->rdd->index && argc > 0 && argv[0].type == XB_T_STRING && argv[0].v.s->len
+                              ? xb_area_bag_of_name(ctx, a, argv[0].v.s)
+                              : NULL;
+  uint32_t count = 0;
+  for (uint32_t i = 0; b && i < a->norders; ++i) count += a->orders[i]->bag == b;
+  xb_array *orders = xb_array_alloc(count);
+  xb_item *items = xb_array_items(orders);
+  for (uint32_t i = 0, k = 0; b && i < a->norders; ++i)
+    if (a->orders[i]->bag == b) xb_set_int(&items[k++], (int64_t)i + 1);
+  xb_set_array(ret, orders);
+}
+
+/* __sxBagDrop( cPath ): closes the current area's orders of the order file at cPath (DBOI_FULLPATH's) and erases it,
+ * the table's header telling of no production file any more when it was that (xb_area_bag_drop): whether it did. */
+void xbf___SXBAGDROP(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  xb_set_logical(ret, 0);
+  xb_area *a = xb_area_current(ctx);
+  if (!a || argc < 1 || argv[0].type != XB_T_STRING || !argv[0].v.s->len) return;
+  char *path = xb_text_dup(xb_str_data(argv[0].v.s), argv[0].v.s->len);
+  xb_set_logical(ret, xb_area_bag_drop(ctx, a, path, "SX_KILLTAG"));
+  free(path);
+}
+
+/* __sxIni( nArea, [hSections] ): the INI sections _sx_IniInit() read for the table open in area nArea (NIL for none,
+ * and for an area without a table), which go with the table when it closes; hSections (a hash, or NIL) replaces them.
+ */
+void xbf___SXINI(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  int64_t n = xb_num_arg(argc, argv, 0, 0);
+  xb_area *a = n >= 1 && n <= UINT32_MAX ? xb_area_at(ctx, (uint32_t)n) : NULL;
+  if (!a) return;
+  *ret = a->six;
+  if (argc > 1 && (argv[1].type == XB_T_HASH || argv[1].type == XB_T_NIL)) a->six = argv[1];
 }

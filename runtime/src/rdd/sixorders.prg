@@ -9,81 +9,54 @@
 #include "ord.ch"
 #include "sixorders.ch"
 
-// An order file of Bags(): its path (DBOI_FULLPATH's) and the positions of its orders.
-#define BAG_PATH   1
-#define BAG_ORDERS 2
-
 // The trigger action _sx_IniInit() asks for (sx_SetTrigger()'s TRIGGER_INSTALL).
 #define TRIGGER_INSTALL 4
 
-// The INI settings _sx_IniInit() read, by area number: each a hash of the sections (by upper case name) of arrays of
-// { cKey, cValue }.
-STATIC s_hIni := { => }
-
-// The current area's order files: { cPath, aOrders } each.
-STATIC FUNCTION Bags()
-   LOCAL aBags := {}, cPath, nAt, i
-   FOR i := 1 TO ordCount()
-      cPath := dbOrderInfo( DBOI_FULLPATH, , i )
-      IF ( nAt := AScan( aBags, {| a | a[ BAG_PATH ] == cPath } ) ) == 0
-         AAdd( aBags, { cPath, {} } )
-         nAt := Len( aBags )
-      ENDIF
-      AAdd( aBags[ nAt ][ BAG_ORDERS ], i )
-   NEXT
-RETURN aBags
-
-// The order xTag and xBag name in the current area (a table is open): its position, 0 for none, -1 when they name
-// none by SIx's rule (a position with a bag that is not a number from 1).
-STATIC FUNCTION SixOrder( xTag, xBag )
-   LOCAL aBags, aOrders
-   DO CASE
-   CASE ValType( xTag ) $ "CM"
-      IF ValType( xBag ) $ "CM" .AND. Len( xBag ) > 0
-         RETURN dbOrderInfo( DBOI_NUMBER, xBag, xTag )
-      ENDIF
-      RETURN IIF( Len( xTag ) == 0, 0, ordNumber( xTag ) )
-   CASE ValType( xTag ) == "N"
-      IF xBag == NIL
-         RETURN IIF( xTag >= 1 .AND. xTag < ordCount() + 1, Int( xTag ), 0 )
-      ENDIF
-      IF ValType( xBag ) != "N" .OR. xBag < 1
-         RETURN -1
-      ENDIF
-      aBags := Bags()
-      IF xBag >= Len( aBags ) + 1
-         RETURN 0
-      ENDIF
-      aOrders := aBags[ Int( xBag ) ][ BAG_ORDERS ]
-      RETURN IIF( xTag >= 1 .AND. xTag < Len( aOrders ) + 1, aOrders[ Int( xTag ) ], 0 )
-   ENDCASE
-RETURN IndexOrd()
-
-// The positions of the orders of an order file: nBag's (a position among the files), cBag's (a name, found as
-// ordCount() finds it), else the controlling order's file's ({} for none).
+// The positions of the orders of the order file nBag (a position among the area's order files, in the order of their
+// first orders: __sxBags()), cBag names (found once: __sxBagOrders()), else (NIL or "") of the controlling order's
+// file; {} for none.
 STATIC FUNCTION BagOrders( xBag )
-   LOCAL aBags, aOrders := {}, nOrder, i
+   LOCAL aBags, nBag, aOrders := {}, i
+   IF ValType( xBag ) $ "CM" .AND. Len( xBag ) > 0
+      RETURN __sxBagOrders( xBag )
+   ENDIF
+   aBags := __sxBags()
+   nBag := IIF( ValType( xBag ) == "N", xBag, IIF( IndexOrd() == 0, 0, aBags[ IndexOrd() ] ) )
+   FOR i := 1 TO Len( aBags )
+      IF aBags[ i ] == nBag
+         AAdd( aOrders, i )
+      ENDIF
+   NEXT
+RETURN aOrders
+
+// The order xTag and xBag name in the current area (a table is open), SIx's rule for every function: xTag a name or a
+// position, among the orders of the file xBag names (a name, or a position among the files from 1) or, with no xBag
+// (NIL or ""), of the area; another xTag, the controlling order. Its position, 0 for none, -1 when xBag is no file's
+// name nor a position (a number below 1, another type).
+STATIC FUNCTION SixOrder( xTag, xBag )
+   LOCAL aOrders, lNoBag := xBag == NIL .OR. ( ValType( xBag ) $ "CM" .AND. Len( xBag ) == 0 )
+   IF ! ValType( xTag ) $ "CMN"
+      RETURN IndexOrd()
+   ENDIF
+   IF ! lNoBag .AND. ! ValType( xBag ) $ "CM" .AND. ! ( ValType( xBag ) == "N" .AND. xBag >= 1 )
+      RETURN -1
+   ENDIF
+   IF ValType( xTag ) == "N"
+      aOrders := IIF( lNoBag, AllOrders(), BagOrders( xBag ) )
+      RETURN IIF( xTag >= 1 .AND. xTag < Len( aOrders ) + 1, aOrders[ Int( xTag ) ], 0 )
+   ENDIF
+   IF Len( xTag ) == 0
+      RETURN 0
+   ENDIF
    IF ValType( xBag ) == "N"
-      aBags := Bags()
-      RETURN IIF( xBag >= 1 .AND. xBag < Len( aBags ) + 1, aBags[ Int( xBag ) ][ BAG_ORDERS ], {} )
+      aOrders := BagOrders( xBag )
+      RETURN IIF( Empty( aOrders ), 0, dbOrderInfo( DBOI_NUMBER, dbOrderInfo( DBOI_FULLPATH, , aOrders[ 1 ] ), xTag ) )
    ENDIF
-   IF ValType( xBag ) $ "CM" .AND. ! Empty( xBag )
-      FOR i := 1 TO ordCount()
-         IF dbOrderInfo( DBOI_NUMBER, xBag, ordName( i ) ) == i
-            AAdd( aOrders, i )
-         ENDIF
-      NEXT
-      RETURN aOrders
-   ENDIF
-   IF ( nOrder := IndexOrd() ) == 0
-      RETURN {}
-   ENDIF
-   aBags := Bags()
-RETURN aBags[ AScan( aBags, {| a | AScan( a[ BAG_ORDERS ], nOrder ) > 0 } ) ][ BAG_ORDERS ]
+RETURN IIF( lNoBag, ordNumber( xTag ), dbOrderInfo( DBOI_NUMBER, xBag, xTag ) )
 
 // The position among the area's order files of the file of order nOrder (0 for none).
 STATIC FUNCTION BagNumber( nOrder )
-RETURN IIF( nOrder == 0, 0, AScan( Bags(), {| a | AScan( a[ BAG_ORDERS ], nOrder ) > 0 } ) )
+RETURN IIF( nOrder == 0, 0, __sxBags()[ nOrder ] )
 
 // sx_TagOrder( [xTag], [xBag] ): the order's position among the area's orders; 0 for none.
 FUNCTION sx_TagOrder( xTag, xBag )
@@ -95,7 +68,7 @@ FUNCTION sx_TagNo( xTag, xBag )
    IF nOrder < 1
       RETURN 0
    ENDIF
-RETURN AScan( Bags()[ BagNumber( nOrder ) ][ BAG_ORDERS ], nOrder )
+RETURN AScan( BagOrders( BagNumber( nOrder ) ), nOrder )
 
 // sx_Freeze( [xTag], [xBag] ): makes the order custom (ordCustom()), its entries the program's from then on: whether
 // it is (.F. for no order; NIL without a table or an order named by SIx's rule).
@@ -150,7 +123,15 @@ RETURN IIF( Used(), dbOrderInfo( DBOI_KEYSINCLUDED ), 0 )
 
 // sx_IndexCount(): the order files the area has open.
 FUNCTION sx_IndexCount()
-RETURN IIF( Used(), Len( Bags() ), 0 )
+RETURN IIF( Used(), BagCount(), 0 )
+
+// The area's order files: the greatest of __sxBags()'s positions.
+STATIC FUNCTION BagCount()
+   LOCAL nCount := 0, nBag
+   FOR EACH nBag IN __sxBags()
+      nCount := Max( nCount, nBag )
+   NEXT
+RETURN nCount
 
 // sx_IndexName( [xTag], [xBag] ): the path of the order's file, as opened ("" for none; NIL without a table).
 FUNCTION sx_IndexName( xTag, xBag )
@@ -302,35 +283,14 @@ FUNCTION sx_Tags( xBag )
    ENDIF
 RETURN aNames
 
-// The order sx_SetTag() and sx_KillTag() name: xTag a name or a position, in the file xBag names (a name or a
-// position among the files: a position xTag is then the order's in that file); 0 for none.
-STATIC FUNCTION TagOf( xTag, xBag )
-   LOCAL aOrders, cPath
-   IF ! ValType( xBag ) $ "CMN" .OR. Empty( xBag )
-      RETURN IIF( ValType( xTag ) == "N", Max( SixOrder( xTag ), 0 ), ordNumber( xTag ) )
-   ENDIF
-   IF ValType( xTag ) == "N"
-      aOrders := BagOrders( xBag )
-      RETURN IIF( xTag >= 1 .AND. xTag < Len( aOrders ) + 1, aOrders[ Int( xTag ) ], 0 )
-   ENDIF
-   IF ValType( xBag ) == "N"
-      aOrders := BagOrders( xBag )
-      IF Empty( aOrders )
-         RETURN 0
-      ENDIF
-      cPath := dbOrderInfo( DBOI_FULLPATH, , aOrders[ 1 ] )
-      RETURN Max( SixOrder( xTag, cPath ), 0 )
-   ENDIF
-RETURN Max( SixOrder( xTag, xBag ), 0 )
-
-// sx_SetTag( xTag, [xBag] ): makes the order controlling (TagOf()); an empty name or position 0 makes none. Whether
+// sx_SetTag( xTag, [xBag] ): makes the order controlling (SixOrder()); an empty name or position 0 makes none. Whether
 // it did.
 FUNCTION sx_SetTag( xTag, xBag )
    LOCAL nOrder, nFocus
    IF ! Used() .OR. ! ValType( xTag ) $ "CMN"
       RETURN .F.
    ENDIF
-   IF ( nOrder := TagOf( xTag, xBag ) ) == 0
+   IF ( nOrder := Max( SixOrder( xTag, xBag ), 0 ) ) == 0
       IF Empty( xTag )
          ordSetFocus( 0 )
          RETURN .T.
@@ -345,10 +305,11 @@ FUNCTION sx_SetTag( xTag, xBag )
    ENDIF
 RETURN .T.
 
-// sx_KillTag( xTag, [xBag] ): takes the order (TagOf()) out of its file (ordDestroy()); with xTag .T., closes the
-// orders of the file xBag names (the controlling order's without it) and erases it. Whether it did.
+// sx_KillTag( xTag, [xBag] ): takes the order (SixOrder()) out of its file (ordDestroy()); with xTag .T., closes
+// the orders of the file xBag names (the controlling order's without it) and erases it, the table's header telling of
+// no production file any more when it was that one (__sxBagDrop()). Whether it did.
 FUNCTION sx_KillTag( xTag, xBag )
-   LOCAL nOrder, nCount, aOrders, cPath
+   LOCAL nOrder, nCount, aOrders
    IF ! Used()
       RETURN .F.
    ENDIF
@@ -357,10 +318,9 @@ FUNCTION sx_KillTag( xTag, xBag )
       IF Empty( aOrders )
          RETURN .F.
       ENDIF
-      cPath := dbOrderInfo( DBOI_FULLPATH, , aOrders[ 1 ] )
-      RETURN ordBagClear( cPath ) .AND. FErase( cPath ) != F_ERROR
+      RETURN __sxBagDrop( dbOrderInfo( DBOI_FULLPATH, , aOrders[ 1 ] ) )
    ENDIF
-   IF ! ValType( xTag ) $ "CMN" .OR. ( nOrder := TagOf( xTag, xBag ) ) == 0
+   IF ! ValType( xTag ) $ "CMN" .OR. ( nOrder := Max( SixOrder( xTag, xBag ), 0 ) ) == 0
       RETURN .F.
    ENDIF
    nCount := ordCount()
@@ -545,9 +505,7 @@ FUNCTION _sx_IniInit( nArea )
    cText := MemoRead( sx_FNameParser( ( nArea )->( dbInfo( DBI_FULLPATH ) ), .T. ) + ".ini" )
    nSelect := ( nArea )->( Select() )
    IF Empty( cText )
-      IF nSelect $ s_hIni
-         HDel( s_hIni, nSelect )
-      ENDIF
+      __sxIni( nSelect, NIL )
       RETURN .F.
    ENDIF
    FOR EACH cLine IN __Split( StrTran( cText, Chr( 13 ), "" ), Chr( 10 ) )
@@ -567,7 +525,7 @@ FUNCTION _sx_IniInit( nArea )
          ENDIF
       ENDCASE
    NEXT
-   s_hIni[ nSelect ] := hSections
+   __sxIni( nSelect, hSections )
    IF "SXKEYWORDS" $ hSections
       AEval( hSections[ "SXKEYWORDS" ], {| a | IIF( a[ 1 ] == "TRIGGER", xTrigger := a[ 2 ], NIL ) } )
    ENDIF
@@ -577,11 +535,12 @@ FUNCTION _sx_IniInit( nArea )
 RETURN .F.
 
 // sx_IniHeader( cSection, [nArea] ): the { cKey, cValue } entries of a section of the INI file _sx_IniInit() read for
-// area nArea (the current one by default), a copy; {} for none.
+// the table open in area nArea (the current one by default; they go with the table when it closes), a copy; {} for
+// none.
 FUNCTION sx_IniHeader( cSection, nArea )
-   nArea := IIF( nArea == NIL, Select(), nArea )
-   IF ValType( cSection ) $ "CM" .AND. nArea $ s_hIni .AND. Upper( cSection ) $ s_hIni[ nArea ]
-      RETURN AClone( s_hIni[ nArea ][ Upper( cSection ) ] )
+   LOCAL hSections := __sxIni( IIF( nArea == NIL, Select(), nArea ) )
+   IF ValType( cSection ) $ "CM" .AND. ValType( hSections ) == "H" .AND. Upper( cSection ) $ hSections
+      RETURN AClone( hSections[ Upper( cSection ) ] )
    ENDIF
 RETURN {}
 

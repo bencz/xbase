@@ -286,13 +286,14 @@ file is raised once the lock is let go, so that its handler may do anything, clo
   supported` (closing the area stops what the block was for).
 - Names: an order's name (`ordName()`, `ordSetFocus()`) is its tag's name, or its file's without directories and
   extension: upper case, its first 10 characters, without trailing blanks (`XB_INDEX_NAME_MAX`), and so are the names
-  functions take; `ordBagName()` is the file's name as given, in the spelling of the file found when that differs (as a
-  table's: [Files](runtime.md#files)), so that a file named to a function (`ordCount( cBag )`, `ordBagClear()`, the bag
-  of `dbOrderInfo()`, `ordListAdd()` of a file open already) is the same in any letter case. `IndexKey()`, `ordKey()`,
-  `ordFor()`, `IndexOrd()`, `ordNumber()`, `ordIsUnique()`, `ordDescend()`, `ordBagExt()` and `IndexExt()` (`.ntx`,
-  `.cdx`) tell the rest; an order that is not there gives the empty value. An order named 0 is the controlling one for
-  `ordName()`, `ordKey()`, `ordFor()`, `ordBagName()` and `IndexKey()`, none for `ordIsUnique()`, `ordDescend()` and
-  `ordSetFocus()`, as in the reference.
+  functions take; `ordBagName()` is the file's name as given. A file named to a function (`ordCount( cBag )`,
+  `ordBagClear()`, the bag of `dbOrderInfo()`, `ordListAdd()` of a file open already) is found as `ordListAdd()` finds
+  it and is the area's file of the same path or the same file on the disk (`xb_bag_name`: its identity looked up once a
+  call), so another spelling of it (a letter case, another way to its directory) names it on every system. `IndexKey()`,
+  `ordKey()`, `ordFor()`, `IndexOrd()`, `ordNumber()`, `ordIsUnique()`, `ordDescend()`, `ordBagExt()` and `IndexExt()`
+  (`.ntx`, `.cdx`) tell the rest; an order that is not there gives the empty value. An order named 0 is the controlling
+  one for `ordName()`, `ordKey()`, `ordFor()`, `ordBagName()` and `IndexKey()`, none for `ordIsUnique()`, `ordDescend()`
+  and `ordSetFocus()`, as in the reference.
 - Custom orders: `INDEX ON ... CUSTOM` (`ordCondSet()`'s `lCustom`) makes an empty order whose entries are the
   program's. `ordKeyAdd( [xOrder], [cBag], [xKey] )` adds the current record's entry of key `xKey` (its key by default)
   and `ordKeyDel()` removes it, each when the record meets the order's condition (its scope does not matter):
@@ -1155,11 +1156,13 @@ SIx 3's functions of orders, keys and drivers, which Clipper 5.3 has not (its DB
 the reference has: `rdd/sixorders.prg` over the order functions above, `rdd/sixorders.c` for what needs the runtime's
 own state; checked against the reference (`tests/run/six_orders.prg`, `six_modes.prg`, `six_values.prg`).
 
-- Naming an order (`[xTag], [xBag]`): a name (with `cBag`, a file's name in any letter case, in that file), a position
-  among the area's orders, or with `nBag`, a position among the area's order files (in the order of their first
-  orders), the position in that file; neither, or a value of another type, the controlling order. A position with a
-  bag that is not `NIL` nor a number from 1 names nothing by SIx's rule: the function gives what it gives without a
-  table (`NIL`, 0, `.F.` or -1, as below).
+- Naming an order (`[xTag], [xBag]`), one rule for every function (`SixOrder()`): a name or a position, among the
+  orders of the file `xBag` names (`cBag`, a file's name in any spelling; `nBag`, a position among the area's order
+  files from 1, in the order of their first orders) or, without `xBag` (`NIL` or `""`), among the area's orders;
+  another `xTag`, the controlling order. A bag that is neither (a number below 1, another type) names nothing: the
+  function gives what it gives without a table (`NIL`, 0, `.F.` or -1, as below). The reference has two rules: its
+  `sx_SetTag()` and `sx_KillTag()` take a name in file `nBag`, its other functions take the name anywhere then (its
+  `sx_TagOrder( "NUM", 2 )` finds `NUM` in the first file).
 - `sx_TagOrder()` the order's position (0 for none), `sx_TagNo()` its position in its file, `sx_IndexName()` its file's
   path (`DBOI_FULLPATH`'s; `""` for none, `NIL` without a table), `sx_IndexCount()` the files open, `sx_FileOrder()`
   the controlling order's file's position (`DBCMD/2001` without a table), `sx_SetFileOrd( [nBag] )` the first order of
@@ -1170,10 +1173,12 @@ own state; checked against the reference (`tests/run/six_orders.prg`, `six_modes
 - Files: `sx_TagCount( [xBag] )`, `sx_Tags( [xBag] )` the count and the names of the orders of file `nBag` or `cBag`,
   else of the controlling order's file; `sx_TagInfo( [cBag] )` `{ cName, cKey, cFor, lUnique, lDescend, lCustom }` of
   each order of the file (another value: of every order; the reference's fails for a file); `sx_SetTag( xTag, [xBag] )`
-  makes the order controlling (`xTag` a position in the file `xBag` names; an empty name or 0: none), `.T.` when it
-  did; `sx_KillTag( xTag, [xBag] )` takes the order out of its file (`ordDestroy()`), and with `xTag` `.T.` closes the
-  orders of the file `xBag` names (the controlling order's without it) and erases it (`ordBagClear()`, `FErase()`):
-  whether it did (the reference's is `.T.` for an order of none). `sx_ClearOrder()` is `ordBagClear()`,
+  makes the order controlling (an empty name or 0: none), `.T.` when it did; `sx_KillTag( xTag, [xBag] )` takes the
+  order out of its file (`ordDestroy()`), and with `xTag` `.T.` closes the orders of the file `xBag` names (the
+  controlling order's without it) and erases it, the table's header then telling of no production file when it was
+  that one, as `ordDestroy()` of its last order does (`xb_area_bag_drop`): whether it did (a file another program has
+  open stays: `.F.`; the reference's is `.T.` for an order of none, and its erased production file stays in the header,
+  so that the table no longer opens with `sx_StrXCheck()` on). `sx_ClearOrder()` is `ordBagClear()`,
   `sx_FindRec()` `ordFindRec()`.
 - Keys: `sx_KeyCount()` and `sx_KeyNo()` are `ordKeyCount()` and `ordKeyNo()` of the order (no order: `LastRec()`,
   `RecNo()`), `sx_KeyData()` its key of the current record (`NIL` for none), `sx_KeyGoto( [xTag], [xBag], nKeyNo )`
@@ -1209,35 +1214,39 @@ own state; checked against the reference (`tests/run/six_orders.prg`, `six_modes
   value: `""`, 10 blanks without `nLength`), with `nLength` without its leading blanks and padded or cut to it;
   `sxNum()` as a number (a string's `Val()`, a date's day number, 1 or 0; another value 0.00), `sxDate()` as a date (a
   string's `CToD()`, the date of a day number; another value the empty date), `sxLog()` as a logical (the strings `T`,
-  `Y`, `.T.`, `.Y.` in either case, a number but 0); each writes it into the variable passed by reference.
-  `sx_SlimFast( cExpr )` the expression in upper case with each run of blanks outside quotes as one. `sx_DToP( dDate )`
-  the date packed in 3 bytes, big-endian: the year's 15 bits, the month's 4, the day's 5 (the empty date, and what is
-  no date, as zeros); `sx_PToD( cPacked )` the date of the first 3 bytes (the empty date for fewer, or for bytes that
-  are no date). `sx_FNameParser( cFile, [lPath], [lExt] )` the file's name as `SET DIRSEPARATOR`, `SET FILECASE` and
-  `SET DIRCASE` change it, without blanks around its name and extension, with its directory and extension only when
-  asked for (a name starting with a dot is an extension, as everywhere in the runtime). `sx_Version()` the runtime's
-  version (3: with xbase's name; 1 and 2, the build's date and time, which xbase does not keep: the empty date and
-  `""`), `sx_Error()` 0 (errors go to the error block).
+  `Y`, `.T.`, `.Y.` in either case, a number but 0); each writes it into the variable passed by reference. `sx_SlimFast(
+  cExpr )` the expression in upper case with each run of blanks outside quotes as one. `sx_DToP( dDate )` the date
+  packed in 3 bytes, big-endian: the year's 15 bits, the month's 4, the day's 5 (the empty date, and what is no date, as
+  zeros); `sx_PToD( cPacked )` the date of the first 3 bytes (the empty date for fewer, or for bytes that are no date).
+  `sx_FNameParser( cFile, [lPath], [lExt] )` the file's name without blanks around it, as `SET DIRSEPARATOR`, `SET
+  FILECASE` and `SET DIRCASE` change it, without blanks around its name and extension, with its directory and extension
+  only when asked for (a name starting with a dot is an extension, as everywhere in the runtime). `sx_Version()` the
+  runtime's version (3: with xbase's name; 1 and 2, the build's date and time, which xbase does not keep: the empty date
+  and `""`), `sx_Error()` 0 (errors go to the error block).
 - Drivers: `rdd_Count()`, `rdd_Name( n )` (`rddList()`'s, `""` for none), `rdd_Info( [xDriver] )` `{ cName, .T.,
   cTableExt, cOrderBagExt, cOrderExt, cMemoExt }` of the driver an area (a number) uses (the reference's gives `{}`),
   one named, or the default one (`{}` for none). `sx_AutoOpen( [lOpen], [cDriver] )` is `rddInfo( RDDI_AUTOOPEN )`,
   `sx_AutoShare( [lShare], [cDriver] )` whether `SET AUTOSHARE` is not 0, `lShare` setting it to 1 or 0 (Clipper
   5.3's numbers; the reference's keeps a logical). `sx_StrXCheck( [lStrict], [cDriver] )` (`DBCMD/2019` for a driver
-  of no name): with it on, `USE` opens the production order file as the table's header says it has one (byte 28's
-  `0x01`), whatever `SET AUTOPEN`, a file the header names being an `Open error` when missing; off (the default), when
-  `SET AUTOPEN` is on and the file is there. `sx_SetTurbo( [lOn], [cDriver] )` (`BASE/3012` for a driver of no name)
-  and `sx_TurboArea( [lOn] )` (the area's own flag; another value given back to `sx_SetTurbo()`'s) keep and tell SIx's
-  turbo (dirty) reading of orders without their locks, which xbase never does. These settings are an environment's, one
-  for every driver, as `rddInfo()`'s.
+  of no name), for the tables of the DBF drivers whose orders have production files (`DBFCDX`, `DBFMDX`; the other
+  drivers, those written in xBase among them, have no such flag in a header, and their production files open as
+  without it): with it on, `USE` opens the production order file as the table's header says it has one (byte 28's
+  `0x01`), whatever `SET AUTOPEN`; a file the header names that cannot be opened is an `Open error`, and the `USE`
+  fails as when the table cannot be opened (no table open in the area, whatever the error block answers); off (the
+  default), when `SET AUTOPEN` is on and the file is there. `sx_SetTurbo( [lOn], [cDriver] )` (`BASE/3012` for a
+  driver of no name) and `sx_TurboArea( [lOn] )` (the area's own flag; another value given back to `sx_SetTurbo()`'s)
+  keep and tell SIx's turbo (dirty) reading of orders without their locks, which xbase never does. `sx_StrXCheck()` and
+  `sx_SetTurbo()` are an environment's settings, one setting whatever `cDriver` names, as `rddInfo()`'s.
 - INI files: `_sx_IniInit( nArea )` reads the table's `.ini` file (its name with that extension, beside it): sections
   `[NAME]` of lines `KEY=value` (keys in upper case; both without blanks around them; a later line of a key gives its
   value; lines starting with `;` or `#` and those before the first section left out), which `sx_IniHeader( cSection,
-  [nArea] )` gives as `{ cKey, cValue }` pairs (a copy; `{}` for none); the section `SXKEYWORDS`'s `TRIGGER` installs
-  that trigger in the area when `sx_SetTrigger()` is there. `.F.`; without the file (or with an empty one) the area has
-  no sections (the reference keeps those it read before), a closed area is `DBCMD/2001`. `_sxOpenInit()`, the sharing,
-  read-only mode and alias an area being opened takes from the file, does nothing: xbase opens a table in one step, so
-  none is being opened at a call (the reference's changes the settings of an area already open, which nothing reads
-  again). The reference keeps the sections in a `PUBLIC` variable; xbase keeps them in the runtime.
+  [nArea] )` gives as `{ cKey, cValue }` pairs (a copy; `{}` for none), kept with the table open in the area
+  (`xb_area.six`: another table opened there, or another flow's area, has none); the section `SXKEYWORDS`'s `TRIGGER`
+  installs that trigger in the area when `sx_SetTrigger()` is there. `.F.`; without the file (or with an empty one) the
+  area has no sections (the reference keeps those it read before), a closed area is `DBCMD/2001`. `_sxOpenInit()`, the
+  sharing, read-only mode and alias an area being opened takes from the file, does nothing: xbase opens a table in one
+  step, so none is being opened at a call (the reference's changes the settings of an area already open, which nothing
+  reads again). The reference keeps the sections in a `PUBLIC` variable, by area number; xbase with the table.
 
 ## Settings
 

@@ -1,14 +1,16 @@
 // SIx 3's functions of values, names and drivers (docs/rdd.md#six-functions): sxChar, sxNum, sxDate and sxLog (each
-// type, by reference too), sx_SlimFast, sx_DToP and sx_PToD (the packed bytes, the empty date, short and bad input,
-// the last day), sx_Version, sx_Error, sx_FNameParser (directories, extensions, blanks), rdd_Count, rdd_Name and
-// rdd_Info (by area, by name, the default, none), sx_AutoOpen and sx_AutoShare (Set()'s settings), sx_StrXCheck (the
-// production file opened as the table's header says: not when the header says none, whatever SET AUTOPEN; a file the
-// header names that is missing is an Open error), sx_SetTurbo and sx_TurboArea, and the INI file of a table
-// (_sx_IniInit, sx_IniHeader, _sxOpenInit). Checked against the reference; where xbase differs on purpose: sx_Version()
-// tells xbase's version (no build date and time are kept), sxChar() and sx_SlimFast() take letters through SET
-// CODEPAGE, sx_AutoShare() sets Clipper's number (1 or 0), rdd_Info() of an area tells its driver (the reference's
-// gives {}), the INI's sections are kept by the runtime (no PUBLIC variable), and an area whose table has no INI file
-// has no sections (the reference keeps those read before).
+// type, by reference too), sx_SlimFast, sx_DToP and sx_PToD (the packed bytes, the empty date, short and bad input, the
+// last day), sx_Version, sx_Error, sx_FNameParser (directories, extensions, blanks), rdd_Count, rdd_Name and rdd_Info
+// (by area, by name, the default, none), sx_AutoOpen and sx_AutoShare (Set()'s settings), sx_StrXCheck (the production
+// file opened as the table's header says: not when the header says none, whatever SET AUTOPEN; a file the header names
+// that is missing is an Open error, and the USE fails, the area left without a table, also when the error is defaulted;
+// sx_KillTag( .T. ) of the production file clears the header's flag), sx_SetTurbo and sx_TurboArea, and the INI file of
+// a table (_sx_IniInit, sx_IniHeader, _sxOpenInit; kept with the table: none for another table opened in the area, none
+// after the file is gone). Checked against the reference; where xbase differs on purpose: sx_Version() tells xbase's
+// version (no build date and time are kept), sxChar() and sx_SlimFast() take letters through SET CODEPAGE,
+// sx_AutoShare() sets Clipper's number (1 or 0), rdd_Info() of an area tells its driver (the reference's gives {}), the
+// INI's sections are kept by the runtime (no PUBLIC variable), and an area whose table has no INI file has no sections
+// (the reference keeps those read before).
 #include "dbinfo.ch"
 #include "set.ch"
 
@@ -59,6 +61,8 @@ PROCEDURE Main()
    Set( _SET_FILECASE, "UPPER" )
    ? "fname case", sx_FNameParser( "dir/Name.Ext", .T., .T. )
    Set( _SET_FILECASE, "MIXED" )
+   ? "fname blanks", "[" + sx_FNameParser( "  /a/b/Foo.Dbf  ", .T., .T. ) + "]", ;
+      "[" + sx_FNameParser( "  /a/b/Foo.Dbf  ", .T. ) + "]", "[" + sx_FNameParser( "  Foo.Dbf  " ) + "]"
    Drivers()
    Strict()
    Turbo()
@@ -106,8 +110,16 @@ STATIC PROCEDURE Drivers()
    Try( "autoopen of no driver", {|| sx_AutoOpen( .T., "NODRIVER" ) } )
 RETURN
 
+// Byte 28 of the table's header, its flags (0x01: a production order file).
+STATIC FUNCTION HeaderFlag()
+   LOCAL h := FOpen( "sixv.dbf" ), c := " "
+   FSeek( h, 28 )
+   FRead( h, @c, 1 )
+   FClose( h )
+RETURN Asc( c )
+
 STATIC PROCEDURE Strict()
-   LOCAL h
+   LOCAL h, bError
    AEval( Directory( "sixv*.*" ), {| a | FErase( a[ 1 ] ) } )
    dbCreate( "sixv", { { "NAME", "C", 10, 0 } }, "DBFCDX" )
    USE sixv VIA "DBFCDX" EXCLUSIVE
@@ -143,6 +155,21 @@ STATIC PROCEDURE Strict()
    CLOSE ALL
    sx_StrXCheck( .T. )
    Try( "strict, file missing", {|| dbUseArea( .F., "DBFCDX", "sixv" ) } )
+   ? "after the error", Used(), Alias()
+   bError := ErrorBlock( {|| .F. } )
+   USE sixv VIA "DBFCDX"
+   ErrorBlock( bError )
+   ? "error defaulted", Used(), Alias()
+   CLOSE ALL
+   // sx_KillTag( .T. ) of the production file: the header tells of none, so the table opens strictly
+   sx_StrXCheck( .F. )
+   USE sixv VIA "DBFCDX" EXCLUSIVE
+   INDEX ON NAME TAG NAME
+   ? "kill production", sx_KillTag( .T. ), ordCount(), File( "sixv.cdx" ), HeaderFlag()
+   CLOSE ALL
+   sx_StrXCheck( .T. )
+   USE sixv VIA "DBFCDX"
+   ? "strict, opened", Used(), ordCount()
    CLOSE ALL
    sx_StrXCheck( .F. )
    Try( "strictxcheck of no driver", {|| sx_StrXCheck( .T., "NODRIVER" ) } )
@@ -185,9 +212,18 @@ STATIC PROCEDURE Ini()
    USE
    ShowPairs( "after close", sx_IniHeader( "Other", 1 ) )
    Try( "ini of a closed area", {|| _sx_IniInit( 1 ) } )
-   FErase( "sixv.ini" )
    USE sixv VIA "DBFCDX" EXCLUSIVE
-   ? "no file", _sx_IniInit( Select() ), Len( sx_IniHeader( "OTHER" ) )
+   _sx_IniInit( Select() )
+   ? "read again", Len( sx_IniHeader( "OTHER" ) )
+   CLOSE ALL
+   dbCreate( "sixw", { { "NAME", "C", 10, 0 } }, "DBFCDX" )
+   USE sixw VIA "DBFCDX"
+   ? "another table in the area", Select(), Len( sx_IniHeader( "OTHER" ) ), Len( sx_IniHeader( "OTHER", 1 ) )
+   CLOSE ALL
+   USE sixv VIA "DBFCDX" EXCLUSIVE
+   _sx_IniInit( Select() )
+   FErase( "sixv.ini" )
+   ? "no file", Len( sx_IniHeader( "OTHER" ) ), _sx_IniInit( Select() ), Len( sx_IniHeader( "OTHER" ) )
    CLOSE ALL
 RETURN
 

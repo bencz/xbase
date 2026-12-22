@@ -1,6 +1,8 @@
 // SIx 3's order functions (docs/rdd.md#six-functions) on CDX and NTX: an order named by name, by position, by name in
-// a file named and by position in a file of a position (with a file named in upper case, as DOS programs name them),
-// and by what names none (another type, a file position below 1, a name of none); every function without a table and
+// a file named or of a position, by position in a file named or of a position, one rule for every function (a name in
+// the file of a position too), with a file named another way (in upper case, as DOS programs name them, or through
+// "./": the same file, not opened twice), and by what names none (another type, a file position below 1, a name of
+// none); every function without a table and
 // without orders; the files' functions (sx_IndexCount, sx_IndexName, sx_IndexType, sx_FileOrder, sx_SetFileOrd,
 // sx_TagCount, sx_Tags, sx_TagInfo, sx_SetTag, sx_KillTag), the keys' (sx_KeyCount, sx_KeyNo, sx_KeyData, sx_KeyGoto in
 // an order that is not controlling, sx_KeySkip, sx_KeyAdd and sx_KeyDrop of a custom order), seeks (sx_SeekLast,
@@ -8,7 +10,9 @@
 // reference; where xbase differs on purpose: sx_SetScope() and sx_ClrScope() act on the controlling order (the
 // reference's take their first argument as the order), sx_TagInfo( cBag ) lists that file's orders (the reference's
 // fails), sx_KeyDrop() removes the entry of the key it is given, sx_IndexType( cBag ) names a file open or none,
-// sx_FileOrder() names itself in its error, and a position of no order names none (no .T. from sx_KillTag( 9 )).
+// sx_FileOrder() names itself in its error, a position of no order names none (no .T. from sx_KillTag( 9 )), and a
+// name with a file's position is looked for in that file by every function (the reference's sx_TagOrder( "NUM", 2 )
+// looks anywhere).
 #include "ord.ch"
 
 REQUEST DBFCDX
@@ -72,6 +76,17 @@ STATIC PROCEDURE Cdx()
                        sx_TagOrder( "ZZ" ), sx_TagOrder( 2.9 ) } )
    Show( "tagno", { sx_TagNo(), sx_TagNo( "NUM" ), sx_TagNo( "FN" ), sx_TagNo( "FN", "sixob" ), sx_TagNo( 4 ), ;
                     sx_TagNo( 2, 2 ), sx_TagNo( 1, 1 ), sx_TagNo( "ZZ" ), sx_TagNo( 0 ) } )
+   // one rule: a name in the file of a position (NUM is in the first file), for every function
+   Show( "name in file", { sx_TagOrder( "NUM", 2 ), sx_TagOrder( "NUM", 1 ), sx_TagNo( "NUM", 2 ), ;
+                           sx_TagUnique( "UN", 1 ), sx_TagUnique( "UN", 2 ), sx_KeyCount( "FN", 1 ), ;
+                           sx_KeyCount( "FN", 2 ), sx_KeyData( "NUM", 2 ), sx_TagOrder( "NUM", 0 ), ;
+                           sx_TagOrder( "NUM", .T. ), sx_TagOrder( 2, "" ), sx_TagOrder( "FN", "" ) } )
+   // a file named otherwise (another way to its directory, its name in upper case) is the file open
+   Show( "spelling", { dbOrderInfo( DBOI_NUMBER, "./sixob.cdx", "FN" ), sx_TagCount( "./SIXOA" ), ;
+                       sx_Tags( "./sixob" ), ordCount( "./SIXOB.CDX" ), ordCount() } )
+   ordListAdd( "./sixoa" )
+   ordListAdd( "SIXOB" )
+   Show( "added again", { ordCount() } )
    Show( "indexname", { sx_IndexName(), sx_IndexName( "NUM" ), sx_IndexName( 3 ), sx_IndexName( 1, 2 ), ;
                         sx_IndexName( 1, 0 ), sx_IndexName( "x" ) } )
    Show( "indextype", { sx_IndexType(), sx_IndexType( "sixoa" ), sx_IndexType( "NUM", "sixoa" ), sx_IndexType( 3 ), ;
