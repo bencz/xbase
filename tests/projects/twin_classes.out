@@ -1,0 +1,8 @@
+
+POINT POINT .T. .T. .T.
+{"x":1,"y":2} {"Label":"near"} [{"x":1,"y":2},{"Label":"near"}]
+{"Label":"near"} {"x":1,"y":2}
+{"Label":"near"} {"x":1,"y":2} {"Label":"near"}
+.T.          5          6
+.T. far
+         1 near NIL

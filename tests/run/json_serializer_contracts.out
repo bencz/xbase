@@ -1,0 +1,60 @@
+
+properties:
+{"Id":1,"Tail":"t","who":"ana","Balance":12.5,"Code":7}
+         5 BEA         12.50          3 u
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | The JSON object lacks Code, which class ACCOUNT requires (JsonRequired) at $
+{"Tail":"t","Id":99,"who":"ana","Balance":12.5,"Code":7}
+        99 EVA          4
+{"id":1,"tail":"t","who":"ana","balance":12.5,"code":7}
+a STATIC CLASS of the member's module:
+PART m          2 b e {"Main":{"Code":"m"},"Parts":[{"Code":"a"},{"Code":"b"}],"Either":{"Code":"e"}}
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | No class Part makes objects to read a JSON value into at $
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | No class Part makes objects to read a JSON value into at $
+converters of held objects:
+{"Spot":"1,2","Couple":[3,4,1]}
+POINT 1 2 CLASS POINT PAIR          3          4
+POINT 5 6 CLASS POINT
+PAIR          7          8
+C 9,9
+contracts kept by the options:
+[0,0,1] [0,0,2] {"Id":1,"Tail":"t","who":"ana","Balance":12.5,"Code":7}
+{"ID":1,"TAIL":"t","who":"ana","BALANCE":12.5,"CODE":7}
+{"_x":0,"_y":0}
+{"-x":0,"-y":0}
+[0,0,1] [[0,0,2],[0,0,3]]
+[0,0,1] [0,0,1]
+         1 ["0,0","0,0"]
+         3
+paths:
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Class ODD has no member for this key at $.Kid["a.b"]
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Class ODD has no member for this key at $.Kid[""]
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Class ODD has no member for this key at $.Kid._ok9
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected HASH, found a number (1) at $.Kid.Kid.Map
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | JSON has no form for a value of class BLOCK at $["a.b"]["two words"]["say \"hi\""].x_1["1st"]
+runtime classes:
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | JSON has no form for an object of the runtime's class CPOINT at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | JSON has no form for an object of the runtime's class ERROR at $.e
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | JSON has no form for an object of the runtime's class ERROR at $
+["0,0"]
+numbers:
+{"Signed":9223372036854775807,"Plain":18446744073709551615,"Real":null,"Any":null}   9223372036854775807  18446744073709551615
+{"Signed":-9223372036854775808,"Plain":0,"Real":null,"Any":null}  -9223372036854775808                     0
+{"Signed":9007199254740993,"Plain":9223372036854775808,"Real":null,"Any":null}      9007199254740993   9223372036854775808
+{"Signed":0,"Plain":0,"Real":-0.0,"Any":-0.0}                     0                     0
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (9223372036854775808) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (-9223372036854776000.0) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (10000000000000000000.0) at $.Signed
+{"Signed":9007199254740992,"Plain":null,"Real":null,"Any":null}
+no error: U
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (9007199254740994.0) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (-9007199254740994.0) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (2.5) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (18446744073709552000.0) at $.Plain
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (-1) at $.Plain
+{"Signed":null,"Plain":3,"Real":null,"Any":null}
+no error: U
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (10000000000000000.0) at $.Plain
+-0.0 [-0.0,0.0,0] -0.0
+an attribute's codeblock:
+Check .T. .F.
+.T. {"Value":2}

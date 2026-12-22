@@ -1,17 +1,17 @@
 // The JSON serializer (docs/json.md#jsonserializer), modeled on .NET's System.Text.Json: JsonSerializer():Serialize(
 // xValue, [oOptions] ) gives the JSON text of a value, its objects written through their classes' reflection
-// (ObjVars( oObject, .T., .T. ), ObjAttributes()); JsonSerializer():Deserialize( cJson, xTarget, [oOptions] ) gives
-// the value of a text, with objects of the classes the members' AS types name made for its JSON objects. The text is
+// (ObjVars(), ObjMethods(), ObjAttributes()); JsonSerializer():Deserialize( cJson, xTarget, [oOptions] ) gives the
+// value of a text, with objects of the classes the members' AS types name made for its JSON objects. The text is
 // JsonEncode()'s and JsonDecode()'s: a value becomes the hashes, arrays and scalars JsonEncode() writes, and what
 // JsonDecode() reads becomes objects.
 #include "error.ch"
 #include "json.ch"
 #include "reflect.ch"
 
-// What the serializer does with an instance variable: a member of a class's contract.
+// What the serializer does with a member of a class's contract: an instance variable, or a property (an ACCESS).
 #define M_JSON       1  // its JSON name
 #define M_NAME       2  // its message (upper case)
-#define M_SLOT       3  // its slot among the object's variables
+#define M_SLOT       3  // a variable's slot among the object's variables; 0 for a property, read by its message
 #define M_TYPE       4  // its AS type's form, NIL without one
 #define M_IGNORE     5  // its JsonIgnore's JSON_IGNORE_*, NIL without one (the options' DefaultIgnoreCondition)
 #define M_REQUIRED   6  // JsonRequired
@@ -20,22 +20,19 @@
 #define M_LEN        8
 
 // A class's contract.
-#define C_MEMBERS    1  // its members, in the order of their slots
+#define C_MEMBERS    1  // its members: the variables in the order of their slots, then the properties
 #define C_BYNAME     2  // each member by its JSON name
 #define C_BYUPPER    3  // each member by its JSON name in upper case (PropertyNameCaseInsensitive)
 #define C_CONVERTER  4  // the class's JsonConverter's object, or NIL
 #define C_LEN        4
 
-#define WRITE_NONE    0  // a READONLY variable: read only
-#define WRITE_MESSAGE 1  // an EXPORTED one: assigned through its message, as from outside the class
+#define WRITE_NONE    0  // a READONLY variable, or a property no message from outside assigns: read only
+#define WRITE_MESSAGE 1  // an EXPORTED variable or a property: assigned through its message, as from outside the class
 #define WRITE_SLOT    2  // JsonInclude: assigned in its slot, whatever its scope and READONLY
 
-// The names of a reflection form's types (Parser::parseValueType's forms), each with the ValType() of the JSON value
-// it reads: "*" any, "" none (JSON has no such value).
-STATIC s_aKinds := { { "ANY", "*" }, { "CLASS", "H" }, { "OBJECT", "H" }, { "HASH", "H" }, { "ARRAY", "A" }, ;
-                     { "CHARACTER", "C" }, { "DATE", "C" }, { "LOGICAL", "L" }, { "NUMERIC", "N" }, ;
-                     { "INTEGER", "N" }, { "DOUBLE", "N" }, { "UNSIGNED", "N" }, { "BLOCK", "" }, ;
-                     { "SYMBOL", "" }, { "POINTER", "" }, { "NIL", "" } }
+// The options a call is given none of, as .NET's JsonSerializerOptions.Default: made once, never changed, so that the
+// contracts they keep serve every call.
+STATIC s_oDefaults
 
 CLASS JsonSerializerOptions
    EXPORTED:
@@ -52,6 +49,14 @@ CLASS JsonSerializerOptions
    VAR Converters INIT { => }
    METHOD AddConverter( cClass, oConverter )
    METHOD ConverterFor( cClass ) INLINE HGetDef( ::Converters, Upper( cClass ), NIL )
+   HIDDEN:
+   // The contracts of the classes met, by class (ObjClassNumber()), made with the PropertyNamingPolicy kept in
+   // xContractsNaming; another policy drops them. Shared by the calls (and the threads) given these options: a
+   // contract is complete before it is stored and never changed after (two calls that make one at once store equal
+   // ones), and a hash other threads reach is read and written under its own lock.
+   VAR hContracts INIT { => }
+   VAR xContractsNaming
+   FRIEND CLASS JsonWalk
 ENDCLASS
 
 METHOD AddConverter( cClass, oConverter ) CLASS JsonSerializerOptions
@@ -79,13 +84,12 @@ METHOD Deserialize( cJson, xTarget, oOptions ) CLASS JsonSerializer
                                       { cJson, xTarget, oOptions } )
 RETURN oReader:Run( {|| oReader:Root( cJson, xTarget ) } )
 
-// What writing and reading share: the options, the contracts of the classes met, the containers being gone through
-// (for cycles and MaxDepth) and the path to the value at hand (for the errors).
+// What writing and reading share: the options, the containers being gone through (for cycles and MaxDepth) and the
+// path to the value at hand (for the errors).
 STATIC CLASS JsonWalk
    EXPORTED:
    VAR oOptions
    VAR lConverters INIT .F.
-   VAR hContracts INIT { => }
    VAR aOpen INIT {}
    VAR aPath INIT {}  // each part a member's JSON name, or an element's position from 0
    VAR nSubCode
@@ -101,6 +105,7 @@ STATIC CLASS JsonWalk
    METHOD Into( xPart ) INLINE AAdd( ::aPath, xPart )
    METHOD Out() INLINE ASize( ::aPath, Len( ::aPath ) - 1 )
    METHOD Contract( oObject )
+   METHOD Member( aContract, aDetails, cClass )
    METHOD Named( cDeclared )
    METHOD Converter( cClass, cWhere )
 ENDCLASS
@@ -109,7 +114,13 @@ METHOD New( oOptions, nSubCode, cOperation, aArgs ) CLASS JsonWalk
    ::nSubCode := nSubCode
    ::cOperation := cOperation
    ::aArgs := aArgs
-   ::oOptions := IIF( oOptions == NIL, JsonSerializerOptions(), oOptions )
+   IF oOptions == NIL
+      IF s_oDefaults == NIL
+         s_oDefaults := JsonSerializerOptions()
+      ENDIF
+      oOptions := s_oDefaults
+   ENDIF
+   ::oOptions := oOptions
 RETURN Self
 
 // bWork's value; when an error's handler returns a value instead, that value.
@@ -142,6 +153,11 @@ METHOD Run( bWork ) CLASS JsonWalk
       IF ValType( ::oOptions:WriteIndented ) != "L" .OR. ValType( ::oOptions:PropertyNameCaseInsensitive ) != "L"
          ::Fail( EG_ARG, "Argument error: WriteIndented and PropertyNameCaseInsensitive are logicals" )
       ENDIF
+      xOption := ::oOptions:PropertyNamingPolicy
+      IF ! __ValueEqual( xOption, ::oOptions:xContractsNaming )
+         ::oOptions:hContracts := { => }
+         ::oOptions:xContractsNaming := xOption
+      ENDIF
       ::lConverters := ! Empty( ::oOptions:Converters )
       xResult := Eval( bWork )
    RECOVER USING xBreak
@@ -166,11 +182,19 @@ METHOD Fail( nGenCode, cDescription ) CLASS JsonWalk
    Break( ::aAbort )
 RETURN NIL
 
-// The path as JSONPath writes it: $ for the whole value, .name for a member, [n] for an element (from 0).
+// The path as JSONPath writes it: $ for the whole value, .name for a member whose name is a word (letters, digits and
+// "_", not first a digit), ["name"] for another (the name as a JSON string), [n] for an element (from 0).
 METHOD Path() CLASS JsonWalk
    LOCAL cPath := "$", xPart
    FOR EACH xPart IN ::aPath
-      cPath += IIF( ValType( xPart ) == "N", "[" + LTrim( Str( xPart ) ) + "]", "." + xPart )
+      DO CASE
+      CASE ValType( xPart ) == "N"
+         cPath += "[" + LTrim( Str( xPart ) ) + "]"
+      CASE IsWord( xPart )
+         cPath += "." + xPart
+      OTHERWISE
+         cPath += "[" + JsonEncode( xPart ) + "]"
+      ENDCASE
    NEXT
 RETURN cPath
 
@@ -189,12 +213,18 @@ METHOD Enter( xValue ) CLASS JsonWalk
    AAdd( ::aOpen, xValue )
 RETURN NIL
 
-// The contract of an object's class, made the first time the call meets the class: its instance variables EXPORTED
-// or marked JsonInclude, but those marked JsonIgnore() (JSON_IGNORE_ALWAYS), with their attributes' rules, in the order
-// of their slots: the class's own variables, then the inherited ones.
+// The contract of an object's class, made the first time the options meet the class (and kept with them): its
+// instance variables EXPORTED or marked JsonInclude in the order of their slots (the class's own variables, then the
+// inherited ones), then its properties (EXPORTED ACCESS methods without parameters) in the order ObjMethods() gives
+// them; but those marked JsonIgnore() (JSON_IGNORE_ALWAYS), each with its attributes' rules. A property hides a
+// variable of its name. An object of the runtime's own classes (an error, a thread, a C structure's) has none.
 METHOD Contract( oObject ) CLASS JsonWalk
-   LOCAL cClass := oObject:ClassName(), aContract := HGetDef( ::hContracts, cClass, NIL )
-   LOCAL aDetails, aAttribute, aMember, hAttributes, lInclude, xArg, cWhere
+   LOCAL nClass := ObjClassNumber( oObject ), cClass := oObject:ClassName(), aContract, aDetails, aAttribute
+   LOCAL aProperties := {}, hProperties := { => }
+   IF nClass == 0
+      ::Fail( EG_ARG, "JSON has no form for an object of the runtime's class " + cClass )
+   ENDIF
+   aContract := HGetDef( ::oOptions:hContracts, nClass, NIL )
    IF aContract != NIL
       RETURN aContract
    ENDIF
@@ -207,64 +237,78 @@ METHOD Contract( oObject ) CLASS JsonWalk
          aContract[ C_CONVERTER ] := ::Converter( Argument( aAttribute ), cClass )
       ENDIF
    NEXT
-   FOR EACH aDetails IN ObjVars( oObject, .T., .T. )
-      IF aDetails[ MEMBER_SLOT ] == 0 // a class variable
-         LOOP
+   FOR EACH aDetails IN ObjMethods( oObject, .T. )
+      IF aDetails[ MEMBER_KIND ] == MEMBER_ACCESS .AND. Empty( aDetails[ MEMBER_PARAMS ] )
+         AAdd( aProperties, aDetails )
+         hProperties[ aDetails[ MEMBER_NAME ] ] := .T.
       ENDIF
-      cWhere := cClass + ":" + aDetails[ MEMBER_DECLARED ]
-      hAttributes := { => }
-      FOR EACH aAttribute IN aDetails[ MEMBER_ATTRIBUTES ]
-         hAttributes[ Upper( aAttribute[ ATTRIBUTE_NAME ] ) ] := aAttribute
-      NEXT
-      lInclude := HHasKey( hAttributes, "JSONINCLUDE" )
-      IF aDetails[ MEMBER_SCOPE ] != MEMBER_EXPORTED .AND. ! lInclude
-         LOOP
-      ENDIF
-      aMember := Array( M_LEN )
-      IF HHasKey( hAttributes, "JSONIGNORE" )
-         xArg := Argument( hAttributes[ "JSONIGNORE" ] )
-         aMember[ M_IGNORE ] := IIF( xArg == NIL, JSON_IGNORE_ALWAYS, xArg )
-         IF ValType( aMember[ M_IGNORE ] ) != "N" .OR. aMember[ M_IGNORE ] < JSON_IGNORE_NEVER .OR. ;
-            aMember[ M_IGNORE ] > JSON_IGNORE_WHEN_DEFAULT
-            ::Fail( EG_ARG, "JsonIgnore of " + cWhere + " takes a JSON_IGNORE_* condition" )
-         ENDIF
-         IF aMember[ M_IGNORE ] == JSON_IGNORE_ALWAYS
-            LOOP
-         ENDIF
-      ENDIF
-      IF HHasKey( hAttributes, "JSONNAME" )
-         aMember[ M_JSON ] := Argument( hAttributes[ "JSONNAME" ] )
-         IF ValType( aMember[ M_JSON ] ) != "C" .OR. Empty( aMember[ M_JSON ] )
-            ::Fail( EG_ARG, "JsonName of " + cWhere + " takes a name" )
-         ENDIF
-      ELSE
-         aMember[ M_JSON ] := ::Named( aDetails[ MEMBER_DECLARED ] )
-      ENDIF
-      IF HHasKey( aContract[ C_BYNAME ], aMember[ M_JSON ] )
-         ::Fail( EG_ARG, "Two members of class " + cClass + " have the JSON name " + aMember[ M_JSON ] )
-      ENDIF
-      aMember[ M_NAME ] := aDetails[ MEMBER_NAME ]
-      aMember[ M_SLOT ] := aDetails[ MEMBER_SLOT ]
-      aMember[ M_TYPE ] := aDetails[ MEMBER_TYPE ]
-      aMember[ M_REQUIRED ] := HHasKey( hAttributes, "JSONREQUIRED" )
-      IF HHasKey( hAttributes, "JSONCONVERTER" )
-         aMember[ M_CONVERTER ] := ::Converter( Argument( hAttributes[ "JSONCONVERTER" ] ), cWhere )
-      ENDIF
-      DO CASE
-      CASE lInclude
-         aMember[ M_WRITE ] := WRITE_SLOT
-      CASE aDetails[ MEMBER_READONLY ]
-         aMember[ M_WRITE ] := WRITE_NONE
-      OTHERWISE
-         aMember[ M_WRITE ] := WRITE_MESSAGE
-      ENDCASE
-      AAdd( aContract[ C_MEMBERS ], aMember )
-      aContract[ C_BYNAME ][ aMember[ M_JSON ] ] := aMember
-      aContract[ C_BYUPPER ][ Upper( aMember[ M_JSON ] ) ] := aMember
    NEXT
-   ASort( aContract[ C_MEMBERS ], , , {| a1, a2 | a1[ M_SLOT ] < a2[ M_SLOT ] } )
-   ::hContracts[ cClass ] := aContract
+   FOR EACH aDetails IN ASort( ObjVars( oObject, .T., .T. ), , , ;
+                               {| a1, a2 | a1[ MEMBER_SLOT ] < a2[ MEMBER_SLOT ] } )
+      IF aDetails[ MEMBER_KIND ] == MEMBER_VARIABLE .AND. ! HHasKey( hProperties, aDetails[ MEMBER_NAME ] )
+         ::Member( aContract, aDetails, cClass )
+      ENDIF
+   NEXT
+   FOR EACH aDetails IN aProperties
+      ::Member( aContract, aDetails, cClass )
+   NEXT
+   ::oOptions:hContracts[ nClass ] := aContract
 RETURN aContract
+
+// The member of a contract that a variable's or a property's details (reflect.ch) make, added to it: none for a
+// variable neither EXPORTED nor marked JsonInclude, nor for one marked JsonIgnore() (JSON_IGNORE_ALWAYS).
+METHOD Member( aContract, aDetails, cClass ) CLASS JsonWalk
+   LOCAL cWhere := cClass + ":" + aDetails[ MEMBER_DECLARED ], hAttributes := { => }, aAttribute, aMember, xArg
+   LOCAL lProperty := aDetails[ MEMBER_KIND ] == MEMBER_ACCESS, lInclude
+   FOR EACH aAttribute IN aDetails[ MEMBER_ATTRIBUTES ]
+      hAttributes[ Upper( aAttribute[ ATTRIBUTE_NAME ] ) ] := aAttribute
+   NEXT
+   lInclude := ! lProperty .AND. HHasKey( hAttributes, "JSONINCLUDE" )
+   IF aDetails[ MEMBER_SCOPE ] != MEMBER_EXPORTED .AND. ! lInclude
+      RETURN NIL
+   ENDIF
+   aMember := Array( M_LEN )
+   IF HHasKey( hAttributes, "JSONIGNORE" )
+      xArg := Argument( hAttributes[ "JSONIGNORE" ] )
+      aMember[ M_IGNORE ] := IIF( xArg == NIL, JSON_IGNORE_ALWAYS, xArg )
+      IF ValType( aMember[ M_IGNORE ] ) != "N" .OR. aMember[ M_IGNORE ] < JSON_IGNORE_NEVER .OR. ;
+         aMember[ M_IGNORE ] > JSON_IGNORE_WHEN_DEFAULT
+         ::Fail( EG_ARG, "JsonIgnore of " + cWhere + " takes a JSON_IGNORE_* condition" )
+      ENDIF
+      IF aMember[ M_IGNORE ] == JSON_IGNORE_ALWAYS
+         RETURN NIL
+      ENDIF
+   ENDIF
+   IF HHasKey( hAttributes, "JSONNAME" )
+      aMember[ M_JSON ] := Argument( hAttributes[ "JSONNAME" ] )
+      IF ValType( aMember[ M_JSON ] ) != "C" .OR. Empty( aMember[ M_JSON ] )
+         ::Fail( EG_ARG, "JsonName of " + cWhere + " takes a name" )
+      ENDIF
+   ELSE
+      aMember[ M_JSON ] := ::Named( aDetails[ MEMBER_DECLARED ] )
+   ENDIF
+   IF HHasKey( aContract[ C_BYNAME ], aMember[ M_JSON ] )
+      ::Fail( EG_ARG, "Two members of class " + cClass + " have the JSON name " + aMember[ M_JSON ] )
+   ENDIF
+   aMember[ M_NAME ] := aDetails[ MEMBER_NAME ]
+   aMember[ M_SLOT ] := aDetails[ MEMBER_SLOT ]
+   aMember[ M_TYPE ] := aDetails[ MEMBER_TYPE ]
+   aMember[ M_REQUIRED ] := HHasKey( hAttributes, "JSONREQUIRED" )
+   IF HHasKey( hAttributes, "JSONCONVERTER" )
+      aMember[ M_CONVERTER ] := ::Converter( Argument( hAttributes[ "JSONCONVERTER" ] ), cWhere )
+   ENDIF
+   DO CASE
+   CASE lInclude
+      aMember[ M_WRITE ] := WRITE_SLOT
+   CASE aDetails[ MEMBER_READONLY ]
+      aMember[ M_WRITE ] := WRITE_NONE
+   OTHERWISE
+      aMember[ M_WRITE ] := WRITE_MESSAGE
+   ENDCASE
+   AAdd( aContract[ C_MEMBERS ], aMember )
+   aContract[ C_BYNAME ][ aMember[ M_JSON ] ] := aMember
+   aContract[ C_BYUPPER ][ Upper( aMember[ M_JSON ] ) ] := aMember
+RETURN NIL
 
 // The JSON name of a member declared as cDeclared, by the options' PropertyNamingPolicy.
 METHOD Named( cDeclared ) CLASS JsonWalk
@@ -296,7 +340,7 @@ RETURN NIL
 
 // A new object of converter class cClass (JsonConverter( cClass ) of cWhere).
 METHOD Converter( cClass, cWhere ) CLASS JsonWalk
-   LOCAL oConverter := IIF( ValType( cClass ) == "C", ClassInstance( cClass ), NIL )
+   LOCAL oConverter := IIF( ValType( cClass ) == "C", ObjFromClass( cClass ), NIL )
    IF oConverter == NIL
       ::Fail( EG_ARG, "JsonConverter of " + cWhere + " names no class that makes objects" )
    ENDIF
@@ -357,7 +401,8 @@ METHOD Object( oObject, lConverted ) CLASS JsonWriter
    ENDIF
    ::Enter( oObject )
    FOR EACH aMember IN aContract[ C_MEMBERS ]
-      xValue := __ObjGetSlot( oObject, aMember[ M_SLOT ] )
+      xValue := IIF( aMember[ M_SLOT ] > 0, __ObjGetSlot( oObject, aMember[ M_SLOT ] ), ;
+                     ObjSend( oObject, aMember[ M_NAME ] ) )
       nIgnore := IIF( aMember[ M_IGNORE ] == NIL, ::oOptions:DefaultIgnoreCondition, aMember[ M_IGNORE ] )
       IF ( nIgnore == JSON_IGNORE_WHEN_NULL .AND. xValue == NIL ) .OR. ;
          ( nIgnore == JSON_IGNORE_WHEN_DEFAULT .AND. IsDefault( xValue ) )
@@ -375,13 +420,15 @@ RETURN hOut
 METHOD Converted( oConverter, xValue ) CLASS JsonWriter
 RETURN ::Value( oConverter:Write( xValue, ::oOptions ), .T. )
 
-// Reading: what JsonDecode() gives as the value of a type.
+// Reading: what JsonDecode() gives as the value of a type. A member's type (oOwner's member cMember) names the classes
+// its module knows (a STATIC CLASS too), which ObjFromClass() makes.
 STATIC CLASS JsonReader INHERIT JsonWalk
    EXPORTED:
    METHOD Root( cJson, xTarget )
-   METHOD Typed( xJson, cType )
+   METHOD Typed( xJson, cType, oOwner, cMember )
    METHOD Number( xJson, cName, cType )
-   METHOD Instance( cClass, xJson )
+   METHOD Instance( cClass, xJson, oOwner, cMember )
+   METHOD Update( oObject, xJson, lStrict )
    METHOD Fill( oObject, xJson )
    METHOD Mismatch( cType, xJson )
 ENDCLASS
@@ -404,11 +451,11 @@ METHOD Root( cJson, xTarget ) CLASS JsonReader
    CASE cTarget == "U"
       RETURN xJson
    ENDCASE
-RETURN ::Fill( xTarget, xJson )
+RETURN ::Update( xTarget, xJson, .T. )
 
 // xJson as a value of type cType (a reflection form: NIL or "" for any value). null is NIL, but for a DATE the empty
 // date, which JsonEncode() writes as null.
-METHOD Typed( xJson, cType ) CLASS JsonReader
+METHOD Typed( xJson, cType, oOwner, cMember ) CLASS JsonReader
    LOCAL cAlternative, aParts, cKind, cName, cRest, nAt, oConverter, dDate
    IF Empty( cType )
       RETURN xJson
@@ -419,7 +466,7 @@ METHOD Typed( xJson, cType ) CLASS JsonReader
       ENDIF
       FOR EACH cAlternative IN cType:Split( "|" )
          IF Accepts( xJson, cAlternative )
-            RETURN ::Typed( xJson, cAlternative )
+            RETURN ::Typed( xJson, cAlternative, oOwner, cMember )
          ENDIF
       NEXT
       RETURN ::Mismatch( cType, xJson )
@@ -436,7 +483,7 @@ METHOD Typed( xJson, cType ) CLASS JsonReader
    ENDIF
    DO CASE
    CASE cName == "CLASS"
-      RETURN ::Instance( cRest, xJson )
+      RETURN ::Instance( cRest, xJson, oOwner, cMember )
    CASE cKind == ""
       ::Fail( EG_DATATYPE, "JSON has no value of type " + cType )
    CASE cKind == "N" // a string too, with JSON_NUMBERS_READ_STRING
@@ -447,7 +494,7 @@ METHOD Typed( xJson, cType ) CLASS JsonReader
       ::Enter( xJson )
       FOR nAt := 1 TO Len( xJson )
          ::Into( nAt - 1 )
-         xJson[ nAt ] := ::Typed( xJson[ nAt ], SubStr( cRest, 4 ) )
+         xJson[ nAt ] := ::Typed( xJson[ nAt ], SubStr( cRest, 4 ), oOwner, cMember )
          ::Out()
       NEXT
       ::Leave()
@@ -461,8 +508,11 @@ METHOD Typed( xJson, cType ) CLASS JsonReader
 RETURN xJson
 
 // xJson as a number of type cName (NUMERIC, INTEGER, DOUBLE or UNSIGNED): with JSON_NUMBERS_READ_STRING, a string
-// holding a JSON number is that number. An INTEGER or UNSIGNED one has no fraction (an UNSIGNED one is not negative);
-// a DOUBLE one is a double.
+// holding a JSON number is that number. An INTEGER or UNSIGNED one has no fraction, an INTEGER one within 64 bits
+// signed, an UNSIGNED one not negative. JsonDecode() reads a number written without a point or an exponent exactly,
+// up to 64 bits, as an integer (above the signed ones, an unsigned integer), and any other as a double, so a double
+// above 2^53 in magnitude, whose digits may be lost, is no INTEGER or UNSIGNED. A DOUBLE one is a double (negative zero
+// kept).
 METHOD Number( xJson, cName, cType ) CLASS JsonReader
    LOCAL xNumber
    IF ValType( xJson ) == "C" .AND. BitAnd( ::oOptions:NumberHandling, JSON_NUMBERS_READ_STRING ) != 0
@@ -480,19 +530,21 @@ METHOD Number( xJson, cName, cType ) CLASS JsonReader
    CASE cName == "NUMERIC"
       RETURN xJson
    CASE cName == "DOUBLE"
-      RETURN xJson + 0.0
-   CASE xJson != Int( xJson ) .OR. ( cName == "UNSIGNED" .AND. xJson < 0 )
+      RETURN IIF( IsDouble( xJson ), xJson, xJson + 0.0 )
+   CASE xJson != Int( xJson ) .OR. ( IsDouble( xJson ) .AND. Abs( xJson ) > 9007199254740992 ) // 2^53
    CASE cName == "UNSIGNED"
-      RETURN UInt64( xJson )
-   OTHERWISE
+      IF xJson >= 0
+         RETURN UInt64( xJson )
+      ENDIF
+   CASE xJson <= 9223372036854775807
       RETURN Int( xJson )
    ENDCASE
 RETURN ::Mismatch( cType, xJson )
 
-// A new object of class cClass read from the JSON value xJson: its class's converter's (any JSON value), or filled
-// from a JSON object.
-METHOD Instance( cClass, xJson ) CLASS JsonReader
-   LOCAL oObject := ClassInstance( cClass ), aContract
+// A new object of class cClass (as oOwner's member cMember names it, when given) read from the JSON value xJson: its
+// class's converter's (any JSON value), or filled from a JSON object.
+METHOD Instance( cClass, xJson, oOwner, cMember ) CLASS JsonReader
+   LOCAL oObject := IIF( oOwner == NIL, ObjFromClass( cClass ), ObjFromClass( cClass, oOwner, cMember ) ), aContract
    IF oObject == NIL
       ::Fail( EG_ARG, "No class " + cClass + " makes objects to read a JSON value into" )
    ENDIF
@@ -505,8 +557,25 @@ METHOD Instance( cClass, xJson ) CLASS JsonReader
    ENDIF
 RETURN ::Fill( oObject, xJson )
 
+// xJson read into the object oObject holds already: the value its class's converter reads (the options', else its
+// class's JsonConverter), else the object filled from a JSON object. Another JSON value is the error with lStrict,
+// else the value itself (an untyped member takes it).
+METHOD Update( oObject, xJson, lStrict ) CLASS JsonReader
+   LOCAL oConverter, aContract
+   IF ::lConverters .AND. ( oConverter := ::oOptions:ConverterFor( oObject:ClassName() ) ) != NIL
+      RETURN oConverter:Read( xJson, "CLASS " + oObject:ClassName(), ::oOptions )
+   ENDIF
+   aContract := ::Contract( oObject )
+   IF aContract[ C_CONVERTER ] != NIL
+      RETURN aContract[ C_CONVERTER ]:Read( xJson, "CLASS " + oObject:ClassName(), ::oOptions )
+   ENDIF
+   IF ValType( xJson ) != "H" .AND. ! lStrict
+      RETURN xJson
+   ENDIF
+RETURN ::Fill( oObject, xJson )
+
 // The members of oObject from the keys of the JSON object xJson, each as its type, its converter or, untyped, what
-// the variable holds says: an object takes a JSON object into it, a date a date.
+// the member holds says: an object takes the JSON value into it (Update), a date a date.
 METHOD Fill( oObject, xJson ) CLASS JsonReader
    LOCAL aContract, nAt, cKey, aMember, xValue, xNow, hSeen := { => }
    IF ValType( xJson ) != "H"
@@ -535,11 +604,12 @@ METHOD Fill( oObject, xJson ) CLASS JsonReader
          CASE aMember[ M_CONVERTER ] != NIL
             xValue := aMember[ M_CONVERTER ]:Read( xValue, aMember[ M_TYPE ], ::oOptions )
          CASE ! Empty( aMember[ M_TYPE ] )
-            xValue := ::Typed( xValue, aMember[ M_TYPE ] )
+            xValue := ::Typed( xValue, aMember[ M_TYPE ], oObject, aMember[ M_NAME ] )
          OTHERWISE
-            xNow := __ObjGetSlot( oObject, aMember[ M_SLOT ] )
-            IF ValType( xNow ) == "O" .AND. ValType( xValue ) == "H"
-               xValue := ::Fill( xNow, xValue )
+            xNow := IIF( aMember[ M_SLOT ] > 0, __ObjGetSlot( oObject, aMember[ M_SLOT ] ), ;
+                         ObjSend( oObject, aMember[ M_NAME ] ) )
+            IF ValType( xNow ) == "O"
+               xValue := ::Update( xNow, xValue, .F. )
             ELSEIF ValType( xNow ) == "D" .AND. ( xValue == NIL .OR. ValType( xValue ) == "C" )
                xValue := ::Typed( xValue, "DATE" )
             ENDIF
@@ -576,21 +646,26 @@ STATIC FUNCTION JsonKind( xJson )
 RETURN IIF( nAt == 3 .OR. nAt == 4, cKind + " (" + JsonEncode( xJson ) + ")", cKind )
 
 // One type of a reflection form (no alternatives) as { cKind, cName, cRest }: its name in upper case, what follows it
-// ("OF type" of an ARRAY, a CLASS's class name) and the kind of JSON value it reads (s_aKinds). Any other name is a
-// class's: "Person" is CLASS Person.
+// ("OF type" of an ARRAY, a CLASS's class name) and the ValType() of the JSON value it reads ("*" any, "" none: JSON
+// has no such value), from the ValType() of the values the type holds (__TypeLetters(): a date is read from a string,
+// an object from a JSON object). Any name that is no type's is a class's: "Person" is CLASS Person.
 STATIC FUNCTION TypeParts( cType )
-   LOCAL nAt, cName, cRest := "", nKind
+   LOCAL nAt, cName, cRest := "", cLetters
    cType := AllTrim( cType )
    nAt := At( " ", cType )
    cName := Upper( IIF( nAt > 0, Left( cType, nAt - 1 ), cType ) )
    IF nAt > 0
       cRest := AllTrim( SubStr( cType, nAt + 1 ) )
    ENDIF
-   nKind := AScan( s_aKinds, {| a | a[ 1 ] == cName } )
-   IF nKind == 0
+   cLetters := __TypeLetters( cName )
+   IF cLetters == NIL
       RETURN { "H", "CLASS", cType }
    ENDIF
-RETURN { s_aKinds[ nKind ][ 2 ], cName, cRest }
+   IF Empty( cLetters )
+      RETURN { "*", cName, cRest }
+   ENDIF
+   nAt := At( Left( cLetters, 1 ), "NCDLAHO" )
+RETURN { IIF( nAt == 0, "", SubStr( "NCCLAHH", nAt, 1 ) ), cName, cRest }
 
 // Whether the JSON value xJson is of the kind type cType (one alternative) reads.
 STATIC FUNCTION Accepts( xJson, cType )
@@ -601,6 +676,25 @@ RETURN cKind == "*" .OR. cKind == ValType( xJson )
 STATIC FUNCTION IsDefault( xValue )
    LOCAL cType := ValType( xValue )
 RETURN cType == "U" .OR. ( cType $ "LNCD" .AND. Empty( xValue ) .AND. ( cType != "C" .OR. Len( xValue ) == 0 ) )
+
+// Whether a number is a double: JsonEncode() writes one, and only one, with a point or an exponent (docs/json.md).
+STATIC FUNCTION IsDouble( nNumber )
+   LOCAL cText := JsonEncode( nNumber )
+RETURN "." $ cText .OR. "e" $ Lower( cText )
+
+// Whether a name is a word JSONPath writes after a dot: letters, digits and "_", the first no digit.
+STATIC FUNCTION IsWord( cName )
+   LOCAL nAt, c
+   IF Empty( cName ) .OR. IsDigit( cName )
+      RETURN .F.
+   ENDIF
+   FOR nAt := 1 TO Len( cName )
+      c := SubStr( cName, nAt, 1 )
+      IF ! ( IsAlpha( c ) .OR. IsDigit( c ) .OR. c == "_" )
+         RETURN .F.
+      ENDIF
+   NEXT
+RETURN .T.
 
 // .NET's camel case: the first letter in lower case, and the upper-case letters that follow it but the last one before
 // a lower-case letter (FirstName firstName, URLPath urlPath, ID id).

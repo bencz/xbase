@@ -1,0 +1,3 @@
+# Two modules, each with a STATIC CLASS of the same name (twins/one.prg, twins/two.prg): reflection and the JSON
+# serializer tell the two classes apart.
+sources = twins/one.prg twins/two.prg
