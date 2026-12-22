@@ -23,22 +23,32 @@
 
 #define RECORD_MOST     16384     // a record's plaintext: what an SSL_read gives at most, what is asked of the stream
 #define WRITE_CHUNK     65536     // the plaintext encrypted and sent at a time: a large send holds no more
-#define RECEIVE_DEFAULT 4096      // Receive()'s bytes without nMax, as a Socket's
-#define RECEIVE_MOST    16777216  // and at most, as a Socket's
 #define CLOSE_WAIT      1000      // milliseconds Close() and Shutdown() give the close_notify to go out
 #define ALPN_NAME_MOST  255       // an ALPN protocol's name: 1 to 255 bytes
+#define ALPN_LIST_MOST  65535     // and the list's bytes, a length byte before each (the extension's 16-bit length)
+#define ALPN_RULE       "ALPN is an array of protocols' names of 1 to 255 bytes, 65535 bytes with a byte each at most"
+#define HOST_NAME_MOST  253       // a host name's bytes, as DNS writes it
+#define HOST_LABEL_MOST 63        // and a label's
 
-STATIC s_oAlpnSelect // the servers' ALPN choice (TlsAlpnSelect): one for every context, each passing its list
-STATIC s_oDefault    // the client context of a handshake given none (DefaultClient()), and its Mutex
+STATIC s_oAlpnSelect   // the servers' ALPN choice (TlsAlpnSelect): one for every context, each passing its list
+STATIC s_oServerName   // the servers' choice by host name (TlsServerName): one for every context, each passing its key
+STATIC s_hServers      // { the key's number => the hosts of the server context it is } (TlsServerContext:AddHost())
+STATIC s_nServers      // the last key's number
+STATIC s_oServersLock  // the Mutex of s_hServers, s_nServers and the contexts' hosts
+STATIC s_oDefault      // the client context of a handshake given none (DefaultClient()), and its Mutex
 STATIC s_oDefaultLock
 
 INIT PROCEDURE TlsLibrary()
    s_oDefaultLock := Mutex()
+   s_oServersLock := Mutex()
+   s_hServers := { => }
+   s_nServers := 0
    // The server's preference among what the client offers (SSL_select_next_proto goes through the server's list
    // first); none in common is the no_application_protocol alert.
    s_oAlpnSelect := TlsAlpnSelect():New( {| pSsl, pOut, pOutLen, pIn, nIn, oList | ;
-      IIF( SSL_select_next_proto( pOut, pOutLen, oList:bytes, oList:nLen, pIn, nIn ) == OPENSSL_NPN_NEGOTIATED, ;
+      IIF( SSL_select_next_proto( pOut, pOutLen, oList:pBytes, oList:nLen, pIn, nIn ) == OPENSSL_NPN_NEGOTIATED, ;
            SSL_TLSEXT_ERR_OK, SSL_TLSEXT_ERR_ALERT_FATAL ) } )
+   s_oServerName := TlsServerName():New( {| pSsl, pAlert, oKey | ServerNameChosen( pSsl, oKey:nId ) } )
 RETURN
 
 // What TlsClientContext and TlsServerContext share: OpenSSL's SSL_CTX, made at New() (NIL when it could not be: its
@@ -51,22 +61,25 @@ CLASS TlsContext
    METHOD SystemError() INLINE ::aError[ 2 ]
    METHOD ErrorText() INLINE ::aError[ 3 ]
    METHOD IsServer() INLINE .F.
+   // Whether the peer's certificate is checked (a client's, unless UNSAFE_NO_VERIFICATION).
+   METHOD Verifies() INLINE ::lVerifies
    PROTECTED:
    VAR pCtx
    VAR aError INIT { TLS_OK, 0, "" }
+   VAR lVerifies INIT .F.
    METHOD Made( lServer, hOptions, aKnown )
    METHOD Failed( cText )
 ENDCLASS
 
-// The SSL_CTX of a client's or a server's, with the options both take (MINVERSION; renegotiation refused, so that a
-// read or a write never waits for the other direction): .F. after an error (kept), its options among aKnown.
+// The SSL_CTX of a client's or a server's, with the options both take (MINVERSION, MAXVERSION; renegotiation refused,
+// so that a read or a write never waits for the other direction): .F. after an error (kept), its options among aKnown.
 METHOD Made( lServer, hOptions, aKnown ) CLASS TlsContext
-   LOCAL e, cKey, xValue, nVersion
+   LOCAL e, cKey, xValue, nMin, nMost
    IF hOptions != NIL .AND. ValType( hOptions ) != "H"
       RETURN ::Failed( "the options are no hash" )
    ENDIF
    FOR EACH cKey => xValue IN IIF( hOptions == NIL, { => }, hOptions )
-      IF ValType( cKey ) != "C" .OR. AScan( aKnown, cKey ) == 0
+      IF ValType( cKey ) != "C" .OR. AScan( aKnown, {| c | c == cKey } ) == 0
          RETURN ::Failed( "unknown option " + IIF( ValType( cKey ) == "C", cKey, "of type " + ValType( cKey ) ) )
       ENDIF
    NEXT
@@ -84,11 +97,18 @@ METHOD Made( lServer, hOptions, aKnown ) CLASS TlsContext
       RETURN ::Failed( "OpenSSL made no context" )
    ENDIF
    SSL_CTX_set_options( ::pCtx, SSL_OP_NO_RENEGOTIATION )
-   nVersion := Option( hOptions, "MINVERSION", TLS_VERSION_12 )
-   IF ! ( ValType( nVersion ) == "N" .AND. ( nVersion == TLS_VERSION_12 .OR. nVersion == TLS_VERSION_13 ) )
-      RETURN ::Failed( "MINVERSION is TLS_VERSION_12 or TLS_VERSION_13" )
+   nMin := Option( hOptions, "MINVERSION", TLS_VERSION_12 )
+   nMost := Option( hOptions, "MAXVERSION", NIL ) // without it, the newest OpenSSL speaks
+   IF ! IsVersion( nMin ) .OR. ( nMost != NIL .AND. ! IsVersion( nMost ) )
+      RETURN ::Failed( "MINVERSION and MAXVERSION are TLS_VERSION_12 or TLS_VERSION_13" )
    ENDIF
-   SSL_CTX_ctrl( ::pCtx, SSL_CTRL_SET_MIN_PROTO_VERSION, nVersion, NIL )
+   IF nMost != NIL .AND. nMost < nMin
+      RETURN ::Failed( "MAXVERSION is below MINVERSION" )
+   ENDIF
+   SSL_CTX_ctrl( ::pCtx, SSL_CTRL_SET_MIN_PROTO_VERSION, nMin, NIL )
+   IF nMost != NIL
+      SSL_CTX_ctrl( ::pCtx, SSL_CTRL_SET_MAX_PROTO_VERSION, nMost, NIL )
+   ENDIF
 RETURN .T.
 
 // The context unusable, for the reason cText and what OpenSSL's error queue holds: .F.
@@ -106,7 +126,8 @@ RETURN .F.
 // A client's context, hOptions (keys in upper case): "CAFILE", a PEM file of the authorities to trust, and "CADIR", a
 // folder of them as OpenSSL reads one (named by their hashes); "SYSTEMCA", whether the system's authorities are
 // trusted too (by default when neither is given); "ALPN", the protocols offered, in order ({ "h2", "http/1.1" });
-// "MINVERSION"; "UNSAFE_NO_VERIFICATION" .T.: no check of the peer's certificate, nor of its name, for tests only.
+// "MINVERSION", "MAXVERSION"; "UNSAFE_NO_VERIFICATION" .T.: no check of the peer's certificate, nor of its name, for
+// tests only.
 CLASS TlsClientContext INHERIT TlsContext
    EXPORTED:
    METHOD New( hOptions )
@@ -115,11 +136,18 @@ CLASS TlsClientContext INHERIT TlsContext
 ENDCLASS
 
 METHOD New( hOptions ) CLASS TlsClientContext
-   LOCAL cFile, cDir, aAlpn, cWire
-   IF ! ::Made( .F., hOptions, { "CAFILE", "CADIR", "SYSTEMCA", "ALPN", "MINVERSION", "UNSAFE_NO_VERIFICATION" } )
+   LOCAL cFile, cDir, aAlpn, cWire, lUnsafe, lSystem
+   IF ! ::Made( .F., hOptions, { "CAFILE", "CADIR", "SYSTEMCA", "ALPN", "MINVERSION", "MAXVERSION", ;
+                                 "UNSAFE_NO_VERIFICATION" } )
       RETURN Self
    ENDIF
-   IF Option( hOptions, "UNSAFE_NO_VERIFICATION", .F. ) != .T.
+   lUnsafe := Option( hOptions, "UNSAFE_NO_VERIFICATION", .F. )
+   lSystem := Option( hOptions, "SYSTEMCA", NIL )
+   IF ! ValType( lUnsafe ) == "L" .OR. ! ValType( lSystem ) $ "LU"
+      RETURN ( ::Failed( "UNSAFE_NO_VERIFICATION and SYSTEMCA are logical" ), Self )
+   ENDIF
+   ::lVerifies := ! lUnsafe
+   IF ::lVerifies
       SSL_CTX_set_verify( ::pCtx, SSL_VERIFY_PEER, NIL )
    ENDIF
    cFile := Option( hOptions, "CAFILE", NIL )
@@ -132,27 +160,25 @@ METHOD New( hOptions ) CLASS TlsClientContext
    IF ( cFile != NIL .OR. cDir != NIL ) .AND. SSL_CTX_load_verify_locations( ::pCtx, cFile, cDir ) != 1
       RETURN ( ::Failed( "cannot load the authorities of " + IIF( cFile != NIL, cFile, cDir ) ), Self )
    ENDIF
-   IF Option( hOptions, "SYSTEMCA", cFile == NIL .AND. cDir == NIL ) == .T.
+   IF IIF( lSystem == NIL, cFile == NIL .AND. cDir == NIL, lSystem )
       ::SystemTrust()
    ENDIF
    aAlpn := Option( hOptions, "ALPN", NIL )
    IF aAlpn != NIL
       // SSL_CTX_set_alpn_protos gives 0 when it took them.
       IF ( cWire := AlpnWire( aAlpn ) ) == NIL .OR. SSL_CTX_set_alpn_protos( ::pCtx, cWire, Len( cWire ) ) != 0
-         RETURN ( ::Failed( "ALPN is an array of protocols' names of 1 to 255 bytes" ), Self )
+         RETURN ( ::Failed( ALPN_RULE ), Self )
       ENDIF
    ENDIF
 RETURN Self
 
 // The system's trusted authorities: OpenSSL's default places (its installation's cert.pem and certs/: a Linux
-// distribution's bundle, Homebrew's and MacPorts' copies); on Windows, whose store OpenSSL does not read, also the
-// certificates of the system store ROOT.
+// distribution's bundle, Homebrew's and MacPorts' copies); on Windows the certificates of the system store ROOT
+// instead (OpenSSL does not read the store, and its default places there are the folder its build named, which the
+// system does not keep).
 METHOD SystemTrust() CLASS TlsClientContext
 #ifdef __PLATFORM__WINDOWS
    LOCAL pStore, pTrust, oCert, pIn, pX509
-#endif
-   SSL_CTX_set_default_verify_paths( ::pCtx )
-#ifdef __PLATFORM__WINDOWS
    pTrust := SSL_CTX_get_cert_store( ::pCtx )
    IF ( pStore := CertOpenSystemStoreW( 0, "ROOT" ) ) != NIL
       DO WHILE ( oCert := CertEnumCertificatesInStore( pStore, oCert ) ) != NIL
@@ -164,6 +190,8 @@ METHOD SystemTrust() CLASS TlsClientContext
       ENDDO
       CertCloseStore( pStore, 0 )
    ENDIF
+#else
+   SSL_CTX_set_default_verify_paths( ::pCtx )
 #endif
    ERR_clear_error() // the files a default place lacks, a certificate the store has twice
 RETURN NIL
@@ -171,7 +199,7 @@ RETURN NIL
 // A server's context: its certificate chain (cCertFile, PEM: the server's certificate first, then the intermediate
 // authorities') and its private key (cKeyFile, PEM), loaded once for every connection, hOptions (keys in upper
 // case): "PASSWORD", the key's when it is encrypted; "ALPN", the protocols it speaks in its order of preference;
-// "MINVERSION". AddHost() adds the contexts of other names, chosen by the name the client asks for (SNI).
+// "MINVERSION", "MAXVERSION". AddHost() adds the contexts of other names, chosen by the name the client asks for (SNI).
 CLASS TlsServerContext INHERIT TlsContext
    EXPORTED:
    METHOD New( cCertFile, cKeyFile, hOptions )
@@ -181,16 +209,17 @@ CLASS TlsServerContext INHERIT TlsContext
    METHOD AddHost( cName, oContext )
    // The context of host name cName: an AddHost()'s, else this one.
    METHOD ForHost( cName )
+   DESTRUCTOR Forget()
    HIDDEN:
    VAR oAlpn           // TlsAlpnList: its protocols, which the ALPN callback reads (C memory: never moved)
-   VAR hHosts          // SNI: { cName => oContext }
-   VAR oServerName     // the TlsServerName callback that chooses among them, set at the first AddHost()
-   METHOD Chosen( pSsl )
+   VAR hHosts          // SNI: { cName => oContext }, which s_hServers has too
+   VAR oKey            // TlsServerKey: the server name callback's argument, made at the first AddHost()
+   VAR nKey            // and its number (the destructor's: the structure may go in the same collection)
 ENDCLASS
 
 METHOD New( cCertFile, cKeyFile, hOptions ) CLASS TlsServerContext
-   LOCAL oBio, pKey, cPassword, aAlpn, cWire, i
-   IF ! ::Made( .T., hOptions, { "PASSWORD", "ALPN", "MINVERSION" } )
+   LOCAL oBio, pKey, cPassword, aAlpn, cWire, pBytes, i
+   IF ! ::Made( .T., hOptions, { "PASSWORD", "ALPN", "MINVERSION", "MAXVERSION" } )
       RETURN Self
    ENDIF
    IF ! ValType( cCertFile ) == "C" .OR. ! ValType( cKeyFile ) == "C" .OR. Empty( cCertFile ) .OR. Empty( cKeyFile )
@@ -218,14 +247,16 @@ METHOD New( cCertFile, cKeyFile, hOptions ) CLASS TlsServerContext
    ENDIF
    aAlpn := Option( hOptions, "ALPN", NIL )
    IF aAlpn != NIL
-      IF ( cWire := AlpnWire( aAlpn ) ) == NIL .OR. Len( cWire ) > TLS_ALPN_BYTES
-         RETURN ( ::Failed( "ALPN is an array of protocols' names of 1 to 255 bytes, " + ;
-                            LTrim( Str( TLS_ALPN_BYTES ) ) + " bytes with a byte each at most" ), Self )
+      IF ( cWire := AlpnWire( aAlpn ) ) == NIL
+         RETURN ( ::Failed( ALPN_RULE ), Self )
       ENDIF
-      ::oAlpn := TlsAlpnList():New( Len( cWire ) )
-      FOR i := 1 TO Len( cWire )
-         ::oAlpn:bytes[ i ] := Asc( SubStr( cWire, i, 1 ) )
-      NEXT
+      IF ( pBytes := TlsAlloc( Len( cWire ) ) ) == NIL
+         RETURN ( ::Failed( "no memory for the ALPN protocols" ), Self )
+      ENDIF
+      TlsCopyIn( pBytes, cWire, Len( cWire ) )
+      ::oAlpn := TlsAlpnList():New()
+      ::oAlpn:nLen := Len( cWire )
+      ::oAlpn:pBytes := pBytes
       SSL_CTX_set_alpn_select_cb( ::pCtx, s_oAlpnSelect, ::oAlpn )
    ENDIF
    ::hHosts := { => }
@@ -236,41 +267,44 @@ METHOD AddHost( cName, oContext ) CLASS TlsServerContext
       ! ObjIsKindOf( oContext, "TlsServerContext" ) .OR. ! oContext:IsValid()
       RETURN .F.
    ENDIF
-   IF ::oServerName == NIL
-      ::oServerName := TlsServerName():New( {| pSsl | ::Chosen( pSsl ) } )
-      SSL_CTX_callback_ctrl( ::pCtx, SSL_CTRL_SET_TLSEXT_SERVERNAME_CB, ::oServerName )
-   ENDIF
-   ::hHosts[ Lower( cName ) ] := oContext
+   SYNCHRONIZED s_oServersLock
+      IF ::oKey == NIL
+         ::nKey := ++s_nServers
+         ::oKey := TlsServerKey():New()
+         ::oKey:nId := ::nKey
+         s_hServers[ ::nKey ] := ::hHosts
+         SSL_CTX_ctrl( ::pCtx, SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG, 0, ::oKey )
+         SSL_CTX_callback_ctrl( ::pCtx, SSL_CTRL_SET_TLSEXT_SERVERNAME_CB, s_oServerName )
+      ENDIF
+      ::hHosts[ Lower( cName ) ] := oContext
+   END
 RETURN .T.
 
 METHOD ForHost( cName ) CLASS TlsServerContext
-   LOCAL nDot
-   IF ValType( cName ) == "C" .AND. ::hHosts != NIL
-      cName := Lower( cName )
-      IF cName $ ::hHosts
-         RETURN ::hHosts[ cName ]
-      ENDIF
-      IF ( nDot := At( ".", cName ) ) > 1 .AND. "*" + SubStr( cName, nDot ) $ ::hHosts
-         RETURN ::hHosts[ "*" + SubStr( cName, nDot ) ]
-      ENDIF
+   LOCAL oContext
+   IF ::hHosts != NIL
+      SYNCHRONIZED s_oServersLock
+         oContext := HostIn( ::hHosts, cName )
+      END
    ENDIF
-RETURN Self
+RETURN IIF( oContext == NIL, Self, oContext )
 
-// The server name callback, during the handshake: the context of the name the client asked for (none: this one).
-METHOD Chosen( pSsl ) CLASS TlsServerContext
-   LOCAL oContext := ::ForHost( SSL_get_servername( pSsl, TLSEXT_NAMETYPE_host_name ) )
-   IF ! oContext == Self
-      SSL_set_SSL_CTX( pSsl, oContext:Handle() )
+// The context gone: its hosts no longer chosen among.
+DESTRUCTOR Forget() CLASS TlsServerContext
+   IF ::nKey != NIL
+      SYNCHRONIZED s_oServersLock
+         HDel( s_hServers, ::nKey )
+      END
    ENDIF
-RETURN SSL_TLSEXT_ERR_OK
+RETURN
 
 // TLS over oStream, a stream of the stream contract (a connected Socket): AuthenticateAsClient...() or
 // AuthenticateAsServer...() first, then the contract's methods, over the protected connection.
 CLASS TlsStream
    EXPORTED:
    METHOD New( oStream )
-   // The handshake as a client of host cHost (its name, or its address: what the certificate must be for; SNI sends a
-   // name): .T. once done, .F. after an error (kept).
+   // The handshake as a client of host cHost (its name, or its address, IPv6's in brackets or not: what the
+   // certificate must be for; SNI sends a name): .T. once done, .F. after an error (kept).
    ASYNC METHOD AuthenticateAsClientAsync( cHost, oContext, oToken )
    METHOD AuthenticateAsClient( cHost, oContext, nTimeout )
    ASYNC METHOD AuthenticateAsServerAsync( oContext, oToken )
@@ -280,6 +314,9 @@ CLASS TlsStream
    METHOD Receive( nMax, nTimeout )
    METHOD Send( cData, nTimeout )
    METHOD Shutdown( nHow )
+   // A key update sent (TLS 1.3): new keys for what this side sends, and with lPeerToo for what the other side sends
+   // too: .T. once it went to the stream, .F. after an error (kept).
+   METHOD UpdateKeys( lPeerToo )
    METHOD Close()
    METHOD Dispose() INLINE ::Close()
    METHOD IsOpen() INLINE ::nState == ST_OPEN .AND. ::oStream:IsOpen()
@@ -316,6 +353,8 @@ CLASS TlsStream
    METHOD Begin( lServer, cHost, oContext )
    METHOD Flush( oToken )
    ASYNC METHOD Delivered( aSend )
+   METHOD Queued( aSend )
+   METHOD Undelivered( oTask, nLen )
    METHOD Fatal( nCode )
    METHOD Fail( nCode, nSystem, cText )
    METHOD FailOnStream( oFrom )
@@ -431,7 +470,6 @@ RETURN .T.
 // The SSL object of a handshake's start, from oContext's SSL_CTX, over two memory BIOs; a client's asking for cHost
 // (SNI, unless it is an address) and checking that the certificate is for it: .F. after an error (kept).
 METHOD Begin( lServer, cHost, oContext ) CLASS TlsStream
-   LOCAL pParam
    SYNCHRONIZED ::oLock
       DO CASE
       CASE ::nState == ST_HANDSHAKE .OR. ::nState == ST_OPEN
@@ -460,29 +498,32 @@ METHOD Begin( lServer, cHost, oContext ) CLASS TlsStream
       IF lServer
          SSL_set_accept_state( ::pSsl )
       ELSE
-         ::cHost := cHost
          SSL_set_connect_state( ::pSsl )
-         pParam := SSL_get0_param( ::pSsl )
-         X509_VERIFY_PARAM_set_hostflags( pParam, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS )
-         IF IsAddress( cHost )
-            X509_VERIFY_PARAM_set1_ip_asc( pParam, Unbracketed( cHost ) )
-         ELSE
-            SslSetHostName( ::pSsl, SSL_CTRL_SET_TLSEXT_HOSTNAME, TLSEXT_NAMETYPE_host_name, cHost )
-            X509_VERIFY_PARAM_set1_host( pParam, cHost, Len( cHost ) )
+         IF ! Identity( ::pSsl, cHost )
+            // No identity to check the certificate against: no handshake (any trusted certificate would pass).
+            ::pSsl:Release() // with its BIOs
+            ::pSsl := NIL
+            ::pIn := NIL
+            ::pOut := NIL
+            RETURN ( ::Fail( TLS_ENAME, 0, "neither a host name nor an address" ), .F. )
          ENDIF
+         ::cHost := cHost
       ENDIF
       ::nState := ST_HANDSHAKE
    END
 RETURN .T.
 
-// Up to nMax bytes once some came: the plaintext of the next records, "" once the other side sent its close_notify,
-// NIL after an error (a peer that ended the stream without close_notify: TLS_ETRUNCATED).
+// Up to nMax bytes once some came (as a Socket's: SOCKET_RECEIVE_DEFAULT when nMax is no number, at most
+// SOCKET_RECEIVE_MOST): the plaintext of the next records, "" once the other side sent its close_notify, NIL after an
+// error (a peer that ended the stream without close_notify: TLS_ETRUNCATED). What OpenSSL answers to the records read
+// (a key update's) goes to the stream without being waited for: a read never waits behind a write.
 ASYNC METHOD ReceiveAsync( nMax, oToken ) CLASS TlsStream
    LOCAL nRc, nErr, nRead := 0, cBuffer, aSend, cIn
-   nMax := IIF( nMax == NIL, RECEIVE_DEFAULT, nMax )
-   IF ! ValType( nMax ) == "N" .OR. nMax < 1 .OR. nMax > RECEIVE_MOST
+   nMax := IIF( ValType( nMax ) == "N", Int( nMax ), SOCKET_RECEIVE_DEFAULT )
+   IF nMax < 1
       RETURN ( ::Fail( SOCKET_EINVALID ), NIL )
    ENDIF
+   nMax := Min( nMax, SOCKET_RECEIVE_MOST )
    USING AWAIT ::oReaders:HoldAsync( NIL, oToken )
       DO WHILE .T.
          SYNCHRONIZED ::oLock
@@ -499,16 +540,16 @@ ASYNC METHOD ReceiveAsync( nMax, oToken ) CLASS TlsStream
             ELSE
                ::Fail( TLS_OK )
             ENDIF
-            aSend := ::Flush() // what the records read made OpenSSL answer (a key update's)
+            aSend := ::Flush() // what the records read made OpenSSL answer (a key update's), an alert
          END
-         IF ! AWAIT ::Delivered( aSend ) .OR. ::nState == ST_FAILED
-            RETURN NIL
-         ENDIF
+         ::Queued( aSend )
          DO CASE
          CASE nErr == SSL_ERROR_NONE
             RETURN Left( cBuffer, nRead )
          CASE nErr == SSL_ERROR_ZERO_RETURN
             RETURN ""
+         CASE nErr != SSL_ERROR_WANT_READ
+            RETURN NIL // the error kept (Fatal())
          ENDCASE
          cIn := AWAIT ::oStream:ReceiveAsync( RECORD_MOST, oToken )
          SYNCHRONIZED ::oLock
@@ -599,7 +640,8 @@ METHOD Shutdown( nHow ) CLASS TlsStream
    LOCAL aSend
    nHow := IIF( nHow == NIL, SOCKET_SHUT_BOTH, nHow )
    SYNCHRONIZED ::oLock
-      IF ::nState == ST_OPEN .AND. nHow != SOCKET_SHUT_READ
+      // Not after a broken send: the close_notify would follow a record cut short.
+      IF ::nState == ST_OPEN .AND. nHow != SOCKET_SHUT_READ .AND. ! ::lSendBroken
          ERR_clear_error()
          SSL_shutdown( ::pSsl )
          ERR_clear_error()
@@ -616,6 +658,25 @@ METHOD Shutdown( nHow ) CLASS TlsStream
    IF ! ::oStream:Shutdown( nHow )
       RETURN ( ::FailOnStream( ::oStream ), .F. )
    ENDIF
+   ::Fail( TLS_OK )
+RETURN .T.
+
+METHOD UpdateKeys( lPeerToo ) CLASS TlsStream
+   LOCAL aSend
+   SYNCHRONIZED ::oLock
+      IF ::nState != ST_OPEN .OR. ::lSendBroken
+         RETURN ( ::Refused(), .F. )
+      ENDIF
+      ERR_clear_error()
+      IF SSL_key_update( ::pSsl, IIF( lPeerToo == .T., SSL_KEY_UPDATE_REQUESTED, SSL_KEY_UPDATE_NOT_REQUESTED ) ) != 1
+         ERR_clear_error()
+         RETURN ( ::Fail( TLS_ESTATE, 0, "a key update needs TLS 1.3" ), .F. )
+      ENDIF
+      SSL_do_handshake( ::pSsl ) // the update goes now, not with the next write
+      ERR_clear_error()
+      aSend := ::Flush()
+   END
+   ::Queued( aSend )
    ::Fail( TLS_OK )
 RETURN .T.
 
@@ -671,11 +732,31 @@ ASYNC METHOD Delivered( aSend ) CLASS TlsStream
    END
 RETURN .F.
 
+// The bytes of a Flush() left to go, not waited for (OpenSSL's answer to what a read read): their failure fails the
+// connection, which the next operation gives.
+METHOD Queued( aSend ) CLASS TlsStream
+   IF aSend != NIL
+      aSend[ 1 ]:ContinueWith( {| oTask | ::Undelivered( oTask, aSend[ 2 ] ) } )
+   ENDIF
+RETURN NIL
+
+METHOD Undelivered( oTask, nLen ) CLASS TlsStream
+   IF oTask:IsFailed .OR. oTask:IsCanceled .OR. ! oTask:Result == nLen
+      SYNCHRONIZED ::oLock
+         IF ::nState == ST_OPEN
+            ::FailOnStream( ::oStream )
+            ::aFatal := ::aError
+            ::nState := ST_FAILED
+         ENDIF
+      END
+   ENDIF
+RETURN NIL
+
 // A fatal error of OpenSSL's (holding the lock): its error kept, from OpenSSL's queue (the certificate's check that
 // failed, in a handshake), the connection failed.
 METHOD Fatal( nCode ) CLASS TlsStream
    LOCAL nError := ERR_get_error(), nVerify := X509_V_OK, nReason, cText
-   IF ::nState == ST_HANDSHAKE
+   IF ::nState == ST_HANDSHAKE .AND. ::oContext:Verifies() // else OpenSSL's result is no failure's cause
       nVerify := SSL_get_verify_result( ::pSsl )
    ENDIF
    nReason := IIF( BitAnd( nError, ERR_SYSTEM_FLAG ) != 0, BitAnd( nError, ERR_SYSTEM_MASK ), ;
@@ -701,7 +782,7 @@ RETURN NIL
 // The error nCode kept (the code's text when cText is not given: socket.ch's or tls.ch's): NIL.
 METHOD Fail( nCode, nSystem, cText ) CLASS TlsStream
    IF cText == NIL
-      cText := IIF( nCode > TLS_OK .AND. nCode < TLS_ELIBRARY, Socket():New():TextOf( nCode ), "" )
+      cText := IIF( nCode > TLS_OK .AND. nCode < TLS_ELIBRARY, SocketErrorText( nCode ), "" )
    ENDIF
    ::aError := { nCode, IIF( ValType( nSystem ) == "N", nSystem, 0 ), cText }
 RETURN NIL
@@ -737,6 +818,38 @@ STATIC FUNCTION DefaultClient()
    END
 RETURN s_oDefault
 
+// The context a host name chooses among hHosts (holding s_oServersLock): its own, else its domain's "*." one, else NIL.
+STATIC FUNCTION HostIn( hHosts, cName )
+   LOCAL nDot
+   IF ValType( cName ) == "C"
+      cName := Lower( cName )
+      IF cName $ hHosts
+         RETURN hHosts[ cName ]
+      ENDIF
+      IF ( nDot := At( ".", cName ) ) > 1 .AND. "*" + SubStr( cName, nDot ) $ hHosts
+         RETURN hHosts[ "*" + SubStr( cName, nDot ) ]
+      ENDIF
+   ENDIF
+RETURN NIL
+
+// The server name callback, during the handshake of a server context whose key is nId: the context of the name the
+// client asked for, none (or an unknown one) keeping the handshake's.
+STATIC FUNCTION ServerNameChosen( pSsl, nId )
+   LOCAL oContext
+   SYNCHRONIZED s_oServersLock
+      IF nId $ s_hServers
+         oContext := HostIn( s_hServers[ nId ], SSL_get_servername( pSsl, TLSEXT_NAMETYPE_host_name ) )
+      ENDIF
+   END
+   IF oContext != NIL
+      SSL_set_SSL_CTX( pSsl, oContext:Handle() )
+   ENDIF
+RETURN SSL_TLSEXT_ERR_OK
+
+// Whether nVersion is a TLS version a context takes.
+STATIC FUNCTION IsVersion( nVersion )
+RETURN ValType( nVersion ) == "N" .AND. ( nVersion == TLS_VERSION_12 .OR. nVersion == TLS_VERSION_13 )
+
 // hOptions[ cKey ], xDefault when it is not there.
 STATIC FUNCTION Option( hOptions, cKey, xDefault )
 RETURN IIF( ValType( hOptions ) == "H" .AND. cKey $ hOptions, hOptions[ cKey ], xDefault )
@@ -754,25 +867,54 @@ STATIC FUNCTION AlpnWire( aNames )
       ENDIF
       cWire += Chr( Len( cName ) ) + cName
    NEXT
-RETURN cWire
+RETURN IIF( Len( cWire ) > ALPN_LIST_MOST, NIL, cWire )
 
 // ": " and OpenSSL's reason of error nError, "" for none.
 STATIC FUNCTION Reason( nError )
    LOCAL cText := IIF( nError == 0, NIL, ERR_reason_error_string( nError ) )
 RETURN IIF( cText == NIL, "", ": " + cText )
 
-// Whether cHost is a numeric address (IPv4's dotted digits, IPv6's colons, in brackets or not), which SNI never names.
-STATIC FUNCTION IsAddress( cHost )
-   LOCAL c
-   IF ":" $ cHost
+// The identity a client's SSL object checks the certificate against, cHost: an address OpenSSL reads as one (IPv6's in
+// brackets or not; SNI names none), else a host name (sent by SNI): .F. when it is neither, or OpenSSL took it not.
+STATIC FUNCTION Identity( pSsl, cHost )
+   LOCAL pParam := SSL_get0_param( pSsl ), lDone
+   IF Chr( 0 ) $ cHost // C would read the bytes before it only
+      RETURN .F.
+   ENDIF
+   X509_VERIFY_PARAM_set_hostflags( pParam, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS )
+   IF X509_VERIFY_PARAM_set1_ip_asc( pParam, Unbracketed( cHost ) ) == 1
       RETURN .T.
    ENDIF
+   lDone := IsHostName( cHost ) .AND. ;
+            SslSetHostName( pSsl, SSL_CTRL_SET_TLSEXT_HOSTNAME, TLSEXT_NAMETYPE_host_name, cHost ) == 1 .AND. ;
+            X509_VERIFY_PARAM_set1_host( pParam, cHost, Len( cHost ) ) == 1
+   ERR_clear_error()
+RETURN lDone
+
+// Whether cHost is a host name as DNS writes it: labels of 1 to 63 ASCII letters, digits, "-" or "_", between dots,
+// 253 bytes at most (no port, no wildcard, no space).
+STATIC FUNCTION IsHostName( cHost )
+   LOCAL c, n, nLabel := 0
+   IF Len( cHost ) > HOST_NAME_MOST
+      RETURN .F.
+   ENDIF
    FOR EACH c IN cHost
-      IF ! ( IsDigit( c ) .OR. c == "." )
+      n := Asc( c )
+      IF c == "."
+         IF nLabel == 0
+            RETURN .F.
+         ENDIF
+         nLabel := 0
+      ELSEIF ( n >= Asc( "a" ) .AND. n <= Asc( "z" ) ) .OR. ( n >= Asc( "A" ) .AND. n <= Asc( "Z" ) ) .OR. ;
+             ( n >= Asc( "0" ) .AND. n <= Asc( "9" ) ) .OR. c == "-" .OR. c == "_"
+         IF ++nLabel > HOST_LABEL_MOST
+            RETURN .F.
+         ENDIF
+      ELSE
          RETURN .F.
       ENDIF
    NEXT
-RETURN .T.
+RETURN nLabel > 0
 
 // An IPv6 address without the brackets a URL puts around it.
 STATIC FUNCTION Unbracketed( cHost )

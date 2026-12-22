@@ -1,44 +1,58 @@
-// The OpenSSL 3 functions libs/tls calls (docs/libraries.md#tls), through the FFI (docs/ffi.md): libssl, loaded at the
-// first call, from the files each system and its package managers keep it in. The values are the C headers' (ssl.h,
-// tls1.h, x509_vfy.h, err.h, sslerr.h, prov_ssl.h); the functions are the exported ones the headers' macros call
-// (SSL_set_tlsext_host_name is SSL_ctrl, SSL_CTX_set_min_proto_version SSL_CTX_ctrl, ...).
+// The OpenSSL functions libs/tls calls (docs/libraries.md#tls), through the FFI (docs/ffi.md): libssl of OpenSSL 3,
+// else of OpenSSL 4 (the same functions), loaded at the first call from the files each system and its package managers
+// keep it in. The values are the C headers' (ssl.h, tls1.h, x509_vfy.h, err.h, sslerr.h, prov_ssl.h); the functions are
+// the exported ones the headers' macros call (SSL_set_tlsext_host_name is SSL_ctrl, SSL_CTX_set_min_proto_version
+// SSL_CTX_ctrl, ...).
 #ifndef OPENSSL_CH
 #define OPENSSL_CH
 
-// libcrypto's functions: on Windows from its own DLL (the one libssl loaded); elsewhere through libssl's handle, which
-// finds the symbols of the libraries it depends on, so that both come from one installation.
+// The files: OpenSSL's own names (Windows: libssl-<major>-x64.dll of its x64 builds, libssl-<major>-arm64.dll of its
+// ARM64 build by Visual C++, libssl-<major>.dll of the others: 32-bit x86, MinGW's for ARM64; macOS:
+// libssl.<major>.dylib), by full path on macOS (a leaf name is looked for in the current folder too); FreeBSD's own
+// OpenSSL 3 is libssl.so.30 (FreeBSD 14) and libssl.so.35 (FreeBSD 15). libcrypto's functions: on Windows from its own
+// DLL, its list in the same order as libssl's; elsewhere through libssl's handle (dlsym looks in the libraries a
+// library needs too), so that both come from one installation.
 #ifdef __PLATFORM__WINDOWS
    #ifdef __ARCH64BIT__
-      #define TLS_SSL     LIBRARY "libssl-3-x64.dll", "libssl-3-arm64.dll"
-      #define TLS_CRYPTO  LIBRARY "libcrypto-3-x64.dll", "libcrypto-3-arm64.dll"
+      #define TLS_SSL     LIBRARY "libssl-3-x64.dll", "libssl-3-arm64.dll", "libssl-3.dll", ;
+                                  "libssl-4-x64.dll", "libssl-4-arm64.dll", "libssl-4.dll"
+      #define TLS_CRYPTO  LIBRARY "libcrypto-3-x64.dll", "libcrypto-3-arm64.dll", "libcrypto-3.dll", ;
+                                  "libcrypto-4-x64.dll", "libcrypto-4-arm64.dll", "libcrypto-4.dll"
    #else
-      #define TLS_SSL     LIBRARY "libssl-3.dll"
-      #define TLS_CRYPTO  LIBRARY "libcrypto-3.dll"
+      #define TLS_SSL     LIBRARY "libssl-3.dll", "libssl-4.dll"
+      #define TLS_CRYPTO  LIBRARY "libcrypto-3.dll", "libcrypto-4.dll"
    #endif
    #define TLS_CRYPT32    LIBRARY "crypt32.dll"
 #else
    #ifdef __PLATFORM__DARWIN
-      #define TLS_SSL     LIBRARY "@executable_path/libssl.3.dylib", "libssl.3.dylib", ;
+      #define TLS_SSL     LIBRARY "@executable_path/libssl.3.dylib", ;
                                   "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib", ;
-                                  "/usr/local/opt/openssl@3/lib/libssl.3.dylib", "/opt/local/lib/libssl.3.dylib"
+                                  "/usr/local/opt/openssl@3/lib/libssl.3.dylib", ;
+                                  "/opt/local/libexec/openssl3/lib/libssl.3.dylib", "/opt/local/lib/libssl.3.dylib", ;
+                                  "@executable_path/libssl.4.dylib", ;
+                                  "/opt/homebrew/opt/openssl@4/lib/libssl.4.dylib", ;
+                                  "/usr/local/opt/openssl@4/lib/libssl.4.dylib"
    #else
-      #define TLS_SSL     LIBRARY "libssl.so.3", "libssl.so.4"
+      #define TLS_SSL     LIBRARY "libssl.so.3", "libssl.so.35", "libssl.so.30", "libssl.so.4"
    #endif
    #define TLS_CRYPTO     TLS_SSL
 #endif
 
 #define SSL_ERROR_NONE                     0
-#define SSL_ERROR_SSL                      1
 #define SSL_ERROR_WANT_READ                2
 #define SSL_ERROR_ZERO_RETURN              6
 
-#define SSL_VERIFY_NONE                    0
 #define SSL_VERIFY_PEER                    1
 
 #define SSL_CTRL_SET_TLSEXT_SERVERNAME_CB  53
+#define SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG 54
 #define SSL_CTRL_SET_TLSEXT_HOSTNAME       55
 #define SSL_CTRL_SET_MIN_PROTO_VERSION     123
+#define SSL_CTRL_SET_MAX_PROTO_VERSION     124
 #define TLSEXT_NAMETYPE_host_name          0
+
+#define SSL_KEY_UPDATE_NOT_REQUESTED       0
+#define SSL_KEY_UPDATE_REQUESTED           1
 
 #define SSL_OP_NO_RENEGOTIATION            0x40000000   // SSL_OP_BIT( 30 )
 #define SSL_SENT_SHUTDOWN                  1
@@ -63,17 +77,22 @@
 #define SSL_R_TLSV1_ALERT_NO_APPLICATION_PROTOCOL 1120
 
 // The server's ALPN protocols as the select callback reads them (TlsServerContext: what the callback's last argument
-// points at): their bytes in the wire format, a length byte before each name.
-#define TLS_ALPN_BYTES                     512
+// points at): their bytes in the wire format, a length byte before each name, in C memory of their size (TlsAlloc),
+// which the structure keeps alive.
 STRUCTURE TlsAlpnList
-   nLen  AS UINT32
-   bytes AS UINT8[ TLS_ALPN_BYTES ]
+   nLen   AS UINT32
+   pBytes AS POINTER
+ENDSTRUCTURE
+
+// What the server name callback's argument points at: the number of the server context whose hosts it chooses among.
+STRUCTURE TlsServerKey
+   nId AS UINT64
 ENDSTRUCTURE
 
 // SSL_CTX_alpn_select_cb_func, and the server name callback SSL_CTX_set_tlsext_servername_callback sets (tls1.h).
 EXTERN C CALLBACK TlsAlpnSelect( pSsl AS POINTER, pOut AS POINTER, pOutLen AS POINTER, pIn AS POINTER, ;
                                  nIn AS UINT, oList AS POINTER TO TlsAlpnList ) AS INT
-EXTERN C CALLBACK TlsServerName( pSsl AS POINTER, pAlert AS POINTER, pArg AS POINTER ) AS INT SLOTS 64
+EXTERN C CALLBACK TlsServerName( pSsl AS POINTER, pAlert AS POINTER, oKey AS POINTER TO TlsServerKey ) AS INT
 
 EXTERN C FUNCTION TLS_client_method() AS POINTER TLS_SSL
 EXTERN C FUNCTION TLS_server_method() AS POINTER TLS_SSL
@@ -115,6 +134,7 @@ EXTERN C FUNCTION SSL_get_verify_result( pSsl AS POINTER ) AS LONG TLS_SSL
 EXTERN C FUNCTION SSL_get_servername( pSsl AS POINTER, nType AS INT ) AS CSTRING TLS_SSL
 EXTERN C FUNCTION SSL_set_SSL_CTX( pSsl AS POINTER, pCtx AS POINTER ) AS POINTER TLS_SSL
 EXTERN C FUNCTION SSL_get_version( pSsl AS POINTER ) AS CSTRING TLS_SSL
+EXTERN C FUNCTION SSL_key_update( pSsl AS POINTER, nType AS INT ) AS INT TLS_SSL
 
 EXTERN C FUNCTION BIO_s_mem() AS POINTER TLS_CRYPTO
 EXTERN C FUNCTION BIO_new( pMethod AS POINTER ) AS POINTER TLS_CRYPTO
@@ -134,8 +154,12 @@ EXTERN C FUNCTION X509_VERIFY_PARAM_set1_host( pParam AS POINTER, cName AS CSTRI
 EXTERN C FUNCTION X509_VERIFY_PARAM_set1_ip_asc( pParam AS POINTER, cAddress AS CSTRING ) AS INT TLS_CRYPTO
 EXTERN C FUNCTION X509_VERIFY_PARAM_set_hostflags( pParam AS POINTER, nFlags AS UINT ) TLS_CRYPTO
 
-// The bytes C keeps at an address, copied into a string of their length (the C library's memcpy).
+// The bytes C keeps at an address, copied into a string of their length, and a string's into C memory (the C
+// library's memcpy); C memory of a size, freed with its owned pointer (malloc, free).
 EXTERN C FUNCTION TlsCopy( @cTo AS BUFFER, pFrom AS POINTER, nLen AS SIZE_T ) AS POINTER NAME "memcpy"
+EXTERN C FUNCTION TlsCopyIn( pTo AS POINTER, cFrom AS CSTRING, nLen AS SIZE_T ) AS POINTER NAME "memcpy"
+EXTERN C FUNCTION TlsAlloc( nBytes AS SIZE_T ) AS POINTER OWNED BY TlsFree NAME "malloc"
+EXTERN C FUNCTION TlsFree( pMemory AS POINTER ) NAME "free"
 
 #ifdef __PLATFORM__WINDOWS
 // The Windows certificate store's roots, the system's trust (wincrypt.h's CERT_CONTEXT, its first fields).

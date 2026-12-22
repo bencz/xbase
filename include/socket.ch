@@ -49,6 +49,11 @@
 #define SOCKET_EXCLUSIVEADDR 10 /* Windows' SO_EXCLUSIVEADDRUSE: no other socket binds the address (elsewhere the
                                    systems' rule, nothing to set) */
 
+/* A stream's receive (Socket:Receive(), the streams over sockets, libs/tls): its bytes when nMax is no number, and
+ * its most (a larger nMax is this) */
+#define SOCKET_RECEIVE_DEFAULT 4096
+#define SOCKET_RECEIVE_MOST    16777216
+
 /* The directions of Socket:Shutdown() */
 #define SOCKET_SHUT_READ     1
 #define SOCKET_SHUT_WRITE    2

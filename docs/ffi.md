@@ -235,12 +235,25 @@ the address it receives (as `realloc` does) is no `OWNED BY` parameter.
 
 ## Libraries
 
-`LIBRARY "file", ...`: the thunk keeps the function's address in a slot of the module (`xb.ffi.slot.<files>.<symbol>`,
-the files separated by `|`). The first call asks the runtime (`xb_ffi_symbol`), which loads the library
-(`xb_platform_library_open`: `dlopen` with `RTLD_NOW | RTLD_LOCAL`, `LoadLibraryW`), the files in order until one
-loads, and finds the symbol in that one; a library is never unloaded. A library none of whose files loads, or a symbol
-that is not in the one that loaded, is an error of the call ([Errors](#errors)), never a program that fails to start;
-the next call tries again.
+`LIBRARY "file", ...`: the thunk keeps the function's address in a slot of the module (`xb.ffi.slot.` and each file,
+then the symbol, each written as its length, `:` and its bytes, so that only declarations of the same files and symbol
+share one). The first call asks the runtime (`xb_ffi_symbol`), which loads the library (`xb_platform_library_open`:
+`dlopen` with `RTLD_NOW | RTLD_LOCAL`, `LoadLibraryW`), the files in order until one loads, and finds the symbol in
+that one only: the first file that loads is the function's library, and one without the symbol is the error, the next
+files not tried (two declarations of one list then never take functions from two installations). A library is never
+unloaded. A library none of whose files loads, or a symbol that is not in the one that loaded, is an error of the call
+([Errors](#errors)), never a program that fails to start; the next call tries again.
+
+A file with a folder is loaded from there; a name alone is looked for as the system looks for libraries:
+
+- Linux: the program's run path, `LD_LIBRARY_PATH`, the system's library folders (`ld.so`'s cache, `/lib`,
+  `/usr/lib`), as `dlopen` documents; never the current folder. Other POSIX systems: their dynamic linker's search.
+- macOS: `DYLD_LIBRARY_PATH`, the program's run paths, then the current folder (for a process that is not restricted),
+  then the fallback folders, as `dlopen` documents: a library that must not come from the current folder is named by
+  its path (`@executable_path/...` is the program's folder).
+- Windows: the program's folder, the system folders (`System32`, `System`, the Windows folder), then `PATH`, never the
+  current folder: the runtime removes it from the search at its start (`SetDllDirectoryW( L"" )`, which programs the
+  process starts inherit). A name without an extension gets `.dll`.
 
 ## Errors
 

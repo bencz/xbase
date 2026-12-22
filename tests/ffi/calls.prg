@@ -83,6 +83,11 @@ EXTERN C FUNCTION NoLibrary() LIBRARY "xb-no-such-library-anywhere"
 EXTERN C FUNCTION NoFunction() FT_LIBRARY NAME "ft_no_such_function"
 EXTERN C FUNCTION NoLibraries() LIBRARY "xb-no-such-library-anywhere", "xb-nor-this-one"
 EXTERN C FUNCTION SecondWiden( v AS INT8 ) AS INT32 LIBRARY "xb-no-such-library-anywhere", FT_FILE NAME "ft_widen8"
+EXTERN C FUNCTION FirstLacks( v AS INT8 ) AS INT32 LIBRARY FT_OTHER, FT_FILE NAME "ft_widen8"
+EXTERN C FUNCTION OtherSeven() AS INT LIBRARY FT_OTHER NAME "fo_seven"
+EXTERN C FUNCTION LoadedWiden( v AS INT8 ) AS INT32 LIBRARY FT_FILE NAME "ft_widen8"
+EXTERN C FUNCTION PipedWiden( v AS INT8 ) AS INT32 LIBRARY FT_PIPED NAME "ft_widen8"
+EXTERN C FUNCTION StemWiden( v AS INT8 ) AS INT32 LIBRARY FT_STEM NAME FT_TAIL
 
 PROCEDURE Main()
    Integers()
@@ -285,6 +290,12 @@ STATIC PROCEDURE Errors()
    Try( {|| NoLibraries() } )
    ?? "", "xb-nor-this-one" $ oLast:description, oLast:filename
    ? "second library:", SecondWiden( -3 ), SecondWiden( 200 )
+   // A file that loads is the function's library: one without the function is the error, the next file not tried.
+   Try( {|| FirstLacks( 1 ) } )
+   ?? "", oLast:filename == FT_OTHER, OtherSeven()
+   // Each declaration its own slot: neither a file with "|" (one file) nor a file and a name split at another dot
+   // take the address another declaration's slot keeps.
+   ? "slots:", LoadedWiden( -4 ), Raised( {|| PipedWiden( 1 ) } ), Raised( {|| StemWiden( 1 ) } )
    ? "substituted:", Substituted()
    ? "arguments:"
    q := 12
@@ -304,6 +315,16 @@ STATIC PROCEDURE Try( bCall )
       oLast := e
    END SEQUENCE
 RETURN
+
+// Whether bCall raised an error.
+STATIC FUNCTION Raised( bCall )
+   LOCAL lRaised := .F.
+   BEGIN SEQUENCE WITH {| oErr | Break( oErr ) }
+      Eval( bCall )
+   RECOVER
+      lRaised := .T.
+   END SEQUENCE
+RETURN lRaised
 
 // A description without what changes from one system to another: the system's reason, the library's folder.
 STATIC FUNCTION Shown( cText )

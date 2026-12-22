@@ -1,15 +1,18 @@
 // TlsStream over loopback sockets (docs/libraries.md#tls), a server and a client in one program, with the test
 // certificates of certs/ (the tests' folder is the program's argument): the handshake in its asynchronous and its
-// blocking forms; data both ways, one large send, many small sends started at once (their order kept), a large send
-// and a large receive of each side at once; a receive canceled by its token, then the stream used again; a blocking
-// receive's time limit; the other side's close_notify (""), a peer that closes its socket without one (truncation);
-// Shutdown() of the sending side, then receives that go on; Close() while a receive waits; operations before the
-// handshake, a second handshake, wrong arguments; a TlsStream over another TlsStream.
+// blocking forms; data both ways (every byte value), one large send, many small sends started at once (their order
+// kept), a large send and a large receive of each side at once; a receive canceled by its token, then the stream used
+// again; a blocking receive's time limit; nMax as a Socket takes it; the other side's close_notify (""), a peer that
+// closes its socket without one (truncation); Shutdown() of the sending side, then receives that go on; Close() while
+// a receive waits; operations before the handshake, a second handshake, wrong arguments; a TlsStream over another
+// TlsStream; a key update the peer asks for answered while a large send waits (a read never waits for a write); a
+// record that does not decrypt (TLS_EPROTOCOL); a send canceled while its records went, then Shutdown(); TLS 1.2.
 #include "socket.ch"
 #include "tls.ch"
 
 #define BIG ( 1024 * 1024 )
 #define SMALL_SENDS 300
+#define HUGE ( 16 * BIG ) // more than loopback's buffers hold: a send of it waits for the other side to read
 
 STATIC s_cDir
 
@@ -35,6 +38,7 @@ PROCEDURE Main( cDir )
    ? "empty send", oC:Send( "" ), oC:Error()
    oC:Send( "abcdefghij" )
    ? "nMax", oS:Receive( 4 ), oS:Receive( 4 ), oS:Receive( 4 )
+   Binary( oS, oC )
 
    // One large send, read as it comes.
    cBig := BigText( "C" )
@@ -69,9 +73,12 @@ PROCEDURE Main( cDir )
    oS:Send( "after time limit" )
    ? "after time limit", oC:Receive( NIL, 5000 ), oC:Error()
 
-   // Wrong arguments.
+   // Wrong arguments; nMax as a Socket takes it (no number: 4096 bytes; more than SOCKET_RECEIVE_MOST: that).
    ? "wrong", oC:Send( 12 ), oC:Error() == SOCKET_EINVALID, oC:Receive( 0 ), oC:Error() == SOCKET_EINVALID, ;
-     oC:ReceiveAsync( "x" ):Result, oC:Error() == SOCKET_EINVALID
+     oC:Receive( -5 ), oC:Error() == SOCKET_EINVALID
+   oS:Send( Replicate( "n", 5000 ) )
+   c := oC:ReceiveAsync( "x" ):Result
+   ? "nMax no number", Len( c ), Len( c + oC:Receive( 2 ^ 40 ) ), oC:Error()
    TRY
       x := oC:ReceiveAsync( NIL, "no token" ):Result
       ? "  no error", x
@@ -113,6 +120,11 @@ PROCEDURE Main( cDir )
    x := Nested( aPair, oSrv, oCli ):Result
    ? "nested", x[ 1 ], x[ 2 ], x[ 3 ], aPair[ 1 ]:IsOpen(), aPair[ 2 ]:IsOpen()
 
+   KeyUpdate( oSrv, oCli )
+   BadRecord( oSrv, oCli )
+   CanceledSend( oSrv, oCli )
+   Tls12()
+
    // The asynchronous handshake of both sides; TLS 1.3 alone.
    x := AsyncBoth( oSrv, TlsClientContext():New( { "CAFILE" => s_cDir + "ca.pem", ;
                                                     "MINVERSION" => TLS_VERSION_13 } ) ):Result
@@ -127,17 +139,115 @@ PROCEDURE Main( cDir )
    ? "no host", TlsStream():New( Socket():New() ):AuthenticateAsClient( "", oCli )
 RETURN
 
+// Every byte value, NULs too, both ways.
+STATIC PROCEDURE Binary( oS, oC )
+   LOCAL cBin, i, oTask, c
+   cBin := ""
+   FOR i := 0 TO 255
+      cBin += Chr( i )
+   NEXT
+   cBin := Replicate( cBin, 300 ) + Replicate( Chr( 0 ), 1000 ) + cBin
+   oTask := oC:SendAsync( cBin )
+   c := ReadAll( oS, Len( cBin ) ):Result
+   ? "binary", oTask:Result == Len( cBin ), c == cBin
+   oTask := oS:SendAsync( cBin )
+   c := ReadAll( oC, Len( cBin ) ):Result
+   ? "binary back", oTask:Result == Len( cBin ), c == cBin
+RETURN
+
+// A key update the client asks the server to answer too, while the server's writer waits for the client to read a
+// large send: the server's read gives the data after it at once; its own update goes with its next record.
+STATIC PROCEDURE KeyUpdate( oSrv, oCli )
+   LOCAL aPair, oTask, oTask2, c
+   aPair := Pair( oSrv, "localhost", oCli )
+   oTask := aPair[ 1 ]:SendAsync( Replicate( "k", HUGE ) )
+   TaskDelay( 100 ):Wait()
+   ? "key update", aPair[ 2 ]:UpdateKeys( .T. ), aPair[ 2 ]:Send( "after update" ), oTask:IsCompleted
+   oTask2 := aPair[ 1 ]:ReceiveAsync()
+   ? "read beside a waiting send", oTask2:Wait( 5000 ), IIF( oTask2:IsCompleted, oTask2:Result, NIL ), ;
+     oTask:IsCompleted
+   c := ReadAll( aPair[ 2 ], HUGE ):Result
+   ? "then the send", oTask:Result, Len( c ), c == Replicate( "k", HUGE )
+   aPair[ 1 ]:Send( "new keys" )
+   ? "new keys both ways", aPair[ 2 ]:Receive(), aPair[ 2 ]:UpdateKeys(), aPair[ 2 ]:Send( "again" ), ;
+     aPair[ 1 ]:Receive(), aPair[ 1 ]:Error(), aPair[ 2 ]:Error()
+   aPair[ 2 ]:Close()
+   aPair[ 1 ]:Close()
+RETURN
+
+// A record that does not decrypt, read while the server's writer waits for the client to read a large send: the read
+// gives TLS_EPROTOCOL at once (the alert OpenSSL made queued behind the send, not waited for), which every operation
+// after it gives again; the send stops, and the client gets its first part, then the alert.
+STATIC PROCEDURE BadRecord( oSrv, oCli )
+   LOCAL aPair, oTask, oTask2, c
+   aPair := Pair( oSrv, "localhost", oCli )
+   oTask := aPair[ 1 ]:SendAsync( Replicate( "b", HUGE ) )
+   TaskDelay( 100 ):Wait()
+   aPair[ 2 ]:InnerStream():Send( Chr( 23 ) + Chr( 3 ) + Chr( 3 ) + Chr( 0 ) + Chr( 32 ) + Replicate( Chr( 7 ), 32 ) )
+   oTask2 := aPair[ 1 ]:ReceiveAsync()
+   ? "bad record beside a waiting send", oTask2:Wait( 5000 ), IIF( oTask2:IsCompleted, oTask2:Result, "waiting" ), ;
+     aPair[ 1 ]:Error() == TLS_EPROTOCOL, aPair[ 1 ]:ErrorText(), oTask:IsCompleted
+   c := ReadAll( aPair[ 2 ], HUGE ):Result
+   ? "then", oTask:Result > 0 .AND. oTask:Result < HUGE, Len( c ) == oTask:Result, c == Replicate( "b", Len( c ) ), ;
+     aPair[ 2 ]:Error() == TLS_EPROTOCOL, aPair[ 2 ]:ErrorText()
+   ? "after it", aPair[ 1 ]:Send( "x" ), aPair[ 1 ]:Error() == TLS_EPROTOCOL, aPair[ 1 ]:Receive(), ;
+     aPair[ 1 ]:Error() == TLS_EPROTOCOL
+   aPair[ 2 ]:Close()
+   aPair[ 1 ]:Close()
+RETURN
+
+// A send canceled while its records went (the server reads nothing): no more sends, not even Shutdown()'s
+// close_notify.
+STATIC PROCEDURE CanceledSend( oSrv, oCli )
+   LOCAL aPair, cts, oTask
+   aPair := Pair( oSrv, "localhost", oCli )
+   cts := CancellationTokenSource()
+   cts:CancelAfter( 300 )
+   oTask := aPair[ 2 ]:SendAsync( Replicate( "c", HUGE ), cts:Token )
+   oTask:Wait()
+   ? "send canceled", oTask:IsFailed .OR. oTask:IsCanceled, aPair[ 2 ]:Send( "x" ), ;
+     aPair[ 2 ]:Error() == TLS_ESTATE, aPair[ 2 ]:ErrorText()
+   ? "shutdown after it", aPair[ 2 ]:Shutdown( SOCKET_SHUT_WRITE ), aPair[ 2 ]:Send( "y" ), ;
+     aPair[ 2 ]:Error() == TLS_ESTATE, aPair[ 2 ]:ErrorText()
+   aPair[ 2 ]:Close()
+   aPair[ 1 ]:Close()
+RETURN
+
+// A server of TLS 1.2 at most: TLS 1.2, ALPN with it, no key update; a client of TLS 1.3 alone finds no version.
+STATIC PROCEDURE Tls12()
+   LOCAL oSrv12, aPair
+   oSrv12 := TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", ;
+                                     { "MAXVERSION" => TLS_VERSION_12, "ALPN" => { "h2" } } )
+   aPair := Pair( oSrv12, "localhost", TlsClientContext():New( { "CAFILE" => s_cDir + "ca.pem", "ALPN" => { "h2" } } ) )
+   ? "TLS 1.2", aPair[ 3 ], aPair[ 4 ], aPair[ 1 ]:Version(), aPair[ 2 ]:Version(), ;
+     "[" + aPair[ 1 ]:NegotiatedProtocol() + "][" + aPair[ 2 ]:NegotiatedProtocol() + "]"
+   ? "TLS 1.2 data", aPair[ 2 ]:Send( "twelve" ), aPair[ 1 ]:Receive(), aPair[ 1 ]:Send( "back" ), aPair[ 2 ]:Receive()
+   ? "TLS 1.2 key update", aPair[ 2 ]:UpdateKeys( .T. ), aPair[ 2 ]:Error() == TLS_ESTATE, aPair[ 2 ]:ErrorText(), ;
+     aPair[ 2 ]:Send( "still" ), aPair[ 1 ]:Receive()
+   aPair[ 2 ]:Close()
+   aPair[ 1 ]:Close()
+   aPair := Pair( oSrv12, "localhost", TlsClientContext():New( { "CAFILE" => s_cDir + "ca.pem", ;
+                                                                  "MINVERSION" => TLS_VERSION_13 } ) )
+   ? "TLS 1.3 against 1.2", aPair[ 3 ], aPair[ 4 ], aPair[ 1 ]:Error(), aPair[ 2 ]:Error()
+   aPair[ 2 ]:Close()
+   aPair[ 1 ]:Close()
+RETURN
+
 // A connection over loopback, the server's handshake asynchronous, the client's blocking: { server, client, the
 // server's handshake, the client's }.
 STATIC FUNCTION Pair( oSrv, cHost, oCli )
-   LOCAL oListener := Socket():New(), oTask, oSock := Socket():New(), oC, lClient
+   LOCAL oListener := Socket():New(), oTask, oSock := Socket():New(), oC, lClient, aServer
    oListener:Listen( "127.0.0.1", 0 )
    oTask := Accepted( oListener, oSrv )
    oSock:Connect( "127.0.0.1", oListener:LocalAddress()[ 2 ] )
    oC := TlsStream():New( oSock )
    lClient := oC:AuthenticateAsClient( cHost, oCli, 10000 )
+   IF ! lClient
+      oSock:Close() // a client that refused before its first message: the server's handshake ends too
+   ENDIF
+   aServer := oTask:Result // the connection accepted before the listener closes
    oListener:Close()
-RETURN { oTask:Result[ 1 ], oC, oTask:Result[ 2 ], lClient }
+RETURN { aServer[ 1 ], oC, aServer[ 2 ], lClient }
 
 // The next connection of oListener, authenticated as a server: { its TlsStream, whether the handshake succeeded }.
 ASYNC FUNCTION Accepted( oListener, oSrv )

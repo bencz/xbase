@@ -54,9 +54,7 @@ CLASS Socket
    METHOD Kind() INLINE ::nKind
    METHOD Error() INLINE ::Errors()[ 1 ]
    METHOD SystemError() INLINE ::Errors()[ 2 ]
-   METHOD ErrorText() INLINE ::TextOf( ::Error() )
-   // The text of an error code of socket.ch's ("" for one it has not), for the streams over sockets (libs/tls).
-   METHOD TextOf( nError )
+   METHOD ErrorText() INLINE SocketErrorText( ::Error() )
    HIDDEN:
    VAR hSocket
    VAR nFamily INIT SOCKET_ANY
@@ -198,13 +196,13 @@ METHOD Receive( nMax, nTimeout ) CLASS Socket
    IF ::hSocket == NIL
       RETURN ::Missing( SOCKET_ENOTCONN, NIL )
    ENDIF
-RETURN __SocketReceive( ::Handle(), IIF( ValType( nMax ) == "N", nMax, 4096 ), nTimeout )
+RETURN __SocketReceive( ::Handle(), IIF( ValType( nMax ) == "N", nMax, SOCKET_RECEIVE_DEFAULT ), nTimeout )
 
 METHOD ReceiveAsync( nMax, oToken ) CLASS Socket
    IF ::hSocket == NIL
       RETURN TaskFromResult( ::Missing( SOCKET_ENOTCONN, NIL ) )
    ENDIF
-RETURN __SocketReceiveAsync( ::Handle(), IIF( ValType( nMax ) == "N", nMax, 4096 ), oToken )
+RETURN __SocketReceiveAsync( ::Handle(), IIF( ValType( nMax ) == "N", nMax, SOCKET_RECEIVE_DEFAULT ), oToken )
 
 METHOD Send( cData, nTimeout ) CLASS Socket
    IF ::hSocket == NIL
@@ -285,7 +283,8 @@ METHOD Errors() CLASS Socket
 RETURN IIF( ::aError != NIL .OR. ::hSocket == NIL, IIF( ::aError == NIL, { SOCKET_OK, 0 }, ::aError ), ;
             __SocketError( ::hSocket ) )
 
-METHOD TextOf( nError ) CLASS Socket
+// The text of an error code of socket.ch's ("" for one it has not): a Socket's ErrorText(), the streams' over sockets.
+FUNCTION SocketErrorText( nError )
 RETURN IIF( ValType( nError ) == "N" .AND. nError >= 1 .AND. nError <= Len( s_aTexts ), s_aTexts[ nError ], "" )
 
 // An error found here (no operation of the handle's): kept until the next operation of the handle's.

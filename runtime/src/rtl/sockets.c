@@ -32,10 +32,9 @@ static const xb_class_var handle_vars[] = {{"(SOCKET)", XB_VAR_ANY}, {"(USES)", 
                                            {"(SYSERROR)", XB_VAR_ANY}, {"(IO)", XB_VAR_ANY}};
 _Static_assert(XB_TABLE_SIZE(handle_vars) == S_COUNT_, "one S_ index per SocketHandle variable");
 
-/* The most bytes one receive asks for: a larger request is this one. A wait looks whether the socket was closed every
- * WAIT_SLICE_MS (a close ends a wait on its own only where shutting the socket down wakes it: not a listener's on
- * macOS or Windows). */
-enum { RECEIVE_MOST = 16 * 1024 * 1024, WAIT_SLICE_MS = 100 };
+/* A wait looks whether the socket was closed every WAIT_SLICE_MS (a close ends a wait on its own only where shutting
+ * the socket down wakes it: not a listener's on macOS or Windows). */
+enum { WAIT_SLICE_MS = 100 };
 
 /* The system's socket, taken out (once) and closed, its reactor memory given back (no use is left that reaches it). */
 static void close_now(const xb_item *h) {
@@ -493,7 +492,7 @@ static int receive_arg(const xb_item *h, uint32_t argc, const xb_item *argv, uin
     set_code(h, SOCKET_EINVALID);
     return 0;
   }
-  op->count = max > RECEIVE_MOST ? RECEIVE_MOST : max;
+  op->count = max > SOCKET_RECEIVE_MOST ? SOCKET_RECEIVE_MOST : max;
   return 1;
 }
 

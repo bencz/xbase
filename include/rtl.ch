@@ -340,6 +340,7 @@ EXTERN FUNCTION ThreadStart( bWork, ... ) NATIVE CHECKED
 // Sockets (docs/concurrency.md#sockets): the Socket class (rtl/socket.prg) over the primitives of rtl/sockets.c, whose
 // codes are socket.ch's
 EXTERN FUNCTION Socket() NATIVE
+EXTERN FUNCTION SocketErrorText( nError ) NATIVE
 EXTERN FUNCTION __SocketAccept( hSocket, [nTimeout] ) NATIVE
 EXTERN FUNCTION __SocketAcceptAsync( hSocket, [oToken] ) NATIVE
 EXTERN FUNCTION __SocketAddress( hSocket, [lPeer] ) NATIVE

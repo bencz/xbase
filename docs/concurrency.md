@@ -444,8 +444,9 @@ wait in the [I/O reactor](#io-reactor)).
   answers even where the host has no IPv6 address configured, as the system's resolver would not). `Listen()` makes
   the address the socket's at once after a restart with `SOCKET_REUSEADDR`, except on Windows, where that option would
   let another program bind the same port: there the address is the socket's alone (`SOCKET_EXCLUSIVEADDR`).
-- `Receive( [nMax], [nTimeout] )`: up to nMax bytes (4096 by default, 16 MB at most) once some are there, `""` when the
-  other side ended the stream; `Send( cData, [nTimeout] )`: all of the data (a stream's, in as many writes as it
+- `Receive( [nMax], [nTimeout] )`: up to nMax bytes (`SOCKET_RECEIVE_DEFAULT`, 4096, when nMax is no number;
+  `SOCKET_RECEIVE_MOST`, 16 MB, at most; below 1 `SOCKET_EINVALID`) once some are there, `""` when the other side ended
+  the stream; `Send( cData, [nTimeout] )`: all of the data (a stream's, in as many writes as it
   takes), the bytes sent; `ReceiveFrom( [nMax], [nTimeout], @cHost, @nPort )` and `SendTo( cData, cHost, nPort )` for
   datagrams, each one whole, an empty one too: one longer than nMax gives its first nMax bytes, `Error()`
   `SOCKET_ETRUNCATED` (the rest is gone, as the systems keep no part of a datagram). `Shutdown( [nHow] )`, `Close()`
@@ -456,8 +457,8 @@ wait in the [I/O reactor](#io-reactor)).
   `select` on Windows, which reports a connection that failed), its worker's place given to another task meanwhile.
   An operation that fails gives NIL, `.F.` or -1 and keeps why, as the file functions keep `FError()`: `Error()`
   (`SOCKET_E*`: refused, reset, closed, timed out, ...), `SystemError()` (the system's code), `ErrorText()` (the code's
-  text, which `TextOf( nError )` gives of any code, for the streams over sockets); an operation on a socket closed
-  already is `SOCKET_EINVALID`.
+  text, which the function `SocketErrorText( nError )` gives of any code, for the streams over sockets); an operation
+  on a socket closed already is `SOCKET_EINVALID`.
 - A socket an operation of another flow waits on may be closed: the close shuts it down (a wait ends at once where
   that wakes it) and every wait looks whether its socket was closed each 100 ms (a listener's `Accept()` on macOS and
   Windows, which a shutdown does not wake), ending with `SOCKET_EINVALID`; the system's socket goes when the last

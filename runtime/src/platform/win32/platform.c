@@ -21,10 +21,13 @@
 #include <shellapi.h>
 #include <winspool.h> /* the spooler's types; its functions are loaded (load_spooler) */
 
-/* Program output is byte-exact on every platform: no CRLF translation. */
+/* Program output is byte-exact on every platform: no CRLF translation. A library loaded by name alone (the FFI's
+ * LIBRARY, xb_platform_library_open) is never taken from the current folder, which anyone may fill: an empty DLL
+ * directory removes it from the search, leaving the program's folder, the system's and PATH. */
 void xb_platform_init(void) {
   _setmode(_fileno(stdout), _O_BINARY);
   _setmode(_fileno(stderr), _O_BINARY);
+  SetDllDirectoryW(L"");
 }
 
 size_t xb_platform_entropy(void *buf, size_t n) {

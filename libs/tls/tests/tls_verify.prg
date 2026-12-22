@@ -1,8 +1,10 @@
 // TlsStream's checks of the peer (docs/libraries.md#tls), with the test certificates of certs/ (the tests' folder is
-// the program's argument): a certificate for another name, for the address asked for and for another one, of an
-// authority not trusted (the system's alone), expired; the check turned off (UNSAFE_NO_VERIFICATION); what the server
-// sees of a client that refused it (the alert); the contexts' errors: files missing, a key that is not the
-// certificate's, an encrypted key with its password, a wrong one and none, options unknown or wrong.
+// the program's argument): a certificate for another name, for the address asked for and for another one (IPv4 and
+// IPv6), of an authority not trusted (the system's alone), expired; hosts that are neither a name nor an address,
+// refused before the handshake (a port, a zone, a NUL, a wildcard, a space); the check turned off
+// (UNSAFE_NO_VERIFICATION), and a failure then that is no certificate's (ALPN); what the server sees of a client that
+// refused it (the alert); the contexts' errors: files missing, a key that is not the certificate's, an encrypted key
+// with its password, a wrong one and none, options unknown (a known one's start too) or of a wrong type.
 #include "socket.ch"
 #include "tls.ch"
 
@@ -22,6 +24,19 @@ PROCEDURE Main( cDir )
    Show( "other address", Pair( oSrv, "127.0.0.2", oCli ) )
    Show( "other name", Pair( oSrv, "example.com", oCli ) )
    Show( "partial name", Pair( oSrv, "host.localhost", oCli ) )
+   Show( "IPv6 address", Pair( oSrv, "::1", oCli ) )
+   Show( "IPv6 in brackets", Pair( oSrv, "[::1]", oCli ) )
+   Show( "other IPv6 address", Pair( oSrv, "::2", oCli ) )
+   Show( "three numbers", Pair( oSrv, "1.2.3", oCli ) )
+   Show( "with a port", Pair( oSrv, "localhost:443", oCli ) )
+   Show( "address with a port", Pair( oSrv, "127.0.0.1:443", oCli ) )
+   Show( "with a zone", Pair( oSrv, "fe80::1%eth0", oCli ) )
+   Show( "with a NUL", Pair( oSrv, "localhost" + Chr( 0 ) + "x", oCli ) )
+   Show( "address with a NUL", Pair( oSrv, "127.0.0.1" + Chr( 0 ) + "x", oCli ) )
+   Show( "wildcard", Pair( oSrv, "*.localhost", oCli ) )
+   Show( "with a space", Pair( oSrv, "local host", oCli ) )
+   Show( "empty label", Pair( oSrv, "localhost..x", oCli ) )
+   Show( "long label", Pair( oSrv, Replicate( "a", 64 ) + ".test", oCli ) )
    Show( "system's authorities", Pair( oSrv, "localhost", TlsClientContext():New() ) )
    Show( "default context", Pair( oSrv, "localhost", NIL ) )
    Show( "both", Pair( oSrv, "localhost", TlsClientContext():New( { "CAFILE" => s_cDir + "ca.pem", ;
@@ -30,6 +45,9 @@ PROCEDURE Main( cDir )
    o := TlsClientContext():New( { "UNSAFE_NO_VERIFICATION" => .T. } )
    Show( "unsafe, expired", Pair( oExpired, "localhost", o ) )
    Show( "unsafe, other name", Pair( oSrv, "example.com", o ) )
+   Show( "unsafe, no ALPN in common", ;
+         Pair( TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", { "ALPN" => { "h2" } } ), ;
+               "localhost", TlsClientContext():New( { "UNSAFE_NO_VERIFICATION" => .T., "ALPN" => { "http/1.1" } } ) ) )
 
    ? "contexts:"
    Context( TlsServerContext():New( s_cDir + "missing.pem", s_cDir + "server.key" ) )
@@ -42,6 +60,19 @@ PROCEDURE Main( cDir )
    Context( TlsServerContext():New( s_cDir + "server.pem" ) )
    Context( TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", { "PASSWORD" => 1 } ) )
    Context( TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", { "COLOUR" => 1 } ) )
+   Context( TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", { "PASS" => "x" } ) )
+   Context( TlsClientContext():New( { "CA" => s_cDir + "ca.pem" } ) )
+   Context( TlsClientContext():New( { "UNSAFE" => .T. } ) )
+   Context( TlsClientContext():New( { "SYSTEM" => .F. } ) )
+   Context( TlsClientContext():New( { "MIN" => TLS_VERSION_13 } ) )
+   Context( TlsClientContext():New( { "" => 1 } ) )
+   Context( TlsClientContext():New( { "cafile" => s_cDir + "ca.pem" } ) )
+   Context( TlsClientContext():New( { "UNSAFE_NO_VERIFICATION" => "yes" } ) )
+   Context( TlsClientContext():New( { "UNSAFE_NO_VERIFICATION" => NIL } ) )
+   Context( TlsClientContext():New( { "SYSTEMCA" => 1 } ) )
+   Context( TlsClientContext():New( { "MAXVERSION" => 5 } ) )
+   Context( TlsClientContext():New( { "MINVERSION" => TLS_VERSION_13, "MAXVERSION" => TLS_VERSION_12 } ) )
+   Context( TlsClientContext():New( { "MINVERSION" => TLS_VERSION_13, "MAXVERSION" => TLS_VERSION_13 } ) )
    Context( TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", "x" ) )
    Context( TlsClientContext():New( { "CAFILE" => s_cDir + "missing.pem" } ) )
    Context( TlsClientContext():New( { "CAFILE" => 1 } ) )
@@ -51,6 +82,11 @@ PROCEDURE Main( cDir )
    Context( TlsClientContext():New( { "ALPN" => { Replicate( "x", 256 ) } } ) )
    Context( TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", ;
                                     { "ALPN" => AFill( Array( 3 ), Replicate( "x", 255 ) ) } ) )
+   Context( TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", ;
+                                    { "ALPN" => AFill( Array( 256 ), Replicate( "x", 255 ) ) } ) )
+   Context( TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", ;
+                                    { "ALPN" => AFill( Array( 257 ), Replicate( "x", 255 ) ) } ) )
+   Context( TlsClientContext():New( { "ALPN" => AFill( Array( 257 ), Replicate( "x", 255 ) ) } ) )
    Context( TlsClientContext():New( { "ALPN" => { Replicate( "x", 255 ) }, "MINVERSION" => TLS_VERSION_13 } ) )
    ? "AddHost", oSrv:AddHost( "", oSrv ), oSrv:AddHost( "x.test", oCli ), oSrv:AddHost( "x.test", "no" ), ;
      oSrv:AddHost( "x.test", TlsServerContext():New( "missing.pem", "missing.key" ) )
@@ -71,14 +107,18 @@ RETURN
 // A connection over loopback, the server's handshake asynchronous, the client's blocking: { server, client, the
 // server's handshake, the client's }.
 STATIC FUNCTION Pair( oSrv, cHost, oCli )
-   LOCAL oListener := Socket():New(), oTask, oSock := Socket():New(), oC, lClient
+   LOCAL oListener := Socket():New(), oTask, oSock := Socket():New(), oC, lClient, aServer
    oListener:Listen( "127.0.0.1", 0 )
    oTask := Accepted( oListener, oSrv )
    oSock:Connect( "127.0.0.1", oListener:LocalAddress()[ 2 ] )
    oC := TlsStream():New( oSock )
    lClient := oC:AuthenticateAsClient( cHost, oCli, 10000 )
+   IF ! lClient
+      oSock:Close() // a client that refused before its first message: the server's handshake ends too
+   ENDIF
+   aServer := oTask:Result // the connection accepted before the listener closes
    oListener:Close()
-RETURN { oTask:Result[ 1 ], oC, oTask:Result[ 2 ], lClient }
+RETURN { aServer[ 1 ], oC, aServer[ 2 ], lClient }
 
 ASYNC FUNCTION Accepted( oListener, oSrv )
    LOCAL oTls := TlsStream():New( AWAIT oListener:AcceptAsync() )

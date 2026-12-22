@@ -234,7 +234,7 @@ workers alive, its target and its most), **TaskYield** (the `Task` object's `Res
 `IsCanceled`, `Error`, `ContinueWith`).
 
 Sockets ([concurrency.md](concurrency.md#sockets), xbase's): **Socket** (TCP streams and UDP datagrams over IPv4 and
-IPv6; the codes of `socket.ch`).
+IPv6; the codes of `socket.ch`), **SocketErrorText** (the text of a code of `socket.ch`).
 
 TLS, the `tls` library ([libraries.md](libraries.md#tls), xbase's): **TlsStream** (TLS over any stream, client and
 server, ALPN and SNI), **TlsClientContext**, **TlsServerContext** (the codes of `tls.ch`).

@@ -9,7 +9,8 @@
 #include <llvm/Analysis/TargetLibraryInfo.h>
 #include <llvm/IR/Constants.h>
 
-#include <algorithm>
+#include <string>
+#include <string_view>
 
 using namespace llvm;
 
@@ -93,11 +94,22 @@ void CodeGen::cExtensions(CallInst *call, const std::vector<std::optional<CType>
   }
 }
 
-// The module's slot that keeps a LIBRARY function's address: named by its files (a NUL between two, `|` in the name)
-// and its symbol.
+// The module's slot that keeps a LIBRARY function's address: named by its files (a NUL between two) and its symbol,
+// each part its length then `:` then its bytes, so that two declarations share a slot only when both are the same.
 static std::string slotName(const std::string &file, const std::string &symbol) {
-  std::string name = "xb.ffi.slot." + file + "." + symbol;
-  std::replace(name.begin(), name.end(), '\0', '|');
+  std::string name = "xb.ffi.slot.";
+  auto add = [&name](std::string_view part) {
+    name += std::to_string(part.size());
+    name += ':';
+    name += part;
+  };
+  for (size_t from = 0;;) {
+    size_t end = file.find('\0', from);
+    add(std::string_view(file).substr(from, end == std::string::npos ? std::string::npos : end - from));
+    if (end == std::string::npos) break;
+    from = end + 1;
+  }
+  add(symbol);
   return name;
 }
 

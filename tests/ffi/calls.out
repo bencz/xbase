@@ -33,6 +33,8 @@ errors:
           12       9056 .T. NOFUNCTION No function ft_no_such_function NOFUNCTION
           21       9055 .T. NOLIBRARIES Cannot load xb-no-such-library-anywhere NOLIBRARIES .T. xb-no-such-library-anywhere
 second library:         -3        -56
+          12       9056 .T. FIRSTLACKS No function ft_widen8 FIRSTLACKS .T.          7
+slots:         -4 .T. .T.
 substituted:         99        99
 arguments:
            1       9054 .T. FT_WORD Argument error FT_WORD N         12         12

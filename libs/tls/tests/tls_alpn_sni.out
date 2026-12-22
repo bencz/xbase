@@ -8,6 +8,8 @@ alpn:
   none offered: .T. .T. [] [] [localhost]          0          0 via localhost
   none spoken: .T. .T. [] [] [localhost]          0          0 via localhost
   none in common: .F. .F. [] [] []        107        107
+  long lists: .T. .T. .T. .T. .T.        208
+  long offer, h2 first: .T. .T. [h2] [h2] [localhost]          0          0 via localhost
 sni:
 added .T. .T. .T. .T. .T. .T. .T.
   other.test: .T. .T. [http/1.1] [http/1.1] [other.test]          0          0 via other.test
@@ -15,3 +17,6 @@ added .T. .T. .T. .T. .T. .T. .T.
   localhost: .T. .T. [h2] [h2] [localhost]          0          0 via localhost
   unknown.test: .F. .F. [] [] []        105        103
   127.0.0.1: .T. .T. [] [] []          0          0 via 127.0.0.1
+after 200 .T.
+  other.test: .T. .T. [] [] [other.test]          0          0 via other.test
+  localhost: .T. .T. [] [] [localhost]          0          0 via localhost

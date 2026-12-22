@@ -81,12 +81,18 @@ endforeach()
 # FFI tests (docs/ffi.md): each tests/ffi/<name>.prg calls the C functions of a test library (ffi/ffitest.c, built
 # here), which it loads at run time (LIBRARY: the generated ffitest.ch makes FT_FROM the library's LIBRARY clause,
 # FT_FILE its file) and links (FT_FROM nothing); each variant built as xbc builds by default and with -O0, all four
-# giving <name>.out.
+# giving <name>.out. ffitest.ch also names a second library (ffi/ffiother.c, FT_OTHER) and the files and names whose
+# slots a name joined without lengths would mix up (FT_PIPED; FT_STEM and FT_TAIL, the library's file cut at its
+# extension's dot).
 add_library(xbffitest SHARED ffi/ffitest.c)
-xb_target_warnings(xbffitest)
-target_compile_options(xbffitest PRIVATE ${XB_TARGET_C_FLAGS}) # the programs' target, as the runtime's
-target_link_options(xbffitest PRIVATE ${XB_TARGET_C_FLAGS})
-set_target_properties(xbffitest PROPERTIES C_VISIBILITY_PRESET hidden)
+add_library(xbffiother SHARED ffi/ffiother.c)
+foreach(library xbffitest xbffiother)
+  xb_target_warnings(${library})
+  target_compile_options(${library} PRIVATE ${XB_TARGET_C_FLAGS}) # the programs' target, as the runtime's
+  target_link_options(${library} PRIVATE ${XB_TARGET_C_FLAGS})
+  set_target_properties(${library} PROPERTIES C_VISIBILITY_PRESET hidden)
+endforeach()
+string(SUBSTRING "${CMAKE_SHARED_LIBRARY_SUFFIX}" 1 -1 ffi_extension)
 find_package(Threads REQUIRED)
 target_link_libraries(xbffitest PRIVATE Threads::Threads) # ft_fire_thread: a thread C starts
 foreach(variant loaded linked)
@@ -95,7 +101,11 @@ foreach(variant loaded linked)
   if(variant STREQUAL "loaded")
     set(from FT_LIBRARY)
   endif()
-  set(header "#define FT_FILE \"$<TARGET_FILE:xbffitest>\"\n#define FT_LIBRARY LIBRARY FT_FILE\n")
+  string(CONCAT header "#define FT_FILE \"$<TARGET_FILE:xbffitest>\"\n#define FT_LIBRARY LIBRARY FT_FILE\n"
+             "#define FT_OTHER \"$<TARGET_FILE:xbffiother>\"\n"
+             "#define FT_PIPED \"xb-no-such-library-anywhere|$<TARGET_FILE:xbffitest>\"\n"
+             "#define FT_STEM \"$<TARGET_FILE_DIR:xbffitest>/$<TARGET_FILE_PREFIX:xbffitest>"
+             "$<TARGET_FILE_BASE_NAME:xbffitest>\"\n#define FT_TAIL \"${ffi_extension}.ft_widen8\"\n")
   file(GENERATE OUTPUT ${dir}/ffitest.ch CONTENT "${header}#define FT_FROM ${from}\n")
   foreach(program calls structs byvalue callbacks)
     foreach(level "" O0)
@@ -117,7 +127,7 @@ foreach(variant loaded linked)
       add_executable(${target} ${obj})
       set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
       xb_link_program(${target})
-      add_dependencies(${target} xbffitest)
+      add_dependencies(${target} xbffitest xbffiother)
       if(variant STREQUAL "linked")
         target_link_libraries(${target} PRIVATE xbffitest)
       endif()
@@ -474,7 +484,7 @@ if(NOT MSVC)
 # sqlite library's need the system's SQLite library (libsqlite3), the tls library's OpenSSL 3's libssl: without it they
 # are left out.
 find_library(XB_SQLITE3_LIBRARY NAMES sqlite3)
-find_library(XB_OPENSSL3_LIBRARY NAMES libssl.so.3 libssl.3.dylib)
+find_library(XB_OPENSSL3_LIBRARY NAMES libssl.so.3 libssl.so.4 libssl.so.35 libssl.so.30 libssl.3.dylib libssl.4.dylib)
 file(GLOB XB_LIBRARY_TESTS ${PROJECT_SOURCE_DIR}/libs/*/tests/*.prg)
 foreach(src ${XB_LIBRARY_TESTS})
   get_filename_component(name ${src} NAME_WE)
