@@ -110,6 +110,7 @@ static inline size_t xb_size_sat(uint64_t n) { return n > SIZE_MAX ? SIZE_MAX : 
  * is not JSON. */
 #define XB_CODE_JSON_ENCODE 9063
 #define XB_CODE_JSON_DECODE 9064
+/* 9065 and 9066 are the JSON serializer's (rtl/jsonserializer.prg): JSON_ERROR_* in include/json.ch. */
 
 /* The 0-based index of the 1-based position `n` in `a`, or -1 outside it. */
 static inline int64_t xb_array_index(const xb_array *a, int64_t n) {
@@ -432,21 +433,44 @@ int      xb_class_operator(xb_ctx *ctx, xb_item *r, const char *op, const xb_ite
 /* Reflection: whether an object's class, or one it inherits from, is `name`
  * (upper-cased; a runtime class has none to inherit); for an object of a
  * compiled class, whether it answers `message` with a
- * method (`method`) or a variable, in any scope; the messages of its EXPORTED
- * variables (or methods; not the assigning "_NAME" ones, nor operators), in
- * the order of its table, stored in `out` when it is not NULL, their count
- * returned. */
+ * method (`method`) or a variable, in any scope. */
 int      xb_class_kind_of(const xb_object *o, const char *name);
 /* Whether a class of its line implements interface `name` (upper-cased), or one that inherits it. */
 #define XB_INTERFACE_SEEN 64 /* the interfaces it goes through, at most */
 int      xb_class_implements(const xb_object *o, const char *name);
 int      xb_class_has(const xb_object *o, const char *message, int method);
-uint32_t xb_class_names(const xb_object *o, int methods, const char **out);
+/* A member as reflection tells it: its message ("NAME"; an ASSIGN method's "_NAME"), its name as declared, its AS
+ * type's form (NULL without one), the compiled class that declares it (NULL: a runtime class's member), a method's
+ * declaration, its ATTRIBUTE list among those of owner->attributes (0: none), its scope and XB_MEMBER_READONLY, an
+ * instance variable's slot among the object's variables, and whether it is a class variable. */
+typedef struct xb_member_info {
+  const char *message;
+  const char *spelled;
+  const char *type;
+  const xb_class_def *owner;
+  const xb_class_method_def *method;
+  uint32_t attributes;
+  uint32_t flags;
+  uint32_t slot;
+  int classVar;
+} xb_member_info;
+/* The variables (instance and class variables) or the methods (ACCESS included; not the assigning "_NAME" ones, nor
+ * operators) an object answers, the EXPORTED ones only unless `all`, in the order of its class's table; of a runtime
+ * class, its variables a message names, or its methods. Stored in `out` when it is not NULL; their count returned. */
+uint32_t xb_class_members(const xb_object *o, int methods, int all, xb_member_info *out);
+/* The member of an object of a compiled class that answers `message` (upper case, in any scope): 1 and *out, else 0. */
+int      xb_class_member(const xb_object *o, const char *message, xb_member_info *out);
+/* The class registered under `name` (upper case) that makes objects of its own kind (not an interface nor a SCALAR
+ * CLASS), else NULL. */
+xb_class_def *xb_class_registered(const char *name);
+/* The line of an object's compiled class (the class, then its ancestors) and its length; 0 for a runtime class. */
+uint32_t xb_class_line(const xb_object *o, const xb_class_def *const **line);
 /* The instance variables of any object that a message from outside its class reads (`assign` 0) or assigns (1): of a
  * compiled class the EXPORTED ones (to assign, not READONLY), in the order of its table; of a runtime class those a
- * message names (to assign, not XB_VAR_READ). Their names (upper case, without the "_" of an assignment) into `out`
- * and their slots among the object's variables into `slots`, each when not NULL; their count returned. */
-uint32_t xb_object_fields(const xb_object *o, int assign, const char **out, uint32_t *slots);
+ * message names (to assign, not XB_VAR_READ). Their names (upper case, without the "_" of an assignment) into `out`,
+ * their names as declared into `spelled` and their slots among the object's variables into `slots`, each when not
+ * NULL; their count returned. */
+uint32_t xb_object_fields(const xb_object *o, int assign, const char **out, const char **spelled, uint32_t *slots);
 /* "CLASS:MESSAGE" in `buf`, cut to fit: how an error names a message to an object. */
 #define XB_MESSAGE_TEXT_SIZE 128
 const char *xb_message_text(char buf[XB_MESSAGE_TEXT_SIZE], const char *cls, const char *message);

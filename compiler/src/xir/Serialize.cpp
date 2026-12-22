@@ -24,7 +24,7 @@ namespace {
 // as numbers, the runtime's ABI and xbc's version (a reader of other ones reads none of it). Raise kRevision when the
 // layout below or the meaning of an operation or a field changes.
 constexpr const char *kMagic = "XBIR";
-constexpr uint64_t kRevision = 8;
+constexpr uint64_t kRevision = 9;
 // The flags of a function, in their order (functionFlags).
 constexpr unsigned kFunctionFlags = 12;
 
@@ -434,6 +434,12 @@ void writeBody(Writer &w, WriteState &st, const Module &m, const Function &f) {
     }
 }
 
+void writeReflected(Writer &w, const Module::Class::Reflected &r) {
+  w.str(r.spelled);
+  w.str(r.type);
+  w.u(r.attributes);
+}
+
 void writeClassDeclaration(Writer &w, WriteState &st, const Module::Class &c) {
   w.str(c.name);
   w.b(c.isStatic);
@@ -451,6 +457,7 @@ void writeClassDeclaration(Writer &w, WriteState &st, const Module::Class &c) {
     for (const auto &v : *list) {
       w.str(v.name);
       w.u(v.flags);
+      writeReflected(w, v.reflected);
     }
   }
   for (const auto *list : {&c.friendClasses, &c.friendFunctions}) {
@@ -462,9 +469,17 @@ void writeClassDeclaration(Writer &w, WriteState &st, const Module::Class &c) {
     w.str(mt.message);
     writeFunction(w, st, mt.fn);
     w.u(mt.flags);
+    writeReflected(w, mt.reflected);
+    w.u(mt.params.size());
+    for (const auto &p : mt.params) {
+      w.str(p.spelled);
+      w.str(p.type);
+    }
   }
   writeFunction(w, st, c.init);
   writeFunction(w, st, c.destructor);
+  writeFunction(w, st, c.attributes);
+  w.u(c.classAttributes);
 }
 
 uint32_t functionFlags(const Function &f) {
@@ -855,6 +870,14 @@ void readBody(Reader &r, ReadState &st, Module &m, Function &f) {
   }
 }
 
+Module::Class::Reflected readReflected(Reader &r) {
+  Module::Class::Reflected out;
+  out.spelled = r.str();
+  out.type = r.str();
+  out.attributes = (uint32_t)r.u();
+  return out;
+}
+
 void readClassDeclaration(Reader &r, ReadState &st, Module::Class &c) {
   c.name = r.str();
   c.isStatic = r.b();
@@ -875,6 +898,7 @@ void readClassDeclaration(Reader &r, ReadState &st, Module::Class &c) {
       Module::Class::Variable v;
       v.name = r.str();
       v.flags = (uint32_t)r.u();
+      v.reflected = readReflected(r);
       list->push_back(std::move(v));
     }
   }
@@ -888,10 +912,20 @@ void readClassDeclaration(Reader &r, ReadState &st, Module::Class &c) {
     mt.message = r.str();
     mt.fn = readFunction(r, st);
     mt.flags = (uint32_t)r.u();
+    mt.reflected = readReflected(r);
+    size_t params = r.count();
+    for (size_t p = 0; p < params && r.ok; ++p) {
+      Module::Class::Param param;
+      param.spelled = r.str();
+      param.type = r.str();
+      mt.params.push_back(std::move(param));
+    }
     c.methods.push_back(std::move(mt));
   }
   c.init = readFunction(r, st);
   c.destructor = readFunction(r, st);
+  c.attributes = readFunction(r, st);
+  c.classAttributes = (uint32_t)r.u();
 }
 
 // The header: the fingerprint checked, the modules compiled elsewhere named (with `available`, each found there: a

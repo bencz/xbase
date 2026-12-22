@@ -65,8 +65,9 @@ private:
   bool atStructure() const;
   void parseStructure(Module &m, const std::string &outer);
   void parseCallback(Module &m);
-  std::optional<ValueType> parseValueType(bool ranges, std::string &error, bool alternatives = true);
-  ValueType parseDeclaredType(bool alternatives = true);
+  std::optional<ValueType> parseValueType(bool ranges, std::string &error, bool alternatives = true,
+                                          std::string *form = nullptr);
+  ValueType parseDeclaredType(bool alternatives = true, std::string *form = nullptr);
   void parseLinkDecl();
   void finishModule(Module &mod);
   Block parseBlock(std::initializer_list<const char *> enders);
@@ -119,7 +120,9 @@ private:
   // aliasIsText: aliasExpr is the text of an alias (`&cAlias->`), not a value naming a work area (`( expr )->`).
   ExprPtr parseAliased(SourceLoc loc, std::string alias, ExprPtr aliasExpr, bool aliasIsText = false);
   bool atMemberStart() const;
-  std::unique_ptr<ClassDecl> parseClass();
+  bool atAttributeStart() const;
+  void parseAttributes(std::vector<AttributeDecl> &out);
+  std::unique_ptr<ClassDecl> parseClass(std::vector<AttributeDecl> attributes);
   void parseInline(ClassMethodDecl &m);
   std::string operatorMessage();
   bool atMacroParen() const;

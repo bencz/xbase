@@ -1,5 +1,6 @@
 // Objects and JSON through their classes' reflection: JsonEncode() writes an object's EXPORTED instance variables
-// (its own and inherited ones, in its class's order; not HIDDEN, PROTECTED or class variables, nor ACCESS methods),
+// under their names as declared (its own and inherited ones, in its class's order; not HIDDEN, PROTECTED or class
+// variables, nor ACCESS methods),
 // nested objects, arrays of objects, objects of the runtime's classes (an Error); JsonDecode( cJson, oObject ) fills
 // the variables an assignment from outside reaches (names in any letter case; READONLY, HIDDEN, PROTECTED and unknown
 // keys left alone), a variable holding an object from a JSON object into that object, a date variable from

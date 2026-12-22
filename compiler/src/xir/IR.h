@@ -428,20 +428,36 @@ public:
       int32_t local = -1;                           // the module's class of the name, or -1: found by name
     };
     std::vector<Parent> parents, interfaces;        // INHERIT, IMPLEMENTS
+    // What reflection reads of a member (xb_class_var_def, xb_class_method_def): its name as declared, its AS type's
+    // form (empty: none) and its attributes (1 + the position of their list in what `attributes` returns, 0: none).
+    struct Reflected {
+      std::string spelled;
+      std::string type;
+      uint32_t attributes = 0;
+    };
     struct Variable {
       std::string name;
       uint32_t flags;
+      Reflected reflected;
     };
     std::vector<Variable> vars, classVars;
     std::vector<std::string> friendClasses, friendFunctions;
+    struct Param {
+      std::string spelled;
+      std::string type;
+    };
     struct Method {
       std::string message;
       Function *fn;                                 // null: a message an interface requires
       uint32_t flags;
+      Reflected reflected;
+      std::vector<Param> params;                    // as declared
     };
     std::vector<Method> methods;
     Function *init = nullptr;                       // returns the INIT values (vars, then classVars), or null
     Function *destructor = nullptr;                 // DESTRUCTOR, or null
+    Function *attributes = nullptr;                 // returns the lists of the ATTRIBUTE lines, or null
+    uint32_t classAttributes = 0;                   // the class's own list, as Reflected::attributes
   };
   std::vector<Class> classes;
 };

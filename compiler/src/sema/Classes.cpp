@@ -204,6 +204,28 @@ void ClassResolver::run(Module &m) {
       c->initValues = f.get();
       made.push_back(std::move(f));
     }
+    if (!c->attributeLists.empty()) { // the ATTRIBUTE lists: { { { cName, { args } }, ... }, ... }
+      auto f = std::make_unique<FuncDecl>();
+      f->loc = c->loc;
+      f->name = c->name + ":(ATTRIBUTES)";
+      f->isStatic = true;
+      auto lists = std::make_unique<ArrayLitExpr>(c->loc);
+      for (std::vector<AttributeDecl> &list : c->attributeLists) {
+        auto entries = std::make_unique<ArrayLitExpr>(c->loc);
+        for (AttributeDecl &a : list) {
+          auto entry = std::make_unique<ArrayLitExpr>(a.loc);
+          entry->elems.push_back(std::make_unique<StringExpr>(a.loc, a.name));
+          auto args = std::make_unique<ArrayLitExpr>(a.loc);
+          for (ExprPtr &e : a.args) args->elems.push_back(std::move(e));
+          entry->elems.push_back(std::move(args));
+          entries->elems.push_back(std::move(entry));
+        }
+        lists->elems.push_back(std::move(entries));
+      }
+      f->body.push_back(std::make_unique<ReturnStmt>(c->loc, std::move(lists)));
+      c->attributeValues = f.get();
+      made.push_back(std::move(f));
+    }
   }
   for (auto &f : made) m.funcs.push_back(std::move(f));
 }

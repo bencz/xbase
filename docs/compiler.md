@@ -197,9 +197,10 @@ Statements:
   [INHERIT | FROM interface, ...]`, then `METHOD name[( params )]`, `ACCESS name`, `ASSIGN name( param )` and `VAR name,
   ...` (the messages `NAME` and `_NAME`) declarations without bodies, then `ENDINTERFACE` (or `END [INTERFACE]`). A
   class's members: `EXPORTED:` (`EXPORT:`, `VISIBLE:`), `PROTECTED:` and `HIDDEN:` set the scope of the members after
-  them; `VAR | DATA name, ... [AS | TYPE type] [INIT | ASSIGN expr] [scope] [READONLY | RO]` (the type is accepted and
-  ignored; each name gets the INIT expression; `scope` is `EXPORTED`, `VISIBLE`, `PROTECTED` or `HIDDEN`); `CLASSVAR`,
-  `CLASSDATA`, `CLASS VAR` or `CLASS DATA`, as `VAR` with `SHARED` too, declare class variables; `FRIEND CLASS name,
+  them; `VAR | DATA name, ... [AS | TYPE type] [INIT | ASSIGN expr] [scope] [READONLY | RO]` (the type checks nothing:
+  the class's tables keep it for reflection, as they keep each member's name as written, a method's `AS` type and its
+  parameters' names and types, [runtime.md](runtime.md#reflection); each name gets the INIT expression; `scope` is
+  `EXPORTED`, `VISIBLE`, `PROTECTED` or `HIDDEN`); `CLASSVAR`, `CLASSDATA`, `CLASS VAR` or `CLASS DATA`, as `VAR` with `SHARED` too, declare class variables; `FRIEND CLASS name,
   ...` and `FRIEND FUNCTION name, ...`; `DESTRUCTOR name[()]` (one per class, implemented as a procedure: `METHOD
   PROCEDURE name CLASS ...` or `DESTRUCTOR name CLASS ...`; a method implementation may also be written `METHOD FUNCTION
   name`); `METHOD name[( params )] [AS type] [OPERATOR "op"] [CONSTRUCTOR] [ABSTRACT | FINAL] [INLINE expr, ...]
@@ -215,6 +216,17 @@ Statements:
   ordinary names. `SCALAR CLASS type` declares the class of a built-in type's values (its name is the type's as
   `ClassName()` gives it; no class function, no instance variables, nor inherited ones from a class of the module: an
   error; from a class of another module, the runtime's `BASE/3005` at its first message).
+- Attributes: `ATTRIBUTE name[( args )], ...` lines right before a `CLASS` (not an interface) give the class
+  attributes; inside a class, right before a `VAR`, `CLASSVAR`, `METHOD`, `ACCESS`, `ASSIGN` or `OPERATOR` declaration,
+  they give that member attributes (all the variables of a `VAR` line share them). Several lines add up, in order.
+  `ATTRIBUTE` anywhere else (before a function, a scope label, `ENDCLASS`, `DESTRUCTOR`, `FRIEND`, or an interface's
+  member) is an error. The compiler gives them no meaning: it keeps every name as written with its arguments, and the
+  program reads them through reflection ([runtime.md](runtime.md#reflection)). An argument follows the rule of a
+  `STATIC`'s initializer (Sema): a literal, a `#define` constant, a constant expression the compiler folds, an array
+  or a hash of such values, a codeblock (naming its parameters and `STATIC`s only) or a function reference; anything
+  else is one error. The parser keeps each class's lists in `ClassDecl::attributeLists` (a member's index in
+  `attributes`); `Classes` makes of them the class's `CLS:(ATTRIBUTES)` function, which returns the lists, each an
+  array of `{ cName, aArgs }`, and the class's table names it (`xb_class_def.attributes`).
 - `DO name [WITH args]`; empty arguments pass `NIL`. A variable written alone is passed by reference, as in Clipper;
   other arguments (an element, a variable in parentheses, an expression) by value. `DO &name [WITH args]` (also
   `&name.suffix` and `&( expr )`, which the reference lacks) calls the procedure the text names when it runs, as

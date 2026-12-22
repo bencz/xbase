@@ -469,7 +469,9 @@ private:
   llvm::StructType *tlabTy_ = nullptr;      // xb_tlab: { cursor, limit, allocated, birth }
   llvm::StructType *classDefTy_ = nullptr;  // xb_class_def
   llvm::StructType *classMakeTy_ = nullptr; // xb_class_make: { cls, model, nvars, nempty, empty }
-  llvm::StructType *methodDefTy_ = nullptr; // xb_class_method_def: { message, fn, flags, nparams, direct, direct_kind }
+  // xb_class_method_def: { message, fn, flags, nparams, direct, direct_kind, attributes, spelled, type, params,
+  // nparamDefs }
+  llvm::StructType *methodDefTy_ = nullptr;
   llvm::StructType *gcHdrTy_ = nullptr;     // xb_gc_hdr: { size, kind, state, flags }
   llvm::StructType *refTy_ = nullptr;       // xb_ref: { coll, index, value, key, loop }
   llvm::StructType *hashTy_ = nullptr;      // xb_hash: { len, used, cap, flags, imask, hint, entries }

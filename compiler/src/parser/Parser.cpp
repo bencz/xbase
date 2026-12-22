@@ -152,7 +152,8 @@ bool Parser::atInlineIf() const {
 
 // FUNCTION or PROCEDURE, after STATIC, INIT or EXIT.
 bool Parser::atFuncStart() const {
-  if (atStmtKw("FUNCTION") || atStmtKw("PROCEDURE") || atClassStart() || atMemberStart() || atAsyncStart(0))
+  if (atStmtKw("FUNCTION") || atStmtKw("PROCEDURE") || atClassStart() || atMemberStart() || atAsyncStart(0) ||
+      atAttributeStart())
     return true;
   bool qualified = atStmtKw("STATIC") || (at(Tok::Ident) && (isKw(cur(), "INIT") || isKw(cur(), "EXIT")));
   return qualified &&
@@ -185,6 +186,35 @@ bool Parser::atClassStart() const {
 bool Parser::atMemberStart() const {
   return (atStmtKw("METHOD") || atStmtKw("ACCESS") || atStmtKw("ASSIGN") || atStmtKw("DESTRUCTOR")) &&
          ahead().kind == Tok::Ident;
+}
+
+// ATTRIBUTE name ...: attributes of the class or member declared next.
+bool Parser::atAttributeStart() const { return atStmtKw("ATTRIBUTE") && ahead().kind == Tok::Ident; }
+
+// One ATTRIBUTE line: `ATTRIBUTE name[( args )], ...`, each appended to `out`. The arguments are expressions here;
+// Sema requires constants of them (a STATIC's initializer's rule).
+void Parser::parseAttributes(std::vector<AttributeDecl> &out) {
+  advance(); // ATTRIBUTE
+  do {
+    if (!at(Tok::Ident)) {
+      expect(Tok::Ident, "an attribute's name");
+      break;
+    }
+    AttributeDecl a;
+    a.loc = cur().loc;
+    a.name = cur().text;
+    advance();
+    if (accept(Tok::LParen)) {
+      if (!at(Tok::RParen)) {
+        do {
+          a.args.push_back(parseExpr());
+        } while (accept(Tok::Comma));
+      }
+      expect(Tok::RParen, "')'");
+    }
+    out.push_back(std::move(a));
+  } while (accept(Tok::Comma));
+  endOfStmt();
 }
 
 // EXTERN[AL] FUNCTION: a declaration, at file level like FUNCTION.
@@ -307,7 +337,18 @@ std::unique_ptr<Module> Parser::parseModule(const std::string &moduleName) {
       skipToEndOfStmt();
       continue;
     }
-    if (atClassStart()) mod->classes.push_back(parseClass());
+    if (atAttributeStart()) { // the lines before a CLASS
+      SourceLoc loc = cur().loc;
+      std::vector<AttributeDecl> attributes;
+      while (atAttributeStart()) {
+        parseAttributes(attributes);
+        skipBlankStmts();
+      }
+      if (atClassStart() && !atStmtKw("INTERFACE")) mod->classes.push_back(parseClass(std::move(attributes)));
+      else diag_.error(loc, "ATTRIBUTE must come right before a CLASS or a member's declaration");
+      continue;
+    }
+    if (atClassStart()) mod->classes.push_back(parseClass({}));
     else mod->funcs.push_back(parseFunc());
   }
   finishModule(*mod);
@@ -407,9 +448,15 @@ static int scopeWord(const std::string &w, bool label) {
 //   DESTRUCTOR name[()]
 //   METHOD name[( params )] [AS type] [CONSTRUCTOR] [ABSTRACT | FINAL] [INLINE expr, ...] [scope]
 //   ACCESS name [INLINE expr, ...] [scope], ASSIGN name( param ) [INLINE expr, ...] [scope]
-std::unique_ptr<ClassDecl> Parser::parseClass() {
+//   ATTRIBUTE name[( args )], ...    attributes of the next VAR, CLASSVAR, METHOD, ACCESS, ASSIGN or OPERATOR
+// `attributes`: those of the ATTRIBUTE lines before the class.
+std::unique_ptr<ClassDecl> Parser::parseClass(std::vector<AttributeDecl> attributes) {
   auto cls = std::make_unique<ClassDecl>();
   cls->loc = cur().loc;
+  if (!attributes.empty()) {
+    cls->attributes = 0;
+    cls->attributeLists.push_back(std::move(attributes));
+  }
   while (!atKw("CLASS") && !atKw("INTERFACE")) { // the prefixes
     if (atKw("STATIC")) cls->isStatic = true;
     if (atKw("SCALAR")) cls->scalar = true;
@@ -468,16 +515,46 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
       advance();
     }
   };
-  auto asType = [&] { // AS type (parseDeclaredType), or TYPE name: accepted, no hint kept for a member yet
+  // AS type (parseDeclaredType), or TYPE name (a type's name, else a class's): its reflection form, which the class's
+  // tables keep (the type is no hint for the optimizer: a variable of an object may be assigned anything).
+  auto asType = [&] {
+    std::string form;
     if (at(Tok::Ident) && cur().upper == "AS") {
-      parseDeclaredType();
+      parseDeclaredType(true, &form);
     } else if (at(Tok::Ident) && cur().upper == "TYPE" && ahead().kind == Tok::Ident) {
       advance();
-      advance();
+      std::string error;
+      size_t at = pos_;
+      if (!parseValueType(false, error, false, &form) || pos_ != at + 1) { // one name
+        pos_ = at;
+        form = "CLASS " + cur().text;
+        advance();
+      }
     }
+    return form;
+  };
+  std::vector<AttributeDecl> pending; // the ATTRIBUTE lines before the member declared next
+  SourceLoc pendingLoc;
+  auto takeAttributes = [&]() -> int32_t {
+    if (pending.empty()) return kNoAttributes;
+    cls->attributeLists.push_back(std::move(pending));
+    pending.clear();
+    return (int32_t)cls->attributeLists.size() - 1;
+  };
+  auto strayAttributes = [&] { // before something that takes none
+    if (pending.empty()) return;
+    diag_.error(pendingLoc, "ATTRIBUTE must come right before a CLASS or a member's declaration");
+    pending.clear();
   };
   while (true) {
     skipBlankStmts();
+    if (atAttributeStart()) {
+      if (pending.empty()) pendingLoc = cur().loc;
+      if (cls->isInterface) diag_.error(cur().loc, "an interface's members have no attributes");
+      parseAttributes(pending);
+      if (cls->isInterface) pending.clear();
+      continue;
+    }
     if (at(Tok::Eof)) {
       diag_.error(cls->loc, std::string(what) + " " + cls->name + " is not closed by END" + what);
       break;
@@ -485,12 +562,14 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
     // END CLASS and END INTERFACE: std.ch's END rule leaves the END
     if ((!cls->isInterface && atStmtKw("ENDCLASS")) || (cls->isInterface && atStmtKw("ENDINTERFACE")) ||
         atStmtKw("END")) {
+      strayAttributes();
       advance();
       endOfStmt();
       break;
     }
     SourceLoc loc = cur().loc;
     if (at(Tok::Ident) && scopeWord(cur().upper, true) >= 0 && ahead().kind == Tok::Colon) { // EXPORTED:
+      strayAttributes();
       scope = (uint32_t)scopeWord(cur().upper, true);
       advance();
       advance();
@@ -510,6 +589,7 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
           ClassMethodDecl m;
           m.loc = cur().loc;
           m.name = cur().upper;
+          m.spelled = cur().text;
           m.kind = kind;
           m.flags = XB_MEMBER_ABSTRACT;
           cls->methods.push_back(std::move(m));
@@ -533,10 +613,16 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
         ClassVarDecl v;
         v.loc = cur().loc;
         v.name = cur().upper;
+        v.spelled = cur().text;
         advance();
         vars.push_back(std::move(v));
       } while (accept(Tok::Comma));
-      asType();
+      std::string type = asType();
+      int32_t list = takeAttributes();
+      for (size_t k = first; k < vars.size(); ++k) {
+        vars[k].type = type;
+        vars[k].attributes = list;
+      }
       if (at(Tok::Ident) && (cur().upper == "INIT" || cur().upper == "ASSIGN")) { // each variable gets the expression
         advance();
         size_t at = pos_, after = pos_;
@@ -562,10 +648,12 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
       continue;
     }
     if (atStmtKw("DESTRUCTOR") && ahead().kind == Tok::Ident) { // DESTRUCTOR name[()]
+      strayAttributes(); // never a message: reflection does not see it
       advance();
       ClassMethodDecl m;
       m.loc = cur().loc;
       m.name = cur().upper;
+      m.spelled = cur().text;
       m.destructor = true;
       advance();
       if (accept(Tok::LParen)) expect(Tok::RParen, "')'");
@@ -582,7 +670,9 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
       m.async = async;
       m.loc = cur().loc;
       m.name = cur().upper;
+      m.spelled = cur().text;
       m.kind = method ? FuncDecl::Member::Method : access ? FuncDecl::Member::Access : FuncDecl::Member::Assign;
+      m.attributes = takeAttributes();
       advance();
       if (accept(Tok::LParen)) {
         if (!at(Tok::RParen)) {
@@ -596,13 +686,15 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
               break;
             }
             m.params.push_back({cur().loc, cur().upper, {}});
+            m.paramSpelled.push_back(cur().text);
             advance();
-            m.params.back().declared = parseDeclaredType();
+            m.paramTypes.emplace_back();
+            m.params.back().declared = parseDeclaredType(true, &m.paramTypes.back());
           } while (accept(Tok::Comma));
         }
         expect(Tok::RParen, "')'");
       }
-      asType();
+      m.type = asType();
       if (method && at(Tok::Ident) && cur().upper == "OPERATOR" && ahead().kind == Tok::String) { // its message
         advance();
         m.op = operatorMessage();
@@ -626,6 +718,8 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
       m.loc = cur().loc;
       m.op = operatorMessage();
       m.name = m.op;
+      m.spelled = m.op;
+      m.attributes = takeAttributes();
       if (at(Tok::Ident) && (cur().upper == "ARG" || cur().upper == "ARGS")) {
         do {
           advance();
@@ -634,8 +728,10 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
             break;
           }
           m.params.push_back({cur().loc, cur().upper, {}});
+          m.paramSpelled.push_back(cur().text);
           advance();
-          m.params.back().declared = parseDeclaredType();
+          m.paramTypes.emplace_back();
+          m.params.back().declared = parseDeclaredType(true, &m.paramTypes.back());
         } while (at(Tok::Comma));
       }
       if (at(Tok::Ident) && cur().upper == "INLINE") parseInline(m);
@@ -646,6 +742,7 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
       continue;
     }
     if (atStmtKw("FRIEND") && (isKw(ahead(), "CLASS") || isKw(ahead(), "FUNCTION"))) {
+      strayAttributes();
       advance();
       std::vector<std::string> &names = atKw("CLASS") ? cls->friendClasses : cls->friendFunctions;
       advance();
@@ -660,6 +757,7 @@ std::unique_ptr<ClassDecl> Parser::parseClass() {
       endOfStmt();
       continue;
     }
+    pending.clear(); // one error
     diag_.error(loc, "expected a VAR, METHOD, ACCESS or ASSIGN declaration, or ENDCLASS, in CLASS " + cls->name);
     skipToEndOfStmt();
     accept(Tok::EndOfStmt);
@@ -714,8 +812,18 @@ std::string Parser::operatorMessage() {
 // RESULT's; a parameter's type has none, which no call's argument is checked against), or ANY alone (any value: no
 // tags, as a parameter without AS). Clipper's and Harbour's names too: CHARACTER (STRING), CODEBLOCK (BLOCK), CLASS
 // name (OBJECT), ARRAY OF type (ARRAY), USUAL and ANYTYPE (ANY), and POINTER, values xbase has none of yet (any
-// value). Empty, with what is wrong in `error`, when it is no type.
-std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error, bool alternatives) {
+// value). Empty, with what is wrong in `error`, when it is no type. `form`, when given, gets the type's reflection form
+// (what a class's tables keep of a member's type, docs/runtime.md#reflection): each name in upper case, the synonyms as
+// CHARACTER, BLOCK and ANY, `CLASS name` with the class's name as written, `ARRAY OF type`, alternatives joined by `|`.
+std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error, bool alternatives,
+                                                std::string *form) {
+  static const std::pair<const char *, const char *> synonyms[] = {
+      {"STRING", "CHARACTER"}, {"CODEBLOCK", "BLOCK"}, {"USUAL", "ANY"}, {"ANYTYPE", "ANY"}};
+  auto canonical = [&](const std::string &name) {
+    for (const auto &[synonym, as] : synonyms)
+      if (name == synonym) return std::string(as);
+    return name;
+  };
   static const std::pair<const char *, uint32_t> names[] = {
       {"NIL", 1u << XB_T_NIL},       {"LOGICAL", 1u << XB_T_LOGICAL},
       {"INTEGER", 1u << XB_T_INT},   {"DOUBLE", 1u << XB_T_DOUBLE},   {"UNSIGNED", 1u << XB_T_UINT},
@@ -735,6 +843,7 @@ std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error,
   };
   ValueType t;
   if (at(Tok::Ident) && std::find(std::begin(anyNames), std::end(anyNames), cur().upper) != std::end(anyNames)) {
+    if (form) *form = canonical(cur().upper);
     advance();
     if (alternatives && at(Tok::Pipe)) {
       error = "ANY is any value: no other type joins it";
@@ -760,16 +869,21 @@ std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error,
     bool isInteger = name == "INTEGER";
     t.tags |= tags;
     advance();
+    std::string part = canonical(name);
     if (name == "CLASS") { // CLASS name: an object of that class
       if (!at(Tok::Ident)) {
         error = "CLASS needs the class's name";
         return std::nullopt;
       }
+      part += " " + cur().text;
       advance();
     } else if (name == "ARRAY" && at(Tok::Ident) && cur().upper == "OF") { // ARRAY OF type: an array
       advance();
-      if (!parseValueType(false, error, false)) return std::nullopt;
+      std::string element;
+      if (!parseValueType(false, error, false, &element)) return std::nullopt;
+      part += " OF " + element;
     }
+    if (form) *form += (form->empty() ? "" : "|") + part;
     if (isInteger && at(Tok::Ident) && cur().upper == "RANGE") {
       if (!ranges) {
         error = "RANGE is a RESULT's only";
@@ -790,14 +904,16 @@ std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error,
 
 // AS type after a declared name (a LOCAL, STATIC, PRIVATE, PUBLIC, MEMVAR, FIELD or PARAMETERS name, a parameter of a
 // function, method or codeblock): Harbour's syntax, a hint for the optimizer where the variable is the function's or
-// the module's (the language stays untyped: Harbour ignores it too). No tags when there is none.
-ValueType Parser::parseDeclaredType(bool alternatives) {
+// the module's (the language stays untyped: Harbour ignores it too). No tags when there is none. `form`, when given,
+// gets the type's reflection form (parseValueType), empty without one.
+ValueType Parser::parseDeclaredType(bool alternatives, std::string *form) {
   if (!at(Tok::Ident) || cur().upper != "AS") return {};
   SourceLoc loc = cur().loc;
   advance();
   std::string error;
-  std::optional<ValueType> t = parseValueType(false, error, alternatives);
+  std::optional<ValueType> t = parseValueType(false, error, alternatives, form);
   if (!t) {
+    if (form) form->clear();
     diag_.error(loc, error + ", " + found());
     if (at(Tok::Ident)) advance(); // the name that is no type: the declaration goes on after it
     return {};

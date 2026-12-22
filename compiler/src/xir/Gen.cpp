@@ -64,17 +64,23 @@ void Generator::declareClasses(const xb::Module &ast) {
       auto it = local.find(p);
       cls.interfaces.push_back({p, it == local.end() ? -1 : it->second});
     }
-    for (const ClassVarDecl &v : c->vars) cls.vars.push_back({v.name, v.flags});
-    for (const ClassVarDecl &v : c->classVars) cls.classVars.push_back({v.name, v.flags});
+    auto listOf = [](int32_t attributes) { return uint32_t(attributes + 1); }; // kNoAttributes: 0
+    for (const auto &[from, to] : {std::pair{&c->vars, &cls.vars}, std::pair{&c->classVars, &cls.classVars}})
+      for (const ClassVarDecl &v : *from) to->push_back({v.name, v.flags, {v.spelled, v.type, listOf(v.attributes)}});
     cls.friendClasses = c->friendClasses;
     cls.friendFunctions = c->friendFunctions;
     for (const ClassMethodDecl &m : c->methods) {
-      if (c->isInterface) cls.methods.push_back({m.message(), nullptr, m.flags});
+      Module::Class::Method method{m.message(), nullptr, m.flags, {m.spelled, m.type, listOf(m.attributes)}, {}};
+      for (size_t k = 0; k < m.paramSpelled.size(); ++k) method.params.push_back({m.paramSpelled[k], m.paramTypes[k]});
+      if (c->isInterface) cls.methods.push_back(method);
       if (!m.impl) continue;
-      if (m.destructor) cls.destructor = funcs_.at(m.impl->name);
-      else cls.methods.push_back({m.message(), funcs_.at(m.impl->name), m.flags});
+      method.fn = funcs_.at(m.impl->name);
+      if (m.destructor) cls.destructor = method.fn;
+      else cls.methods.push_back(std::move(method));
     }
     if (c->initValues) cls.init = funcs_.at(c->initValues->name);
+    if (c->attributeValues) cls.attributes = funcs_.at(c->attributeValues->name);
+    cls.classAttributes = listOf(c->attributes);
     mod_->classes.push_back(std::move(cls));
   }
 }

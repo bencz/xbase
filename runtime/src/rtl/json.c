@@ -72,7 +72,7 @@ typedef struct enc_level {
   uint64_t next;      /* its next element; a hash's next entry of its store (holes skipped); an object's next
                          variable */
   uint64_t written;   /* the elements written */
-  const char **names; /* an object's variables (xb_object_fields), room kept for the level's next objects */
+  const char **names; /* an object's variables as declared (xb_object_fields), room kept for the next objects */
   uint32_t *slots;
   uint32_t count, cap;
 } enc_level;
@@ -221,7 +221,7 @@ static int put_key(encoder *e, const enc_level *l, const xb_item *key) {
 
 /* An object's variables into its level (xb_object_fields). */
 static void enc_fields(enc_level *l, const xb_object *o) {
-  uint32_t n = xb_object_fields(o, 0, NULL, NULL);
+  uint32_t n = xb_object_fields(o, 0, NULL, NULL, NULL);
   if (n > l->cap) {
     const char **names = realloc(l->names, n * sizeof *names);
     if (names) l->names = names;
@@ -230,7 +230,7 @@ static void enc_fields(enc_level *l, const xb_object *o) {
     if (!names || !slots) xb_gc_fatal("out of memory");
     l->cap = n;
   }
-  l->count = xb_object_fields(o, 0, l->names, l->slots);
+  l->count = xb_object_fields(o, 0, NULL, l->names, l->slots);
 }
 
 /* Writes `v`: a value at once, or the start of an array, a hash or an object, whose level is pushed. 0 on a failure. */
@@ -736,11 +736,11 @@ static void dec_error(xb_ctx *ctx, xb_item *ret, const decoder *d, uint32_t argc
  * variable holding an object takes a JSON object into that object, the same way; one holding a date takes a date from
  * an ISO 8601 string, the empty date from "" or null. 0 with an error pending. */
 static int fill(xb_ctx *ctx, xb_item *ret, xb_item *object, xb_item *from, uint32_t argc, xb_item *argv) {
-  uint32_t count = xb_object_fields(object->v.p, 1, NULL, NULL);
+  uint32_t count = xb_object_fields(object->v.p, 1, NULL, NULL, NULL);
   const char **names = malloc((count ? count : 1) * sizeof *names);
   uint32_t *slots = malloc((count ? count : 1) * sizeof *slots);
   if (!names || !slots) xb_gc_fatal("out of memory");
-  xb_object_fields(object->v.p, 1, names, slots);
+  xb_object_fields(object->v.p, 1, names, NULL, slots);
   xb_item args[2], key, now; /* the object and the value; the entry's key; the variable's value */
   for (int k = 0; k < 2; ++k) xb_set_nil(&args[k]);
   xb_set_nil(&key);
@@ -843,4 +843,14 @@ void xbf_JSONDECODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   }
   if (fill(ctx, ret, &argv[1], &v, argc, argv)) *ret = argv[1];
   xb_gc_root_pop(ctx, 1);
+}
+
+/* __JsonDate( cText ): the date of an ISO 8601 "YYYY-MM-DD" of years 0 to 9999, the empty date of "", NIL for anything
+ * else: JSON's dates as JsonDecode reads them into a date variable, for the serializer (rtl/jsonserializer.prg). */
+void xbf___JSONDATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  int64_t jd = 0;
+  const xb_str *s = argc && argv[0].type == XB_T_STRING ? argv[0].v.s : NULL;
+  if (s && (!s->len || iso_date_read(xb_str_data(s), s->len, &jd))) xb_set_date(ret, jd);
+  else xb_set_nil(ret);
 }

@@ -495,15 +495,29 @@ struct FuncDecl {
 // A class: CLASS name [INHERIT parents] ... ENDCLASS. Its methods are
 // functions of the module (implemented, or INLINE), its variables areas of
 // its objects (see xb_class_def in xbrt.h).
+// ATTRIBUTE name[( args )], ...: a name and constant arguments the class's tables keep for reflection.
+struct AttributeDecl {
+  SourceLoc loc;
+  std::string name;              // as written
+  std::vector<ExprPtr> args;
+};
+constexpr int32_t kNoAttributes = -1;
 struct ClassVarDecl {
   SourceLoc loc;
   std::string name;              // upper-cased
+  std::string spelled;           // as declared
+  std::string type;              // AS type in the reflection form (Parser::parseValueType), empty without one
   uint32_t flags = 0;            // XB_SCOPE_*, XB_MEMBER_READONLY, XB_MEMBER_SHARED
   ExprPtr init;                  // INIT expr, or null
+  int32_t attributes = kNoAttributes; // its list in ClassDecl::attributeLists (the variables of a line share one)
 };
 struct ClassMethodDecl {
   SourceLoc loc;
   std::string name;              // upper-cased, as declared
+  std::string spelled;           // as declared
+  std::string type;              // AS type in the reflection form, empty without one
+  std::vector<std::string> paramSpelled, paramTypes; // each parameter's name as declared and its type's form
+  int32_t attributes = kNoAttributes; // its list in ClassDecl::attributeLists
   FuncDecl::Member kind = FuncDecl::Member::Method;
   uint32_t flags = 0;            // XB_SCOPE_*, XB_MEMBER_ABSTRACT, XB_MEMBER_FINAL
   std::vector<Param> params;
@@ -533,6 +547,9 @@ struct ClassDecl {
   std::vector<ClassMethodDecl> methods;
   std::vector<std::string> friendClasses, friendFunctions; // upper-cased: they reach its HIDDEN and PROTECTED members
   FuncDecl *initValues = nullptr; // set by Sema: returns the INIT values, or null when there are none
+  std::vector<std::vector<AttributeDecl>> attributeLists; // the ATTRIBUTE lines before the class and its members
+  int32_t attributes = kNoAttributes; // the class's own list
+  FuncDecl *attributeValues = nullptr; // set by Sema: returns the lists' values, or null when there are none
 };
 
 // EXTERN FUNCTION name( params ) attributes: a function the program calls but

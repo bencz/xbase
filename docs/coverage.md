@@ -19,8 +19,9 @@ Statements are part of the compiler's grammar ([compiler.md](compiler.md#grammar
 (generators; asynchronous ones in `ASYNC` functions), **ASYNC FUNCTION**, **ASYNC PROCEDURE**, **ASYNC METHOD**, the
 **AWAIT** operator and **AWAIT FOR EACH** (xbase's own), **DECLARE**, **EXTERNAL** (Clipper's name list), **ANNOUNCE**,
 **CLASS ... ENDCLASS** and **METHOD** (xbase's classes, with **ABSTRACT**, **FINAL**, **INTERFACE ... ENDINTERFACE** and
-**IMPLEMENTS**); `AS type` after a declared name wherever Harbour takes one (a hint for the optimizer, as Harbour
-ignores it: [compiler.md](compiler.md#grammar))
+**IMPLEMENTS**, and xbase's **ATTRIBUTE** lines on a class and its members, which reflection reads); `AS type` after a
+declared name wherever Harbour takes one (a hint for the optimizer, as Harbour ignores it:
+[compiler.md](compiler.md#grammar); a class member's is kept for reflection)
 
 ## Commands (std.ch)
 
@@ -217,7 +218,9 @@ Math, from the CA-Tools library ([runtime.md](runtime.md#functions)): **ACos**, 
 **Ceiling**, **Cos**, **Cosh**, **Cot**, **DToR**, **Fact**, **Floor**, **Log10**, **Pi**, **RToD**, **Sign**,
 **Sin**, **Sinh**, **Tan**, **Tanh**.
 
-JSON ([json.md](json.md)): **JsonEncode**, **JsonDecode** (values, and objects through their classes' reflection).
+JSON ([json.md](json.md)): **JsonEncode**, **JsonDecode** (values, and objects through their classes' reflection);
+**JsonSerializer** and **JsonSerializerOptions** (xbase's, after .NET's: objects by their declarations and attributes;
+the constants of `json.ch`), `__JsonDate()`.
 
 Hashes ([runtime.md](runtime.md#hashes)): **Hash**, **HAllocate**, **HCaseMatch**, **HClear**, **HClone**, **HCopy**,
 **HDel**, **HDelAt**, **HEval**, **HFill**, **HGet**, **HGetDef**, **HHasKey**, **HKeyAt**, **HKeys**, **HMerge**,
@@ -239,7 +242,9 @@ IPv6; the codes of `socket.ch`), **SocketErrorText** (the text of a code of `soc
 TLS, the `tls` library ([libraries.md](libraries.md#tls), xbase's): **TlsStream** (TLS over any stream, client and
 server, ALPN and SNI), **TlsClientContext**, **TlsServerContext** (the codes of `tls.ch`).
 
-Objects ([runtime.md](runtime.md#classes)): **ClassAssociate** (`ASSOCIATE CLASS`), **Enumerable** (the class
+Objects ([runtime.md](runtime.md#classes)): **ClassAssociate** (`ASSOCIATE CLASS`), **ClassInstance**,
+**ObjAttributes**, `__ObjGetSlot()`, `__ObjSetSlot()` (xbase's reflection, [runtime.md](runtime.md#reflection); the
+constants of `reflect.ch`), **Enumerable** (the class
 collections inherit; the built-in types' classes are `SCALAR CLASS`es), **OrderedEnumerable** (the class of `OrderBy`'s
 ordered sequences), **ObjHasMethod**, **ObjHasVar**, **ObjImplements**, **ObjIsKindOf**, **ObjMethods**, **ObjSend**,
 **ObjVars**; the interfaces `IEnumerable`, `IEnumerator`, `IOrderedEnumerable` and `IDisposable`. Expression trees

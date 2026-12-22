@@ -45,6 +45,7 @@ private:
   void createdMemvar(const LocalDecl &d);
   bool memvarCreated(const std::string &name) const;
   bool constantInit(const Expr &e, unsigned blockDepth) const;
+  void attributeArguments(FuncDecl &values);
   bool mayStart(const FuncDecl &f) const;
 
   struct Binding {

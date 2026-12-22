@@ -25,6 +25,24 @@ struct Sema::Scope {
   bool inAwaitEach = false;      // the body of an AWAIT FOR EACH: YIELD there only in an asynchronous generator
 };
 
+static void literalStrings(ExprPtr &e);
+
+// Calls `visit` with each argument of the attributes a class's ClassDecl::attributeValues returns (sema/Classes: one
+// RETURN of an array of lists of { cName, { args } }).
+template <typename Visit> static void forEachAttributeArgument(FuncDecl &values, Visit visit) {
+  static std::vector<ExprPtr> none;
+  auto elements = [](const ExprPtr &e) -> std::vector<ExprPtr> & {
+    return e && e->kind == ExprKind::ArrayLit ? static_cast<ArrayLitExpr &>(*e).elems : none;
+  };
+  if (values.body.size() != 1 || values.body[0]->kind != StmtKind::Return) return;
+  for (ExprPtr &list : elements(static_cast<ReturnStmt &>(*values.body[0]).value))
+    for (ExprPtr &entry : elements(list)) {
+      std::vector<ExprPtr> &pair = elements(entry);
+      if (pair.size() == 2)
+        for (ExprPtr &arg : elements(pair[1])) visit(arg);
+    }
+}
+
 void Sema::run(Module &m) {
   module_ = &m;
   frames_.push_back({{}, {}, {}, {}, nullptr, nullptr}); // the file's STATICs and MEMVARs
@@ -34,6 +52,8 @@ void Sema::run(Module &m) {
   for (const auto &st : m.fileFields)
     for (const LocalDecl &d : st->decls) declareField(d, st->fieldAlias);
   for (const LocalDecl &d : m.fileAreas) declareArea(d);
+  for (auto &c : m.classes) // a string of an attribute's argument is as written, as a STATIC's initializer's
+    if (c->attributeValues) forEachAttributeArgument(*c->attributeValues, [](ExprPtr &e) { literalStrings(e); });
   std::unordered_map<std::string, SourceLoc> seen;
   for (auto &f : m.funcs) {
     // INIT and EXIT procedures have names of their own: nothing calls them.
@@ -45,7 +65,19 @@ void Sema::run(Module &m) {
     }
     func(*f);
   }
+  for (auto &c : m.classes)
+    if (c->attributeValues) attributeArguments(*c->attributeValues);
   frames_.pop_back();
+}
+
+// The arguments of the attributes `values` (a class's ClassDecl::attributeValues) returns, resolved: each must be a
+// constant, as a STATIC's initializer.
+void Sema::attributeArguments(FuncDecl &values) {
+  forEachAttributeArgument(values, [&](ExprPtr &e) {
+    if (!constantInit(*e, 0))
+      diag_.error(e->loc, "an attribute's argument must be constant: a literal, an array or hash of constants, a "
+                          "codeblock or a function reference");
+  });
 }
 
 // A STATIC is initialized once, before the program starts, so its initializer

@@ -2,8 +2,9 @@
 
 Code: `runtime/src/rtl/json.c` (the functions), `runtime/src/core/numfmt.c` (numbers to text and back),
 `runtime/src/types/class.c` (`xb_object_fields`: the variables of an object), `runtime/src/core/codepage.c` (strings
-in the codepage). Declared in `include/rtl.ch`. Tests: `tests/run/json_encode`, `json_decode`, `json_objects`,
-`json_roundtrip`, `json_threads`.
+in the codepage), `runtime/src/rtl/jsonserializer.prg` (the serializer, [below](#jsonserializer)). Declared in
+`include/rtl.ch`. Tests: `tests/run/json_encode`, `json_decode`, `json_objects`, `json_roundtrip`, `json_threads`,
+`json_serializer`, `json_serializer_errors`.
 
 JSON text (RFC 8259) is written and read by the runtime, in C: `JsonEncode( xValue, [lPretty] )` gives the text of a
 value, `JsonDecode( cJson, [oObject] )` the value of a text, or fills an object's variables from it through its class's
@@ -71,8 +72,9 @@ An object is written as a JSON object of the instance variables a message from o
 (`xb_object_fields`): of a compiled class the EXPORTED ones the class's table answers with a variable, its own first
 and then those of each class of its line ([runtime.md](runtime.md#classes)), READONLY ones included; not HIDDEN or
 PROTECTED ones, nor class variables, nor ACCESS methods. Of the runtime's classes (`Error`, a query's rows) the
-variables a message names. The names are upper case, as the compiler keeps them (`ObjVars()`'s). An object of a C
-`STRUCTURE` or `UNION` ([ffi.md](ffi.md#structures)) is an error.
+variables a message names. The names are spelled as declared (`MEMBER_DECLARED` of `ObjVars( oObject, .T. )`,
+[runtime.md](runtime.md#reflection); `ObjVars()` gives them in upper case, as messages). An object of a C `STRUCTURE`
+or `UNION` ([ffi.md](ffi.md#structures)) is an error.
 
 ## JsonDecode
 
@@ -113,7 +115,81 @@ only), except:
 - a variable that holds a date takes a date from a string `"YYYY-MM-DD"`, the empty date from `""` or `null`; another
   string is an error.
 
-Arrays of objects are read as arrays of hashes: the text does not say the class of an element.
+Arrays of objects are read as arrays of hashes: the text does not say the class of an element (the serializer reads
+them by the members' `AS` types).
+
+## JsonSerializer
+
+`JsonSerializer` (`runtime/src/rtl/jsonserializer.prg`, xBase over the classes' reflection,
+[runtime.md](runtime.md#reflection); constants in `include/json.ch`) maps objects to JSON as .NET's `System.Text.Json`
+does, by their classes' declarations and attributes. It makes of a value the hashes, arrays and scalars `JsonEncode`
+writes and passes them to it, and makes objects of what `JsonDecode` reads: the text, its escapes and numbers are those
+two functions'.
+
+- `JsonSerializer():Serialize( xValue, [oOptions] )` returns the text of a value. Arrays, hashes, strings, numbers,
+  logicals, dates and `NIL` are written as `JsonEncode` writes them; an object as a JSON object of its members (its
+  class's contract, below), its own variables first, then the inherited ones (slot order). A value with no JSON form
+  (a codeblock, a function reference, a pointer) is an error, as is a value that contains itself (an array, a hash or
+  an object inside itself; the same value twice side by side is written twice).
+- `JsonSerializer():Deserialize( cJson, xTarget, [oOptions] )` reads the text with `JsonDecode` and returns the value
+  `xTarget` asks for: a class's name (`"Person"`) or a type's form as reflection gives it (`"ARRAY OF CLASS Person"`,
+  `"DATE"`, `"NUMERIC|CHARACTER"`): a value of that type; an object: that object, its members filled; a function
+  reference: the object its call returns, filled; `NIL`: the value as `JsonDecode` gives it. In a type form a name
+  that is no type's is a class's (`"ARRAY OF Person"` is `ARRAY OF CLASS Person`).
+
+A class's contract is its instance variables that are EXPORTED or marked `JsonInclude()` (HIDDEN and PROTECTED ones are
+otherwise left out, and so are class variables and methods), less those marked `JsonIgnore()`. Each member's JSON name
+is its `JsonName( cName )`, else its name as declared transformed by the naming policy; two members of one name are an
+error. A member is read by its type: `CLASS name` makes an object of the class registered under the name
+(`ClassInstance`: a `STATIC CLASS` cannot be named) and fills it from a JSON object; `ARRAY OF type` reads each element
+as the type; `DATE` takes `"YYYY-MM-DD"` (the empty date `""` or `null`); `INTEGER` and `UNSIGNED` a number without a
+fraction (an `UNSIGNED` one not negative), `DOUBLE` any number as a double, `NUMERIC` any number; `CHARACTER`,
+`LOGICAL`, `HASH` and `OBJECT` (a JSON object, kept a hash) their kind; `ANY` anything; alternatives (`A|B`) the first
+whose kind matches. `null` is `NIL` for any type, but the empty date for a `DATE`. A member without a type takes the
+value as read, but one that holds an object takes a JSON object into that object, and one that holds a date takes a
+date, as `JsonDecode( cJson, oObject )` does. An EXPORTED member is assigned through its message (its class's `ASSIGN`
+runs); a READONLY one is left alone; one marked `JsonInclude()` is assigned in its slot (`__ObjSetSlot`), whatever its
+scope and READONLY. Keys that name no member are left alone, `JsonRequired()` members the text lacks are an error.
+
+The attributes ([compiler.md](compiler.md#grammar)), names in any letter case:
+
+| Attribute | On | Meaning |
+|---|---|---|
+| `JsonName( cName )` | variable | its JSON name, whatever the naming policy |
+| `JsonIgnore( [nCondition] )` | variable | `JSON_IGNORE_ALWAYS` (the default): never written nor read; `JSON_IGNORE_WHEN_NULL`, `JSON_IGNORE_WHEN_DEFAULT`: not written when `NIL` (or the default value, below), read always; `JSON_IGNORE_NEVER`: always written, whatever `DefaultIgnoreCondition` says |
+| `JsonRequired()` | variable | reading a JSON object without it is an error |
+| `JsonInclude()` | variable | a HIDDEN or PROTECTED variable written and read; one READONLY is read into too |
+| `JsonConverter( cClass )` | variable, class | an object of class `cClass` (`ClassInstance`) writes and reads the variable's values, or the class's objects |
+
+A converter is an object with two methods: `Write( xValue, oOptions )` returns the value to write instead (written as
+any value: it may be a hash, an array, a scalar, another object; but no converter of its own class, the options' or its
+class's, converts it again, so a converter that returns the value it was given has it written as without converters;
+the values inside it are converted as usual), and `Read( xJson, cType, oOptions )` the value to assign, given the
+value `JsonDecode` read and the member's type form (`NIL` without one; `CLASS name` for a class's converter; the target
+type for `Deserialize`'s own). A member's `JsonConverter` comes first; then, for writing, the options' converter of the value's class
+(`ClassName()`: a class's name, or a type's, `DATE`, `NUMERIC`, `CHARACTER`, ...) and, for reading, the options'
+converter of the member's type (a class's name for `CLASS name`, else the type's name: `DATE`, `INTEGER`, ...; a member
+without a type has none); then the class's `JsonConverter`.
+
+`JsonSerializerOptions()` holds the options, each a variable (`AddConverter( cClass, oConverter )` returns the options):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PropertyNamingPolicy` | `JSON_NAMING_DECLARED` | the JSON names of members without `JsonName`: as declared; `JSON_NAMING_CAMEL` (`firstName`; `URLPath` `urlPath`, `ID` `id`, as .NET); `JSON_NAMING_PASCAL` (`FirstName`); `JSON_NAMING_SNAKE` (`first_name`; `URLPath` `url_path`: a word starts at an upper-case letter after a lower-case letter or a digit, or before a lower-case letter after another upper-case one; `_` and `-` separate words); `JSON_NAMING_KEBAB` (`first-name`); `JSON_NAMING_LOWER`; `JSON_NAMING_UPPER`; or a codeblock given the declared name that returns the JSON name |
+| `DefaultIgnoreCondition` | `JSON_IGNORE_NEVER` | members not written: `JSON_IGNORE_WHEN_NULL` those holding `NIL`, `JSON_IGNORE_WHEN_DEFAULT` those holding `NIL`, `.F.`, `0`, `""` or the empty date |
+| `WriteIndented` | `.F.` | the text indented, as `JsonEncode( x, .T. )` writes it |
+| `PropertyNameCaseInsensitive` | `.F.` | a key matches a member's JSON name in any letter case (an exact match first) |
+| `NumberHandling` | `JSON_NUMBERS_STRICT` | flags: `JSON_NUMBERS_WRITE_STRING` writes numbers as strings of their JSON text (`"2.5"`); `JSON_NUMBERS_READ_STRING` lets a numeric member (`NUMERIC`, `INTEGER`, `DOUBLE`, `UNSIGNED`) take such a string |
+| `UnmappedMemberHandling` | `JSON_UNMAPPED_SKIP` | `JSON_UNMAPPED_DISALLOW`: a key that names no member is an error |
+| `MaxDepth` | 64 | values nested deeper are an error: when writing, arrays, hashes and objects; when reading, the JSON objects read into objects and the arrays read by an `ARRAY OF` type (`JsonEncode` and `JsonDecode` stop at 512 levels themselves) |
+| `Converters` | `{ => }` | converters by class name in upper case (`AddConverter`) |
+
+The serializer's errors are raised as the runtime's ([Errors](#errors)): subsystem `BASE`, subcode
+`JSON_ERROR_SERIALIZE` (9065) or `JSON_ERROR_DESERIALIZE` (9066), the operation `JSONSERIALIZER:SERIALIZE` or
+`JSONSERIALIZER:DESERIALIZE`, the method's arguments as `args`; the description ends with ` at ` and the path of the
+value at hand (`$` the whole value, `.name` a member or a key, `[n]` an element from 0: `$.Lines[0].Qty`). The handler
+may substitute: its value is then the method's result. Errors of `JsonEncode` and `JsonDecode` (a text that is not
+JSON) are theirs, and errors of a converter's methods or a class's `ASSIGN` are their own.
 
 ## Errors
 
@@ -130,6 +206,12 @@ which the handler may substitute: its value is then the function's result.
 | `JsonDecode` | 9064 | `EG_LIMIT` (31) | `Nesting deeper than 512 levels at byte N (line L, column C)` |
 | `JsonDecode` | 9064 | `EG_DATATYPE` (33) | `An object takes a JSON object`; `A date variable takes a date as YYYY-MM-DD` (the operation `CLASS:VARIABLE`) |
 | `JsonDecode` | 9064 | `EG_ARG` (1) | `Argument error`: a first argument that is no string, a second neither an object nor `NIL`, or a C structure |
+| `JsonSerializer:Serialize` | 9065 | `EG_ARG` (1) | `JSON has no form for a value of class BLOCK` (`SYMBOL`, `POINTER`, ...), `A value contains itself: JSON has no form for it`; and, as for `Deserialize`, the options' and the attributes' errors |
+| `JsonSerializer:Serialize` | 9065 | `EG_LIMIT` (31) | `Nesting deeper than N levels (MaxDepth)` |
+| `JsonSerializer:Deserialize` | 9066 | `EG_DATATYPE` (33) | `Expected TYPE, found KIND` (`found a number (1.5)`, `found an object`, ...), `A date takes a date as YYYY-MM-DD`, `The JSON object lacks NAME, which class CLASS requires (JsonRequired)`, `Class CLASS has no member for this key` (`JSON_UNMAPPED_DISALLOW`), `JSON has no value of type TYPE` (`BLOCK`, `SYMBOL`, ...) |
+| `JsonSerializer:Deserialize` | 9066 | `EG_LIMIT` (31) | `Nesting deeper than N levels (MaxDepth)` |
+| `JsonSerializer:Deserialize` | 9066 | `EG_ARG` (1) | `Argument error: ...` (a text that is no string, a target of another type, a function reference that gives no object, options that are no `JsonSerializerOptions` or hold a value of another kind), `No class NAME makes objects to read a JSON value into`, `JsonConverter of CLASS:MEMBER names no class that makes objects`, `JsonName of CLASS:MEMBER takes a name`, `JsonIgnore of CLASS:MEMBER takes a JSON_IGNORE_* condition`, `Two members of class CLASS have the JSON name NAME`, `PropertyNamingPolicy gave no name for NAME`, `PropertyNamingPolicy is no JSON_NAMING_* nor a codeblock` |
+| `JsonSerializerOptions:AddConverter` | 0 | `EG_ARG` (1) | `Argument error`: a class name that is no string, or a converter that is no object |
 
 A text no memory holds (a value met many times over is written each time) is `BASE/9032` (`Memory low`), and one
 longer than the longest string `BASE/1234` (`String overflow`): the program may handle both.

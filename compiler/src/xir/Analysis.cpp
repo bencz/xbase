@@ -178,6 +178,7 @@ std::unordered_set<const Function *> reachableFunctions(const Module &m,
   for (auto &c : m.classes) {
     reach(c.init);
     reach(c.destructor);
+    reach(c.attributes);
     for (auto &method : c.methods) reach(method.fn);
   }
   while (!work.empty()) {

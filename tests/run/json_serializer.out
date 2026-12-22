@@ -1,0 +1,71 @@
+
+scalars: null true 12 -0.5 1.0 "a\"b" "2024-02-29" null
+containers: [] {} [1,{"k":[null,false]}]
+same twice: [[1],[1]] {"x":{"k":1},"y":{"k":1}}
+{"FirstName":"Ana","Born":"1990-01-02","Active":true,"Home":{"Street":"Main St","City":"Lisbon"},"Lines":[{"Product":"Pen","Qty":1,"Price":1.5}],"Grid":[[{"Product":"Pen","Qty":1,"Price":1.5},{"Product":null,"Qty":1,"Price":0}]],"Tags":["a",1,false,null,{"k":"2020-01-01"}],"Count":3,"Ratio":0.25,"Either":"text","Stamp":"ro","Always":null,"Secret":"hidden","id":7}
+PERSON          7 Ana 01/02/90 .T. ADDRESS Main St Lisbon
+         1 LINE Pen          1          1.5
+         1          2 LINE          1
+H 2020-01-01          3          0.25 text ro cache NIL hidden
+round trip: .T.
+.F. .T.
+readonly/include: ro set cache
+naming:
+{"cFirstName":1,"URLPath":2,"ID":3,"x2Value":4,"already_snake":5,"lower":6} .T.
+{"cFirstName":1,"urlPath":2,"id":3,"x2Value":4,"already_snake":5,"lower":6} .T.
+{"CFirstName":1,"URLPath":2,"ID":3,"X2Value":4,"Already_snake":5,"Lower":6} .T.
+{"c_first_name":1,"url_path":2,"id":3,"x2_value":4,"already_snake":5,"lower":6} .T.
+{"c-first-name":1,"url-path":2,"id":3,"x2-value":4,"already-snake":5,"lower":6} .T.
+{"cfirstname":1,"urlpath":2,"id":3,"x2value":4,"already_snake":5,"lower":6} .T.
+{"CFIRSTNAME":1,"URLPATH":2,"ID":3,"X2VALUE":4,"ALREADY_SNAKE":5,"LOWER":6} .T.
+{"_cFirstName":1,"_URLPath":2,"_ID":3,"_x2Value":4,"_already_snake":5,"_lower":6} .T.
+{"first_name":"Ana","born":"1990-01-02","active":true,"home":{"street":"Main St","city":"Lisbon"},"lines":[{"product":"Pen","qty":1,"price":1.5}],"grid":[[{"product":"Pen","qty":1,"price":1.5},{"product":null,"qty":1,"price":0}]],"tags":["a",1,false,null,{"k":"2020-01-01"}],"count":3,"ratio":0.25,"either":"text","stamp":"ro","note":"noted","always":null,"secret":"hidden","id":7}
+ignore:
+{"xNil":null,"lFalse":false,"nZero":0,"cEmpty":"","dEmpty":null,"cSpace":" ","aEmpty":[],"nOne":1}
+{"lFalse":false,"nZero":0,"cEmpty":"","dEmpty":null,"cSpace":" ","aEmpty":[],"nOne":1}
+{"cSpace":" ","aEmpty":[],"nOne":1}
+{"Active":true,"Lines":[],"Grid":[],"Stamp":"ro","Always":null,"Secret":"hidden"}
+indented:
+{
+  "a": [
+    1,
+    {
+      "Street": "",
+      "City": null
+    }
+  ]
+}
+case:
+         3 Exact
+         4 Q
+         5 Exact
+numbers:
+["1","2.5","-3","100000000000000000000.0","7"]
+        12          0.5          9 3          2         -1.25
+12 C
+         2          1.0          4
+depth:
+{"Next":[[1]]}          1
+converters:
+{"Total":"9.50 USD","Paid":[2,"GBP"],"Code":"AB","Due":"2024-01-05","Items":["1.00 EUR","3.00 CHF"]}
+MONEY 9.500000 USD          2 GBP ab/ 01/05/24 CHF
+{"Total":[9.5,"USD"],"Paid":[2,"GBP"],"Code":"AB","Due":"20240105","Items":[[1,"EUR"],[3,"CHF"]]}
+         9.5 USD 01/05/24 EUR
+["20000101",null,"x"] 12/31/22
+["ABC",{"k":"V"}] abc/CHARACTER
+[{"Street":"","City":null},{"Amount":4,"Currency":"JPY"},[{"Street":"","City":null}]]
+{"Total":{"Amount":9.5,"Currency":"USD"},"Paid":[2,"GBP"],"Code":"AB","Due":"2024-01-05","Items":[{"Amount":1,"Currency":"EUR"},{"Amount":3,"Currency":"CHF"}]}
+targets:
+         3          2          1 B NIL
+NUMER          1          2
+         1          2 NIL x
+         1 x NIL          1
+03/01/24   /  /     /  /   D          5          1
+.T. ADDRESS Porto 02/03/01 H
+Faro .T. D
+[a]          1 NIL
+[a][b] {"Name":null,"Value":1}
+unicode:
+["ação","日本語","😀 ok","tab\tnl\nq\"\\"]
+ação 日本語 😀 ok         10 .T.
+ç😀

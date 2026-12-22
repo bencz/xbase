@@ -12,9 +12,11 @@ ClassModel::ClassModel(const Module &m) : module_(m), classes_(classCount(m)) {
     Class &c = classes_[k];
     for (const auto &p : from.parents)
       c.parents.push_back({p.name.c_str(), p.local >= 0 ? &classes_[(size_t)parentOf((int32_t)k, p)].def : nullptr});
-    for (const auto &v : from.vars) c.vars.push_back({v.name.c_str(), v.flags});
-    for (const auto &v : from.classVars) c.classVars.push_back({v.name.c_str(), v.flags});
-    for (const auto &mt : from.methods) c.methods.push_back({mt.message.c_str(), nullptr, mt.flags, 0, nullptr, 0});
+    // What reflection reads (names as declared, types, attributes) no rule needs.
+    for (const auto &v : from.vars) c.vars.push_back({v.name.c_str(), v.flags, 0, nullptr, nullptr});
+    for (const auto &v : from.classVars) c.classVars.push_back({v.name.c_str(), v.flags, 0, nullptr, nullptr});
+    for (const auto &mt : from.methods)
+      c.methods.push_back({mt.message.c_str(), nullptr, mt.flags, 0, nullptr, 0, 0, nullptr, nullptr, nullptr, 0});
     for (const auto &p : from.interfaces)
       c.interfaces.push_back({p.name.c_str(),
                               p.local >= 0 ? &classes_[(size_t)parentOf((int32_t)k, p)].def : nullptr});

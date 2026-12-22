@@ -30,7 +30,7 @@ STATIC FUNCTION Writer( h, o )
    LOCAL i, x, nBad := 0
    FOR i := 1 TO 200
       x := JsonDecode( JsonEncode( { h, o } ) )
-      IF !( x[ 1 ][ "fixed" ] == "kept" ) .OR. !( ValType( x[ 2 ][ "ITEMS" ] ) == "A" )
+      IF !( x[ 1 ][ "fixed" ] == "kept" ) .OR. !( ValType( x[ 2 ][ "items" ] ) == "A" )
          nBad++
       ENDIF
    NEXT

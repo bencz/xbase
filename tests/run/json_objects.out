@@ -1,27 +1,27 @@
 
-{"NAME":"Ana","AGE":31,"ADDRESS":{"CITY":"Lisboa"},"BORN":"1993-04-15","TAGS":["a","b"],"ID":1}
-[{"NAME":"Ana","AGE":31,"ADDRESS":{"CITY":"Lisboa"},"BORN":"1993-04-15","TAGS":["a","b"],"ID":1},{"NAME":"Rui","AGE":40,"ADDRESS":{"CITY":""},"BORN":null,"TAGS":[],"ID":1}]
+{"name":"Ana","age":31,"address":{"city":"Lisboa"},"born":"1993-04-15","tags":["a","b"],"id":1}
+[{"name":"Ana","age":31,"address":{"city":"Lisboa"},"born":"1993-04-15","tags":["a","b"],"id":1},{"name":"Rui","age":40,"address":{"city":""},"born":null,"tags":[],"id":1}]
 {
-  "SALARY": 1000,
-  "BOSS": {
-    "NAME": "Boss",
-    "AGE": 50,
-    "ADDRESS": {
-      "CITY": ""
+  "salary": 1000,
+  "boss": {
+    "name": "Boss",
+    "age": 50,
+    "address": {
+      "city": ""
     },
-    "BORN": null,
-    "TAGS": [],
-    "ID": 1
+    "born": null,
+    "tags": [],
+    "id": 1
   },
-  "EXTRA": null,
-  "NAME": "Eva",
-  "AGE": 28,
-  "ADDRESS": {
-    "CITY": ""
+  "extra": null,
+  "name": "Eva",
+  "age": 28,
+  "address": {
+    "city": ""
   },
-  "BORN": null,
-  "TAGS": [],
-  "ID": 1
+  "born": null,
+  "tags": [],
+  "id": 1
 }
 {"ARGS":null,"CANDEFAULT":false,"CANRETRY":false,"CANSUBSTITUTE":false,"CARGO":null,"DESCRIPTION":"described","FILENAME":"","GENCODE":0,"OPERATION":"","OSCODE":0,"SEVERITY":0,"SUBCODE":7,"SUBSYSTEM":"TEST","TRIES":0}
 {} {"o":{}}

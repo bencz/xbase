@@ -1,0 +1,26 @@
+
+class: {{"Route", {"/api/users"}}, {"ApiController", {}}, {"Description", {"users"}}, {"Version", {2, 200}}}
+nid: {{"JsonName", {"id"}}, {"Required", {}}, {"Range", {1, 100}}}
+NID: {{"JsonName", {"id"}}, {"Required", {}}, {"Range", {1, 100}}} _nid: {{"JsonName", {"id"}}, {"Required", {}}, {"Range", {1, 100}}}
+cFirst: {{"MaxLength", {40}}} cLast: {{"MaxLength", {40}}}
+plain: {} unknown: {}
+count: {{"Counter", {-1.5, .T., .F., U}}}
+full: {{"Computed", {}}} _full: {{"Setter", {"full"}}}
++: {{"Overloaded", {"+"}}} token: {{"Secret", {}}}
+get:          1 Mixed          4
+{1, "two", {3}} v .T. B         42 S         10
+admin: {{"Admin", {}}}
+admin all: {{"Admin", {}}, {"Route", {"/api/users"}}, {"ApiController", {}}, {"Description", {"users"}}, {"Version", {2, 200}}}
+admin get: {{"Override", {}}}
+admin nid: {{"JsonName", {"id"}}, {"Required", {}}, {"Range", {1, 100}}}
+plain own: {} all: {{"Route", {"/api/users"}}, {"ApiController", {}}, {"Description", {"users"}}, {"Version", {2, 200}}}
+plain get: {{"Mixed", {{1, "two", {3}}, {"k":"v","1":true}, {||...}, S}}}
+static: {{"Local", {"static"}}} {{"Tag", {}}}
+none: {} {} {}
+runtime class: {} {}
+fresh: id .F.
+via o:          4         -4          1 Ann Ann
+error: BASE          0          1 OBJATTRIBUTES Argument error
+error: BASE          0          1 OBJATTRIBUTES Argument error
+error: BASE          0          1 OBJATTRIBUTES Argument error
+error: BASE          0          1 OBJATTRIBUTES Argument error

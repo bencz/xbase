@@ -40,8 +40,11 @@ RETURN Hook()
 
 // A class whose objects a program makes and sends messages to: run in place there once its class is known (made by
 // the class function, New answered by the runtime, Init), its methods called or inlined, its variables read in place.
+// Its attributes, names as declared and types are read by reflection in a program.
+ATTRIBUTE Shape( "rect" )
 CLASS Rect
-   VAR nWidth
+   ATTRIBUTE Unit( "cm" )
+   VAR nWidth AS NUMERIC
    VAR nHeight
    METHOD Init( nWidth, nHeight )
    METHOD Area() INLINE ::nWidth * ::nHeight

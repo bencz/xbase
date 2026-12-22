@@ -7,4 +7,5 @@ WHERE shapes.prg:34
 program's hook program's hook
          6          9          3         25         2        12
          5
+[["Shape",["rect"]]] [["Unit",["cm"]]] ["NWIDTH","nWidth","NUMERIC",[["Unit",["cm"]]],0,false,"RECT",1,[]] {"nWidth":3,"nHeight":3}
        130       -126

@@ -1,0 +1,45 @@
+
+triangle triangle triangle .T. .T.
+APOINTS OOWNER APEOPLE XEITHER BRULE DWHEN OOTHER HMAP OANY XALL UNTYPED CNAME NSIDES NMADE
+AREA LABEL DESCRIBE
+APOINTS OOWNER APEOPLE XEITHER BRULE DWHEN OOTHER HMAP OANY XALL UNTYPED MYSECRET CNAME NSIDES NCODE NMADE
+vars:
+APOINTS aPoints [ARRAY OF ARRAY OF NUMERIC] attrs 0 scope 0 of POLYGON slot 1
+OOWNER oOwner [CLASS Person] attrs 0 scope 0 of POLYGON slot 2
+APEOPLE aPeople [ARRAY OF CLASS Person] attrs 0 scope 0 of POLYGON slot 3
+XEITHER xEither [NUMERIC|CHARACTER|NIL] attrs 0 scope 0 of POLYGON slot 4
+BRULE bRule [BLOCK] attrs 0 scope 0 of POLYGON slot 5
+DWHEN dWhen [DATE] attrs 0 scope 0 of POLYGON slot 6
+OOTHER oOther [CLASS Person] attrs 0 scope 0 of POLYGON slot 7
+HMAP hMap [HASH] attrs 0 scope 0 of POLYGON slot 8
+OANY oAny [OBJECT] attrs 0 scope 0 of POLYGON slot 9
+XALL xAll [ANY] attrs 0 scope 0 of POLYGON slot 10
+UNTYPED untyped [NIL] attrs 0 scope 0 of POLYGON slot 11
+CNAME cName [CHARACTER] attrs 0 scope 0 of SHAPE slot 13
+NSIDES nSides [INTEGER] attrs 0 scope 0 readonly of SHAPE slot 14
+NMADE nMade [NUMERIC] attrs 0 scope 0 of SHAPE slot 0
+all vars:
+MYSECRET mySecret [NIL] attrs 0 scope 2 of POLYGON slot 12
+NCODE nCode [ANY] attrs 0 scope 1 of SHAPE slot 15
+methods:
+AREA Area [DOUBLE] attrs 0 scope 0 of POLYGON slot 0
+LABEL Label [NIL] attrs 0 scope 0 of POLYGON slot 0
+DESCRIBE Describe [CHARACTER] attrs 0 scope 0 of SHAPE slot 0 (cPrefix CHARACTER) (nWidth NIL)
+error object:
+ARGS ARGS [NIL] attrs 0 scope 0 of ERROR slot 1
+CANDEFAULT CANDEFAULT [NIL] attrs 0 scope 0 of ERROR slot 2
+         0
+POLYGON shape          0 .F. Ana
+NIL NIL NIL NIL
+secret slot: s new new
+readonly slot:          3          3
+error: BASE          0 OBJVARS Argument error
+error: BASE          0 OBJVARS Argument error
+error: BASE          0 OBJMETHODS Argument error
+error: BASE          0 CLASSINSTANCE Argument error
+error: BASE          0 CLASSINSTANCE Argument error
+error: BASE          0 __OBJGETSLOT Argument error
+error: BASE          0 __OBJGETSLOT Argument error
+error: BASE          0 __OBJGETSLOT Argument error
+error: BASE          0 __OBJSETSLOT Argument error
+error: BASE          0 __OBJGETSLOT Argument error

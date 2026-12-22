@@ -74,6 +74,10 @@ EXTERN FUNCTION Hash( ... ) NATIVE
 // JSON (xbase names: docs/json.md)
 EXTERN FUNCTION JsonDecode( cJson, [oObject] ) NATIVE
 EXTERN FUNCTION JsonEncode( xValue, [lPretty] ) NATIVE RESULT STRING
+EXTERN FUNCTION __JsonDate( cText ) NATIVE
+// The serializer (rtl/jsonserializer.prg, constants in json.ch)
+EXTERN FUNCTION JsonSerializer() NATIVE
+EXTERN FUNCTION JsonSerializerOptions() NATIVE
 
 // Objects: reflection and scalar classes (xbase names); Enumerable() is the class every collection inherits,
 // OrderedEnumerable() the class of OrderBy's sequences
@@ -149,13 +153,17 @@ EXTERN FUNCTION __dbRow( oTemplate ) NATIVE
 EXTERN FUNCTION DatabaseDriver() NATIVE
 EXTERN FUNCTION __RddRegister( oDriver, cName, lDefault, lKeep ) NATIVE
 EXTERN FUNCTION ClassAssociate( oObject, cType ) NATIVE
+EXTERN FUNCTION ClassInstance( cClass ) NATIVE
+EXTERN FUNCTION ObjAttributes( oObject, [cMember], [lInherited] ) NATIVE
 EXTERN FUNCTION ObjHasMethod( oObject, cName ) NATIVE
 EXTERN FUNCTION ObjHasVar( oObject, cName ) NATIVE
 EXTERN FUNCTION ObjImplements( oObject, cInterface ) NATIVE RESULT LOGICAL TOTAL
 EXTERN FUNCTION ObjIsKindOf( oObject, cClass ) NATIVE
-EXTERN FUNCTION ObjMethods( oObject ) NATIVE
+EXTERN FUNCTION ObjMethods( oObject, [lDetails], [lAll] ) NATIVE
 EXTERN FUNCTION ObjSend( xValue, cMessage, ... ) NATIVE
-EXTERN FUNCTION ObjVars( oObject ) NATIVE
+EXTERN FUNCTION ObjVars( oObject, [lDetails], [lAll] ) NATIVE
+EXTERN FUNCTION __ObjGetSlot( oObject, nSlot ) NATIVE
+EXTERN FUNCTION __ObjSetSlot( oObject, nSlot, xValue ) NATIVE
 
 // Strings
 EXTERN FUNCTION AllTrim( cString AS STRING ) NATIVE FOLD RESULT STRING TOTAL

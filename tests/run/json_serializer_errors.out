@@ -1,0 +1,67 @@
+
+serialize:
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | JSON has no form for a value of class BLOCK at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | JSON has no form for a value of class SYMBOL at $[1].k
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | A value contains itself: JSON has no form for it at $[1]
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | A value contains itself: JSON has no form for it at $.self[0]
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | A value contains itself: JSON has no form for it at $.Next[0].Next.back
+BASE 9065 31 JSONSERIALIZER:SERIALIZE | Nesting deeper than 2 levels (MaxDepth) at $[0][0]
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | JsonName of BADNAME:x takes a name at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | JsonIgnore of BADIGNORE:x takes a JSON_IGNORE_* condition at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | JsonConverter of BADCONVERTER:x names no class that makes objects at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Two members of class TWONAMES have the JSON name y at $
+BASE 1084 1 / | Argument error
+options:
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | PropertyNamingPolicy is no JSON_NAMING_* nor a codeblock at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | PropertyNamingPolicy gave no name for Next at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: DefaultIgnoreCondition is no JSON_IGNORE_NEVER, _WHEN_NULL or _WHEN_DEFAULT at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: DefaultIgnoreCondition is no JSON_IGNORE_NEVER, _WHEN_NULL or _WHEN_DEFAULT at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: NumberHandling is no sum of JSON_NUMBERS_* flags at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: NumberHandling is no sum of JSON_NUMBERS_* flags at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: UnmappedMemberHandling is no JSON_UNMAPPED_* at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: MaxDepth is no number above 0 at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: MaxDepth is no number above 0 at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: Converters is no hash at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: WriteIndented and PropertyNameCaseInsensitive are logicals at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: WriteIndented and PropertyNameCaseInsensitive are logicals at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: the options are no JsonSerializerOptions at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: the options are no JsonSerializerOptions at $
+BASE 0 1 JSONSERIALIZEROPTIONS:ADDCONVERTER | Argument error
+BASE 0 1 JSONSERIALIZEROPTIONS:ADDCONVERTER | Argument error
+deserialize:
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | The JSON object lacks Id, which class ITEM requires (JsonRequired) at $
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Class ITEM has no member for this key at $.Child.Extra
+BASE 9066 31 JSONSERIALIZER:DESERIALIZE | Nesting deeper than 2 levels (MaxDepth) at $.Child.Kids
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (1.5) at $.Id
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a string at $.Id
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a logical (true) at $.Id
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (-2) at $.Count
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (0.5) at $.Count
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected DOUBLE, found a string at $.Ratio
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CHARACTER, found a number (1) at $.Name
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CHARACTER, found an array at $.Name
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected LOGICAL, found a number (0) at $.Flag
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected DATE, found a number (20240101) at $.Day
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | A date takes a date as YYYY-MM-DD at $.Day
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | A date takes a date as YYYY-MM-DD at $.Day
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CLASS Item, found an array at $.Child
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CLASS Item, found a number (1) at $.Child
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected ARRAY OF CLASS Item, found an object at $.Kids
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CLASS Item, found a number (1) at $.Kids[0]
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CHARACTER, found a logical (false) at $.Kids[1].Kids[0].Name
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected HASH, found an array at $.Map
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected NUMERIC|CHARACTER, found an object at $.Either
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | JSON has no value of type BLOCK at $.Rule
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | No class NoSuchClass makes objects to read a JSON value into at $.Lost
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CLASS Item, found an array at $
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | No class NoSuchClass makes objects to read a JSON value into at $
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | No class IShapeless makes objects to read a JSON value into at $
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a string at $[1]
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CLASS NODE, found a number (1) at $
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | Argument error: the function reference gave no object at $
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | Argument error: a JSON text and a target (an object, a class's name or a type, a function reference, or NIL) at $
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | Argument error: a JSON text and a target (an object, a class's name or a type, a function reference, or NIL) at $
+BASE 9064 7 JSONDECODE | Expected a value at byte 7 (line 1, column 7)
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | JsonName of BADNAME:x takes a name at $
+substituted:
+[none]         -1

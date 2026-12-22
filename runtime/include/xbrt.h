@@ -977,10 +977,21 @@ static inline const char *xb_type_class_name(uint32_t type) {
   default: return NULL;
   }
 }
+/* Reflection (rtl/objects.c) reads a member's name as declared (`spelled`; NULL when it is the message itself), its AS
+ * type's form (`type`: the type's names in upper case, CLASS followed by the class's name as written, ARRAY OF type,
+ * alternatives joined by `|`; NULL without one) and its ATTRIBUTE list (`attributes`: 1 + the list's position in the
+ * array the class's `attributes` function returns, an array of lists, each an array of { cName, aArgs }; 0 for none). */
 typedef struct xb_class_var_def {
   const char *name;         /* upper-cased */
   uint32_t flags;
+  uint32_t attributes;
+  const char *spelled;
+  const char *type;
 } xb_class_var_def;
+typedef struct xb_class_param_def {
+  const char *spelled;
+  const char *type;
+} xb_class_param_def;
 typedef struct xb_class_method_def {
   const char *message;      /* upper-cased; "_NAME" for an ASSIGN */
   xb_func fn;
@@ -988,6 +999,11 @@ typedef struct xb_class_method_def {
   uint32_t nparams;         /* those `direct` takes, Self first */
   xb_direct direct;         /* the method's direct entry, or NULL */
   uint32_t direct_kind;     /* how `direct` returns: XB_SEND_DIRECT (into `ret`) or XB_SEND_DIRECT_WORDS */
+  uint32_t attributes;
+  const char *spelled;
+  const char *type;         /* what it returns */
+  const xb_class_param_def *params; /* its parameters as its declaration names them */
+  uint32_t nparamDefs;
 } xb_class_method_def;
 typedef struct xb_class_parent {
   const char *name;         /* upper-cased */
@@ -1014,6 +1030,8 @@ typedef struct xb_class_def {
   uint32_t flags;           /* XB_CLASS_* */
   void *runtime;
   void *make;               /* an xb_class_make once compiled code may make the class's objects itself, else NULL */
+  xb_func attributes;       /* returns the ATTRIBUTE lists of the class and its members, or NULL: none */
+  uint32_t classAttributes; /* the class's own list, as a member's `attributes` */
 } xb_class_def;
 /* [ABI] How a new object of a class is made, which the runtime publishes (a release store into xb_class_def.make)
  * once the class is ready, when making one takes nothing but memory (no destructor, not ABSTRACT, no rule broken, and
