@@ -20,8 +20,6 @@
 #define SEM_TRIES 25            /* a semaphore's file opened while another program has it: tried again so often, */
 #define SEM_PAUSE_MS 10         /* this far apart (the reference's) */
 
-static void set_text(xb_item *ret, const char *s) { xb_set_str(ret, xb_str_new(s, strlen(s))); }
-
 /* Argument `k` as a string of at least a byte, NULL otherwise. */
 static const xb_str *text_arg(uint32_t argc, const xb_item *argv, uint32_t k) {
   const xb_str *s = xb_db_str_arg(argc, argv, k);
@@ -245,7 +243,7 @@ void xbf_SX_TABLENAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(argv);
   const xb_area *a = xb_area_current(ctx);
   xb_dbf_facts f;
-  set_text(ret, a && xb_dbf_facts_of(ctx, a, &f) ? f.path : "");
+  xb_set_text(ret, a && xb_dbf_facts_of(ctx, a, &f) ? f.path : "");
 }
 
 /* sx_TableType(): 2 for an encrypted table, 1 for another DBF table, 0 with none (or another driver's). */
@@ -507,7 +505,7 @@ int xb_six_created(xb_ctx *ctx, const xb_rdd *rdd, const char *path, int opens) 
  * table that opens), giving its trigger's name before ("" for none); TRIGGER_PENDING: cTrigger for the next table
  * USE opens with cDriver (the default driver without it; "" none), giving "". */
 void xbf_SX_SETTRIGGER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  set_text(ret, "");
+  xb_set_text(ret, "");
   if (argc < 1 || !xb_is_number(&argv[0])) return;
   int64_t action = xb_num_to_i64(&argv[0]);
   const xb_str *name = xb_db_str_arg(argc, argv, 1);
@@ -526,7 +524,7 @@ void xbf_SX_SETTRIGGER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
   if (!a && !o) return;
   const xb_funcref **trigger = a ? &a->trigger : &o->trigger;
   int *on = a ? &a->triggerOn : &o->on;
-  set_text(ret, *trigger ? (*trigger)->name : "");
+  xb_set_text(ret, *trigger ? (*trigger)->name : "");
   switch (action) {
   case TRIGGER_ENABLE: *on = *trigger != NULL; break;
   case TRIGGER_DISABLE: *on = 0; break;
