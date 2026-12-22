@@ -1,0 +1,34 @@
+
+error: DBCMD         35       2001 HS_INDEX Workarea not in use
+       -10
+       -16
+index:          0       2          6          1          0
+find [smith]:          1 1 3 5 6          0
+find [JONES]:          1 2 6          0
+verify the key:          1          0          0
+add the record:          7       7          7
+replace the record:          1          1
+find [smith]:          1 1 3 4 5 6 7          0
+replace, deleted:          1          1          1          0
+filter:          6       4 .T. shown: 1 3 4 5 6 7 shown: 1 4 5 6 7
+filter, two words (either):          2 shown: 2 6
+filter, verified by NOTE:          0          0 shown:
+filter, verified by nothing:          6          6 shown: 1 3 4 5 6 7
+filter, hs_Set()'s value:          1          1          1 shown: 4
+filter, none found:          0          0 shown:
+filter, bad verifier (no map left):        -16 shown: 1 2 3 4 5 6 7
+filter, no entry (no map left):          6        -13          1 shown: 1 2 3 4 5 6 7
+filter, by name:          1          7          2          0
+SET FILTER drops it: shown: 1 3 4 5 7
+with SET FILTER:          6 NOTE <> "x" shown: 1 3 4 5 7
+dbClearFilter() drops it: shown: 1 2 3 4 5 6 7
+PACK drops it:          6
+          6 shown: 1 2 3 4 5 6
+index, block key:          0          6        -16          1          0        -16          1
+index, bad key:        -16        -16          1        -16
+index, a key that selects another area:          2          6          1          0          1          1          1
+ZAP drops it:          5 shown: 1
+index, no record:          0          0          1          0          1
+codepage's case:          1          1          0          0
+under CP850:          1          2          0          0          1
+the case-blind form too: .T.

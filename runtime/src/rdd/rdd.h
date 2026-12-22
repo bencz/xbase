@@ -111,6 +111,9 @@ struct xb_area {
   uint32_t packs;           /* the PACKs and ZAPs of its table, which renumber its records (USE QUERY compares it) */
   xb_item filter;           /* SET FILTER: a codeblock or NIL (a root) */
   xb_item filter_text;      /* its text, "" without one (a root) */
+  uint8_t *recordMap;       /* hs_Filter()'s records (rdd/hsx.c): record n shows only when bit (n - 1) % 8 of byte
+                               (n - 1) / 8 is set; NULL: no map (malloc'ed, mapBytes long) */
+  uint32_t mapBytes;
   xb_item locate;           /* the FOR block of the last LOCATE, for CONTINUE (a root) */
   xb_item object;           /* its WorkArea object (rdd/tables.prg) once asked for, NIL before (a root) */
   xb_order **orders;        /* the orders open (rdd/order.h), malloc'ed */
@@ -257,9 +260,15 @@ int xb_area_arrive(xb_ctx *ctx, xb_area *a, uint32_t recno, int dir);
  * area. */
 int xb_area_edge_raw(xb_ctx *ctx, xb_area *a, int dir);
 int xb_area_step_raw(xb_ctx *ctx, xb_area *a, int dir);
-/* Whether the current record shows (SET DELETED, the filter); -1 after an error in the filter, or when it closed the
- * area (pinned by the caller). */
+/* Whether the current record shows (SET DELETED, the record map, the filter); -1 after an error in the filter, or when
+ * it closed the area (pinned by the caller). */
 int xb_area_visible(xb_ctx *ctx, xb_area *a);
+/* The record map of the filter (hs_Filter()): made anew, empty (the records shown are those added), a record added,
+ * the records in it; dropped with the filter (SET FILTER, dbClearFilter()) and when PACK or ZAP renumbers records. */
+void xb_area_map_start(xb_area *a);
+void xb_area_map_add(xb_area *a, uint32_t recno);
+uint64_t xb_area_map_count(const xb_area *a);
+void xb_area_map_drop(xb_area *a);
 
 /* Reads the current record's bytes when navigation left them unread: 0 after the error (DBFNTX/1010, raised). */
 int xb_area_load(xb_ctx *ctx, xb_area *a);
@@ -365,11 +374,19 @@ int xb_db_scope(xb_ctx *ctx, xb_area *a, uint32_t argc, const xb_item *argv, uin
 /* xb_db_used, with the area's pending relational move made (xb_area_record). */
 xb_area *xb_db_record(xb_ctx *ctx, const char *fn);
 
+/* A codeblock from `n` bytes of an expression's text (an order's key or condition, a HiPer-SEEK index's key): NIL
+ * after the error (raised; rdd/order.c). */
+void xb_db_block_of(xb_ctx *ctx, const char *text, size_t n, xb_item *r);
+
 /* No conditions: every record, ascending, the other orders closed. */
 void xb_order_conditions_clear(xb_order_conditions *c);
 
 /* Marks the items of an environment's work areas for the collector. */
 void xb_areas_mark(xb_env *env, int (*mark)(xb_item *));
+/* The HiPer-SEEK indexes a flow has open (xb_env.hsx, rdd/hsx.c): their items marked; all of them written and closed
+ * (when the flow ends). */
+void xb_hsx_mark(xb_env *env, int (*mark)(xb_item *));
+void xb_hsx_close_all(xb_env *env);
 
 /* The structures a DBF table can have (a field at least; completing the lengths of dates, logicals and memos), which
  * text files share: the DBF driver's check. */

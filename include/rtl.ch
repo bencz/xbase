@@ -504,6 +504,36 @@ EXTERN FUNCTION __dbList( [lOff], [abList], [lAll], [bFor], [bWhile], [nNext], [
    [cToFile] ) NATIVE
 EXTERN FUNCTION __dbZap() NATIVE
 
+// HiPer-SEEK full-text indexes (rdd/hsx.c, docs/rdd.md#hiper-seek-indexes), and their CA-Clipper names (cfts*)
+EXTERN FUNCTION hs_Add( nHandle, [xExpr], [lDeleted] ) NATIVE
+EXTERN FUNCTION hs_Close( nHandle ) NATIVE
+EXTERN FUNCTION hs_Create( cFile, [nBufSize], [nKeySize], [lCase], [nFilter], [xExpr] ) NATIVE
+EXTERN FUNCTION hs_Delete( nHandle, nRecord ) NATIVE
+EXTERN FUNCTION hs_Filter( xIndex, [cValue], [xVerify], [nBufSize], [nOpenMode] ) NATIVE
+EXTERN FUNCTION hs_IfDel( nHandle, nRecord ) NATIVE
+EXTERN FUNCTION hs_Index( cFile, xExpr, [nKeySize], [nOpenMode], [nBufSize], [lCase], [nFilter] ) NATIVE
+EXTERN FUNCTION hs_KeyCount( nHandle ) NATIVE
+EXTERN FUNCTION hs_Next( nHandle ) NATIVE
+EXTERN FUNCTION hs_Open( cFile, [nBufSize], [nOpenMode] ) NATIVE
+EXTERN FUNCTION hs_Replace( nHandle, xExpr, nRecord, [lDeleted] ) NATIVE
+EXTERN FUNCTION hs_Set( nHandle, cValue ) NATIVE
+EXTERN FUNCTION hs_Undelete( nHandle, nRecord ) NATIVE
+EXTERN FUNCTION hs_Verify( xHandle, [xSource], [xValue], [xType] ) NATIVE
+EXTERN FUNCTION hs_Version() NATIVE
+EXTERN FUNCTION cftsAdd( nHandle, [xExpr], [lDeleted] ) NATIVE
+EXTERN FUNCTION cftsClose( nHandle ) NATIVE
+EXTERN FUNCTION cftsCrea( cFile, [nBufSize], [nKeySize], [lCase], [nFilter], [xExpr] ) NATIVE
+EXTERN FUNCTION cftsDelete( nHandle, nRecord ) NATIVE
+EXTERN FUNCTION cftsIfDel( nHandle, nRecord ) NATIVE
+EXTERN FUNCTION cftsNext( nHandle ) NATIVE
+EXTERN FUNCTION cftsOpen( cFile, [nBufSize], [nOpenMode] ) NATIVE
+EXTERN FUNCTION cftsRecN( nHandle ) NATIVE
+EXTERN FUNCTION cftsReplac( nHandle, xExpr, nRecord, [lDeleted] ) NATIVE
+EXTERN FUNCTION cftsSet( nHandle, cValue ) NATIVE
+EXTERN FUNCTION cftsUndel( nHandle, nRecord ) NATIVE
+EXTERN FUNCTION cftsVeri( xHandle, [xSource], [xValue], [xType] ) NATIVE
+EXTERN FUNCTION cftsVers() NATIVE
+
 // Files, directories and environment
 EXTERN FUNCTION ADir( cSpec, [aNames], [aSizes], [aDates], [aTimes], [aAttributes] ) NATIVE
 EXTERN FUNCTION CurDir( [cDrive] ) NATIVE

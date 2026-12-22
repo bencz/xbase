@@ -394,6 +394,7 @@ void xb_order_conditions_clear(xb_order_conditions *c) {
 void xb_area_pin(xb_area *a) { ++a->pins; }
 
 static void area_free(xb_area *a) {
+  free(a->recordMap);
   free(a->endValues);
   for (uint32_t k = 0; k < a->nrelations; ++k) free(a->relations[k]);
   free(a->relations);
@@ -620,9 +621,50 @@ static int go_raw(xb_ctx *ctx, xb_area *a, uint32_t recno) {
   return ok;
 }
 
+static int mapped(const xb_area *a, uint32_t recno) {
+  uint32_t i = recno - 1;
+  return recno && i / 8 < a->mapBytes && (a->recordMap[i / 8] >> (i % 8) & 1);
+}
+
+void xb_area_map_start(xb_area *a) {
+  xb_area_map_drop(a);
+  a->recordMap = calloc(1, 1);
+  if (!a->recordMap) xb_gc_fatal("out of memory");
+  a->mapBytes = 1;
+}
+
+void xb_area_map_add(xb_area *a, uint32_t recno) {
+  if (!a->recordMap || !recno) return;
+  uint32_t i = recno - 1;
+  if (i / 8 >= a->mapBytes) {
+    uint32_t bytes = a->mapBytes;
+    while (i / 8 >= bytes) bytes = bytes > UINT32_MAX / 2 ? UINT32_MAX : bytes * 2;
+    uint8_t *grown = realloc(a->recordMap, bytes);
+    if (!grown) xb_gc_fatal("out of memory");
+    memset(grown + a->mapBytes, 0, bytes - a->mapBytes);
+    a->recordMap = grown;
+    a->mapBytes = bytes;
+  }
+  a->recordMap[i / 8] |= (uint8_t)(1u << (i % 8));
+}
+
+uint64_t xb_area_map_count(const xb_area *a) {
+  uint64_t n = 0;
+  for (uint32_t k = 0; a->recordMap && k < a->mapBytes; ++k)
+    for (uint8_t b = a->recordMap[k]; b; b &= (uint8_t)(b - 1)) ++n;
+  return n;
+}
+
+void xb_area_map_drop(xb_area *a) {
+  free(a->recordMap);
+  a->recordMap = NULL;
+  a->mapBytes = 0;
+}
+
 int xb_area_visible(xb_ctx *ctx, xb_area *a) {
   if (ctx->env->settings->set_deleted && (!xb_area_load(ctx, a) || a->closed)) return -1;
   if (ctx->env->settings->set_deleted && a->rdd->deleted(ctx, a)) return 0;
+  if (a->recordMap && !mapped(a, a->recno)) return 0;
   if (a->filter.type != XB_T_BLOCK) return 1;
   xb_item r, block = a->filter;
   xb_set_nil(&r);

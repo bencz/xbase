@@ -4,9 +4,9 @@ The work areas and the database drivers (RDDs, Clipper's replaceable database dr
 and the commands and functions over them. Done: work areas, the driver interface and the drivers' registry (drivers
 written in C or in xBase), `DBF` tables with `DBT` (dBASE III and IV), `FPT` and `DBV` memos (values of every type in
 FlexFile memo files, values by pointer and the root), Clipper 5.3's `DBFMEMO` and `DBFBLOB`, `NTX`, `NDX`, `CDX` and
-`MDX` orders (indexes), relations, copies to and from tables and text files, `LIST` and `DISPLAY`, sharing and locks,
-the information functions and the database settings, the compiler's field references and the commands over them. The
-rest of this document marked *(planned)* is the plan the work follows.
+`MDX` orders (indexes), relations, HiPer-SEEK full-text indexes, copies to and from tables and text files, `LIST` and
+`DISPLAY`, sharing and locks, the information functions and the database settings, the compiler's field references and
+the commands over them. The rest of this document marked *(planned)* is the plan the work follows.
 
 Goals: Clipper's behavior, and files that Clipper programs and the reference read and write at the same time as xbase
 programs (the same bytes on disk, the same locks), on every platform and byte order; drivers that can be added without
@@ -61,6 +61,8 @@ touching the rest (SQL engines later), each as a library when it needs one.
   shared file), the pages of files kept in memory (index pages, and `dbf.c`'s records: [Performance](#performance)) and
   the functions ([Orders](#orders)).
 - `relation.c`: relations between areas and their functions ([Relations](#relations)).
+- `hsx.c`: HiPer-SEEK full-text indexes, their files and functions; `hs_Filter()` fills an area's record map, which
+  `area.c` keeps and reads ([HiPer-SEEK indexes](#hiper-seek-indexes)).
 - `transfer.c`, `transfer.prg`, `text.c`: the copies between files and the text file drivers ([Copies between
   files](#copies-between-files)); `list.prg`: `LIST` and `DISPLAY` ([LIST and DISPLAY](#list-and-display));
   `forms.prg`: `REPORT FORM` and `LABEL FORM` ([REPORT FORM and LABEL FORM](#report-form-and-label-form)).
@@ -414,6 +416,94 @@ set (`xb_area.relations`, `xb_relation`: the child's number, the block and its t
 - The expression is evaluated with the parent current (`xb_area_eval`, as order keys are), and the area current before
   comes back also after an error in it (the reference leaves the parent current then). A relation set without text
   gives `""` to `dbRelation()` (the reference gives NIL).
+
+## HiPer-SEEK indexes
+
+A HiPer-SEEK index (`rdd/hsx.c`) keeps a signature of a text per entry, to find the texts that hold a value: `hs_Set()`
+names the value, `hs_Next()` gives the entries whose signatures may hold it, and the program checks those
+(`hs_Verify()`). The file (`.hsx`) is a format of its own, apart from the work areas and their drivers, and the same
+bytes as the reference's: a file the reference wrote is read and added to, and files of every key size, case and filter
+made by xbase are the reference's bytes (`tests/run/rdd_hsx_format.prg`); programs of both also read and added to each
+other's files, and added to one shared index at the same time, every entry landing. The CA-Clipper names are the same
+functions: `cftsAdd()`, `cftsClose()`, `cftsCrea()`, `cftsDelete()`, `cftsIfDel()`, `cftsNext()`, `cftsOpen()`,
+`cftsRecN()` (`hs_KeyCount()`), `cftsReplac()`, `cftsSet()`, `cftsUndel()`, `cftsVeri()`, `cftsVers()`.
+
+- The file: a header of 512 bytes, then an entry per text, entry n at 512 + (n - 1) * size. The header, little-endian:
+  the number of entries (4 bytes: written when an exclusive index closes and by each shared write; readers count the
+  entries from the file's size), the entry's size (4: 16, 32 or 64 bytes, for the key sizes 1 to 3), its base-2
+  logarithm (4), 1 when the index ignores case (2), the filter (2), 1 when pairs of letters take their bits from the
+  format's table of letter pairs (4: set when case is ignored, the key size is 2 and the filter is not 3), and from byte
+  20 the key expression's text, ended by a NUL (at most 491 bytes; zeros without one). A file shorter than the header,
+  or whose entries have another size, is a read error at opening (-5; the reference opens the second).
+- An entry is the text's signature: each pair of adjacent characters sets a bit, none when one of the two is a blank or
+  a NUL; two capital letters with letter pairs on, the table's bit; any other pair c1, c2 the bit (c1 + c2 * 78) mod
+  (bits - 1) + 1, 2 for 1 (bit k is byte k / 8's `0x80 >> k mod 8`). Bit 0 is never a pair's: it is the entry's deleted
+  mark. Ignoring case, letters are taken in ASCII's capitals (filter 3: the codepage's, `SET CODEPAGE`); filter 1 also
+  keeps each character's low 7 bits and takes control characters and 127 as blanks; filter 2 takes the bytes as they
+  are. The whole text counts, a NUL in it too.
+- A search: an entry may hold a value when it has every bit the value's signature has (every entry, for a value of no
+  pair: empty or one character). `hs_Next()` gives such entries in order, then 0; under `SET DELETED`, not those marked
+  deleted.
+- Results: a handle, a count or an entry's number from 0 (1 for done or yes, 0 for no), or HiPer-SEEK's error codes: -1
+  the file cannot be created, -3 the header cannot be written, -5 an entry or the header cannot be read, -6 an entry
+  cannot be written, -7 no entry of that number, -8 already deleted, -9 not deleted, -10 the file cannot be opened, -13
+  `hs_Set()` on an index of no entry, -16 an argument that is not one or an expression that does not compile (or fails:
+  its error raised first), -18 no index open under the handle, -20 a write to an index open read-only (or the header's
+  lock not had), -22 a lock that cannot be released, -24 no table (after `DBCMD/2001` `Workarea not in use`, raised),
+  -25 the table failed, or `hs_Filter()`'s verifying expression did. Functions given what is not theirs answer as the
+  reference does (`tests/run/rdd_hsx.prg`: a handle that is no number is -16, one of no index -18).
+- Handles: a flow's own (`xb_env.hsx`), the lowest free from 0. A new flow (a thread, a task, an `ASYNC` call) starts
+  with none; those it leaves open are written and closed when it ends, as its tables are (and the program's at its end,
+  which the reference does not do: what its exclusive buffers hold is lost). `hs_Close()` in a block that another
+  function of the index evaluates closes it, and that function ends with -18.
+- `hs_Create( cFile, [nBufSize], [nKeySize], [lCase], [nFilter], [xExpr] )` makes the file (an existing one emptied; -1
+  while any program or area has it open) and opens it exclusive: key size 1 to 3 (else 2), filter 1 to 3 (else 1), case
+  ignored unless `lCase` is `.F.`; `xExpr`, the key expression: a text, compiled (else -16) and kept in the header, or a
+  block, kept only while the index is open. `hs_Open( cFile, [nBufSize], [nOpenMode] )`: mode 0 shared, 1 exclusive, 2
+  shared read-only (the default, and any other number), 3 exclusive read-only; a key expression in the header is
+  compiled (else -16). Files are named as `USE` names tables (`.hsx` added in the name's case, `SET DEFAULT`, `SET
+  PATH`: [runtime.md](runtime.md#files)). `nBufSize` is the KB of entries read ahead and written behind (16 by default;
+  512 bytes to 64,536).
+- `hs_Add( nHandle, [xExpr], [lDeleted] )` adds an entry and gives its number; `hs_Replace( nHandle, xExpr, nRecord,
+  [lDeleted] )` makes entry `nRecord` anew (1). `xExpr`: a text, or a block whose value is one; without it the key
+  expression's value in the current area, with the current record's deleted mark unless `lDeleted` is given (the
+  reference takes the record's mark then). Before anything is evaluated: `hs_Add()` with no expression given or kept is
+  -16, a read-only index -20, `hs_Replace()` of no entry -7. `hs_Delete()`, `hs_Undelete()` set and clear the mark (-8,
+  -9 when it is so already), `hs_IfDel()` gives it (1 or 0), `hs_KeyCount()` the entries.
+- `hs_Verify( nHandle, [xSource], [cValue], [nType] )`: 1 when the text (a string, a block's value; without it the key
+  expression's value) holds `cValue` (without it `hs_Set()`'s value) as `nType` says: 1 at its start, 2 at its end, 3
+  each of its words anywhere, anything else anywhere; compared in the index's case. `hs_Verify( xSource, cValue,
+  [lIgnoreCase] )`: `.T.` when the text holds `cValue` anywhere (case ignored by the codepage's). An empty value or text
+  holds nothing.
+- `hs_Index( cFile, xExpr, [nKeySize], [nOpenMode], [nBufSize], [lCase], [nFilter] )` creates the index of the current
+  area's table: an entry per record in record order, the key expression's value with the record's deleted mark (neither
+  `SET DELETED` nor the filter hides a record), the area's record kept (unless an error is left pending); then opens it
+  as `hs_Open()` does (a key given as a block is not kept there).
+- `hs_Filter( cFile | nHandle, [cValue], [xVerify], [nBufSize], [nOpenMode] )` makes the current area show only the
+  records whose entries may hold a word of `cValue` and whose verifying expression's value holds that word (any word:
+  each adds its records), and gives their number. `xVerify` is a text, compiled (else -16), or a block; without it (NIL)
+  the index's key expression; anything else, or no key expression, verifies nothing. A file named is opened for it as
+  `hs_Open()` opens it (it must have a value) and closed after; with a handle and no `cValue`, `hs_Set()`'s value,
+  whole. The records go into the area's record map (`xb_area.recordMap`, a bit per record, made anew each time), which
+  the navigation reads with `SET DELETED` and the filter's condition (`xb_area_visible`): a record shows only when the
+  map has it. `SET FILTER` and `dbClearFilter()` drop the map with the condition, and `PACK` and `ZAP`, which renumber
+  the records, drop it; `dbFilter()` stays the condition's text. The area's record does not move (unless an error is
+  left pending), and a `hs_Filter()` that fails leaves no map. The reference's drivers have no record map: its
+  `hs_Filter()` on a table is -25.
+- Sharing: an exclusive index reads ahead and writes behind (the header too, written when it closes and at `hs_Set()`).
+  A shared one writes under a write lock on the header's 512 bytes, waiting for other users as the transient locks wait
+  ([Inside the process](#inside-the-process): a lock held through an index of the same flow is not waited for, -20);
+  under it the entries are counted from the file's size, and the entry and the header are written before it goes. The
+  header is read at opening under a read lock on the same bytes. Reads take no lock and read the file again at each
+  operation, so a handle sees another's entries and marks at once (`hs_IfDel()`, `hs_Next()` from where it was,
+  `hs_Set()` and `hs_KeyCount()` counting the file's entries; `tests/run/rdd_hsx_shared.prg`); the reference answers
+  from entries it read before. The reference takes the same locks, so programs of both share an index.
+- Where xbase does better than the reference (each in the tests): `hs_Next()` before any `hs_Set()` is 0 (the reference
+  crashes); `hs_Verify( cText, cValue )` looks for `cValue` in `cText` (the reference looks for it in itself); `nType` 3
+  looks for each word whatever the blanks around them (the reference answers 0 when `cValue` with its blanks is longer
+  than the text, or ends with two blanks); `hs_Filter()` skips the empty words of blanks at the end of its value (the
+  reference takes such a word for one that every entry may hold).
+- `hs_Version()`: `"HiPer-SEEK / FTS library emulation: "` and `Version()`.
 
 ## Drivers
 

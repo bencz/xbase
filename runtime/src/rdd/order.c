@@ -121,9 +121,7 @@ static char *file_order_name(const char *path) {
   return order_name(path + start, ext - start);
 }
 
-/* A codeblock from an expression's text: NIL after the error (raised). */
-static void block_of(xb_ctx *ctx, const char *text, xb_item *r) {
-  size_t n = strlen(text);
+void xb_db_block_of(xb_ctx *ctx, const char *text, size_t n, xb_item *r) {
   char *src = malloc(n + 8);
   if (!src) xb_gc_fatal("out of memory");
   memcpy(src, "{|| ", 4);
@@ -481,8 +479,8 @@ static void bag_drop(xb_ctx *ctx, xb_order_bag *b) {
 static int order_ready(xb_ctx *ctx, xb_area *a, xb_order *o) {
   xb_gc_root_push(ctx, &o->key);
   xb_gc_root_push(ctx, &o->cond);
-  block_of(ctx, o->info.key, &o->key);
-  if (o->info.cond[0]) block_of(ctx, o->info.cond, &o->cond);
+  xb_db_block_of(ctx, o->info.key, strlen(o->info.key), &o->key);
+  if (o->info.cond[0]) xb_db_block_of(ctx, o->info.cond, strlen(o->info.cond), &o->cond);
   xb_item v;
   xb_set_nil(&v);
   xb_gc_root_push(ctx, &v);
@@ -527,7 +525,7 @@ xb_order *xb_order_create(xb_ctx *ctx, xb_area *a, const char *path, const char 
     if (t) memcpy(o->info.cond, xb_str_data(t), m);
   }
   if (keyBlock && keyBlock->type == XB_T_BLOCK) o->key = *keyBlock;
-  else block_of(ctx, o->info.key, &o->key);
+  else xb_db_block_of(ctx, o->info.key, strlen(o->info.key), &o->key);
   xb_gc_root_push(ctx, &o->key);
   xb_gc_root_push(ctx, &o->cond);
   int ok = o->key.type == XB_T_BLOCK && build(ctx, a, o, &a->pending, fresh);

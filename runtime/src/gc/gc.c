@@ -1901,6 +1901,7 @@ static void mark_env(xb_env *env) {
   mark_item(&env->language);
   mark_item(&env->database);
   xb_areas_mark(env, mark_item);
+  xb_hsx_mark(env, mark_item);
   xb_memvar_bindings_each(env, mark_root, NULL);
   for (uint32_t i = 0; i < env->privateLen; ++i) mark_item(&env->privates[i].hidden);
 }

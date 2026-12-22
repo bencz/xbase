@@ -1,0 +1,11 @@
+
+made:          1          1
+two handles:          0          1          2          2          1          2          0
+marks:          1          1          1          0          1          1          0
+set counts again:          1          0          3          1          3          0
+exclusive kept out:        -10        -10         -1          1          1
+exclusive keeps out:          0        -10        -10         -1          1
+ in the thread:        -18          0          4
+a thread's own handles:          0          4          4          1          1
+left open, written when the thread ended:          0          3          1
+threads:        800          0 .T. .T. .T. .T.

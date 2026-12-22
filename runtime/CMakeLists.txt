@@ -49,6 +49,7 @@ add_library(xbrt STATIC
   src/rdd/index.c
   src/rdd/mdx.c
   src/rdd/flex.c
+  src/rdd/hsx.c
   src/rdd/blob.c
   src/rdd/info.c
   src/rdd/ndx.c
