@@ -2037,8 +2037,9 @@ services below, which tasks are built on too ([concurrency.md](concurrency.md)).
   values, `SET DECIMALS` too, as the bytes of a string; the settings' texts: the date format, `SET DEFAULT` and `SET
   PATH`; `ErrorBlock()`; the language's texts; the PRIVATE bindings, pairs of a name, its number when it is permanent
   or else its text, and its cell), and `xb_env_restore` gives a new environment its values; work areas and HiPer-SEEK
-  indexes, none. A task runs in an environment of its own, made from its snapshot, that `xb_env_enter` puts in front of the thread's (the one set aside
-  is `xb_env.outer`, marked by the collector too) and `xb_env_leave` closes and takes away. An asynchronous function's
+  indexes, none. A task runs in an environment of its own, made from its snapshot, that `xb_env_enter` puts in front
+  of the thread's (the one set aside is `xb_env.outer`, marked by the collector too) and `xb_env_leave` closes and
+  takes away. An asynchronous function's
   environment is its own from its call to its end: `xb_env_inherit` makes it from its caller's directly (no snapshot:
   the structure copied, the PRIVATE bindings shared until either changes them, no work area), and between steps
   `xb_env_park` sets it aside (`SET DECIMALS` kept) until `xb_env_unpark` puts it back in front of the thread's. The SET

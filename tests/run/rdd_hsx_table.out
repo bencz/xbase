@@ -29,6 +29,10 @@ index, bad key:        -16        -16          1        -16
 index, a key that selects another area:          2          6          1          0          1          1          1
 ZAP drops it:          5 shown: 1
 index, no record:          0          0          1          0          1
+verifier clears the filter:        -25  shown: 1 2 3
+verifier sets a filter:        -25 .T. shown: 1 2 3
+verifier packs:        -25          2 shown: 1 2
+a relation's move closes the index:        -18        -18
 codepage's case:          1          1          0          0
 under CP850:          1          2          0          0          1
 the case-blind form too: .T.

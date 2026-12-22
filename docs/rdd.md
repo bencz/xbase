@@ -443,9 +443,9 @@ functions: `cftsAdd()`, `cftsClose()`, `cftsCrea()`, `cftsDelete()`, `cftsIfDel(
   are. The whole text counts, a NUL in it too.
 - The table of letter pairs (`letter_pair_bits` in `hsx.c`, the bit of each of the 676 pairs of capitals) is what the
   reference's files show: `tests/run/rdd_hsx_pairs.prg` makes an index that takes letter pairs with an entry per pair,
-  its text the two letters alone, and prints the one bit each entry holds. Built and run by the reference (`hbmk2
-  -static -gtcgi`), it prints the same; the table was generated from that output, one row per first letter, and the
-  test keeps xbase's table equal to it.
+  its text the two letters alone, and prints the one bit each entry holds. Its expected output is the reference's
+  output of the same program, made as [testing.md](testing.md#expected-outputs) describes; the table was generated from
+  that output, one row per first letter, and the test keeps xbase's table equal to it.
 - A search: an entry may hold a value when it has every bit the value's signature has (every entry, for a value of no
   pair: empty or one character). `hs_Next()` gives such entries in order, then 0; under `SET DELETED`, not those marked
   deleted.
@@ -459,8 +459,9 @@ functions: `cftsAdd()`, `cftsClose()`, `cftsCrea()`, `cftsDelete()`, `cftsIfDel(
   reference does (`tests/run/rdd_hsx.prg`: a handle that is no number is -16, one of no index -18).
 - Handles: a flow's own (`xb_env.hsx`), the lowest free from 0. A new flow (a thread, a task, an `ASYNC` call) starts
   with none; those it leaves open are written and closed when it ends, as its tables are (and the program's at its end,
-  which the reference does not do: what its exclusive buffers hold is lost). `hs_Close()` in a block that another
-  function of the index evaluates closes it, and that function ends with -18.
+  which the reference does not do: what its exclusive buffers hold is lost). `hs_Close()` in code that another
+  function of the index runs (a block it evaluates, a relation's move it makes) closes it, and that function ends with
+  -18.
 - `hs_Create( cFile, [nBufSize], [nKeySize], [lCase], [nFilter], [xExpr] )` makes the file (an existing one emptied; -1
   while any program or area has it open) and opens it exclusive: key size 1 to 3 (else 2), filter 1 to 3 (else 1), case
   ignored unless `lCase` is `.F.`; `xExpr`, the key expression: a text, compiled (else -16) and kept in the header, or a
@@ -493,8 +494,9 @@ functions: `cftsAdd()`, `cftsClose()`, `cftsCrea()`, `cftsDelete()`, `cftsIfDel(
   the navigation reads with `SET DELETED` and the filter's condition (`xb_area_visible`): a record shows only when the
   map has it. `SET FILTER` and `dbClearFilter()` drop the map with the condition, and `PACK` and `ZAP`, which renumber
   the records, drop it; `dbFilter()` stays the condition's text. The area's record does not move (unless an error is
-  left pending), and a `hs_Filter()` that fails leaves no map. The reference's drivers have no record map: its
-  `hs_Filter()` on a table is -25.
+  left pending), and a `hs_Filter()` that fails leaves no map; one whose verifying expression (or a relation's move it
+  makes) sets or clears the filter, or packs or zaps the table, fails with -25. The reference's drivers have no record
+  map: its `hs_Filter()` on a table is -25.
 - Sharing: an exclusive index reads ahead and writes behind (the header too, written when it closes and at `hs_Set()`).
   A shared one writes under a write lock on the header's 512 bytes, waiting for other users as the transient locks wait
   ([Inside the process](#inside-the-process): a lock held through an index of the same flow is not waited for, -20);

@@ -420,6 +420,21 @@ static void index_unpin(hsx_index *ix) {
   if (--ix->pins == 0 && ix->closed) index_free(ix);
 }
 
+/* hs_Close()'s work, and of an index a function opened for itself. */
+static int handle_close(xb_ctx *ctx, int64_t h) {
+  struct xb_hsx_set *set = ctx->env->hsx;
+  hsx_index *ix = set->at[h];
+  set->at[h] = NULL;
+  return index_close(ix);
+}
+
+static int64_t handle_of(xb_ctx *ctx, const hsx_index *ix) {
+  const struct xb_hsx_set *set = ctx->env->hsx;
+  int64_t h = 0;
+  while (set->at[h] != ix) ++h;
+  return h;
+}
+
 void xb_hsx_close_all(xb_env *env) {
   struct xb_hsx_set *set = env->hsx;
   if (!set) return;
@@ -500,9 +515,10 @@ static int evaluated(xb_ctx *ctx, xb_area *a, const xb_item *block, xb_item *r) 
 
 /* The entry of the text `expr` gives (a string: its own; a block: its value; NULL: the index's key expression's value)
  * into `e`, evaluated in area `a` (as evaluated() takes it). With the key expression, `*deleted` (when not NULL) is
- * that area's record's deleted mark (no table: not deleted). HS_YES, or HS_E_ARGUMENT without a key expression or
- * after an error; `ix` pinned by the caller. */
+ * that area's record's deleted mark (no table: not deleted). HS_YES, HS_E_HANDLE for an index closed meanwhile (by
+ * code a move ran), or HS_E_ARGUMENT without a key expression or after an error; `ix` pinned by the caller. */
 static int entry_of(xb_ctx *ctx, hsx_index *ix, xb_area *a, const xb_item *expr, unsigned char *e, int *deleted) {
+  if (ix->closed) return HS_E_HANDLE;
   if (!expr && ix->key.type != XB_T_BLOCK) return HS_E_ARGUMENT;
   hsx_reading rd = reading_of(ctx, ix);
   size_t n;
@@ -659,6 +675,7 @@ static int64_t index_create(xb_ctx *ctx, const hsx_spec *sp) {
     return HS_E_CREATE;
   }
   hsx_index *ix = index_new(s, (uint32_t)HSX_ENTRY_MIN << (keySize - 1), sp->kb);
+  int64_t h = handle_new(ctx, ix); /* the collector reaches its key through the handles from now on */
   ix->ignoreCase = sp->ignoreCase;
   ix->filter = (int)filter;
   ix->pairs = sp->ignoreCase && keySize == HSX_PAIRS_KEY_SIZE && filter != HSX_FILTER_CODEPAGE;
@@ -672,10 +689,10 @@ static int64_t index_create(xb_ctx *ctx, const hsx_spec *sp) {
   xb_gc_root_pop(ctx, 1);
   int r = write_header(ix);
   if (r != HS_YES) {
-    index_close(ix);
+    handle_close(ctx, h);
     return r;
   }
-  return handle_new(ctx, ix);
+  return h;
 }
 
 /* Reads the header of a file just opened: its entries' size and the rest; its key expression compiled. */
@@ -712,6 +729,7 @@ static int64_t index_open(xb_ctx *ctx, const xb_str *name, int64_t kb, int64_t m
   free(path);
   if (!ok) return HS_E_OPEN;
   hsx_index *probe = index_new(s, HSX_ENTRY_MIN, 0); /* its buffer sized once the header tells the entries' size */
+  int64_t h = handle_new(ctx, probe); /* the collector reaches the key compiled into it through the handles */
   probe->shared = shared;
   probe->readonly = readonly;
   uint32_t size = HSX_ENTRY_MIN;
@@ -719,13 +737,11 @@ static int64_t index_open(xb_ctx *ctx, const xb_str *name, int64_t kb, int64_t m
   if (shared && !xb_shared_lock(s, 0, HSX_HEAD, XB_LOCK_READ, 1, &err)) {
     r = HS_E_LOCK;
   } else {
-    xb_gc_root_push(ctx, &probe->key);
     r = read_header(ctx, probe, &size);
-    xb_gc_root_pop(ctx, 1);
     if (shared && !xb_shared_unlock(s, 0, HSX_HEAD, &err) && r == HS_YES) r = HS_E_UNLOCK;
   }
   if (r != HS_YES) {
-    index_close(probe);
+    handle_close(ctx, h);
     return r;
   }
   free(probe->buf);
@@ -734,21 +750,6 @@ static int64_t index_open(xb_ctx *ctx, const xb_str *name, int64_t kb, int64_t m
   probe->buf = malloc((size_t)probe->bufMax * size);
   if (!probe->buf) xb_gc_fatal("out of memory");
   probe->count = file_count(probe);
-  return handle_new(ctx, probe);
-}
-
-/* hs_Close()'s work, and of an index a function opened for itself. */
-static int handle_close(xb_ctx *ctx, int64_t h) {
-  struct xb_hsx_set *set = ctx->env->hsx;
-  hsx_index *ix = set->at[h];
-  set->at[h] = NULL;
-  return index_close(ix);
-}
-
-static int64_t handle_of(xb_ctx *ctx, const hsx_index *ix) {
-  const struct xb_hsx_set *set = ctx->env->hsx;
-  int64_t h = 0;
-  while (set->at[h] != ix) ++h;
   return h;
 }
 
@@ -992,9 +993,10 @@ void xbf_HS_INDEX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 /* One value of hs_Filter() (`n` bytes of `s`): the records (up to `last`, those the table has) of the entries that may
  * hold it, and whose verifying expression's value holds it (`verify` NIL: all of them), join the area's record map.
- * `a` and `ix` pinned. */
+ * The table failed (HS_E_TABLE) when the code the move and the expression ran dropped the map (a filter set or
+ * cleared) or renumbered the records (PACK, ZAP: `packs` counted them before). `a` and `ix` pinned. */
 static int filter_value(xb_ctx *ctx, xb_area *a, hsx_index *ix, const char *s, size_t n, const xb_item *verify,
-                        uint32_t last) {
+                        uint32_t last, uint32_t packs) {
   int r = search_set(ctx, ix, s, n);
   xb_item v;
   xb_set_nil(&v);
@@ -1006,7 +1008,8 @@ static int filter_value(xb_ctx *ctx, xb_area *a, hsx_index *ix, const char *s, s
     if (r != HS_YES || !rec) break;
     if (rec > last) continue;
     if (verify->type == XB_T_BLOCK) {
-      if (!xb_area_goto(ctx, a, rec) || a->closed || !evaluated(ctx, a, verify, &v) || a->closed) {
+      if (!xb_area_goto(ctx, a, rec) || a->closed || !evaluated(ctx, a, verify, &v) || a->closed ||
+          !a->recordMap || a->packs != packs) {
         r = HS_E_TABLE;
         break;
       }
@@ -1059,7 +1062,7 @@ static int64_t filter_index(xb_ctx *ctx, hsx_index *ix, int opened, const char *
         while (end < len && text[end] != ' ') ++end;
       }
       i = end;
-      if (end > start) r = filter_value(ctx, a, ix, text + start, end - start, &verify, last);
+      if (end > start) r = filter_value(ctx, a, ix, text + start, end - start, &verify, last, a->packs);
     }
     if (!a->closed && !xb_pending(ctx)) xb_area_goto(ctx, a, back);
     if (r == HS_YES && a->closed) r = HS_E_TABLE;

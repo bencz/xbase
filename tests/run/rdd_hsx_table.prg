@@ -105,6 +105,7 @@ PROCEDURE Main()
    ? "index, no record:", h := hs_Index( "rdd_hsx_table_b", "NAME", , 1 ), hs_KeyCount( h ), hs_Close( h ), ;
       h := hs_Index( "rdd_hsx_table_b", 5, , 1 ), hs_Close( h )
    CLOSE
+   Midway()
 
    h := hs_Create( "rdd_hsx_table_c", , , .T., 3 )
    hs_Add( h, "gr" + Chr( 129 ) + "n" )
@@ -123,6 +124,41 @@ PROCEDURE Main()
    FErase( "rdd_hsx_table_c.hsx" )
    FErase( "rdd_hsx_table_e.hsx" )
    FErase( "rdd_hsx_table_o.dbf" )
+   FErase( "rdd_hsx_table_p.dbf" )
+   FErase( "rdd_hsx_table_n.ntx" )
+   FErase( "rdd_hsx_table_r.hsx" )
+RETURN
+
+// Code that hs_Filter() and hs_Index() run changing what they work on: a verifying expression that clears or sets
+// the filter, or packs the table (-25, no map left); a relation's move that closes the index hs_Index() makes (-18).
+STATIC PROCEDURE Midway()
+   FIELD NAME
+   LOCAL h, cName
+   USE rdd_hsx_table EXCLUSIVE
+   AddRecord( "John Smith", "a" )
+   AddRecord( "Mary Smith", "b" )
+   AddRecord( "Ann Jones", "c" )
+   h := hs_Index( "rdd_hsx_table_r", "NAME", , 1 )
+   ? "verifier clears the filter:", hs_Filter( h, "smith", {|| dbClearFilter(), NAME } ), dbFilter()
+   Shown()
+   ? "verifier sets a filter:", hs_Filter( h, "smith", {|| dbSetFilter( {|| .T. }, ".T." ), NAME } ), dbFilter()
+   Shown()
+   dbClearFilter()
+   ? "verifier packs:", hs_Filter( h, "smith", {|| __dbPack(), NAME } ), hs_Filter( h, "smith" )
+   Shown()
+   hs_Close( h )
+   INDEX ON NAME TO rdd_hsx_table_n
+   dbCreate( "rdd_hsx_table_p", { { "K", "C", 5, 0 } } )
+   USE rdd_hsx_table_p NEW
+   APPEND BLANK
+   APPEND BLANK
+   GO TOP
+   dbSetRelation( "rdd_hsx_table", {|| hs_Close( 0 ), "x" }, "x", .T. )
+   SELECT rdd_hsx_table
+   ? "a relation's move closes the index:", ;
+      hs_Index( "rdd_hsx_table_r", {|| cName := NAME, rdd_hsx_table_p->( dbSkip() ), cName } ), ;
+      hs_Close( 0 )
+   CLOSE ALL
 RETURN
 
 STATIC PROCEDURE AddRecord( cName, cNote )
