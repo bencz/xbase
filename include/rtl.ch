@@ -466,6 +466,49 @@ EXTERN FUNCTION RLock() NATIVE RESERVED CHECKED ABBREV 4
 EXTERN FUNCTION SDF() NATIVE
 EXTERN FUNCTION Select( [xAlias] ) NATIVE RESERVED CHECKED ABBREV 4
 EXTERN FUNCTION Used() NATIVE
+// SIx's functions of tables, memos, locks, encryption, compression and triggers (rdd/sixtables.c, rdd/six.prg)
+EXTERN FUNCTION _sx_StrCompress( xValue ) NATIVE
+EXTERN FUNCTION _sx_StrDecompress( xValue ) NATIVE
+EXTERN FUNCTION sx_Blob2File( cFile, xField ) NATIVE
+EXTERN FUNCTION sx_Compress( xValue ) NATIVE
+EXTERN FUNCTION sx_dbCreate( cFile, aStruct, [cDriver] ) NATIVE
+EXTERN FUNCTION sx_DbfDecrypt( [cPassword] ) NATIVE
+EXTERN FUNCTION sx_DbfEncrypt( [cPassword] ) NATIVE
+EXTERN FUNCTION sx_Decompress( xValue ) NATIVE
+EXTERN FUNCTION sx_Decrypt( xValue, [cPassword] ) NATIVE
+EXTERN FUNCTION sx_DefTrigger( nEvent, nArea, nField, [xValue] ) NATIVE
+EXTERN FUNCTION sx_Encrypt( xValue, [cPassword] ) NATIVE
+EXTERN FUNCTION sx_FCompress( cSource, cTarget ) NATIVE
+EXTERN FUNCTION sx_FDecompress( cSource, cTarget ) NATIVE
+EXTERN FUNCTION sx_File2Blob( cFile, xField, [nAction] ) NATIVE
+EXTERN FUNCTION sx_GetLocks() NATIVE
+EXTERN FUNCTION sx_IDType() NATIVE
+EXTERN FUNCTION sx_IsDBT( [cDriver] ) NATIVE
+EXTERN FUNCTION sx_IsFLocked() NATIVE
+EXTERN FUNCTION sx_IsLocked( [nRecord] ) NATIVE
+EXTERN FUNCTION sx_IsMyROX( [xOrder], [cBag] ) NATIVE
+EXTERN FUNCTION sx_IsReadonly() NATIVE
+EXTERN FUNCTION sx_IsROXLock( [xOrder], [cBag] ) NATIVE
+EXTERN FUNCTION sx_IsSem( [xName] ) NATIVE
+EXTERN FUNCTION sx_IsShared() NATIVE
+EXTERN FUNCTION sx_KillSem( [xName] ) NATIVE
+EXTERN FUNCTION sx_LockRetry( [nRetries], [cDriver] ) NATIVE
+EXTERN FUNCTION sx_MakeSem( [xName] ) NATIVE
+EXTERN FUNCTION sx_MemoBlk( [nSize], [cDriver] ) NATIVE
+EXTERN FUNCTION sx_MemoExt( [cExtension], [cDriver] ) NATIVE
+EXTERN FUNCTION sx_MemoPack( [nBlockSize], [bEval], [nEvery] ) NATIVE
+EXTERN FUNCTION sx_Rlock( [xRecords] ) NATIVE
+EXTERN FUNCTION sx_Rollback( [nArea] ) NATIVE
+EXTERN FUNCTION sx_ROXLock( [xOrder], [cBag] ) NATIVE
+EXTERN FUNCTION sx_ROXUnlock( [xOrder], [cBag] ) NATIVE
+EXTERN FUNCTION sx_SetMemoBlock( [nSize], [cDriver] ) NATIVE
+EXTERN FUNCTION sx_SetPass( [xPassword], [xMode], [cDriver], [nConnection] ) NATIVE
+EXTERN FUNCTION sx_SetTrigger( [nAction], [cTrigger], [cDriver] ) NATIVE
+EXTERN FUNCTION sx_TableName() NATIVE
+EXTERN FUNCTION sx_TableType() NATIVE
+EXTERN FUNCTION sx_Unlock( [xRecords] ) NATIVE
+EXTERN FUNCTION sx_VFGet( [cExpression], [nLength] ) NATIVE
+EXTERN FUNCTION sx_VSigLen( [xField] ) NATIVE
 EXTERN FUNCTION __AbstractMethod( cMember ) NATIVE
 EXTERN FUNCTION __AreaEval( xArea, bBlock ) NATIVE
 EXTERN FUNCTION _DBF() NATIVE

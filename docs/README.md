@@ -42,7 +42,7 @@ Setup, build and run commands are in the top-level [README.md](../README.md); ag
 | `runtime/src/gc/` | garbage collector |
 | `runtime/src/types/` | representation and base operations of strings, arrays, hashes, codeblocks, references, objects |
 | `runtime/src/rtl/` | functions of the language, by area, in C and in xBase (`collections.c`: what the array and hash functions share) |
-| `runtime/src/rdd/` | work areas, the DBF, SDF and DELIM drivers, memos, NTX, NDX and CDX orders, the database commands, drivers written in xBase ([rdd.md](rdd.md)) |
+| `runtime/src/rdd/` | work areas, the DBF, SDF and DELIM drivers, memos, NTX, NDX and CDX orders, the database commands, drivers written in xBase, SIx's functions of tables ([rdd.md](rdd.md)) |
 | `runtime/src/term/` | the terminal layer: the screen model, the keyboard's queue, the registry, the Stream driver ([terminal.md](terminal.md); the VT and Dump drivers are `libs/gt`'s) |
 | `runtime/src/macro/` | the macro operator: expression compiler, stack machine, text substitution, `Type()` ([runtime.md](runtime.md#macro-operator)) |
 | `runtime/src/platform/` | operating-system interface (`platform.h`) and one directory per platform |

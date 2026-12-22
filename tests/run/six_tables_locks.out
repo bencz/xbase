@@ -1,0 +1,51 @@
+
+no area NIL .F. .F. .F. |          0          0
+no area .F. .F. .F. NIL .F. .F.
+shared .T. .F. .F. six_lk.dbf
+rlock .T. {2} .T. {2, 4}
+{.T., .T., .T., .T.} {2, 4, 1, 3, 99}
+islocked .F. .F. .F. .F. {2, 4, 1, 3, 99}
+{2, 1, 3, 99}
+{2, 99}
+{}
+{}
+flock .T. .T. {} .F.
+.F.
+other .T. .F. .F. {} {.F., .T.}
+rollback .T. r3        
+r3        
+rollback append .T.           |       6          6
+      6           |
+rollback nothing .T. .T. .F. .T.
+rollback excl .T. r2        
+.T.       7          7           |
+after          7
+          |
+relation .T. r1         r2        
+area .T. parent     r2         .T. r1        
+readonly .T. .T.
+exclusive .F. .F. .T. {} .F. .T. .F.
+issem none .F. .F. .F.         -1
+make          1          2 .T. .T.
+         2 0200
+kill          1 .T.          0 .F. .F.         -1
+noarg         -1         -1         -1         -1
+path         -1          1 .T. .F.          0 .F.
+empty          1          0 .F.
+short         -1         -1 .T.
+order          1 .T. .T.          0          1          0         -1 .F.
+rox none .F. .F.
+rox lock .T. .T. .T. .T. .T. .F. .F. .F.
+.T. .F. .F.
+other .F. .T.          7
+other's change DBFCDX         24       1011 .T. r1        
+holder .T.          7   a2 r1 r3 r4 r5 
+unlock NIL .T. NIL .T. NIL .F.
+unlock none NIL .F. .F.
+thread waited .T.
+  a2 a3 r1 r4 r5 
+after close .F. .F.
+no order .F. .F. .F.         -1
+no area .F. .F. .F.         -1 NIL
+exclusive .T. .T. .T. NIL .F.
+ntx .T. .T. .T. NIL .F.

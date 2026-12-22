@@ -1,0 +1,30 @@
+
+isdbt .T. .F. .T. .T. .F.
+no driver DBCMD       2019
+memoext .dbt .fpt .fpt .xyz .xyz .dbt .xyz
+.xyz .xyz .xyz
+memoblk        512         64         64        128        128         32         32        512
+lockretry NIL          5 NIL
+blob2file .T. memo text .T. name      
+file2blob .T. from file .T. from file .T. from file
+no field DBFCDX       1020 Data type error
+memopack fpt .T. from file
+no area .F.          0 NIL
+no table DBCMD       2001
+shared DBFNTX       1023 Exclusive required
+readonly DBFNTX       1025 Write not allowed
+memopack .T.          2       2          6
+     14513       4785 .T.
+         1 .F.        200 .T.
+         2 .F.        400 .T.
+         3 .T.        600 .T.
+         4 .F.        800 .T.
+         5 .F.          0 .T.
+         6 .F.       1200 .T.
+dbcreate .T.
+{A C 10 0 } {B N 5 0 } 
+vsiglen         10          5          0          0          0          0          0
+vfget ab| NIL abc       x    | 0  
+v field DBCMD       1014 .F.
+3-byte date DBCMD       1014 .F.
+no structure DBCMD       1014 .F.

@@ -70,6 +70,10 @@ static uint32_t order_or_none(xb_ctx *ctx, const xb_area *a, uint32_t argc, cons
   return order_in_bag(ctx, a, argc, argv, 0, 1);
 }
 
+uint32_t xb_order_arg(xb_ctx *ctx, const xb_area *a, uint32_t argc, const xb_item *argv, int zeroNone) {
+  return zeroNone ? order_or_none(ctx, a, argc, argv) : order_in_bag(ctx, a, argc, argv, 0, 1);
+}
+
 /* The area's first order of bag `path`, 0 for none. */
 static uint32_t bag_open(const xb_area *a, const char *path) {
   for (uint32_t i = 0; i < a->norders; ++i)

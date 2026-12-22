@@ -1331,6 +1331,8 @@ static int mdx_let_go(xb_ctx *ctx, xb_bag *b, int32_t *err) {
   return xb_ifile_let_go(&b->file, err);
 }
 
+static int mdx_busy(xb_bag *b, int32_t *err) { return xb_ifile_busy(&b->file, err); }
+
 static int mdx_flush(xb_ctx *ctx, xb_bag *b, int32_t *err) {
   XB_UNUSED(ctx);
   return b->readonly || (rebuild_done(b, err) && write_all(b, err));
@@ -1380,7 +1382,7 @@ static int mdx_build(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *p
   if (!b) {
     made = fresh || !exists;
     xb_shared *s;
-    if (!xb_shared_open(path, 0, made || exclusive, made, &s, err)) return 0;
+    if (!xb_shared_open(path, 0, made || exclusive, made ? XB_SHARED_MAKE : 0, &s, err)) return 0;
     b = bag_new(s, 0, made || exclusive, locks);
   } else {
     for (uint32_t i = b->rebuildFrom; b->rebuilding && !fresh && !again && i < b->ndead; ++i)
@@ -1608,6 +1610,7 @@ const xb_index_format xb_index_mdx = {
     .set_type = mdx_set_type,
     .hold = mdx_hold,
     .let_go = mdx_let_go,
+    .busy = mdx_busy,
     .flush = mdx_flush,
     .sync = mdx_sync,
     .close = mdx_close,

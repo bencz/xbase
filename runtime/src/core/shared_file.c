@@ -107,6 +107,8 @@ static void entry_lock(entry *e) { xb_blocking_run(take_entry, e); }
 
 static void pause_ms(void *ms) { xb_platform_sleep_ms(*(const uint32_t *)ms); }
 
+void xb_shared_pause(uint32_t ms) { xb_sleeping_run(pause_ms, &ms); }
+
 static void *grow(void *p, uint32_t *cap, size_t size) {
   uint32_t n = *cap ? *cap * 2 : 8;
   void *q = realloc(p, n * size);
@@ -202,7 +204,7 @@ int xb_shared_open(const char *path, int readonly, int exclusive, int create, xb
     ok = ok && !sharing_refused(e, exclusive, err);
   }
   ok = ok && xb_platform_file_share(f, exclusive ? XB_LOCK_WRITE : XB_LOCK_READ, err);
-  if (ok && create) ok = xb_platform_file_truncate(f, 0, err);
+  if (ok && create == XB_SHARED_MAKE) ok = xb_platform_file_truncate(f, 0, err);
   if (!ok) {
     if (opened) give_up(e, f, kept_use(readonly));
     xb_mutex_unlock(&registry.lock);
@@ -416,7 +418,7 @@ int xb_shared_lock(xb_shared *s, uint64_t pos, uint64_t len, int kind, int wait,
     int r = try_lock(s, pos, pos + len, kind, &mine, err);
     xb_mutex_unlock(&s->e->lock);
     if (r > 0 || !wait || *err != XB_FERR_LOCKED || mine) return r > 0;
-    xb_sleeping_run(pause_ms, &pause); /* another program or flow holds it: again, after a pause of up to 63 ms */
+    xb_shared_pause(pause); /* another program or flow holds it: again, after a pause of up to 63 ms */
   }
 }
 

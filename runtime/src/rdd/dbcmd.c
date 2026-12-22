@@ -5,6 +5,7 @@
 
 #include "core/file.h"
 #include "rdd/order.h"
+#include "rdd/six.h"
 
 #include "rddsys.ch"
 
@@ -93,15 +94,28 @@ static int open_table(xb_ctx *ctx, int newArea, const xb_rdd *rdd, const xb_str 
   } else {
     default_alias(name, &aliasText, &aliasLen);
   }
-  char *path = xb_file_found_path(ctx, xb_str_data(name), name->len, rdd->ext);
+  /* What the area has open goes first (its trigger may keep it); then sx_SetTrigger()'s pending trigger, whose PREUSE
+   * event may refuse the opening or name another file. */
+  if (!xb_area_close_asked(ctx, ctx->env->areaCurrent)) return 0;
+  xb_six_opening opening;
+  xb_item given;
+  xb_set_str(&given, (xb_str *)name);
+  xb_gc_root_push(ctx, &given);
+  if (!xb_six_preuse(ctx, rdd, &opening, &given)) {
+    xb_gc_root_pop(ctx, 1);
+    return 0;
+  }
+  char *path = xb_file_found_path(ctx, xb_str_data(given.v.s), given.v.s->len, rdd->ext);
+  xb_gc_root_pop(ctx, 1);
   int ok = xb_area_open(ctx, ctx->env->areaCurrent, rdd, path, aliasText, aliasLen, readonly, exclusive);
-  xb_area *a = ok && placed ? xb_area_at(ctx, ctx->env->areaCurrent) : NULL;
-  if (a) {
+  xb_area *a = ok ? xb_area_at(ctx, ctx->env->areaCurrent) : NULL;
+  if (a && placed) {
     size_t start, ext;
     xb_file_name_parts(path, strlen(path), &start, &ext);
     a->placedDir = xb_text_dup(path, start);
   }
   free(path);
+  xb_six_opened(ctx, &opening, a);
   return ok;
 }
 
@@ -130,14 +144,14 @@ void xbf_DBCLOSEAREA(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
   XB_UNUSED(argc);
   XB_UNUSED(argv);
-  xb_area_close(ctx, ctx->env->areaCurrent);
+  xb_area_close_asked(ctx, ctx->env->areaCurrent);
 }
 
 void xbf_DBCLOSEALL(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
   XB_UNUSED(argc);
   XB_UNUSED(argv);
-  xb_area_close_all(ctx);
+  for (uint32_t n = 1; n <= ctx->env->areaCap; ++n) xb_area_close_asked(ctx, n); /* triggers may keep some */
   ctx->env->areaCurrent = 1;
 }
 
@@ -404,7 +418,7 @@ static void create_table(xb_ctx *ctx, const xb_db_place *p, uint32_t argc, xb_it
     return;
   }
   char *path = xb_file_new_path(ctx, xb_str_data(p->name), p->name->len, rdd->ext);
-  int created = xb_db_create(ctx, rdd, path, fields, n);
+  int created = xb_db_create(ctx, rdd, path, fields, n) && xb_six_created(ctx, rdd, path);
   free(path);
   free(fields);
   if (!created) return;
@@ -441,9 +455,14 @@ void xbf_DBAPPEND(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 static void mark_deleted(xb_ctx *ctx, const char *fn, int deleted) {
   xb_area *a = xb_db_record(ctx, fn);
-  if (a && !a->eof && xb_area_record_writable(ctx, a) && xb_area_hot(ctx, a, 0) && !a->closed && xb_area_load(ctx, a) &&
-      !a->closed)
+  if (!a) return;
+  xb_area_pin(a);
+  if (xb_six_trigger(ctx, a, deleted ? EVENT_DELETE : EVENT_RECALL, 0, NULL) && !a->eof &&
+      xb_area_record_writable(ctx, a) && xb_area_hot(ctx, a, 0) && !a->closed && xb_area_load(ctx, a) && !a->closed) {
     a->rdd->set_deleted(ctx, a, deleted);
+    a->touched = 1;
+  }
+  xb_area_unpin(a);
 }
 void xbf_DBDELETE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
@@ -486,7 +505,7 @@ static void shrink(xb_ctx *ctx, const char *fn, int all) {
   if (!a || !xb_area_writable(ctx, a) || !xb_area_exclusive(ctx, a)) return;
   int32_t err = 0;
   xb_area_pin(a);
-  int cold = xb_area_cold(ctx, a) && !a->closed;
+  int cold = xb_six_trigger(ctx, a, all ? EVENT_ZAP : EVENT_PACK, 0, NULL) && xb_area_cold(ctx, a) && !a->closed;
   xb_area_unpin(a);
   if (!cold) return;
   ++a->packs; /* a pack that fails part way may have renumbered records already */

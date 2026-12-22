@@ -12,8 +12,11 @@ typedef struct xb_shared xb_shared;
 void xb_shared_init(void);
 
 /* Opens `path` for a new user, `readonly` or for reading and writing, `exclusive` or shared: a sharing that the
- * file's other users (in the process or not) do not allow is 32. With `create` the file is made, or emptied when it
- * exists and nobody uses it, opened exclusive. 0 after a failure (in `*err`). */
+ * file's other users (in the process or not) do not allow is 32. With `create` the file is made when it is not there,
+ * opened exclusive: XB_SHARED_MAKE empties one that exists and nobody uses, XB_SHARED_KEEP keeps its bytes. 0 after a
+ * failure (in `*err`). */
+#define XB_SHARED_MAKE 1
+#define XB_SHARED_KEEP 2
 int xb_shared_open(const char *path, int readonly, int exclusive, int create, xb_shared **out, int32_t *err);
 /* Gives up the user's locks and sharing, and closes its handle (on POSIX systems, when the file's last user goes:
  * closing a handle drops the process's locks). 1 when nothing failed. */
@@ -31,6 +34,9 @@ int xb_shared_exclusive(const xb_shared *s);
 int xb_shared_lock(xb_shared *s, uint64_t pos, uint64_t len, int kind, int wait, int32_t *err);
 /* Releases the user's lock of exactly that range (none: nothing). 1 when nothing failed. */
 int xb_shared_unlock(xb_shared *s, uint64_t pos, uint64_t len, int32_t *err);
+/* A pause of `ms` milliseconds before a file another program or flow holds is tried again (the thread parked for the
+ * collector meanwhile). */
+void xb_shared_pause(uint32_t ms);
 
 /* A file opened outside the registry: by the program (FOpen, FCreate) or by the runtime for a file of its own (a .mem
  * file, a text file). Each goes as xb_platform_file_open, _create and _close do, with the users of the registry in

@@ -5,6 +5,7 @@
 #include "core/numeric.h"
 #include "core/text.h"
 #include "rdd/ifile.h"
+#include "rdd/six.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -459,10 +460,24 @@ static xb_order_bag *bag_new(const xb_area *a, const char *path) {
   return b;
 }
 
+/* Closes the bag's file, the holds of sx_ROXLock() let go first (what changed under them written). 0 after an error (in
+ * `err`). */
+static int bag_close(xb_ctx *ctx, xb_order_bag *b, int32_t *err) {
+  int ok = 1;
+  for (; b->bag && b->rox; --b->rox) ok = b->format->let_go(ctx, b->bag, err) && ok;
+  int32_t closeErr = 0;
+  if (b->bag && !b->format->close(ctx, b->bag, &closeErr) && ok) {
+    *err = closeErr;
+    ok = 0;
+  }
+  b->rox = 0;
+  return ok;
+}
+
 /* One order less in the bag: the file closes with the last. 0 after a close error (in `err`). */
 static int bag_release(xb_ctx *ctx, xb_order_bag *b, int32_t *err) {
   if (--b->orders) return 1;
-  int ok = !b->bag || b->format->close(ctx, b->bag, err);
+  int ok = bag_close(ctx, b, err);
   free(b->path);
   free(b);
   return ok;
@@ -608,7 +623,7 @@ uint32_t xb_order_open(xb_ctx *ctx, xb_area *a, const char *path, xb_order ***ou
 static int rebuild(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions *cond, int first) {
   int32_t err = 0;
   if (o->format->tagged) return build(ctx, a, o, cond, first);
-  int ok = !o->bag->bag || o->format->close(ctx, o->bag->bag, &err);
+  int ok = bag_close(ctx, o->bag, &err);
   o->bag->bag = NULL;
   o->tag = NULL;
   if (!ok) order_error(ctx, a, o, EG_WRITE, 1011, err);
@@ -1220,6 +1235,16 @@ static int apply_bag(xb_ctx *ctx, xb_area *a, uint32_t k, uint32_t evaluated, xb
 /* The keys after the change first (blocks run: no lock is held), then each bag's entries that changed, the bags in
  * the order of their first orders in the area's list. */
 int xb_area_cold(xb_ctx *ctx, xb_area *a) {
+  if (a->touched) { /* the trigger's UPDATE event, before the change is written; what it returns changes nothing */
+    a->touched = 0;
+    if (xb_six_triggered(a)) {
+      xb_area_pin(a);
+      xb_six_trigger(ctx, a, EVENT_UPDATE, 0, NULL);
+      int closed = a->closed;
+      xb_area_unpin(a);
+      if (closed) return 0;
+    }
+  }
   if (!a->hot) return 1;
   a->hot = 0;
   if (a->hotRecno != a->recno) return 1; /* the record of the change is not current: nothing to compare */

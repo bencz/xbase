@@ -135,6 +135,10 @@ struct xb_area {
   int closing;              /* xb_area_close runs: no relation is added from or into the area */
   int snapshot;             /* a copy reads the table in order (__dbTrans): shared, its records are read ahead and
                                counted once, as under the file lock */
+  const xb_funcref *trigger; /* its trigger function (sx_SetTrigger(), rdd/six.h), called while `triggerOn`; NULL:
+                                none */
+  int triggerOn;
+  int touched;              /* the current record changed since it was last written: its UPDATE event is due */
 };
 
 /* The drivers by name ("DBF", "DBFNTX"); NULL for an unknown one. The default (RddSetDefault()). The names and
@@ -193,8 +197,11 @@ int xb_area_open_with(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const char *pa
 int xb_area_name_legal(const char *s, size_t len);
 uint32_t xb_area_open_own(xb_ctx *ctx, const char *path, const xb_rdd *rdd, int readonly, int exclusive,
                           const xb_text_open *text);
-/* Writes what is pending and closes the table of area `n`, which is free before a close error is raised. */
+/* Writes what is pending and closes the table of area `n`, which is free before a close error is raised. Its trigger's
+ * PRECLOSE event may refuse a close the program asks for, or an opening over it (xb_area_close_asked: whether the area
+ * is free after), never the runtime's own (the end of the flow). */
 void xb_area_close(xb_ctx *ctx, uint32_t n);
+int xb_area_close_asked(xb_ctx *ctx, uint32_t n);
 void xb_area_close_all(xb_ctx *ctx);
 
 /* While code holding `a` runs a block that may close it: the area stays allocated (`closed` tells whether it was

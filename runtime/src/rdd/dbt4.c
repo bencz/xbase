@@ -99,7 +99,7 @@ static int dbt4_create(const char *path, uint32_t blockSize, int32_t *err) {
   header[DBT4_VERSION] = header[DBT4_VERSION + 1] = 1;
   xb_put_le16(header + DBT4_BLOCK_SIZE, DBT4_BLOCK);
   xb_shared *s;
-  if (!xb_shared_open(path, 0, 1, 1, &s, err)) return 0;
+  if (!xb_shared_open(path, 0, 1, XB_SHARED_MAKE, &s, err)) return 0;
   int ok = xb_platform_file_write_at(xb_shared_handle(s), 0, header, sizeof header, err);
   int32_t closeErr = 0;
   if (!xb_shared_close(s, &closeErr) && ok) {

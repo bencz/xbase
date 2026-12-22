@@ -14,6 +14,7 @@ typedef struct xb_order_bag {
   xb_bag *bag;
   uint32_t orders;               /* the area's orders in it */
   int production;                /* the table's production file (a tagged format's, named as the table) */
+  uint32_t rox;                  /* holds of its read lock the program took (sx_ROXLock()), let go when it closes */
 } xb_order_bag;
 
 /* A bound of an order's scope: the value as given (a root; a codeblock gives it when evaluated) and its key (`used`
@@ -78,6 +79,10 @@ uint32_t xb_area_add_order(xb_area *a, xb_order *o);
 /* USE: opens the table's production order file when there is one, unless SET AUTOPEN is off; SET AUTORDER's order of
  * it controlling (none when there is no such order; an error raised). */
 void xb_area_open_production(xb_ctx *ctx, xb_area *a);
+/* The order a function's first two arguments name in area `a` (rdd/ordcmd.c): a position from 1, or a name (any
+ * letter case) in the file the second names when it does; NIL or none the controlling order, and so is 0 unless
+ * `zeroNone`. Its position from 1, 0 for none. */
+uint32_t xb_order_arg(xb_ctx *ctx, const xb_area *a, uint32_t argc, const xb_item *argv, int zeroNone);
 /* The area's order named by `len` bytes of `name` (any letter case; the name an order gets from them), in the file at
  * `path` (NULL: any): its position from 1, 0 for none. */
 uint32_t xb_area_order_named(const xb_area *a, const char *name, size_t len, const char *path);

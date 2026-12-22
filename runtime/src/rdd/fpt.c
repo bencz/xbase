@@ -117,7 +117,7 @@ static int write_new(xb_file f, uint32_t bs, int flex, int32_t *err) {
 
 static int fpt_create(const char *path, uint32_t blockSize, int32_t *err) {
   xb_shared *s;
-  if (!xb_shared_open(path, 0, 1, 1, &s, err)) return 0;
+  if (!xb_shared_open(path, 0, 1, XB_SHARED_MAKE, &s, err)) return 0;
   int ok = write_new(xb_shared_handle(s), blockSize, 1, err);
   int32_t closeErr = 0;
   if (!xb_shared_close(s, &closeErr) && ok) {

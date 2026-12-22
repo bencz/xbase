@@ -98,9 +98,12 @@ typedef struct xb_index_format {
   void (*set_type)(xb_tag *t, char type);
   /* Holds the bag's lock (shared: `write` or read) across several operations of its tags, which then take it no
    * more themselves, until let go (what changed is written then); nested holds count and keep the first's kind (a
-   * read hold allows no change). 0 after an error. */
+   * change inside a read hold takes the write lock for its time: rdd/ifile.h). 0 after an error. */
   int (*hold)(xb_ctx *ctx, xb_bag *b, int write, int32_t *err);
   int (*let_go)(xb_ctx *ctx, xb_bag *b, int32_t *err);
+  /* Whether another user holds the bag's lock now (sx_IsROXLock(): rdd/ifile.h's xb_ifile_busy); NULL for bags of no
+   * files. */
+  int (*busy)(xb_bag *b, int32_t *err);
   /* Writes the pages and the header that changed; flush and close the bag. */
   int (*flush)(xb_ctx *ctx, xb_bag *b, int32_t *err);
   /* Has the system write the file to the disk (COMMIT, after flush; nothing for a bag open read-only). */

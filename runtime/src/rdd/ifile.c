@@ -15,7 +15,7 @@ void xb_ifile_init(xb_ifile *f, const xb_ifile_ops *ops, void *owner, xb_shared 
   f->locks = *locks;
   f->shared = shared;
   f->held = 0;
-  f->heldOk = f->heldWrote = f->wrote = 0;
+  f->heldOk = f->heldWrote = f->wrote = f->raised = 0;
   f->locked = XB_LOCK_NONE;
   xb_pages_init(&f->pages, max);
   f->cache = calloc(max, sizeof *f->cache);
@@ -126,13 +126,13 @@ static int unlock(xb_ifile *f, int ok, int32_t *err) {
   return ok;
 }
 
-/* The lock of an operation of kind `kind`, waiting for other users. */
-static int lock(xb_ifile *f, int kind, int32_t *err) {
+/* The lock of an operation of kind `kind`, waiting for other users (`wait`). */
+static int lock(xb_ifile *f, int kind, int wait, int32_t *err) {
   if (kind == XB_LOCK_READ) {
-    if (!xb_shared_lock(f->s, f->locks.readPos, 1, XB_LOCK_READ, 1, err)) return 0;
+    if (!xb_shared_lock(f->s, f->locks.readPos, 1, XB_LOCK_READ, wait, err)) return 0;
   } else {
-    if (f->locks.writeGate && !xb_shared_lock(f->s, f->locks.writeGate, 1, XB_LOCK_WRITE, 1, err)) return 0;
-    if (!xb_shared_lock(f->s, f->locks.writePos, f->locks.writeLen, XB_LOCK_WRITE, 1, err)) {
+    if (f->locks.writeGate && !xb_shared_lock(f->s, f->locks.writeGate, 1, XB_LOCK_WRITE, wait, err)) return 0;
+    if (!xb_shared_lock(f->s, f->locks.writePos, f->locks.writeLen, XB_LOCK_WRITE, wait, err)) {
       int32_t ignored;
       if (f->locks.writeGate) xb_shared_unlock(f->s, f->locks.writeGate, 1, &ignored);
       return 0;
@@ -142,15 +142,24 @@ static int lock(xb_ifile *f, int kind, int32_t *err) {
   return 1;
 }
 
+/* A change inside a read hold: the write lock in place of the read lock, what the format keeps read again. */
+static int raise_lock(xb_ifile *f, int32_t *err) {
+  if (!unlock(f, 1, err) || !lock(f, XB_LOCK_WRITE, 1, err)) return 0;
+  f->raised = 1;
+  f->wrote = 0;
+  return f->ops->refresh(f, err);
+}
+
 int xb_ifile_begin(xb_ifile *f, int kind, int32_t *err) {
-  if (!f->shared || f->held) return 1;
-  if (!lock(f, kind, err)) return 0;
+  if (!f->shared) return 1;
+  if (f->held) return kind == XB_LOCK_READ || f->locked != XB_LOCK_READ || raise_lock(f, err);
+  if (!lock(f, kind, 1, err)) return 0;
   f->wrote = 0;
   return f->ops->refresh(f, err) || unlock(f, 0, err);
 }
 
 int xb_ifile_finish(xb_ifile *f, int ok, int wrote, int32_t *err) {
-  if (f->held) { /* the hold ends it */
+  if (f->held && !f->raised) { /* the hold ends it */
     f->heldOk = f->heldOk && ok;
     f->heldWrote = f->heldWrote || wrote;
     return ok;
@@ -160,7 +169,20 @@ int xb_ifile_finish(xb_ifile *f, int ok, int wrote, int32_t *err) {
   f->wrote = 0;
   if (ok && wrote) ok = f->ops->commit(f, err);
   if (!ok && wrote) f->ops->abandon(f); /* nothing half done is written later */
-  return unlock(f, ok, err);
+  ok = unlock(f, ok, err);
+  if (!f->raised) return ok;
+  f->raised = 0; /* the read hold's lock back, and what changed meanwhile */
+  int32_t e = 0;
+  if (lock(f, XB_LOCK_READ, 1, &e) && f->ops->refresh(f, &e)) return ok;
+  if (ok) *err = e;
+  return 0;
+}
+
+int xb_ifile_busy(xb_ifile *f, int32_t *err) {
+  if (!f->shared || f->held) return 0;
+  if (!lock(f, XB_LOCK_WRITE, 0, err)) return *err == XB_FERR_LOCKED;
+  unlock(f, 1, err);
+  return 0;
 }
 
 int xb_ifile_hold(xb_ifile *f, int write, int32_t *err) {

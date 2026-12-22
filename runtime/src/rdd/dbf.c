@@ -10,13 +10,17 @@
  *   0x0D and 0x00 after the descriptors (the header's length counts both);
  *   the records, each a deletion flag (' ' or '*') and the fields' text, back to back (a memo field: the number of
  *     the memo's first block, right-aligned in 10 characters; blanks for an empty memo);
- *   0x1A after the last record. */
+ *   0x1A after the last record.
+ *
+ * SIx's encrypted tables (rdd/six.h): the version byte's low half 6 (0x06 for a table of plain fields); a record
+ * written under a key has the flag 'E' ('D' deleted), the rest of its bytes ciphered. */
 #include "rdd/rdd.h"
 
 #include "rdd/flex.h"
 #include "rdd/index.h"
 #include "rdd/memo.h"
 #include "rdd/pages.h"
+#include "rdd/six.h"
 
 #include "core/bytes.h"
 #include "core/file.h"
@@ -47,6 +51,11 @@
 #define DBF_STAMP_LEN 7          /* the two, what an APPEND changes */
 #define DBF_FLAGS 28             /* the header's flags byte */
 #define DBF_HAS_PRODUCTION 0x01  /* the table has a production order file (FoxPro's) */
+#define DBF_KIND 0x0F            /* the version byte's low half: */
+#define DBF_KIND_PLAIN 0x03      /* a table's, */
+#define DBF_KIND_ENCRYPTED 0x06  /* SIx's encrypted table's */
+#define DBF_SEALED 'E'           /* the flag of a record written encrypted, */
+#define DBF_SEALED_DELETED 'D'   /* deleted */
 
 typedef struct dbf {
   xb_shared *s;
@@ -62,6 +71,7 @@ typedef struct dbf {
   uint32_t recno;          /* its number (count + 1: the blank record after the last) */
   int loaded;              /* the record's bytes are read (navigation reads them when they are first used) */
   int dirty;               /* the record changed since it was read */
+  int appended;            /* exclusive: it was appended and is not written yet */
   int changed;             /* the table changed: the header gets the date and count */
   int hasMemo;             /* the table has memo fields, and `memo` is open */
   const xb_memo_format *memoFormat;
@@ -80,6 +90,10 @@ typedef struct dbf {
     uint32_t held;
   } *page;
   uint32_t perPage;
+  unsigned char key[XB_SIX_KEY]; /* the records' key while `keyed` (sx_SetPass()): written encrypted under it */
+  int keyed;
+  int sealed;              /* the current record is encrypted in the file (or will be, written under the key) */
+  unsigned char *out;      /* the current record encrypted as the file gets it, the end mark after it (malloc'ed) */
 } dbf;
 
 static dbf *state(xb_area *a) { return a->state; }
@@ -90,6 +104,36 @@ static void blank(const xb_area *a, dbf *d) {
   for (uint32_t k = 0; k < a->nfields; ++k)
     if (a->fields[k].type == 'M' && a->fields[k].len == DBF_MEMO_BINARY)
       memset(d->record + a->fields[k].offset, 0, DBF_MEMO_BINARY);
+  d->sealed = 0;
+}
+
+/* Whether a record's flag as the file has it is a deleted record's. */
+static int deleted_mark(unsigned char flag) { return flag == DBF_DELETED || flag == DBF_SEALED_DELETED; }
+
+/* A record read: an encrypted one deciphered under the area's key (without one its bytes stay as they are), its
+ * flag the plain one. */
+static void unseal(dbf *d) {
+  unsigned char flag = d->record[0];
+  d->sealed = flag == DBF_SEALED || flag == DBF_SEALED_DELETED;
+  if (!d->sealed) return;
+  if (d->keyed) xb_six_decrypt(d->record + 1, d->record + 1, d->recordLen - 1u, d->key);
+  d->record[0] = flag == DBF_SEALED_DELETED ? DBF_DELETED : ' ';
+}
+
+/* The current record as the file gets it: under the area's key, encrypted; a record read encrypted without a key
+ * keeps its flag (the bytes it was read with stay what the key deciphers); else as it is. */
+static const unsigned char *sealed(dbf *d) {
+  if (d->keyed) d->sealed = 1;
+  if (!d->sealed) return d->record;
+  if (!d->out) {
+    d->out = malloc(d->recordLen + 1u);
+    if (!d->out) xb_gc_fatal("out of memory");
+    d->out[d->recordLen] = DBF_EOF;
+  }
+  d->out[0] = d->record[0] == DBF_DELETED ? DBF_SEALED_DELETED : DBF_SEALED;
+  if (d->keyed) xb_six_encrypt(d->record + 1, d->out + 1, d->recordLen - 1u, d->key);
+  else memcpy(d->out + 1, d->record + 1, d->recordLen - 1u);
+  return d->out;
 }
 
 static int64_t record_pos(const dbf *d, uint32_t recno) {
@@ -212,7 +256,7 @@ static int dbf_create(xb_ctx *ctx, const xb_rdd *rdd, const char *path, const xb
   h[headerLen] = DBF_EOF;
   xb_shared *s;
   int32_t closeErr = 0;
-  int ok = xb_shared_open(path, 0, 1, 1, &s, err);
+  int ok = xb_shared_open(path, 0, 1, XB_SHARED_MAKE, &s, err);
   if (ok) {
     ok = xb_platform_file_write_at(xb_shared_handle(s), 0, h, headerLen + 1, err);
     if (!xb_shared_close(s, &closeErr) && ok) {
@@ -389,13 +433,14 @@ static int drain(dbf *d, int32_t *err) {
   return 0;
 }
 
-/* Writes the current record. Exclusive, a record at the end is kept behind with the ones before it, which go to the
- * file together: appends cost one write a chunk instead of one a record. */
-static int write_record(dbf *d, int32_t *err) {
+/* Writes the current record, `rec` its bytes as the file gets them (the end mark after them). Exclusive, a record at
+ * the end is kept behind with the ones before it, which go to the file together: appends cost one write a chunk
+ * instead of one a record. */
+static int write_record(dbf *d, const unsigned char *rec, int32_t *err) {
   uint32_t r = d->recno;
   size_t len = d->recordLen;
   if (!d->shared && d->behindCount && r - d->behindFirst < d->behindCount) {
-    memcpy(d->behind + (size_t)(r - d->behindFirst) * len, d->record, len);
+    memcpy(d->behind + (size_t)(r - d->behindFirst) * len, rec, len);
     return 1;
   }
   if (!d->shared && r == d->count && len + 1 <= DBF_AHEAD) {
@@ -404,25 +449,25 @@ static int write_record(dbf *d, int32_t *err) {
       return 0;
     if (!d->behind && !(d->behind = malloc(DBF_AHEAD))) xb_gc_fatal("out of memory");
     if (!d->behindCount) d->behindFirst = r;
-    memcpy(d->behind + (size_t)d->behindCount++ * len, d->record, len);
+    memcpy(d->behind + (size_t)d->behindCount++ * len, rec, len);
     return 1;
   }
   if (!drain(d, err)) return 0;
   /* The last record: the end mark after it; shared, another program's record may follow it (append wrote it). */
-  return xb_platform_file_write_at(d->f, record_pos(d, r), d->record, len + (r == d->count && !d->shared ? 1u : 0u),
-                                   err);
+  return xb_platform_file_write_at(d->f, record_pos(d, r), rec, len + (r == d->count && !d->shared ? 1u : 0u), err);
 }
 
 static int dbf_flush(xb_ctx *ctx, xb_area *a, int header, int32_t *err) {
   XB_UNUSED(ctx);
   dbf *d = state(a);
   if (d->dirty) {
-    if (!write_record(d, err)) return 0;
+    const unsigned char *rec = sealed(d);
+    if (!write_record(d, rec, err)) return 0;
     if (d->recno - d->aheadFirst < d->aheadCount) /* the copy read ahead too */
-      memcpy(d->ahead + (size_t)(d->recno - d->aheadFirst) * d->recordLen, d->record, d->recordLen);
+      memcpy(d->ahead + (size_t)(d->recno - d->aheadFirst) * d->recordLen, rec, d->recordLen);
     uint16_t s = page_of(d, d->recno); /* and the record cache's */
-    if (s) memcpy(page_record(d, s, d->recno), d->record, d->recordLen);
-    d->dirty = 0;
+    if (s) memcpy(page_record(d, s, d->recno), rec, d->recordLen);
+    d->dirty = d->appended = 0;
   }
   if (header && !drain(d, err)) return 0;
   return !header || !d->changed || d->shared || write_header(d, err); /* shared: only append writes it */
@@ -449,6 +494,7 @@ static int dbf_close(xb_ctx *ctx, xb_area *a, int32_t *err) {
     ok = 0;
   }
   free(d->record);
+  free(d->out);
   free(d->path);
   free(d->memoPath);
   free(d->ahead);
@@ -545,6 +591,7 @@ static int dbf_load(xb_ctx *ctx, xb_area *a, int32_t *err) {
     d->loaded = 1;
     return 0;
   }
+  unseal(d);
   d->lastRead = d->recno;
   d->loaded = 1;
   return 1;
@@ -623,7 +670,8 @@ static int append_shared(xb_area *a, dbf *d, int32_t *err) {
   if (ok) {
     blank(a, d);
     d->record[d->recordLen] = DBF_EOF;
-    ok = xb_platform_file_write_at(d->f, record_pos(d, recno), d->record, d->recordLen + 1u, err);
+    d->sealed = d->keyed;
+    ok = xb_platform_file_write_at(d->f, record_pos(d, recno), sealed(d), d->recordLen + 1u, err);
     if (ok) {
       d->count = recno;
       ok = write_header(d, err);
@@ -650,8 +698,9 @@ static int dbf_append(xb_ctx *ctx, xb_area *a, uint32_t *recno, int32_t *err) {
   } else {
     d->recno = ++d->count;
     blank(a, d);
-    d->loaded = d->dirty = d->changed = 1;
+    d->loaded = d->dirty = d->changed = d->appended = 1;
   }
+  d->sealed = d->keyed;
   *recno = d->recno;
   return 1;
 }
@@ -849,8 +898,9 @@ static void add_memos(const xb_area *a, const unsigned char *record, uint32_t **
  * kept move to the front with their copies' blocks; the copies move to the first block when they fit before
  * themselves, the records follow, and the older memos are cut. A FlexFile file's memos stay where they are, as
  * Clipper's (values by pointer may be anywhere: in the root, in a table's numbers): the memos of the records removed
- * are freed once the records are gone. */
-static int pack(xb_area *a, int32_t *err) {
+ * are freed once the records are gone. With `keepAll` every record stays, deleted ones too (sx_MemoPack()): only the
+ * memos move. */
+static int pack(xb_area *a, int keepAll, int32_t *err) {
   dbf *d = state(a);
   uint32_t memos = 0, kept = 0, from = 0, shift = 0;
   for (uint32_t k = 0; k < a->nfields; ++k) memos += a->fields[k].type == 'M';
@@ -871,7 +921,7 @@ static int pack(xb_area *a, int32_t *err) {
     size_t n = d->count - k + 1 < per ? d->count - k + 1 : per;
     ok = xb_file_read_at(d->f, record_pos(d, k), in, n * len, err);
     for (size_t j = 0; ok && j < n; ++j) {
-      if (in[j * len] == DBF_DELETED) continue;
+      if (!keepAll && deleted_mark(in[j * len])) continue;
       memcpy(d->record, in + j * len, len);
       ok = copy_memos(a, blocks + (size_t)kept++ * memos, err);
     }
@@ -885,7 +935,7 @@ static int pack(xb_area *a, int32_t *err) {
     size_t n = d->count - k + 1 < per ? d->count - k + 1 : per;
     ok = xb_file_read_at(d->f, record_pos(d, k), in, n * len, err);
     for (size_t j = 0; ok && j < n; ++j) {
-      if (in[j * len] == DBF_DELETED) {
+      if (!keepAll && deleted_mark(in[j * len])) {
         if (stay) add_memos(a, in + j * len, &removed, &nRemoved, &capRemoved);
         continue;
       }
@@ -932,7 +982,7 @@ static int dbf_pack(xb_ctx *ctx, xb_area *a, int32_t *err) {
   dbf *d = state(a);
   d->aheadCount = 0;
   drop_pages(d);
-  int ok = dbf_flush(ctx, a, 0, err) && drain(d, err) && pack(a, err);
+  int ok = dbf_flush(ctx, a, 0, err) && drain(d, err) && pack(a, 0, err);
   d->recno = d->count + 1; /* the record read last is no longer the current one */
   blank(a, d);
   d->loaded = 1;
@@ -945,7 +995,7 @@ static int dbf_zap(xb_ctx *ctx, xb_area *a, int32_t *err) {
   d->aheadCount = 0;
   drop_pages(d);
   d->behindCount = 0; /* records ZAP removes */
-  d->dirty = 0;
+  d->dirty = d->appended = 0;
   d->count = 0;
   d->recno = 1; /* the blank record after the last */
   blank(a, d);
@@ -1029,6 +1079,124 @@ int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f) {
   f->memoFormat = mf;
   f->memoBlock = d->hasMemo ? mf->block_size(d->memo) : 0;
   return 1;
+}
+
+/* The DBF driver's state of an area, NULL for another driver's. */
+static dbf *dbf_of(const xb_area *a) { return a->rdd->open == dbf_open ? a->state : NULL; }
+
+int xb_dbf_takes_key(const xb_area *a) {
+  const dbf *d = dbf_of(a);
+  return d && !d->hasMemo;
+}
+
+int xb_dbf_set_key(xb_ctx *ctx, xb_area *a, const unsigned char *key, int32_t *err) {
+  dbf *d = dbf_of(a);
+  if (!xb_dbf_takes_key(a)) return 0;
+  if (!dbf_flush(ctx, a, 0, err)) return 0;
+  d->keyed = key != NULL;
+  if (key) memcpy(d->key, key, XB_SIX_KEY);
+  if (d->recno <= d->count) d->loaded = 0; /* read again under the key */
+  return 1;
+}
+
+int xb_dbf_key(const xb_area *a, unsigned char *key) {
+  const dbf *d = dbf_of(a);
+  if (!d || !d->keyed) return 0;
+  memcpy(key, d->key, XB_SIX_KEY);
+  return 1;
+}
+
+int xb_dbf_encrypted(const xb_area *a) {
+  const dbf *d = dbf_of(a);
+  return d ? (d->header[0] & DBF_KIND) == DBF_KIND_ENCRYPTED : -1;
+}
+
+int xb_dbf_record_encrypted(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  dbf *d = dbf_of(a);
+  if (!d) return -1;
+  return dbf_load(ctx, a, err) ? d->sealed : -1;
+}
+
+int xb_dbf_crypt(xb_ctx *ctx, xb_area *a, int on, const unsigned char *key, int32_t *err) {
+  dbf *d = dbf_of(a);
+  if (!xb_dbf_takes_key(a) || (!on && !d->keyed)) return 0;
+  if (!dbf_flush(ctx, a, 1, err)) return 0;
+  d->aheadCount = 0;
+  drop_pages(d);
+  size_t len = d->recordLen, per = DBF_AHEAD / len ? DBF_AHEAD / len : 1; /* records read at a time */
+  unsigned char *chunk = malloc(per * len);
+  if (!chunk) xb_gc_fatal("out of memory");
+  int ok = 1;
+  for (uint32_t k = 1; ok && k <= d->count; k += (uint32_t)per) {
+    size_t n = d->count - k + 1 < per ? d->count - k + 1 : per;
+    ok = xb_file_read_at(d->f, record_pos(d, k), chunk, n * len, err);
+    for (size_t j = 0; ok && j < n; ++j) {
+      memcpy(d->record, chunk + j * len, len);
+      unseal(d); /* under the key read with */
+      int keyed = d->keyed;
+      unsigned char old[XB_SIX_KEY];
+      memcpy(old, d->key, XB_SIX_KEY);
+      d->keyed = on;
+      if (on) memcpy(d->key, key, XB_SIX_KEY);
+      d->sealed = 0;
+      memcpy(chunk + j * len, sealed(d), len);
+      d->keyed = keyed;
+      memcpy(d->key, old, XB_SIX_KEY);
+    }
+    ok = ok && xb_platform_file_write_at(d->f, record_pos(d, k), chunk, n * len, err);
+  }
+  free(chunk);
+  if (!ok) return 0;
+  d->keyed = on;
+  if (on) memcpy(d->key, key, XB_SIX_KEY);
+  d->header[0] = (unsigned char)((d->header[0] & ~DBF_KIND) | (on ? DBF_KIND_ENCRYPTED : DBF_KIND_PLAIN));
+  d->changed = 1;
+  if (d->recno <= d->count) d->loaded = 0;
+  else blank(a, d);
+  return dbf_flush(ctx, a, 1, err);
+}
+
+int xb_dbf_rollback(xb_ctx *ctx, xb_area *a) {
+  XB_UNUSED(ctx);
+  dbf *d = dbf_of(a);
+  if (!d) return 0;
+  if (!d->dirty) return 1;
+  if (d->appended) { /* blank again, written so */
+    blank(a, d);
+    d->sealed = d->keyed;
+    return 1;
+  }
+  d->dirty = 0;
+  d->loaded = 0;
+  return 1;
+}
+
+int xb_dbf_memo_pack(xb_ctx *ctx, xb_area *a, int32_t *err) {
+  dbf *d = dbf_of(a);
+  if (!d) return -1;
+  if (!d->hasMemo || xb_memo_typed(d->memoFormat, d->memo)) return dbf_flush(ctx, a, 1, err);
+  d->aheadCount = 0;
+  drop_pages(d);
+  int ok = dbf_flush(ctx, a, 0, err) && drain(d, err) && pack(a, 1, err) && dbf_flush(ctx, a, 1, err);
+  if (d->recno <= d->count) d->loaded = 0; /* its memo blocks moved */
+  return ok;
+}
+
+int xb_dbf_mark_encrypted(const char *path, int32_t *err) {
+  xb_shared *s;
+  if (!xb_shared_open(path, 0, 1, 0, &s, err)) return 0;
+  unsigned char version;
+  int ok = xb_file_read_at(xb_shared_handle(s), 0, &version, 1, err);
+  if (ok && version == DBF_VERSION) {
+    version = (unsigned char)((version & ~DBF_KIND) | DBF_KIND_ENCRYPTED);
+    ok = xb_platform_file_write_at(xb_shared_handle(s), 0, &version, 1, err);
+  }
+  int32_t closeErr = 0;
+  if (!xb_shared_close(s, &closeErr) && ok) {
+    *err = closeErr;
+    ok = 0;
+  }
+  return ok;
 }
 
 /* The DBF drivers: the same table code, each with its memo, order and lock formats. */
