@@ -16,7 +16,6 @@
  * that wait with SOCKET_EINVALID, as it ends a blocking wait. */
 #include "rtl/flows.h"
 
-#include "core/shared_file.h"
 #include "core/text.h"
 #include "io/io.h"
 #include "platform/platform.h"
@@ -36,7 +35,7 @@ _Static_assert(XB_TABLE_SIZE(handle_vars) == S_COUNT_, "one S_ index per SocketH
 /* The most bytes one receive asks for: a larger request is this one. A wait looks whether the socket was closed every
  * WAIT_SLICE_MS (a close ends a wait on its own only where shutting the socket down wakes it: not a listener's on
  * macOS or Windows). */
-enum { RECEIVE_MOST = 16 * 1024 * 1024, WAIT_SLICE_MS = 100, OWED_PAUSE_MS = 1 };
+enum { RECEIVE_MOST = 16 * 1024 * 1024, WAIT_SLICE_MS = 100 };
 
 /* The system's socket, taken out (once) and closed, its reactor memory given back (no use is left that reaches it). */
 static void close_now(const xb_item *h) {
@@ -237,19 +236,18 @@ void xbf___SOCKETLISTEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv)
 /* Waits for the socket of `h` (in use) to be readable or writable, up to `until` (< 0: no limit), in slices that each
  * look whether it was closed: 1, 0 after the limit, a close (SOCKET_EINVALID) or an error (kept in `*e`). While the
  * read slot of `io` (NULL: none) is owed what a canceled operation left (xb_io_owed), which comes before what the
- * socket has, the wait is for that instead, in pauses of OWED_PAUSE_MS, after each of which the caller looks at the
- * slot again. */
+ * socket has, the wait is for that instead (xb_io_wait_owed), after which the caller looks at the slot again. */
 static int wait_ready(const xb_item *h, xb_socket s, xb_io_sock *io, int write, int64_t until, xb_sock_error *e) {
   for (;;) {
     int owed = io && xb_io_owed(io, XB_POLL_READ);
-    int64_t slice = (owed ? OWED_PAUSE_MS : WAIT_SLICE_MS) * XB_NS_PER_MS, ns = slice;
+    int64_t slice = WAIT_SLICE_MS * XB_NS_PER_MS, ns = slice;
     if (until >= 0) {
       ns = until - xb_platform_monotonic_ns();
       if (ns < 0) ns = 0;
       if (ns > slice) ns = slice;
     }
     int r = 0;
-    if (owed) xb_shared_pause((uint32_t)((ns + XB_NS_PER_MS - 1) / XB_NS_PER_MS));
+    if (owed) xb_io_wait_owed(io, XB_POLL_READ, ns);
     else r = xb_platform_socket_wait(s, write, ns, e);
     if (xb_atomic_load32(xb_object_word(h, S_CLOSING), XB_SEQ_CST)) { /* closed meanwhile */
       e->code = SOCKET_EINVALID;
@@ -341,6 +339,30 @@ static int try_receive(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_poll_slot *slo
   return 1;
 }
 
+/* Whether socket `s` is connected to address `a`. */
+static int connected_to(xb_socket s, const xb_sockaddr *a) {
+  xb_sockaddr peer;
+  xb_sock_error ignored;
+  char want[XB_SOCKADDR_TEXT], have[XB_SOCKADDR_TEXT];
+  uint16_t wantPort = 0, havePort = 0;
+  if (!xb_platform_socket_address(s, 1, &peer, &ignored)) return 0;
+  return xb_platform_address_text(a, want, sizeof want, &wantPort) &&
+         xb_platform_address_text(&peer, have, sizeof have, &havePort) && wantPort == havePort && !strcmp(want, have);
+}
+
+/* A connection begun in the write slot (NULL: the socket's own call): 1 when it ended, made or failed (`*e`), 0 when
+ * it is under way. A socket connected already to the address asked (by an earlier connection that was canceled, which
+ * the system made all the same) is made. */
+static int connect_begun(xb_poll_slot *slot, xb_socket s, const xb_sockaddr *a, xb_sock_error *e) {
+  if (xb_platform_io_connect(slot, s, a, e)) return 1;
+  if (e->code == SOCKET_EAGAIN) return 0;
+  if (e->code == SOCKET_EINVALID && connected_to(s, a)) {
+    e->code = SOCKET_OK;
+    e->sys = 0;
+  }
+  return 1;
+}
+
 /* What a send gives: the bytes sent, -1 after an error before any. */
 static void sent_value(xb_item *value, int64_t done, int failed) { xb_set_int(value, failed && !done ? -1 : done); }
 
@@ -408,16 +430,17 @@ static void run_blocking(xb_ctx *ctx, const xb_item *h, xb_io_op *op, int64_t un
   xb_sock_error e = {SOCKET_EINVALID, 0};
   if (s == XB_SOCKET_NONE) {
     failed_value(op, value);
-  } else if (op->kind == OP_CONNECT && (xb_platform_socket_connect(s, &op->addr, &e) || e.code != SOCKET_EAGAIN)) {
+  } else if (op->kind == OP_CONNECT && connect_begun(NULL, s, &op->addr, &e)) {
     xb_set_logical(value, e.code == SOCKET_OK);
   } else {
     xb_io_sock *io = op->want == XB_POLL_READ ? io_word(h) : NULL;
     for (;;) {
-      xb_poll_slot *slot = io ? xb_io_result(io, op->want) : NULL;
-      int done = !slot && io && xb_io_owed(io, op->want) ? 0 : tries[op->kind](ctx, s, op, slot, value, &e);
+      int owed = 0;
+      xb_poll_slot *slot = io ? xb_io_result(ctx, io, op->want, &owed) : NULL;
+      int done = owed ? 0 : tries[op->kind](ctx, s, op, slot, value, &e);
       if (slot) {
-        if (!done) xb_io_abandon(slot); /* it started one there after all: no one's */
         xb_io_end(ctx, io, op->want);
+        if (!done) continue; /* the result there was no one's: the socket's own call now */
       }
       if (done) break;
       if (!wait_ready(h, s, io, op->want == XB_POLL_WRITE, until, &e)) {
@@ -775,7 +798,7 @@ static void async_start(xb_ctx *ctx, xb_item *ret, const char *what, uint32_t to
     xb_poll_slot *slot = xb_io_slot(io, op->want);
     int done;
     if (op->kind == OP_CONNECT) {
-      done = xb_platform_io_connect(slot, s, &op->addr, &e) || e.code != SOCKET_EAGAIN;
+      done = connect_begun(slot, s, &op->addr, &e);
       xb_set_logical(&value, e.code == SOCKET_OK);
     } else {
       done = tries[op->kind](ctx, s, op, slot, &value, &e);

@@ -225,6 +225,10 @@ int xb_platform_poller_slot_state(const xb_poll_slot *slot) {
   return XB_SLOT_FREE;
 }
 void xb_platform_poller_detach(xb_poll_slot *slot) { (void)slot; }
+void xb_platform_poller_take_only(xb_poll_slot *slot, int on) {
+  (void)slot;
+  (void)on;
+}
 int xb_platform_poller_owed(xb_poller p) {
   (void)p;
   return 0;

@@ -7,11 +7,19 @@ every byte once, in order .T. .T.
 receive canceled .T. .T.
 blocking receive after the cancel
 asynchronous receive and again
+blocking receive times out NIL .T.
+blocking receive in time
 send canceled .T. .T.
 accept canceled .T. .T.
 late connect .T.
 blocking accept .T. .T.
 late data late
+connect again .T.          0
+connect again, blocking .T.          0
+one connection .T. NIL
+data still connected
+connect elsewhere .F. .T. NIL
+the end seen .T.
 udp bind .T. .T.
 udp receive canceled .T. .T.
 udp next receive first .T.

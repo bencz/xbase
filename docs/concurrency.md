@@ -476,8 +476,11 @@ wait in the [I/O reactor](#io-reactor)).
 - The token cancels a wait: the task of `ReceiveAsync`, `SendAsync`, `ReceiveFromAsync` and `SendToAsync` is
   canceled; `AcceptAsync` and `ConnectAsync` are `ASYNC` methods, whose `AWAIT` of the canceled operation raises the
   cancellation (`Task canceled`), which fails their task. Each try claims the task first, so that nothing a try took is
-  lost to a cancellation (bytes received, a connection accepted: the next operation gets them). A token that is no
-  token is `BASE/9024` (`SOCKET:RECEIVEASYNC`, ...).
+  lost to a cancellation (bytes received, a connection accepted: the next operation gets them). A connection canceled
+  goes on in the system, which may make it all the same: a connection asked again of the socket, to the address it is
+  connected to, is made (`.T.`, everywhere, whether the earlier one was still under way or made already, where the
+  system itself would refuse a socket connected already); to another address it fails (`SOCKET_EINVALID`) and, as any
+  failed connection, closes its socket. A token that is no token is `BASE/9024` (`SOCKET:RECEIVEASYNC`, ...).
 - A close ends the operations that wait, and one whose try meets the close, with `SOCKET_EINVALID`, as it ends a
   blocking wait. A socket keeps one error, its last operation's: with a receive and a send under way at once, `Error()`
   is the one that ended last.
@@ -584,11 +587,14 @@ I/O completion port on Windows), which runs the operations itself and reports th
   took (a worker is woken to take it when none serves the poller). What a receive or an accept took is any next one's:
   the bytes an abandoned receive got are given to the receives that follow, the blocking ones too, up to their sizes and
   in order (a datagram whole, cut to the size asked, `SOCKET_ETRUNCATED`), a connection an abandoned accept took to the
-  next accept. A blocking receive or accept whose slot holds such a result takes it; while an abandoned operation is
-  still under way there, it waits for that one's completion (in pauses of 1 ms) instead of calling the socket, since
-  what that one took came first. A send's or a connection's result is its own operation's: an abandoned send's is
-  dropped, and the next send starts its own. So a cancellation loses no byte and no connection: what the system gave
-  before the cancel took effect stays for the next operation.
+  next accept. A blocking receive or accept first lets the canceled operations of its line go (one at its head abandons
+  the slot), then takes such a result its slot holds, without starting an operation there when the result was no one's
+  (`xb_platform_poller_take_only`); while an abandoned operation is still under way there, it waits for that one's
+  completion instead of calling the socket, since what that one took came first: parked on a word of its socket's that
+  the reactor changes and wakes when it takes a completion of that line or the socket closes (`xb_io_wait_owed`, a
+  blocking wait to the scheduler), in the slices of its time limit that look for a close. A send's or a connection's
+  result is its own operation's: an abandoned send's is dropped, and the next send starts its own. So a cancellation
+  loses no byte and no connection: what the system gave before the cancel took effect stays for the next operation.
 - A socket's reactor memory goes with the socket's last use, freed at the poller's next wait, after which no event names
   it; its slots are given back then, each freed at once or, with an operation still under way (the socket's close ends
   it), when that operation's completion comes: the slot's state is a word that the wait and the giving back each change

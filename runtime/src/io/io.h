@@ -38,14 +38,20 @@ int xb_io_begin(xb_io_sock *io, uint32_t want);
 void xb_io_end(xb_ctx *ctx, xb_io_sock *io, uint32_t want);
 /* The slot of the line of `want` (NULL: none), which a new operation holding its line (xb_io_begin) tries in. */
 xb_poll_slot *xb_io_slot(xb_io_sock *io, uint32_t want);
-/* For a blocking operation, which takes no place in the lines: the line of `want` held, when nothing waits in it and
- * its slot keeps the result of an operation that ended without its owner (a receive or an accept canceled after it
- * took something): the slot, which the caller takes the result from, then gives the line back (xb_io_end); else
- * NULL. xb_io_owed: whether nothing waits in the line and its slot has such a result, or an abandoned operation under
- * way whose result may be one (looked at without holding the line): a blocking operation waits for it, which comes
- * before what it would take itself. */
-xb_poll_slot *xb_io_result(xb_io_sock *io, uint32_t want);
+/* For a blocking operation, which takes no place in the lines: the canceled operations of the line of `want` gone
+ * first (one at its head abandons the slot), then the line held when nothing waits in it and its slot keeps the result
+ * of an operation that ended without its owner (a receive or an accept canceled after it took something): the slot,
+ * which the caller takes the result from (its operations then take a result there is but start none:
+ * xb_platform_poller_take_only), then gives the line back (xb_io_end); else NULL, `*owed` set when such an operation is
+ * still under way there, whose result comes before what the caller would take itself: it waits for it
+ * (xb_io_wait_owed). xb_io_owed: whether nothing waits in the line and its slot has such a result or such an operation
+ * (looked at without holding the line). */
+xb_poll_slot *xb_io_result(xb_ctx *ctx, xb_io_sock *io, uint32_t want, int *owed);
 int xb_io_owed(xb_io_sock *io, uint32_t want);
+/* Waits up to `ns` nanoseconds (< 0: no limit) while an abandoned operation is under way in the slot of the line of
+ * `want` (xb_io_owed): until the reactor takes its completion, or the socket closes (it blocks: xb_sleeping_run). It
+ * may end early: the caller looks again. */
+void xb_io_wait_owed(xb_io_sock *io, uint32_t want, int64_t ns);
 /* The slot's operation abandoned (xb_platform_poller_abandon), a worker found to take its completion. */
 void xb_io_abandon(xb_poll_slot *slot);
 /* `op` waits on `io` until it is ready (queued, the poller armed; `held`: at the head of its line, which the caller

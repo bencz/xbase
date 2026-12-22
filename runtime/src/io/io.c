@@ -37,6 +37,7 @@ struct xb_io_sock {
   int closed;
   int attached;          /* given to the poller (its slots) */
   int refused;           /* the poller could not open, or refused it */
+  uint32_t ended[2];     /* by line_of(): the slot's completions taken, and the close (blocking waits park on it) */
   xb_io_sock *prev, *next; /* the sockets the reactor knows (listLock), which the collector walks */
 };
 
@@ -251,31 +252,65 @@ xb_poll_slot *xb_io_slot(xb_io_sock *io, uint32_t want) {
   return slot;
 }
 
-xb_poll_slot *xb_io_result(xb_io_sock *io, uint32_t want) {
+xb_poll_slot *xb_io_result(xb_ctx *ctx, xb_io_sock *io, uint32_t want, int *owed) {
   int k = line_of(want);
   io_line *l = &io->line[k];
+  xb_io_op *gone = NULL;
+  *owed = 0;
   xb_word_lock(&io->lock);
   xb_poll_slot *slot = io->slot[k];
-  int mine = slot && !io->closed && !l->busy && !l->head && xb_platform_poller_slot_state(slot) == XB_SLOT_DONE;
-  if (mine) l->busy = 1;
-  xb_word_unlock(&io->lock);
+  if (!slot) { /* a readiness poller's socket, or one no operation waited on yet */
+    xb_word_unlock(&io->lock);
+    return NULL;
+  }
+  purge(io, k, 0, &gone); /* a canceled operation at the head abandons the slot: what it took is owed */
+  int none = io->closed || l->busy || l->head || xb_platform_poller_slot_state(slot) == XB_SLOT_FREE;
+  int mine = !none && xb_platform_poller_slot_state(slot) == XB_SLOT_DONE;
+  *owed = !none && !mine;
+  if (mine) {
+    l->busy = 1;
+    xb_platform_poller_take_only(slot, 1); /* its result, or nothing: a blocking operation starts none there */
+  }
+  rearm_unlock(ctx, io); /* what waits behind the canceled ones */
+  ended_all(ctx, gone);
   return mine ? slot : NULL;
 }
 
-int xb_io_owed(xb_io_sock *io, uint32_t want) {
-  int k = line_of(want);
+/* The state of line `k`'s slot when what is there is an abandoned operation's (no operation at the line's head or
+ * holding it); else XB_SLOT_FREE. */
+static int owed_state(xb_io_sock *io, int k) {
   const io_line *l = &io->line[k];
   xb_word_lock(&io->lock);
   xb_poll_slot *slot = io->slot[k];
-  /* no operation at the line's head or holding it: what is in the slot is an abandoned one's */
-  int owed = slot && !io->closed && !l->busy && !l->head && xb_platform_poller_slot_state(slot) != XB_SLOT_FREE;
+  int st = slot && !io->closed && !l->busy && !l->head ? xb_platform_poller_slot_state(slot) : XB_SLOT_FREE;
   xb_word_unlock(&io->lock);
-  return owed;
+  return st;
+}
+
+int xb_io_owed(xb_io_sock *io, uint32_t want) { return owed_state(io, line_of(want)) != XB_SLOT_FREE; }
+
+void xb_io_wait_owed(xb_io_sock *io, uint32_t want, int64_t ns) {
+  int k = line_of(want);
+  /* read before the state: a completion taken after that changes it, so the park does not miss it */
+  uint32_t seen = xb_atomic_load32(&io->ended[k], XB_SEQ_CST);
+  if (owed_state(io, k) == XB_SLOT_UNDER_WAY) xb_park_wait_blocking(&io->ended[k], seen, ns);
+}
+
+/* The blocking operations parked on lines `lines` of `io` (a completion poller's) woken: a completion was taken
+ * there, or the socket closed. */
+static void parked_wake(xb_io_sock *io, uint32_t lines) {
+  for (int k = 0; k < 2; ++k)
+    if (lines & want_of(k)) {
+      xb_atomic_add32(&io->ended[k], 1, XB_SEQ_CST);
+      xb_park_wake(&io->ended[k], 1);
+    }
 }
 
 void xb_io_end(xb_ctx *ctx, xb_io_sock *io, uint32_t want) {
+  int k = line_of(want);
   xb_word_lock(&io->lock);
-  io->line[line_of(want)].busy = 0;
+  io->line[k].busy = 0;
+  if (io->slot[k]) xb_platform_poller_take_only(io->slot[k], 0);
   rearm_unlock(ctx, io); /* what waited behind it */
 }
 
@@ -324,8 +359,10 @@ void xb_io_close(xb_ctx *ctx, xb_io_sock *io) {
   io->closed = 1;
   purge_both(io, 1, &gone);
   int added = io->added;
+  uint32_t parked = io->slot[0] ? XB_POLL_READ | XB_POLL_WRITE : 0u;
   xb_word_unlock(&io->lock);
   if (first && added) xb_platform_poller_forget(poller, io->s);
+  parked_wake(io, parked);
   ended_all(ctx, gone);
   owed_served();
 }
@@ -412,6 +449,7 @@ int xb_io_poll(xb_ctx *ctx, int64_t ns) {
   reacting = 1;
   for (int i = 0; i < n; ++i) {
     xb_io_sock *io = events[i].key;
+    if (xb_platform_poller_completes()) parked_wake(io, events[i].ready);
     serve_now(ctx, io, events[i].ready);
     xb_word_lock(&io->lock);
     rearm_unlock(ctx, io); /* what still waits (one shot); refused, it ends */

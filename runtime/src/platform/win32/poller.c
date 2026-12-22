@@ -76,6 +76,7 @@ struct xb_poll_slot {
   int skip;       /* an operation that succeeds at once queues no packet */
   int family;     /* AF_INET or AF_INET6 */
   int taken;      /* the result read (`bytes`, `error`) */
+  int takeOnly;   /* a result there is taken, none started (xb_platform_poller_take_only) */
   DWORD bytes;
   int error;      /* the system's code of the result, 0 for none */
   char *buf;      /* a receive's bytes (`bytes`, given from `off`), a send's copy, an accept's addresses */
@@ -173,6 +174,8 @@ void xb_platform_poller_abandon(xb_poll_slot *q) {
 void xb_platform_poller_detach(xb_poll_slot *q) {
   if ((xb_atomic_or32(&q->state, SLOT_DETACHED, XB_ACQ_REL) & SLOT_STATE) != XB_SLOT_UNDER_WAY) slot_free(q);
 }
+
+void xb_platform_poller_take_only(xb_poll_slot *q, int on) { q->takeOnly = on; }
 
 int xb_platform_poller_owed(xb_poller p) { return xb_atomic_load32(&p->owed, XB_ACQUIRE) != 0; }
 
@@ -323,6 +326,10 @@ int xb_platform_io_accept(xb_poll_slot *q, xb_socket s, xb_socket *out, xb_sock_
       xb_os_net_ok(err);
       return 1;
     }
+    if (q->takeOnly) { /* nothing left to take */
+      under_way(err);
+      return 0;
+    }
     GUID id = WSAID_ACCEPTEX;
     if (!q->acceptEx && !extension(q->s, id, &q->acceptEx, sizeof q->acceptEx, err)) return 0;
     if (q->accepted == INVALID_SOCKET) {
@@ -453,6 +460,10 @@ int64_t xb_platform_io_recv(xb_poll_slot *q, xb_socket s, void *buf, size_t n, x
       if (!stale(q, SLOT_RECV)) return received(q, buf, n, from, err);
       drop(q);
       continue;
+    }
+    if (q->takeOnly) { /* nothing left to take */
+      under_way(err);
+      return -1;
     }
     size_t ask = from && n < DATAGRAM_ROOM ? DATAGRAM_ROOM : n; /* a datagram: whole */
     ULONG want = ask > INT_MAX ? INT_MAX : (ULONG)ask;

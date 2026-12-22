@@ -2,13 +2,15 @@
 // while a writer's bytes arrive, the receives between them (asynchronous and blocking) getting every byte once and in
 // order; a receive canceled while it waits, then a blocking receive given what was sent after the cancel; an accept
 // canceled, then a blocking accept given the connection that came after; a datagram receive canceled, then the next
-// one, asynchronous or blocking, given the datagram; a send canceled while it waits for room.
+// one, asynchronous or blocking, given the datagram; a send canceled while it waits for room; a blocking receive with a
+// time limit right after a canceled receive; a connection canceled that the system made all the same, then asked again
+// (made: the socket is connected there) and asked elsewhere (SOCKET_EINVALID, the socket closed).
 #include "socket.ch"
 
 #define PIECES 400
 
 PROCEDURE Main()
-   LOCAL oServer, nPort, oTask, oClient, oConn, cts, c, cWant, i, nRounds, x, oU1, oU2, a, cHost, nFrom, oLate
+   LOCAL oServer, nPort, oTask, oClient, oConn, cts, c, cWant, i, nRounds, x, oU1, oU2, a, cHost, nFrom, oLate, oOther
 
    oServer := Socket():New( SOCKET_IPV4 )
    ? "listen", oServer:Listen( "127.0.0.1", 0 )
@@ -61,6 +63,13 @@ PROCEDURE Main()
    cts:Cancel()
    oClient:Send( "and again" )
    ? "asynchronous receive", oConn:ReceiveAsync( 100 ):Result
+   cts := CancellationTokenSource()
+   oTask := oConn:ReceiveAsync( 100, cts:Token )
+   TaskDelay( 20 ):Wait()
+   cts:Cancel()
+   ? "blocking receive times out", oConn:Receive( 10, 200 ), oConn:Error() == SOCKET_ETIMEOUT
+   oClient:Send( "in time" )
+   ? "blocking receive", oConn:Receive( 100, 5000 )
 
    cts := CancellationTokenSource()
    oTask := oConn:SendAsync( Replicate( "s", 4 * 1024 * 1024 ), cts:Token )
@@ -82,6 +91,28 @@ PROCEDURE Main()
    ? "late data", oConn:Receive( 100, 5000 )
    oLate:Close()
    oConn:Close()
+
+   oOther := Socket():New( SOCKET_IPV4 )
+   oOther:Listen( "127.0.0.1", 0 )
+   oLate := Socket():New()
+   cts := CancellationTokenSource()
+   oTask := oLate:ConnectAsync( "127.0.0.1", nPort, cts:Token )
+   cts:Cancel()
+   oTask:Wait( 5000 )
+   TaskDelay( 100 ):Wait() // the system makes the connection all the same
+   ? "connect again", oLate:ConnectAsync( "127.0.0.1", nPort ):Result, oLate:Error()
+   ? "connect again, blocking", oLate:Connect( "127.0.0.1", nPort, 5000 ), oLate:Error()
+   oConn := oServer:Accept( 5000 )
+   ? "one connection", oConn != NIL .AND. oConn:RemoteAddress()[ 2 ] == oLate:LocalAddress()[ 2 ], oServer:Accept( 100 )
+   oLate:Send( "still connected" )
+   ? "data", oConn:Receive( 100, 5000 )
+   // a failed connection closes its socket (Connect() tries each address with a socket not used before)
+   ? "connect elsewhere", oLate:Connect( "127.0.0.1", oOther:LocalAddress()[ 2 ], 5000 ), ;
+     oLate:Error() == SOCKET_EINVALID, oOther:Accept( 100 )
+   ? "the end seen", oConn:Receive( 100, 5000 ) == ""
+   oLate:Close()
+   oConn:Close()
+   oOther:Close()
    oServer:Close()
 
    oU1 := Socket():New( SOCKET_IPV4, SOCKET_DATAGRAM )

@@ -539,6 +539,8 @@ void xb_platform_poller_wake(xb_poller p);
  * receive got are given to the receives that follow, up to their sizes, in order; a send's or a connection's result is
  * its own operation's. xb_platform_poller_abandon: the slot's operation lost its owner (it ended without taking the
  * result): one under way is canceled (a receive or an accept that ended meanwhile keeps what it took for the next).
+ * xb_platform_poller_take_only (by the line holder): while on, the slot's receives and accepts take a result there is
+ * but start none (SOCKET_EAGAIN instead).
  * xb_platform_poller_slot_state: XB_SLOT_FREE, XB_SLOT_UNDER_WAY (its completion comes as an event) or XB_SLOT_DONE
  * (a result waits to be taken). xb_platform_poller_detach gives the slot back once its socket closed: freed now, or
  * when the completion of its operation under way comes (no event then names it). xb_platform_poller_owed: whether
@@ -548,6 +550,7 @@ enum { XB_SLOT_FREE, XB_SLOT_UNDER_WAY, XB_SLOT_DONE };
 int xb_platform_poller_completes(void);
 int xb_platform_poller_attach(xb_poller p, xb_socket s, void *key, xb_poll_slot *slots[2]);
 void xb_platform_poller_abandon(xb_poll_slot *slot);
+void xb_platform_poller_take_only(xb_poll_slot *slot, int on);
 int xb_platform_poller_slot_state(const xb_poll_slot *slot);
 void xb_platform_poller_detach(xb_poll_slot *slot);
 int xb_platform_poller_owed(xb_poller p);
