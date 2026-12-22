@@ -7,8 +7,8 @@
 PROCEDURE Main()
    LOCAL h, h2, i, a
 
-   ? "version:", Left( hs_Version(), 36 ) == "HiPer-SEEK / FTS library emulation: ", ;
-      SubStr( hs_Version(), 37 ) == Version(), cftsVers() == hs_Version()
+   ? "version:", Left( hs_Version(), 31 ) == "HiPer-SEEK compatible indexes: ", ;
+      SubStr( hs_Version(), 32 ) == Version(), cftsVers() == hs_Version()
 
    ? "create:", h := hs_Create( "rdd_hsx_a", 8, 2, .T., 1 )
    ? "next before any set (xbase: 0):", hs_Next( h )

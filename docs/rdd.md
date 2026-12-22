@@ -441,6 +441,11 @@ functions: `cftsAdd()`, `cftsClose()`, `cftsCrea()`, `cftsDelete()`, `cftsIfDel(
   mark. Ignoring case, letters are taken in ASCII's capitals (filter 3: the codepage's, `SET CODEPAGE`); filter 1 also
   keeps each character's low 7 bits and takes control characters and 127 as blanks; filter 2 takes the bytes as they
   are. The whole text counts, a NUL in it too.
+- The table of letter pairs (`letter_pair_bits` in `hsx.c`, the bit of each of the 676 pairs of capitals) is what the
+  reference's files show: `tests/run/rdd_hsx_pairs.prg` makes an index that takes letter pairs with an entry per pair,
+  its text the two letters alone, and prints the one bit each entry holds. Built and run by the reference (`hbmk2
+  -static -gtcgi`), it prints the same; the table was generated from that output, one row per first letter, and the
+  test keeps xbase's table equal to it.
 - A search: an entry may hold a value when it has every bit the value's signature has (every entry, for a value of no
   pair: empty or one character). `hs_Next()` gives such entries in order, then 0; under `SET DELETED`, not those marked
   deleted.
@@ -503,7 +508,7 @@ functions: `cftsAdd()`, `cftsClose()`, `cftsCrea()`, `cftsDelete()`, `cftsIfDel(
   looks for each word whatever the blanks around them (the reference answers 0 when `cValue` with its blanks is longer
   than the text, or ends with two blanks); `hs_Filter()` skips the empty words of blanks at the end of its value (the
   reference takes such a word for one that every entry may hold).
-- `hs_Version()`: `"HiPer-SEEK / FTS library emulation: "` and `Version()`.
+- `hs_Version()`: `"HiPer-SEEK compatible indexes: "` and `Version()` (xbase's own words).
 
 ## Drivers
 
