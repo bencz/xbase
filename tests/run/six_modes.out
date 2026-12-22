@@ -1,0 +1,35 @@
+
+DBFCDX
+full          1          1 .T.          1
+chill .T.          3 .T.          1
+moved A C D E F Z 
+appended A C D E F Z  /          6          7
+no entry A C D E F Z  /          6
+warm .T.          2
+warmed A B4 C C5 D E F Z  /          8
+freeze .T.          4 .F.          4 .T.          4 .T.          2
+reindexed          1          1 A B4 C C5 D E F Z 
+none         -1 .F. .T. .F. NIL NIL NIL         -1
+partial          2          3
+chilled while changing .T.          4 C D Y Z 
+then appended          4 .T.
+reopened          2          1
+DBFNTX
+full          1          1 .T.          1
+chill .T.          3 .T.          1
+moved A C D E F Z 
+appended A C D E F Z  /          6          7
+no entry A C D E F Z  /          6
+warm .T.          2
+warmed A B4 C C5 D E F Z  /          8
+freeze .F.          2 .T.          3 .T.          2 .F.          2
+reindexed          1          1 A B4 C C5 D E F Z 
+none         -1 .F. .T. .F. NIL NIL NIL         -1
+outside .F.          0          0 [] []
+index on [ .F.          2          1 sixmb.cdx A ] [ .F.          2          3 sixmb.cdx A ] [ .F.          2          5 sixmb.cdx A ]
+index on file [ .F.          4          1 sixmd.cdx SIXMD ] [ .F.          4          5 sixmd.cdx SIXMD ]
+pending          3 .F.
+reindex [ .T.          3          1 sixmb.cdx A ] [ .T.          3          4 sixmb.cdx A ] [ .T.          3          1 sixmd.cdx SIXMD ] [ .T.          3          4 sixmd.cdx SIXMD ]
+after .F.          0          0 []
+reindex eval [ .T.          5          1 sixmb.cdx A ] [ .T.          5          6 sixmb.cdx A ] [ .T.          5          1 sixmd.cdx SIXMD ] [ .T.          5          6 sixmd.cdx SIXMD ]
+closed .F.          0          0 [] []

@@ -23,7 +23,8 @@ typedef struct xb_index_info {
   char type;                       /* 0 until the key was evaluated */
   uint32_t keyLen, keyDec;
   int unique, descend;
-  int partial;                     /* built from some records only (NEXT, RECORD, REST, USECURRENT): CDX notes it */
+  int partial;                     /* records may lack their entries: built from some only (NEXT, RECORD, REST,
+                                      USECURRENT; CDX notes it), chilled or made custom since */
   int whole;                       /* a build's: every record was offered to it (no scope, WHILE or EVAL stopped it) */
   int custom;                      /* its entries are the program's (ordKeyAdd(), ordKeyDel()), not kept by changes */
   int production;                  /* in the table's production file: MDX notes it in the file's header */

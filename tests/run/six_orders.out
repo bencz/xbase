@@ -1,0 +1,41 @@
+
+no table: 0 0 U U U -1 U U 0 U -1 U .F. .F. U .F. 0 0 .F. U .F. U .F. {} 0 {} .F. .F. .F. "" 0
+sx_FileOrder: error DBCMD/2001 SX_FILEORDER
+sx_FindRec: error DBCMD/2001 SX_FINDREC
+CDX
+no order: 0 0 .F. .T. .F. -1 0 "" -1 U .F. .F. U 10 10 .F. 0 {} .F. .F. 0 "" U U
+no order moves: .T. 3 U 4 .F. .T. .F. .T.
+seeklast without order: error DBFCDX/1201 
+keyskip: .T. 5 .F. 1 .T. .F. .T. .F. .T.
+orders: 4 "FN" 2
+tagorder: 4 2 2 0 4 2 3 4 0 0 0 0 0 4 0 0 4 0 0 2
+tagno: 2 2 2 2 2 2 1 0 0
+indexname: "sixob.cdx" "sixoa.cdx" "sixob.cdx" "sixob.cdx" "" ""
+indextype: 3 3 3 3 -1 -1 3
+fileorder: 2 "FN" "UN" 2 "UN" "UN" "UN" "" 0
+tagcount: 0 2 2 2 2 0 0 0
+tags: {} {"UN","FN"} {"NAME","NUM"} {}
+taginfo: {{"NAME","NAME","",.F.,.F.,.F.},{"NUM","N","",.F.,.F.,.F.},{"UN","NAME","",.T.,.T.,.F.},{"FN","Left( NAME, 1 )","N > 5",.F.,.F.,.F.}} {{"UN","NAME","",.T.,.T.,.F.},{"FN","Left( NAME, 1 )","N > 5",.F.,.F.,.F.}} {}
+settag: .T. "NUM" .T. "UN" .T. "FN" .T. "FN" .T. "" .F. "" .T. .T. "" .F. .F. .F. .F. .T. "NUM" .F. "NUM"
+tagunique: .F. .T. .T. .F. U
+descend: U .T. U .T. U .F. U
+descending top: "Jx1       "
+keycount: 10 7 7 7 10 0 1 10 10 10 10
+keydata: "Ax0       " 15.00 15.00 "A" U U
+keygoto: .T. 8 .T. 2 "NAME" .F. 2 .F. .T. .T. .T.
+seeklast: .T. 10 .T. .F. .T. .F. 1 .F. .F. 1 .F.
+seeklast softseek: .F. .T.
+skipunique: U 9 U 10 .F.
+wildseek: .T. 7 .T. 10 .T. 9 .F. .T. .F. .T. .F. .T.
+wildmatch: .T. .T. .F. .T. .F. .T. .F. .F. .F. .T. .F.
+scope: U U "C" "F" 4 "C" "C" U U "C" U U U U "x" U U U "B" U U 10
+findrec: .T. 3 .F. .T.
+keyadd: .T. .T. 2 .T. 1 .T. 0 .F. .T. 1 .F. .F.
+keyadd not custom: error DBFCDX/1052 ORDKEYADD
+keydrop not custom: error DBFCDX/1052 ORDKEYDEL
+clearorder: .T. 4 .F.
+killtag: .T. 3 .F. .F. 3 .T. 2 .F. .T. 0 .F. .F. .F. .F.
+NTX
+files: 1 1 2 1 1 2 0 2 "sixon2.ntx" 1 {"SIXON2"} {{"SIXON1","NAME","",.F.,.F.,.F.}} 1
+modes: 1 .F. 1 .T. 3 .T. 2
+killtag: .T. 1 .F. .T. 0 .F.

@@ -286,11 +286,13 @@ file is raised once the lock is let go, so that its handler may do anything, clo
   supported` (closing the area stops what the block was for).
 - Names: an order's name (`ordName()`, `ordSetFocus()`) is its tag's name, or its file's without directories and
   extension: upper case, its first 10 characters, without trailing blanks (`XB_INDEX_NAME_MAX`), and so are the names
-  functions take; `ordBagName()` is the file's name as given. `IndexKey()`, `ordKey()`, `ordFor()`, `IndexOrd()`,
-  `ordNumber()`, `ordIsUnique()`, `ordDescend()`, `ordBagExt()` and `IndexExt()` (`.ntx`, `.cdx`) tell the rest; an
-  order that is not there gives the empty value. An order named 0 is the controlling one for `ordName()`, `ordKey()`,
-  `ordFor()`, `ordBagName()` and `IndexKey()`, none for `ordIsUnique()`, `ordDescend()` and `ordSetFocus()`, as in the
-  reference.
+  functions take; `ordBagName()` is the file's name as given, in the spelling of the file found when that differs (as a
+  table's: [Files](runtime.md#files)), so that a file named to a function (`ordCount( cBag )`, `ordBagClear()`, the bag
+  of `dbOrderInfo()`, `ordListAdd()` of a file open already) is the same in any letter case. `IndexKey()`, `ordKey()`,
+  `ordFor()`, `IndexOrd()`, `ordNumber()`, `ordIsUnique()`, `ordDescend()`, `ordBagExt()` and `IndexExt()` (`.ntx`,
+  `.cdx`) tell the rest; an order that is not there gives the empty value. An order named 0 is the controlling one for
+  `ordName()`, `ordKey()`, `ordFor()`, `ordBagName()` and `IndexKey()`, none for `ordIsUnique()`, `ordDescend()` and
+  `ordSetFocus()`, as in the reference.
 - Custom orders: `INDEX ON ... CUSTOM` (`ordCondSet()`'s `lCustom`) makes an empty order whose entries are the
   program's. `ordKeyAdd( [xOrder], [cBag], [xKey] )` adds the current record's entry of key `xKey` (its key by default)
   and `ordKeyDel()` removes it, each when the record meets the order's condition (its scope does not matter):
@@ -1147,6 +1149,96 @@ says, and the block. Custom orders walk their entries in key order, a record's e
 `ordKeyDel()` removes only the entry of the key it is given (Clipper's DBFCDX walks a record with several entries out of
 order and removes another entry of the record when the key is not there).
 
+## SIx functions
+
+SIx 3's functions of orders, keys and drivers, which Clipper 5.3 has not (its DBFCDX is SIx's driver without them) and
+the reference has: `rdd/sixorders.prg` over the order functions above, `rdd/sixorders.c` for what needs the runtime's
+own state; checked against the reference (`tests/run/six_orders.prg`, `six_modes.prg`, `six_values.prg`).
+
+- Naming an order (`[xTag], [xBag]`): a name (with `cBag`, a file's name in any letter case, in that file), a position
+  among the area's orders, or with `nBag`, a position among the area's order files (in the order of their first
+  orders), the position in that file; neither, or a value of another type, the controlling order. A position with a
+  bag that is not `NIL` nor a number from 1 names nothing by SIx's rule: the function gives what it gives without a
+  table (`NIL`, 0, `.F.` or -1, as below).
+- `sx_TagOrder()` the order's position (0 for none), `sx_TagNo()` its position in its file, `sx_IndexName()` its file's
+  path (`DBOI_FULLPATH`'s; `""` for none, `NIL` without a table), `sx_IndexCount()` the files open, `sx_FileOrder()`
+  the controlling order's file's position (`DBCMD/2001` without a table), `sx_SetFileOrd( [nBag] )` the first order of
+  that file controlling (none for a file of none; without `nBag` nothing changes), giving `ordSetFocus()`'s value,
+  `sx_IndexType()` `DBOI_TYPE_COMPOUND` (a file of several orders: CDX, MDX), `DBOI_TYPE_NONCOMPACT` (NTX, NDX) or
+  `DBOI_TYPE_UNDEF` (none; `ord.ch`), one string alone naming a file (one not open: none; the reference's gives the
+  controlling order's kind for any name).
+- Files: `sx_TagCount( [xBag] )`, `sx_Tags( [xBag] )` the count and the names of the orders of file `nBag` or `cBag`,
+  else of the controlling order's file; `sx_TagInfo( [cBag] )` `{ cName, cKey, cFor, lUnique, lDescend, lCustom }` of
+  each order of the file (another value: of every order; the reference's fails for a file); `sx_SetTag( xTag, [xBag] )`
+  makes the order controlling (`xTag` a position in the file `xBag` names; an empty name or 0: none), `.T.` when it
+  did; `sx_KillTag( xTag, [xBag] )` takes the order out of its file (`ordDestroy()`), and with `xTag` `.T.` closes the
+  orders of the file `xBag` names (the controlling order's without it) and erases it (`ordBagClear()`, `FErase()`):
+  whether it did (the reference's is `.T.` for an order of none). `sx_ClearOrder()` is `ordBagClear()`,
+  `sx_FindRec()` `ordFindRec()`.
+- Keys: `sx_KeyCount()` and `sx_KeyNo()` are `ordKeyCount()` and `ordKeyNo()` of the order (no order: `LastRec()`,
+  `RecNo()`), `sx_KeyData()` its key of the current record (`NIL` for none), `sx_KeyGoto( [xTag], [xBag], nKeyNo )`
+  `ordKeyGoto()` in that order, which need not be the controlling one (it stays so; `.F.` for `nKeyNo` 0),
+  `sx_KeyAdd()` and `sx_KeyDrop( [xTag], [xBag], [xKey] )` `ordKeyAdd()` and `ordKeyDel()` (`.F.` for no order; the
+  reference's `sx_KeyDrop()` may remove another entry than the key's), `sx_KeySkip( [n] )` `ordSkipRaw( n )` and
+  whether the area is then on a record (neither past the end nor before the first), `sx_SkipUnique( [n] )`
+  `ordSkipUnique()` giving `NIL`, `sx_TagUnique()` `ordIsUnique()`, `sx_Descend()` turns the order the other way
+  (`ordDescend()`).
+- Seeks: `sx_SeekLast( xKey, [lSoft] )` is `dbSeek( xKey, lSoft, .T. )`, soft only when `lSoft` is `.T.` (not by `SET
+  SOFTSEEK`), `.F.` without arguments; `sx_WildSeek( cPattern, [lContinue] )` is `ordWildSeek()` in the controlling
+  order, and without one, or with a pattern that is not a string or empty, goes to the end (`.F.`); `sx_WildMatch(
+  cPattern, cValue )` matches as `ordWildSeek()` does (`xb_wild_match`'s prefix rule: `"ab"` matches `"abc"`).
+- Scopes: `sx_SetScope( nScope, [xValue] )` gives the controlling order's top bound (`nScope` 0, or not a number) or
+  bottom one (another number) and sets it to `xValue` when one is given (`NIL` sets nothing); `sx_ClrScope( [nScope]
+  )` clears the top one (0), the bottom one (another number) or both (2, the default). The reference's take their
+  first argument as the order too, so they set no scope where its controlling order is not that position.
+- How changes keep an order (`sx_Thermometer()`): 1 fully; 2 fully, but it lacks records (built from some: `NEXT`,
+  `RECORD`, `REST`, `USECURRENT`, which a CDX file notes, or chilled or custom since); 3 `sx_Chill()`'s mode, the
+  "changes only" of SIx: a change of a record moves the entry it has (or takes it away) and gives none to a record
+  without one, an appended record too (`xb_order.chill`; whether the record has its entry is looked for when it
+  starts to change), until `sx_Warm()` or the order is built again (`REINDEX`, `PACK`, `ZAP`); 4 frozen, a custom order
+  (`sx_Freeze()`, `ordCustom()`; NTX keeps none, so it does not freeze there); -1 for no order. `sx_Chill()` (not for a
+  custom order) and `sx_Freeze()` give whether the order is in that mode then, `sx_Warm()` whether it is not chilled
+  (`.T.` for no order, as the reference's); `ordCustom( , , .F. )` thaws a frozen order (the reference's stays
+  frozen). The chill is the order's while it is open, not written into its file; the reference's notes the mode and
+  keeps every record's entry nevertheless.
+- The order being made, for its `EVAL` block: `sx_IsReindex()` whether it is made again (`REINDEX`, `PACK`, `ZAP`),
+  `sx_Step()` its `EVERY` (else the pending `ordCondSet()`'s, 0 for none), `sx_KeysIncluded()` the keys taken so far
+  (`DBOI_KEYSINCLUDED`), `sx_I_IndexName()` and `sx_I_TagName()` its file's path and its name (`""` when none is
+  made). `sx_SortOption()` is `.T.`: `SORT` takes the records of its scope in the controlling order, always.
+- Values: `sxChar( [nLength], [@xValue] )` a value as text (a number's `Str()`, a date's `DToS()`, `T` or `F`; another
+  value: `""`, 10 blanks without `nLength`), with `nLength` without its leading blanks and padded or cut to it;
+  `sxNum()` as a number (a string's `Val()`, a date's day number, 1 or 0; another value 0.00), `sxDate()` as a date (a
+  string's `CToD()`, the date of a day number; another value the empty date), `sxLog()` as a logical (the strings `T`,
+  `Y`, `.T.`, `.Y.` in either case, a number but 0); each writes it into the variable passed by reference.
+  `sx_SlimFast( cExpr )` the expression in upper case with each run of blanks outside quotes as one. `sx_DToP( dDate )`
+  the date packed in 3 bytes, big-endian: the year's 15 bits, the month's 4, the day's 5 (the empty date, and what is
+  no date, as zeros); `sx_PToD( cPacked )` the date of the first 3 bytes (the empty date for fewer, or for bytes that
+  are no date). `sx_FNameParser( cFile, [lPath], [lExt] )` the file's name as `SET DIRSEPARATOR`, `SET FILECASE` and
+  `SET DIRCASE` change it, without blanks around its name and extension, with its directory and extension only when
+  asked for (a name starting with a dot is an extension, as everywhere in the runtime). `sx_Version()` the runtime's
+  version (3: with xbase's name; 1 and 2, the build's date and time, which xbase does not keep: the empty date and
+  `""`), `sx_Error()` 0 (errors go to the error block).
+- Drivers: `rdd_Count()`, `rdd_Name( n )` (`rddList()`'s, `""` for none), `rdd_Info( [xDriver] )` `{ cName, .T.,
+  cTableExt, cOrderBagExt, cOrderExt, cMemoExt }` of the driver an area (a number) uses (the reference's gives `{}`),
+  one named, or the default one (`{}` for none). `sx_AutoOpen( [lOpen], [cDriver] )` is `rddInfo( RDDI_AUTOOPEN )`,
+  `sx_AutoShare( [lShare], [cDriver] )` whether `SET AUTOSHARE` is not 0, `lShare` setting it to 1 or 0 (Clipper
+  5.3's numbers; the reference's keeps a logical). `sx_StrXCheck( [lStrict], [cDriver] )` (`DBCMD/2019` for a driver
+  of no name): with it on, `USE` opens the production order file as the table's header says it has one (byte 28's
+  `0x01`), whatever `SET AUTOPEN`, a file the header names being an `Open error` when missing; off (the default), when
+  `SET AUTOPEN` is on and the file is there. `sx_SetTurbo( [lOn], [cDriver] )` (`BASE/3012` for a driver of no name)
+  and `sx_TurboArea( [lOn] )` (the area's own flag; another value given back to `sx_SetTurbo()`'s) keep and tell SIx's
+  turbo (dirty) reading of orders without their locks, which xbase never does. These settings are an environment's, one
+  for every driver, as `rddInfo()`'s.
+- INI files: `_sx_IniInit( nArea )` reads the table's `.ini` file (its name with that extension, beside it): sections
+  `[NAME]` of lines `KEY=value` (keys in upper case; both without blanks around them; a later line of a key gives its
+  value; lines starting with `;` or `#` and those before the first section left out), which `sx_IniHeader( cSection,
+  [nArea] )` gives as `{ cKey, cValue }` pairs (a copy; `{}` for none); the section `SXKEYWORDS`'s `TRIGGER` installs
+  that trigger in the area when `sx_SetTrigger()` is there. `.F.`; without the file (or with an empty one) the area has
+  no sections (the reference keeps those it read before), a closed area is `DBCMD/2001`. `_sxOpenInit()`, the sharing,
+  read-only mode and alias an area being opened takes from the file, does nothing: xbase opens a table in one step, so
+  none is being opened at a call (the reference's changes the settings of an area already open, which nothing reads
+  again). The reference keeps the sections in a `PUBLIC` variable; xbase keeps them in the runtime.
+
 ## Settings
 
 The database settings (`xb_db_settings`, an environment's as every `SET`; `Set( _SET_MBLOCKSIZE )` to `Set(
@@ -1165,6 +1257,8 @@ _SET_AUTOSHARE )`, [runtime.md](runtime.md#functions)), checked against Clipper 
   always built from the records as the driver reads them, there is no optimizer of filters to turn on, and the sharing
   of a table is the program's (`SET EXCLUSIVE`, `USE ... SHARED`) on every system.
 - `SET DESCENDING` ([Orders](#orders)) turns the controlling order.
+- SIx's `sx_StrXCheck()` (the production file opened as the table's header says) and `sx_SetTurbo()` ([SIx
+  functions](#six-functions)).
 - The reference's `SET HARDCOMMIT` (`Set( _SET_HARDCOMMIT )`, 106; on): whether `COMMIT` (`dbCommit()`,
   `dbCommitAll()`) has the system write the table, its memo file and its order files to the disk after writing them
   (`fsync`; `FlushFileBuffers` on Windows), or leaves them in the system's cache. The reference also writes them to the

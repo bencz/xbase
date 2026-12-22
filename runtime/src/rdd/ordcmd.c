@@ -30,7 +30,7 @@ static void set_text(xb_item *ret, const char *s) { xb_set_str(ret, xb_str_new(s
 
 /* A bag's path: its name with the driver's extension (".ntx") when it has none, in the directory of a table a database
  * placed when it has none of its own (xb_area.placedDir), where a file is made (`create`) or found (SET DEFAULT, SET
- * PATH: core/file.h); malloc'ed. */
+ * PATH: core/file.h), spelled as the file there is when the name spells it otherwise; malloc'ed. */
 static char *bag_path(xb_ctx *ctx, const xb_area *a, const xb_str *name, int create) {
   const char *ext = a->rdd->index->ext;
   size_t start, stem, len = name->len;
@@ -48,6 +48,11 @@ static char *bag_path(xb_ctx *ctx, const xb_area *a, const xb_str *name, int cre
   const char *text = placed ? placed : xb_str_data(name);
   char *path = create ? xb_file_new_path(ctx, text, len, ext) : xb_file_found_path(ctx, text, len, ext);
   free(placed);
+  char *found = xb_platform_path_found(path); /* bags are told apart by their paths */
+  if (found) {
+    free(path);
+    path = found;
+  }
   return path;
 }
 
@@ -715,7 +720,10 @@ void xbf_DBORDERINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
       int ok = xb_area_cold(ctx, a) && !a->closed;
       if (ok && !o->format->set_custom(ctx, o->tag, v->v.l, &err))
         xb_error_of(ctx, a->rdd->name, EG_WRITE, 1011, "", o->bag->path, err, 0, 0, NULL, 0, NULL);
-      else if (ok) o->info.custom = v->v.l != 0;
+      else if (ok) {
+        o->info.custom = v->v.l != 0;
+        o->info.partial = 1; /* entries the program kept: records may lack theirs (sx_Thermometer()) */
+      }
       xb_area_unpin(a);
     }
     break;

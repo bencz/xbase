@@ -149,6 +149,15 @@ void xbf_SET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
         xb_settings_text_set(ctx, text, xb_str_data(value->v.s), value->v.s->len);
       break;
     }
+    case _SET_TIMEFORMAT: { /* kept for Set() alone (xbase has no time values): a string as given, NIL "" (the
+                               reference's); another value leaves it */
+      const char *was = xb_settings_text(ctx->env->settings, XB_SET_TEXT_TIME);
+      xb_set_str(ret, xb_str_new(was, strlen(was)));
+      if (value && (value->type == XB_T_STRING || value->type == XB_T_NIL))
+        xb_settings_text_set(ctx, XB_SET_TEXT_TIME, value->type == XB_T_STRING ? xb_str_data(value->v.s) : "",
+                             value->type == XB_T_STRING ? value->v.s->len : 0);
+      break;
+    }
     case _SET_DELETED:
       xb_set_logical(ret, ctx->env->settings->set_deleted);
       if (value) xb_settings_own(ctx)->set_deleted = set_logical(value, ctx->env->settings->set_deleted);

@@ -113,8 +113,8 @@ static xb_env *env_new(xb_ctx *ctx, int fresh) {
   xb_set_nil(&env->language);
   xb_set_nil(&env->database);
   if (fresh) {
-    static const char *const texts[XB_SET_TEXTS] = {"mm/dd/yy", "", ""};
-    static const size_t lens[XB_SET_TEXTS] = {8, 0, 0};
+    static const char *const texts[XB_SET_TEXTS] = {"mm/dd/yy", "", "", "hh:mm:ss.fff"};
+    static const size_t lens[XB_SET_TEXTS] = {8, 0, 0, 12};
     env->settings = settings_new(NULL, texts, lens);
   }
   env->areaCurrent = 1;

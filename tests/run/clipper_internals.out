@@ -25,6 +25,7 @@ NationMsg(-1) [] NationMsg() [Invalid argument] NationMsg('3') [] NationMsg(3.7)
 NATMSGS NATSORT
 Word N
 AltD UUU DbgShadow U SysInit U
+CLIPPER530 UIU CLIPPER520 UIU
 called  5
 called without
 error 1 BASE/1091 Argument error [WORD] 1 C

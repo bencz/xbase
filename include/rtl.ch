@@ -289,6 +289,8 @@ EXTERN FUNCTION Throw( [xValue] ) NATIVE
 // Language, settings and runtime
 EXTERN FUNCTION AltD( [nAction] ) NATIVE
 EXTERN FUNCTION AMPM( cTime ) NATIVE
+EXTERN FUNCTION CLIPPER520() NATIVE
+EXTERN FUNCTION CLIPPER530() NATIVE
 EXTERN FUNCTION DbgShadow() NATIVE
 EXTERN FUNCTION IsAffirm( cAnswer ) NATIVE RESULT LOGICAL
 EXTERN FUNCTION IsNegative( cAnswer ) NATIVE RESULT LOGICAL
@@ -504,6 +506,69 @@ EXTERN FUNCTION __dbList( [lOff], [abList], [lAll], [bFor], [bWhile], [nNext], [
    [cToFile] ) NATIVE
 EXTERN FUNCTION __dbZap() NATIVE
 
+// Databases: SIx 3's functions of orders, keys and drivers (rdd/sixorders.prg, rdd/sixorders.c; docs/rdd.md)
+EXTERN FUNCTION rdd_Count() NATIVE
+EXTERN FUNCTION rdd_Info( [xDriver] ) NATIVE
+EXTERN FUNCTION rdd_Name( nDriver ) NATIVE
+EXTERN FUNCTION sxChar( [nLength], [@xValue] ) NATIVE
+EXTERN FUNCTION sxDate( [@xValue] ) NATIVE
+EXTERN FUNCTION sxLog( [@xValue] ) NATIVE
+EXTERN FUNCTION sxNum( [@xValue] ) NATIVE
+EXTERN FUNCTION sx_AutoOpen( [lOpen], [cDriver] ) NATIVE
+EXTERN FUNCTION sx_AutoShare( [lShare], [cDriver] ) NATIVE
+EXTERN FUNCTION sx_Chill( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_ClearOrder( xBag ) NATIVE
+EXTERN FUNCTION sx_ClrScope( [nScope] ) NATIVE
+EXTERN FUNCTION sx_Descend( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_DToP( dDate ) NATIVE
+EXTERN FUNCTION sx_Error() NATIVE
+EXTERN FUNCTION sx_FileOrder() NATIVE
+EXTERN FUNCTION sx_FindRec( nRecord, [lContinue] ) NATIVE
+EXTERN FUNCTION sx_FNameParser( cFile, [lPath], [lExtension] ) NATIVE
+EXTERN FUNCTION sx_Freeze( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_I_IndexName() NATIVE
+EXTERN FUNCTION sx_I_TagName() NATIVE
+EXTERN FUNCTION sx_IndexCount() NATIVE
+EXTERN FUNCTION sx_IndexName( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_IndexType( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_IniHeader( cSection, [nArea] ) NATIVE
+EXTERN FUNCTION sx_IsReindex() NATIVE
+EXTERN FUNCTION sx_KeyAdd( [xTag], [xBag], [xKey] ) NATIVE
+EXTERN FUNCTION sx_KeyCount( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_KeyData( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_KeyDrop( [xTag], [xBag], [xKey] ) NATIVE
+EXTERN FUNCTION sx_KeyGoto( [xTag], [xBag], [nKeyNo] ) NATIVE
+EXTERN FUNCTION sx_KeyNo( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_KeysIncluded() NATIVE
+EXTERN FUNCTION sx_KeySkip( [nRecords] ) NATIVE
+EXTERN FUNCTION sx_KillTag( xTag, [xBag] ) NATIVE
+EXTERN FUNCTION sx_PToD( cPacked ) NATIVE
+EXTERN FUNCTION sx_SeekLast( xKey, [lSoftSeek] ) NATIVE
+EXTERN FUNCTION sx_SetFileOrd( [nBag] ) NATIVE
+EXTERN FUNCTION sx_SetScope( nScope, [xValue] ) NATIVE
+EXTERN FUNCTION sx_SetTag( xTag, [xBag] ) NATIVE
+EXTERN FUNCTION sx_SetTurbo( [lOn], [cDriver] ) NATIVE
+EXTERN FUNCTION sx_SkipUnique( [nDirection] ) NATIVE
+EXTERN FUNCTION sx_SlimFast( cExpression ) NATIVE
+EXTERN FUNCTION sx_SortOption( [lUseCurrent] ) NATIVE
+EXTERN FUNCTION sx_Step() NATIVE
+EXTERN FUNCTION sx_StrXCheck( [lStrict], [cDriver] ) NATIVE
+EXTERN FUNCTION sx_TagCount( [xBag] ) NATIVE
+EXTERN FUNCTION sx_TagInfo( [cBag] ) NATIVE
+EXTERN FUNCTION sx_TagNo( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_TagOrder( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_Tags( [xBag] ) NATIVE
+EXTERN FUNCTION sx_TagUnique( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_Thermometer( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_TurboArea( [lOn] ) NATIVE
+EXTERN FUNCTION sx_Version( [nType] ) NATIVE
+EXTERN FUNCTION sx_Warm( [xTag], [xBag] ) NATIVE
+EXTERN FUNCTION sx_WildMatch( cPattern, cValue ) NATIVE
+EXTERN FUNCTION sx_WildSeek( cPattern, [lContinue] ) NATIVE
+EXTERN FUNCTION _sx_IniInit( [nArea] ) NATIVE
+EXTERN FUNCTION _sxOpenInit( nArea, [lShared], [lReadOnly], [cAlias] ) NATIVE
+EXTERN FUNCTION __sxOrderMode( nOrder, [nMode] ) NATIVE
+
 // Files, directories and environment
 EXTERN FUNCTION ADir( cSpec, [aNames], [aSizes], [aDates], [aTimes], [aAttributes] ) NATIVE
 EXTERN FUNCTION CurDir( [cDrive] ) NATIVE
@@ -576,6 +641,7 @@ EXTERN FUNCTION _GetNumCol( cColor ) NATIVE
 EXTERN FUNCTION _IsGraphic() NATIVE
 
 // GET and READ (docs/terminal.md#get-and-read); Get() is the class of GET's objects
+EXTERN FUNCTION Accelerator( aGetList, nKey, [aMsg] ) NATIVE
 EXTERN FUNCTION EraseGetMsg( [oGet], [aMsg] ) NATIVE
 EXTERN FUNCTION Get() NATIVE
 EXTERN FUNCTION GetActive( [oGet] ) NATIVE
@@ -590,6 +656,7 @@ EXTERN FUNCTION GUIApplyKey( oGet, oControl, aGetList, nKey, [oMenu], [nMsgRow],
 EXTERN FUNCTION GUIPostValidate( oGet, oControl ) NATIVE
 EXTERN FUNCTION GUIPreValidate( oGet, oControl ) NATIVE
 EXTERN FUNCTION GUIReader( oGet, [aGetList], [oMenu], [nMsgRow], [nMsgLeft], [nMsgRight], [cMsgColor] ) NATIVE
+EXTERN FUNCTION HitTest( aGetList, nRow, nCol, [aMsg] ) NATIVE
 EXTERN FUNCTION RangeCheck( oGet, xValue, xLower, xUpper ) NATIVE
 EXTERN FUNCTION ReadExit( [lExit] ) NATIVE
 EXTERN FUNCTION ReadFormat( [bFormat] ) NATIVE

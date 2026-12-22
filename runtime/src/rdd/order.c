@@ -422,9 +422,13 @@ static int build(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions
   collected c = {NULL, NULL, 0, 0};
   o->info.partial = cond->next > 0 || cond->record > 0 || cond->rest || cond->current;
   o->info.whole = 0;
+  o->chill = 0;
   xb_area_pin(a);
+  a->making = o;
+  a->makingEvery = cond->every;
   int ok = collect(ctx, a, o, cond, &c) && !a->closed;
   a->keysIncluded = 0;
+  a->making = NULL;
   int32_t err = 0;
   int written = ok ? write_sorted(ctx, a, o, &c, fresh, &err) : 1;
   if (written < 0) xb_area_memory_error(ctx, "ORDCREATE");
@@ -642,6 +646,7 @@ int xb_area_orders_rebuild(xb_ctx *ctx, xb_area *a, const xb_item *evalBlock, in
   cond.every = every;
   xb_gc_root_push(ctx, &cond.evalBlock);
   xb_area_pin(a);
+  ++a->remaking;
   int ok = 1;
   for (uint32_t k = 0; k < a->norders && !a->closed; ++k) {
     /* While its file is made again the order is out of the area's list (blocks that run meanwhile see it closed),
@@ -670,6 +675,7 @@ int xb_area_orders_rebuild(xb_ctx *ctx, xb_area *a, const xb_item *evalBlock, in
     ++a->norders;
     a->order = focus;
   }
+  --a->remaking;
   ok = ok && !a->closed;
   xb_area_unpin(a);
   xb_gc_root_pop(ctx, 1);
@@ -757,9 +763,14 @@ void xb_area_open_production(xb_ctx *ctx, xb_area *a) {
   const xb_db_settings *db = &ctx->env->settings->db;
   int always = a->rdd->index && a->rdd->index->alwaysOpens;
   const xb_index_format *f = a->rdd->index;
-  if ((!db->autoOpen && !always) || !a->production ||
-      (!f->noFiles && !xb_platform_path_id(a->production, &id, &err))) /* no files: the bag opens if it is there */
+  xb_dbf_facts facts;
+  if (!a->production) return;
+  if (db->strictStruct && xb_dbf_facts_of(ctx, a, &facts)) { /* the header decides: a file it names must be there */
+    if (!facts.hasProduction) return;
+  } else if ((!db->autoOpen && !always) ||
+             (!f->noFiles && !xb_platform_path_id(a->production, &id, &err))) { /* no files: opens if it is there */
     return;
+  }
   int64_t focus = always ? 0 : db->autoOrder;
   xb_order **list = NULL;
   uint32_t n = order_open(ctx, a, a->production, 1, &list);
@@ -1121,6 +1132,12 @@ int xb_order_skip_unique(xb_ctx *ctx, xb_area *a, xb_order *o, int dir) {
   return 1;
 }
 
+/* Whether the answer `r` of the format's find() for the entry (`key`, `recno`), on record `found`, is that entry. */
+static int found_entry(const xb_order *o, int r, uint32_t found, const unsigned char *key, uint32_t recno) {
+  const unsigned char *k = r > 0 ? o->format->key(o->tag) : NULL;
+  return k && found == recno && o->format->compare(&o->info, k, key, o->info.keyLen) == 0;
+}
+
 int xb_order_key_change(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_item *value, int add, int *done) {
   unsigned char key[XB_INDEX_KEY_MAX];
   int in = 0;
@@ -1136,8 +1153,7 @@ int xb_order_key_change(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_item *val
   }
   int r = o->format->find(ctx, o->tag, key, a->recno, &found, &err);
   if (a->closed) return 0; /* a format of no files ran code that closed it: `o` may be gone */
-  const unsigned char *k = r > 0 ? o->format->key(o->tag) : NULL;
-  int there = k && found == a->recno && o->format->compare(&o->info, k, key, o->info.keyLen) == 0;
+  int there = found_entry(o, r, found, key, a->recno);
   if (!add) *done = there;
   int ok = r >= 0 && (there == add || o->format->replace(ctx, o->tag, add ? NULL : key, add ? key : NULL, a->recno,
                                                          &err));
@@ -1166,8 +1182,31 @@ static int kept_key(xb_ctx *ctx, xb_area *a, xb_order *o, unsigned char *out, in
   return 1;
 }
 
-/* The orders' entries for a record that changes: the keys before (`fresh`: a new record, which has none), then,
- * once it is written, the keys after; an entry moves only when its key (or the condition) changed. */
+/* Whether the current record has the entry (`key`, its number) in order `o`: 1, 0 for none, -1 after an error
+ * (raised). */
+static int has_entry(xb_ctx *ctx, xb_area *a, xb_order *o, const unsigned char *key) {
+  int32_t err = 0;
+  uint32_t found = 0;
+  int r = o->format->find(ctx, o->tag, key, a->recno, &found, &err);
+  if (a->closed) return -1; /* a format of no files ran code that closed it: `o` may be gone */
+  if (r < 0) {
+    order_error(ctx, a, o, EG_READ, 1010, err);
+    return -1;
+  }
+  return found_entry(o, r, found, key, a->recno);
+}
+
+/* The key a change gives the record in order `o` (o->now, o->nowIn): a chilled order gives none to a record that had
+ * no entry before. */
+static int new_key(xb_ctx *ctx, xb_area *a, xb_order *o) {
+  if (!kept_key(ctx, a, o, o->now, &o->nowIn)) return 0;
+  if (o->chill && !o->oldIn) o->nowIn = 0;
+  return 1;
+}
+
+/* The orders' entries for a record that changes: the keys before (`fresh`: a new record, which has none; in a chilled
+ * order, the entry the record has, which it may lack), then, once it is written, the keys after; an entry moves only
+ * when its key (or the condition) changed. */
 int xb_area_hot(xb_ctx *ctx, xb_area *a, int fresh) {
   if (!a->norders || a->hot) return 1;
   xb_area_pin(a);
@@ -1176,6 +1215,11 @@ int xb_area_hot(xb_ctx *ctx, xb_area *a, int fresh) {
     xb_order *o = a->orders[k];
     o->oldIn = 0;
     if (!fresh) ok = kept_key(ctx, a, o, o->old, &o->oldIn);
+    if (ok && o->chill && o->oldIn) {
+      int r = has_entry(ctx, a, o, o->old);
+      ok = r >= 0;
+      o->oldIn = r > 0;
+    }
   }
   ok = ok && !a->closed;
   if (ok) {
@@ -1225,9 +1269,7 @@ int xb_area_cold(xb_ctx *ctx, xb_area *a) {
   if (a->hotRecno != a->recno) return 1; /* the record of the change is not current: nothing to compare */
   xb_area_pin(a);
   uint32_t evaluated = 0; /* the orders whose new key is known: their entries move even when a later key failed */
-  while (evaluated < a->norders && !a->closed && kept_key(ctx, a, a->orders[evaluated], a->orders[evaluated]->now,
-                                                          &a->orders[evaluated]->nowIn))
-    ++evaluated;
+  while (evaluated < a->norders && !a->closed && new_key(ctx, a, a->orders[evaluated])) ++evaluated;
   int ok = evaluated == a->norders;
   for (uint32_t k = 0; !a->closed && k < evaluated; ++k) {
     xb_order_bag *b = a->orders[k]->bag;

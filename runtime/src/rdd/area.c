@@ -540,6 +540,11 @@ static int area_open_found(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const cha
   ctx->env->opening = outer;
   if (rdd->index && rdd->index->tagged) {
     a->production = xb_file_path_replace_ext(path, rdd->index->ext);
+    char *found = xb_platform_path_found(a->production); /* spelled as the file is, as bags are (rdd/ordcmd.c) */
+    if (found) {
+      free(a->production);
+      a->production = found;
+    }
     xb_area_pin(a);
     xb_area_open_production(ctx, a);
     int closed = a->closed;

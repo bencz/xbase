@@ -1583,7 +1583,9 @@ Conventions:
   another value leaving it; it starts as `//EOL:`'s or the system's, and `""` sets the system's (an empty line end,
   which the reference keeps, would join the records). `_SET_DATABASE` (203, `SET DATABASE TO [<oDb>]`) holds the
   `Database` the commands' tables are in, NIL for none ([data.md](data.md#work-areas-and-queries)), another value
-  leaving it; a flow's own, as the language, which a new thread starts with.
+  leaving it; a flow's own, as the language, which a new thread starts with. The reference's `_SET_TIMEFORMAT` (116,
+  `SET TIME FORMAT [TO] <c>`, `"hh:mm:ss.fff"` at the start) keeps a string (to a NUL in it; NIL sets `""`, another
+  value leaves it) for `Set()` alone: xbase has no time values to show with it, and `Time()` does not take it.
   `_SET_VIDEOMODE` (40, `SET VIDEOMODE TO <n>`, `_SetVideoMode()`)
   keeps a number from 0 (its integer part; another value leaves it; NIL until one is set) for `Set()` alone: the screen
   has no other modes (Clipper's changes the mode with its graphics library and, without it, keeps nothing). The dBASE
@@ -1808,8 +1810,15 @@ against CA-Clipper 5.3 (`tests/run/clipper_internals`, `tests/run/forms_xbase`):
   9001, `Error recovery failure`, and exit code 1, as when an error block returns from an error it may not (Clipper's
   writes `Error recovery failure, <function> (<line>)`).
 
-Clipper's `CLIPPER530` is a mark its libraries link against (calling it crashes), `CLIPPER520`, `SYMBOL`, `cfts*`,
-`IOUSR_Register` and `IOUSR_SetError` are no functions of Clipper 5.3: xbase has none of them.
+- `CLIPPER530()`, the mark every module Clipper 5.3 compiles links against (`REQUEST CLIPPER530` links there; a call
+  crashes Clipper's program), and `CLIPPER520()`, Clipper 5.2's mark, which 5.3 lacks (as the reference has it, so
+  that programs and `REQUEST`s written for 5.2 link): nothing; NIL (`tests/run/clipper_internals`).
+
+`SYMBOL`, `cfts*`, `IOUSR_Register` and `IOUSR_SetError` are no functions of Clipper 5.3 (a `REQUEST` of one does not
+link there, nor in xbase): `SYMBOL` is the reference's class of function references, which xbase's `@Name()` values are
+([Function references](#function-references)); the `IOUSR_` functions plug a file system written in the program into
+the reference's layer of virtual files, which xbase's runtime does not have (its files go to the platform layer,
+[Files](#files)).
 
 ## Codepages
 

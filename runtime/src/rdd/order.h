@@ -41,6 +41,8 @@ struct xb_order {
   int nowIn;
   xb_order_scope scope[2]; /* the top and the bottom of the records navigation reaches (ordScope()) */
   int flip;                /* SET DESCENDING turned it (ordDescend()): navigation walks it the other way round */
+  int chill;               /* sx_Chill(): a change moves the entries records have, and gives none to a record without
+                              one (an appended record too), until sx_Warm() or a build */
 };
 
 /* The key of a value for order `o`: `out` gets keyLen bytes; `*used` the bytes a SEEK compares (a shorter string:

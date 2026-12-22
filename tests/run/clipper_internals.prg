@@ -1,9 +1,12 @@
 // Clipper's internal and national functions a program can call (docs/runtime.md#clippers-internal-functions), and the
 // commands Clipper's std.ch drops, checked against CA-Clipper 5.3: NationMsg() by number (its integer part, other
 // values), IsAffirm() and IsNegative(), the national modules' names, Word()'s type and its argument error (which
-// cannot be substituted), AltD(), DbgShadow(), SysInit(), TEXTBLOCK, the dBASE settings, CLOSE PROCEDURE, SET
+// cannot be substituted), AltD(), DbgShadow(), SysInit(), CLIPPER530() and CLIPPER520() (REQUESTed, as Clipper's
+// modules link against CLIPPER530; called, nothing), TEXTBLOCK, the dBASE settings, CLOSE PROCEDURE, SET
 // PROCEDURE TO, DO <proc>.PRG, and _eInstVar(): a value of the type, one of another type substituted, then one
 // substituted with another type, which ends the program (ErrorInHandler(): exit code 1).
+REQUEST CLIPPER530, CLIPPER520
+
 PROCEDURE Main()
    LOCAL i, a, x, o
    FOR i := 0 TO 13
@@ -20,6 +23,8 @@ PROCEDURE Main()
    OutStd( "Word " + ValType( Word( 5 ) ) + Chr( 10 ) )
    OutStd( "AltD " + ValType( AltD() ) + ValType( AltD( 0 ) ) + ValType( AltD( 1 ) ) + " DbgShadow " + ;
            ValType( DbgShadow() ) + " SysInit " + ValType( SysInit() ) + Chr( 10 ) )
+   OutStd( "CLIPPER530 " + Type( "CLIPPER530()" ) + ValType( CLIPPER530() ) + " CLIPPER520 " + ;
+           Type( "CLIPPER520()" ) + ValType( CLIPPER520() ) + Chr( 10 ) )
    TEXTBLOCK this line is a comment ( even "quotes" and ; semicolons
    SET ECHO ON
    SET HEADING OFF

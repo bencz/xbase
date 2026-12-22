@@ -1,0 +1,44 @@
+
+sxchar ab    ab 12  12                   12 202 T                 xy                     5   abc           
+sxnum          5 12.5   0    2415021          0          1          0          0.00          0.00  7          0.00
+sxdate 01/02/24 01/02/24 00/00/00   /  /     /  /     /  /   02/24/23   /  /  
+sxlog .T. .T. .T. .T. .T. .F. .F. .F. .F. .T. .T. .F. .F. .F. .F. .F.
+byref [12  ]   /  /   1.5 .T. .T.
+slim [ A B 'X   Y' C ] ABC [] [] A "B   C" D [A 'B  ] X "Y  '  Z" W
+dtop <15,208,111> <0,0,0> <0,0,0> <0,0,0> <78,31,159> <0,2,33>
+ptod 03/15/24 01/01/01   /  /     /  /     /  /     /  /     /  /   12/31/99 01/31/24 02/29/24
+version .T. .T.   /  /   [] .T. .T.
+error          0          0
+fname c /a/b/c /a/b/c.dbf c.dbf c [] [] a.b [c d.x y] [] [dir/x]
+fname case dir/NAME.EXT
+rdd .T. .T. .T. [] [] [] []
+rddinfo default{ DBFNTX .T. .dbf .ntx .ntx .dbt } ntx{ DBFNTX .T. .dbf .ntx .ntx .dbt } cdx{ DBFCDX .T. .dbf .cdx .cdx .fpt } none{ } area{ } area{ DBFCDX .T. .dbf .cdx .cdx .fpt } logical{ }
+autoopen .T. .T. .F. .F. .F. .T. .T. .T.
+autoshare .F. .F. .T.          1 .T.          1          1 .T. .T.          0
+autoopen of no driver: error DBCMD/2019 RDDINFO
+strict .F. .F. .T. .T. .T.
+flag set, autopen off          1
+flag clear          0
+not strict, flag clear          1
+not strict, file missing          0 .T.
+strict, file missing: error DBFCDX/1003 
+strictxcheck of no driver: error DBCMD/2019 SX_STRXCHECK
+turbo .F. .F. .T. .T. .F. .F. .F.
+turbo of no driver: error BASE/3012 SX_SETTURBO
+turboarea closed .F. .F.
+turboarea .F. .F. .T. .F. .T. .T. .F. .F. .T. .T. .F. .F. .T.
+ini before          0 .F.
+ini .F.
+SXKEYWORDS: SHARED=[yes] ALIAS=[ZZ]
+sxkeywords: SHARED=[yes] ALIAS=[ZZ]
+Other: A=[3] B=[two words] C=[=x]
+empty:
+main:
+none:
+not a name:
+other area:
+a copy: A=[3] B=[two words] C=[=x]
+openinit NIL SIXV
+after close: A=[3] B=[two words] C=[=x]
+ini of a closed area: error DBCMD/2001 DBINFO
+no file .F.          0
