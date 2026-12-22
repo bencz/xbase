@@ -313,8 +313,8 @@ outside the terminal's foreground (`program &`) leaves the terminal alone: it ge
   on it, stays visible with it. An alternate screen would take both away when the program ends.
 - **Characters.** A cell's character as UTF-8, the mark after it; a wide character takes two columns (the cursor is
   placed again after it, should the terminal count it otherwise); the control characters as DOS showed them (CP437's
-  pictures: `Chr(1)` ☺, `Chr(16)` ►, `Chr(30)` ▲, `Chr(127)` ⌂), `Chr(0)` a blank, the C1 controls (U+0080 to
-  U+009F, which a terminal would obey) as U+FFFD.
+  pictures: `Chr(1)` U+263A, `Chr(16)` U+25BA, `Chr(30)` U+25B2, `Chr(127)` U+2302), `Chr(0)` a blank, the C1
+  controls (U+0080 to U+009F, which a terminal would obey) as U+FFFD.
 - **Colors.** Clipper's 16 by 16 as the terminal's 16 ANSI colors (`SGR` 30 to 37 and 90 to 97, 40 to 47 and 100 to
   107; blue and red trade places between the two orders), in the terminal's own palette; a background's `*` with
   `SetBlink( .T. )` as `SGR` 5 (blinking) over the dark color, with `SetBlink( .F. )` as the bright background.

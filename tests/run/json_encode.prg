@@ -24,7 +24,7 @@ PROCEDURE Main()
    ? JsonEncode( "" ), JsonEncode( "abc" ), JsonEncode( 'say "hi"' ), JsonEncode( "back\slash" ), JsonEncode( "a/b" )
    ? JsonEncode( Chr( 8 ) + Chr( 12 ) + Chr( 10 ) + Chr( 13 ) + Chr( 9 ) ), ;
       JsonEncode( Chr( 0 ) + Chr( 1 ) + Chr( 31 ) )
-   ? JsonEncode( Chr( 127 ) ), JsonEncode( "ação €" ), JsonEncode( "😀" ), JsonEncode( "a" + Chr( 255 ) + "b" ), ;
+   ? JsonEncode( Chr( 127 ) ), JsonEncode( "ação €" ), JsonEncode( "𝄞" ), JsonEncode( "a" + Chr( 255 ) + "b" ), ;
       JsonEncode( Chr( 0xC3 ) ), JsonEncode( Chr( 0xED ) + Chr( 0xA0 ) + Chr( 0x80 ) ), JsonEncode( "�" )
    ? JsonEncode( SToD( "20240229" ) ), JsonEncode( SToD( "00010101" ) ), JsonEncode( CToD( "" ) ), ;
       JsonEncode( { SToD( "99991231" ) } )
