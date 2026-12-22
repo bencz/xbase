@@ -1063,9 +1063,12 @@ static int dbf_set_production(xb_ctx *ctx, xb_area *a, int on, int32_t *err) {
   return ok;
 }
 
+/* The DBF driver's state of an area, NULL for another driver's. */
+static dbf *dbf_of(const xb_area *a) { return a->rdd->open == dbf_open ? a->state : NULL; }
+
 int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f) {
-  if (a->rdd->open != dbf_open) return 0;
-  const dbf *d = a->state;
+  const dbf *d = dbf_of(a);
+  if (!d) return 0;
   const xb_memo_format *mf = d->hasMemo ? d->memoFormat : a->rdd->memo;
   f->path = d->path;
   f->handle = d->f;
@@ -1081,12 +1084,10 @@ int xb_dbf_facts_of(xb_ctx *ctx, const xb_area *a, xb_dbf_facts *f) {
   return 1;
 }
 
-/* The DBF driver's state of an area, NULL for another driver's. */
-static dbf *dbf_of(const xb_area *a) { return a->rdd->open == dbf_open ? a->state : NULL; }
-
 int xb_dbf_takes_key(const xb_area *a) {
   const dbf *d = dbf_of(a);
-  return d && !d->hasMemo;
+  unsigned char kind = d ? d->header[0] & DBF_KIND : 0;
+  return d && !d->hasMemo && (kind == DBF_KIND_PLAIN || kind == DBF_KIND_ENCRYPTED);
 }
 
 int xb_dbf_set_key(xb_ctx *ctx, xb_area *a, const unsigned char *key, int32_t *err) {
@@ -1179,6 +1180,7 @@ int xb_dbf_memo_pack(xb_ctx *ctx, xb_area *a, int32_t *err) {
   drop_pages(d);
   int ok = dbf_flush(ctx, a, 0, err) && drain(d, err) && pack(a, 1, err) && dbf_flush(ctx, a, 1, err);
   if (d->recno <= d->count) d->loaded = 0; /* its memo blocks moved */
+  else blank(a, d);                        /* PACK's steps used the record's buffer */
   return ok;
 }
 

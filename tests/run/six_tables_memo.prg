@@ -93,6 +93,10 @@ PROCEDURE Main()
       GO i
       ? i, Deleted(), Len( FIELD->M ), FIELD->M == Replicate( Chr( 96 + i ), IIf( i == 5, 0, 200 * i ) )
    NEXT
+   // at the end: the blank record stays blank
+   GO BOTTOM
+   SKIP
+   ? "at the end", sx_MemoPack(), Eof(), FIELD->NAME + "|", Len( FIELD->M )
    CLOSE
 
    // sx_dbCreate(): dbCreate() of SIx's variable fields (no driver here keeps one); whether the table is there

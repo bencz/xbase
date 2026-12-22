@@ -1238,9 +1238,11 @@ int xb_area_cold(xb_ctx *ctx, xb_area *a) {
   if (a->touched) { /* the trigger's UPDATE event, before the change is written; what it returns changes nothing */
     a->touched = 0;
     if (xb_six_triggered(a)) {
+      uint32_t recno = a->recno;
       xb_area_pin(a);
       xb_six_trigger(ctx, a, EVENT_UPDATE, 0, NULL);
       int closed = a->closed;
+      if (!closed && a->recno == recno) a->touched = 0; /* what the trigger wrote goes with this change */
       xb_area_unpin(a);
       if (closed) return 0;
     }

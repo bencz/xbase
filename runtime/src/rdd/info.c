@@ -498,6 +498,7 @@ void xbf_DBFILEGET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_item v;
   xb_set_nil(&v);
   xb_gc_root_push(ctx, &v);
+  xb_area_pin(a); /* a trigger's GET event may close it */
   int ok = xb_area_field_get(ctx, a, (uint32_t)k, &v);
   if (ok && v.type != XB_T_STRING) {
     xb_error_of(ctx, a->rdd->name, EG_DATATYPE, 1020, "DBFILEGET", NULL, 0, 0, 0, NULL, 0, NULL);
@@ -505,6 +506,7 @@ void xbf_DBFILEGET(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   }
   ok = ok && write_out(ctx, a->rdd->name, argv[1].v.s, xb_num_to_i64(&argv[2]) == FILEGET_APPEND, xb_str_data(v.v.s),
                        v.v.s->len);
+  xb_area_unpin(a);
   xb_gc_root_pop(ctx, 1);
   xb_set_logical(ret, ok);
 }

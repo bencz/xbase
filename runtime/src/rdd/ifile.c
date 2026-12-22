@@ -142,16 +142,35 @@ static int lock(xb_ifile *f, int kind, int wait, int32_t *err) {
   return 1;
 }
 
-/* A change inside a read hold: the write lock in place of the read lock, what the format keeps read again. */
+/* A read hold's lock back after a change inside it, or a raise that failed: what changed meanwhile read again. A hold
+ * left without its lock (this failed) lets no operation run until it is let go. */
+static int lower_lock(xb_ifile *f, int32_t *err) {
+  f->raised = 0;
+  return lock(f, XB_LOCK_READ, 1, err) && f->ops->refresh(f, err);
+}
+
+/* A change inside a read hold: the write lock in place of the read lock, what the format keeps read again; when it
+ * cannot be had, the read lock back. */
 static int raise_lock(xb_ifile *f, int32_t *err) {
-  if (!unlock(f, 1, err) || !lock(f, XB_LOCK_WRITE, 1, err)) return 0;
-  f->raised = 1;
-  f->wrote = 0;
-  return f->ops->refresh(f, err);
+  int32_t ignored;
+  if (unlock(f, 1, err) && lock(f, XB_LOCK_WRITE, 1, err)) {
+    f->wrote = 0;
+    if (f->ops->refresh(f, err)) {
+      f->raised = 1;
+      return 1;
+    }
+    unlock(f, 1, &ignored);
+  }
+  lower_lock(f, &ignored);
+  return 0;
 }
 
 int xb_ifile_begin(xb_ifile *f, int kind, int32_t *err) {
   if (!f->shared) return 1;
+  if (f->held && f->locked == XB_LOCK_NONE) { /* its lock was lost (lower_lock) */
+    *err = XB_FERR_FAILURE;
+    return 0;
+  }
   if (f->held) return kind == XB_LOCK_READ || f->locked != XB_LOCK_READ || raise_lock(f, err);
   if (!lock(f, kind, 1, err)) return 0;
   f->wrote = 0;
@@ -171,9 +190,8 @@ int xb_ifile_finish(xb_ifile *f, int ok, int wrote, int32_t *err) {
   if (!ok && wrote) f->ops->abandon(f); /* nothing half done is written later */
   ok = unlock(f, ok, err);
   if (!f->raised) return ok;
-  f->raised = 0; /* the read hold's lock back, and what changed meanwhile */
   int32_t e = 0;
-  if (lock(f, XB_LOCK_READ, 1, &e) && f->ops->refresh(f, &e)) return ok;
+  if (lower_lock(f, &e)) return ok;
   if (ok) *err = e;
   return 0;
 }

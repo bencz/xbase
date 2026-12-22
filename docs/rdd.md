@@ -1067,11 +1067,12 @@ say so).
   (NULs after a shorter one), or without one the current area's key; a value that is no string of a byte or more, or
   no key, comes back as it is. A generator seeded from the key's seven 16-bit words gives each byte a 16-bit number:
   the byte is turned right by its low 3 bits and gets its low byte added.
-- Encrypted tables (`DBF` drivers' tables of plain fields; `dbf.c`): a password's key is the password ciphered under
-  itself; a record written while the area has a key is encrypted (its flag `E`, `D` deleted), marked table or not, and
-  one read encrypted is deciphered under it (without one its bytes stay as they are, and written back it keeps its
-  flag). `sx_SetPass( cPassword )` gives the current area that key (`""`: none), its record read again: whether it took
-  it (`.F.` for a table of memo fields, which takes none; the reference's `.T.`). `sx_SetPass( cPassword, nMode,
+- Encrypted tables (`DBF` drivers' tables of plain fields, their version byte's low half 3 or 6; `dbf.c`): a password's
+  key is the password ciphered under itself; a record written while the area has a key is encrypted (its flag `E`, `D`
+  deleted), marked table or not, and one read encrypted is deciphered under it (without one its bytes stay as they
+  are, and written back it keeps its flag). `sx_SetPass( cPassword )` gives the current area that key (`""`: none),
+  its record written and read again: whether it took it (`.F.` for a table of memo fields, which takes none; the
+  reference's `.T.`). `sx_SetPass( cPassword, nMode,
   [cDriver] )` keeps the password for the next table `USE` (`dbUseArea()`) opens with that driver (the default one
   without it; `""` none; a flow's own, taken once): its key; or `dbCreate()` makes: marked encrypted. `sx_SetPass( 1, ""
   )` gives the area's key (`NIL`: none). `sx_DbfEncrypt( [cPassword] )` writes every record again encrypted (under the
@@ -1126,9 +1127,10 @@ say so).
   the reference ends with an internal error) or the file closes. Other users read it; their changes wait (another
   program, another flow) or, in another area of the same flow, which would wait for itself, fail with its write error
   (`sx_Rollback()` takes the record's change back). The holder's own changes take the write lock in its place for each
-  change and the read lock back after (the reference's end with an internal error). `sx_IsMyROX()`: whether the area
-  holds it; `sx_IsROXLock()`: or another user holds the file's lock now (the reference's `.T.` whenever the order is
-  there).
+  change and the read lock back after (the reference's end with an internal error): each order's change is written
+  under it alone, so another program may read between two orders' changes of one record. `sx_IsMyROX()`: whether the
+  area holds it; `sx_IsROXLock()`: or another user holds the file's lock now (the reference's `.T.` whenever the order
+  is there).
 - Memos and structures: `sx_IsDBT( [cDriver] )` (`rddInfo( RDDI_MEMOTYPE )`), `sx_MemoExt( [cExtension], [cDriver] )`
   (the extension before; a FlexFile driver's files take the new one, `SET MFILEEXT`; a `DBT` file's is always `.dbt`),
   `sx_MemoBlk( [nSize], [cDriver] )` and `sx_SetMemoBlock()` (`rddInfo( RDDI_MEMOBLOCKSIZE )`), `sx_Blob2File( cFile,
@@ -1500,7 +1502,8 @@ what a program with several areas, tasks or threads needs, so the runtime arbitr
 - **No xBase code under a transient lock**: keys, conditions, filters and other blocks are evaluated before or after
   an index or memo lock, never while it is held, so a block can never wait for a lock its own thread holds. Record and
   file locks are the program's, held across its code as in Clipper; a task asking for a record another task of the
-  same program holds gets `.F.`, as from another program.
+  same program holds gets `.F.`, as from another program. So is a ROX lock ([SIx tables](#six-tables)), an order
+  file's read lock the program holds across its code.
 - **Index pages**: in shared mode each index operation takes the index's read (or write) lock, reads the header and
   drops the pages it kept when the change counter moved (NTX, CDX); NDX and MDX have no change counter, so they drop
   their pages at every lock (MDX reads a tag's header again at the tag's first operation under it). The cursor keeps a

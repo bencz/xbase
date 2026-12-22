@@ -40,6 +40,9 @@ rox lock .T. .T. .T. .T. .T. .F. .F. .F.
 other .F. .T.          7
 other's change DBFCDX         24       1011 .T. r1        
 holder .T.          7   a2 r1 r3 r4 r5 
+both .T. .T.
+holder's change DBFCDX         24       1011 .T. r4        
+kept .T.          7   a2 r1 r3 r4 r5 
 unlock NIL .T. NIL .T. NIL .F.
 unlock none NIL .F. .F.
 thread waited .T.

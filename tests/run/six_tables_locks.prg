@@ -151,6 +151,25 @@ PROCEDURE Main()
    REPLACE NAME WITH "a2"
    UNLOCK
    ? "holder", sx_IsMyROX(), ordKeyCount(), KeysInOrder()
+   // while another area of the flow holds one too, the holder's change cannot have the write lock: its write error,
+   // the hold and its read lock kept
+   SELECT 2
+   USE six_lk SHARED VIA "DBFCDX" ALIAS other
+   ordSetFocus( 1 )
+   ? "both", sx_ROXLock(), sx_IsMyROX()
+   SELECT 1
+   GO 4
+   RLock()
+   BEGIN SEQUENCE WITH {| e | Break( e ) }
+      REPLACE NAME WITH "b4"
+      UNLOCK
+   RECOVER USING oErr
+      ? "holder's change", oErr:subsystem, oErr:genCode, oErr:subCode, sx_Rollback(), FIELD->NAME
+   END SEQUENCE
+   UNLOCK
+   ? "kept", sx_IsMyROX(), ordKeyCount(), KeysInOrder()
+   other->( dbCloseArea() )
+   SELECT 1
    ? "unlock", sx_ROXUnlock(), sx_IsMyROX(), sx_ROXUnlock(), sx_IsMyROX(), sx_ROXUnlock(), sx_IsMyROX()
    ? "unlock none", sx_ROXUnlock(), sx_IsMyROX(), sx_IsROXLock()
    // another thread's change waits until the hold goes

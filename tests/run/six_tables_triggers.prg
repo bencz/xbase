@@ -162,6 +162,21 @@ PROCEDURE Main()
    sx_SetTrigger( TRIGGER_PENDING, "MyTrig" )
    USE six_trg ALIAS other
    ? "area", Select(), Alias()
+   CLOSE
+
+   // A trigger that writes the record at UPDATE: its write goes with that change, the other records untouched
+   sx_SetTrigger( TRIGGER_PENDING, "StampTrig" )
+   USE six_trg EXCLUSIVE
+   GO 1
+   REPLACE NAME WITH "stamped"
+   GO 2
+   GO 3
+   GO TOP
+   DO WHILE ! Eof()
+      ?? Str( FIELD->NUM, 3 )
+      SKIP
+   ENDDO
+   CLOSE
    ? "end"
 RETURN
 
@@ -202,6 +217,13 @@ FUNCTION ErrTrig( nEvent )
    ? "  err", nEvent
    IF nEvent == EVENT_POSTUSE
       RETURN 1 + "a"
+   ENDIF
+RETURN .T.
+
+FUNCTION StampTrig( nEvent )
+   IF nEvent == EVENT_UPDATE
+      ? "  update", RecNo()
+      FieldPut( 2, FIELD->NUM + 1 )
    ENDIF
 RETURN .T.
 

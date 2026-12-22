@@ -35,7 +35,8 @@ void xb_six_decrypt(const unsigned char *src, unsigned char *dst, size_t n, cons
 void xb_six_password_key(const char *password, size_t len, unsigned char *key);
 
 /* The DBF driver's encrypted tables (rdd/dbf.c): records under a key, the table's version byte telling it. A table of
- * memo fields takes no key (xb_dbf_takes_key: 0 for it and for another driver's). */
+ * memo fields, or of a version byte whose low half is neither a plain table's (3) nor an encrypted one's (6), takes no
+ * key (xb_dbf_takes_key: 0 for it and for another driver's). */
 int xb_dbf_takes_key(const xb_area *a);
 /* The area's key (NULL: none, records written as they are); 0 for a table that takes none (memo fields, another
  * driver). The record's change is written first, under the key it was read with. */

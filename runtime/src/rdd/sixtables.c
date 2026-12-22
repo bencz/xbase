@@ -540,8 +540,11 @@ void xbf_SX_SETPASS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     if (!a) return;
     if (password->len) xb_six_password_key(xb_str_data(password), password->len, key);
     int32_t err = 0;
-    int ok = xb_dbf_set_key(ctx, a, password->len ? key : NULL, &err);
+    xb_area_pin(a);
+    int ok = xb_dbf_takes_key(a) && xb_area_cold(ctx, a) && !a->closed && /* the record's change written first */
+             xb_dbf_set_key(ctx, a, password->len ? key : NULL, &err);
     if (!ok && err) xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
+    xb_area_unpin(a);
     xb_set_logical(ret, ok);
   } else if (argc >= 2 && argc <= 4 && password && xb_is_number(&argv[1]) &&
              (argc < 3 || argv[2].type == XB_T_STRING) && (argc < 4 || xb_is_number(&argv[3]))) {
