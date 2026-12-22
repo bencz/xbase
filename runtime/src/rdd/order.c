@@ -420,7 +420,8 @@ static int collect(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditio
 /* Builds the order's file from the records `cond` selects (collect()). */
 static int build(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditions *cond, int fresh) {
   collected c = {NULL, NULL, 0, 0};
-  o->info.partial = cond->next > 0 || cond->record > 0 || cond->rest || cond->current;
+  o->info.partial = cond->whileBlock.type == XB_T_BLOCK || cond->next > 0 || cond->record > 0 || cond->rest ||
+                    cond->current;
   o->info.whole = 0;
   xb_area_pin(a);
   int ok = collect(ctx, a, o, cond, &c) && !a->closed;

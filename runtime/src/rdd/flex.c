@@ -56,9 +56,7 @@ enum {
   ITEM_ULONG_DEC = 0x21,
 };
 
-#define FLEX_COUNT_MAX UINT16_MAX  /* an array's items, a string's bytes in an array */
 #define FLEX_PAYLOAD_MAX (UINT32_MAX - 8) /* a memo's bytes: its length is 32 bits, with its type and length */
-#define FLEX_ITEM_MOST 11          /* an array's item of a number, the largest of a fixed size */
 #define FLEX_DOUBLE_LEN 10         /* a number's width and decimals, then its double */
 #define FLEX_EXTENDED_LEN 10       /* an 80-bit double's bytes */
 #define FLEX_EXTENDED_BIAS 16383   /* its exponent's bias */
@@ -92,21 +90,21 @@ typedef struct sized {
 } sized;
 
 /* A payload being measured (`counting`: nothing written, each array measured once however often it is held) or
- * written (malloc'ed bytes that grow), within `limit` bytes. */
-typedef struct writer {
+ * written (malloc'ed bytes that grow), within `limit` bytes, by a format's form. */
+struct xb_flex_writer {
+  const xb_flex_form *form;
   unsigned char *p;
   uint64_t len;
   size_t cap;
   uint64_t limit;
   int counting;
-  unsigned deepest;                      /* the deepest array reached */
-  sized *seen;                           /* counting: the arrays measured, open addressing (power-of-two size) */
+  unsigned deepest;                         /* the deepest array reached */
+  sized *seen;                              /* counting: the arrays measured, open addressing (power-of-two size) */
   size_t seenMask, seenCount;
-  unsigned char scratch[FLEX_ITEM_MOST]; /* counting: where the bytes of a fixed size go */
-} writer;
+  unsigned char scratch[XB_FLEX_ITEM_MOST]; /* counting: where the bytes of a fixed size go */
+};
 
-/* Room for `n` more bytes; their place (counting: the scratch for a fixed size, NULL for a string's bytes). */
-static unsigned char *room(writer *w, size_t n) {
+unsigned char *xb_flex_room(xb_flex_writer *w, size_t n) {
   if (w->counting) {
     w->len += n;
     return n <= sizeof w->scratch ? w->scratch : NULL;
@@ -124,22 +122,21 @@ static unsigned char *room(writer *w, size_t n) {
   return at;
 }
 
-static void put_byte(writer *w, unsigned b) { *room(w, 1) = (unsigned char)b; }
+void xb_flex_put_byte(xb_flex_writer *w, unsigned b) { *xb_flex_room(w, 1) = (unsigned char)b; }
 
-/* `n` bytes of a string's. */
-static void put_bytes(writer *w, const void *p, size_t n) {
-  unsigned char *at = room(w, n);
+void xb_flex_put_bytes(xb_flex_writer *w, const void *p, size_t n) {
+  unsigned char *at = xb_flex_room(w, n);
   if (!w->counting && n) memcpy(at, p, n);
 }
 
 /* The place of `a` among the arrays measured (its `array` NULL when it is not there). */
-static sized *seen_slot(const writer *w, const xb_array *a) {
+static sized *seen_slot(const xb_flex_writer *w, const xb_array *a) {
   size_t h = (size_t)(((uintptr_t)a >> 4) * (uintptr_t)UINT64_C(0x9E3779B97F4A7C15));
   for (size_t i = h & w->seenMask;; i = (i + 1) & w->seenMask)
     if (!w->seen[i].array || w->seen[i].array == a) return &w->seen[i];
 }
 
-static void seen_add(writer *w, const sized *s) {
+static void seen_add(xb_flex_writer *w, const sized *s) {
   if (!w->seen || (w->seenCount + 1) * 2 > w->seenMask + 1) {
     size_t mask = w->seen ? w->seenMask * 2 + 1 : 63;
     sized *old = w->seen;
@@ -155,54 +152,10 @@ static void seen_add(writer *w, const sized *s) {
   ++w->seenCount;
 }
 
-/* A date's Julian day as the format keeps it (32 bits): 0 for one past them. */
-static int date_held(const xb_item *v) { return v->v.i >= 0 && v->v.i <= UINT32_MAX; }
-
-/* A number's display width as an item's `len`: the whole width (with the point and decimals; 0 for the default),
- * at most a byte. */
-static unsigned item_len(const xb_item *v) {
-  unsigned len = v->width && v->dec ? v->width + v->dec + 1u : v->width;
-  return len < UINT8_MAX ? len : UINT8_MAX;
-}
-
-/* An integral value of range `r` in its bytes (1, 2 or 4, little-endian). */
-static void put_integral(writer *w, int r, int64_t i) {
-  if (r <= RANGE_UCHAR) put_byte(w, (unsigned)i & 0xFF);
-  else if (r <= RANGE_USHORT) xb_put_le16(room(w, 2), (uint16_t)i);
-  else xb_put_le32(room(w, 4), (uint32_t)i);
-}
-
-/* An array item's number: an integer by its code with its width (up to 16 bits) or its width and decimals; a double
- * of an integral value the same way, with both; any other double as one, with both. */
-static void put_number(writer *w, const xb_item *v) {
-  static const unsigned char withLen[] = {ITEM_CHAR_LEN, ITEM_UCHAR_LEN, ITEM_SHORT_LEN};
-  static const unsigned char withDec[] = {ITEM_CHAR_DEC, ITEM_UCHAR_DEC, ITEM_SHORT_DEC, ITEM_USHORT_DEC,
-                                          ITEM_LONG_DEC, ITEM_ULONG_DEC, ITEM_DOUBLE_LEN};
-  int integral;
-  double d = number_value(v, &integral);
-  int r = integral ? range_of(d) : RANGE_NONE;
-  int lenOnly = v->type != XB_T_DOUBLE && r <= RANGE_SHORT;
-  put_byte(w, lenOnly ? withLen[r] : withDec[r]);
-  if (r != RANGE_NONE) put_integral(w, r, (int64_t)d);
-  put_byte(w, item_len(v));
-  if (lenOnly) return;
-  put_byte(w, v->dec < UINT8_MAX ? v->dec : UINT8_MAX);
-  if (r == RANGE_NONE) xb_put_le_double(room(w, 8), d);
-}
-
-/* The arrays being written, from the innermost out. */
-typedef struct chain {
-  const xb_array *array;
-  const struct chain *up;
-} chain;
-
-static int put_item(writer *w, const xb_item *v, const chain *up, unsigned depth);
-
-/* An array's count and items, each element read once: 0 when the format cannot hold it (too many items, nested too
- * deep, holding itself, an item it cannot hold, past the limit). Measured, an array held again counts what it did. */
-static int put_items(writer *w, const xb_array *a, const chain *up, unsigned depth) {
+/* Measured, an array held again counts what it did. */
+int xb_flex_put_array(xb_flex_writer *w, const xb_array *a, const xb_flex_chain *up, unsigned depth) {
   if (depth >= XB_FLEX_DEPTH) return 0;
-  for (const chain *c = up; c; c = c->up)
+  for (const xb_flex_chain *c = up; c; c = c->up)
     if (c->array == a) return 0;
   const sized *known = w->counting && w->seen ? seen_slot(w, a) : NULL;
   if (known && known->array) { /* holding none of the arrays up the chain: they would hold themselves */
@@ -212,66 +165,120 @@ static int put_items(writer *w, const xb_array *a, const chain *up, unsigned dep
     return 1;
   }
   size_t n = xb_array_length(a);
-  if (n > FLEX_COUNT_MAX) return 0;
+  if (n > XB_FLEX_COUNT_MAX) return 0;
   uint64_t start = w->len;
   unsigned deepest = w->deepest;
   w->deepest = depth;
-  xb_put_le16(room(w, 2), (uint16_t)n);
-  chain here = {a, up};
+  xb_put_le16(xb_flex_room(w, 2), (uint16_t)n);
+  xb_flex_chain here = {a, up};
   for (size_t i = 0; i < n; ++i) {
     xb_item it;
     if (!xb_array_get(a, i, &it)) xb_set_nil(&it); /* an array another thread shrank meanwhile */
-    if (!put_item(w, &it, &here, depth + 1)) return 0;
+    if (w->len > w->limit || !w->form->item(w, &it, &here, depth + 1)) return 0;
   }
   if (w->counting) seen_add(w, &(sized){a, w->len - start, w->deepest - depth});
   if (w->deepest < deepest) w->deepest = deepest;
   return 1;
 }
 
-static int put_item(writer *w, const xb_item *v, const chain *up, unsigned depth) {
-  uint64_t need = v->type == XB_T_STRING ? 3 + (uint64_t)v->v.s->len : FLEX_ITEM_MOST;
-  if (need > w->limit - w->len) return 0; /* past what the memo may take */
+int xb_flex_measure(const xb_flex_form *f, const xb_item *v, uint64_t limit, size_t *len) {
+  xb_flex_writer w = {.form = f, .limit = limit, .counting = 1};
+  uint32_t type;
+  int ok = f->root(&w, v, &type) && w.len <= w.limit && w.len <= SIZE_MAX;
+  free(w.seen);
+  if (ok) *len = (size_t)w.len;
+  return ok;
+}
+
+int xb_flex_write(const xb_flex_form *f, const xb_item *v, uint64_t limit, uint32_t *type, unsigned char **bytes,
+                  size_t *len) {
+  size_t n;
+  if (!xb_flex_measure(f, v, limit, &n)) return 0;
+  xb_flex_writer w = {.form = f, .p = malloc(n ? n : 1), .cap = n, .limit = limit};
+  if (!w.p) xb_gc_fatal("out of memory");
+  if (!f->root(&w, v, type)) {
+    free(w.p);
+    return 0;
+  }
+  *bytes = w.p;
+  *len = (size_t)w.len;
+  return 1;
+}
+
+/* A number's display width as an item's `len`: the whole width (with the point and decimals; 0 for the default),
+ * at most a byte. */
+static unsigned item_len(const xb_item *v) {
+  unsigned len = v->width && v->dec ? v->width + v->dec + 1u : v->width;
+  return len < UINT8_MAX ? len : UINT8_MAX;
+}
+
+/* An integral value of range `r` in its bytes (1, 2 or 4, little-endian). */
+static void put_integral(xb_flex_writer *w, int r, int64_t i) {
+  if (r <= RANGE_UCHAR) xb_flex_put_byte(w, (unsigned)i & 0xFF);
+  else if (r <= RANGE_USHORT) xb_put_le16(xb_flex_room(w, 2), (uint16_t)i);
+  else xb_put_le32(xb_flex_room(w, 4), (uint32_t)i);
+}
+
+/* An array item's number: an integer by its code with its width (up to 16 bits) or its width and decimals; a double
+ * of an integral value the same way, with both; any other double as one, with both. */
+static void put_number(xb_flex_writer *w, const xb_item *v) {
+  static const unsigned char withLen[] = {ITEM_CHAR_LEN, ITEM_UCHAR_LEN, ITEM_SHORT_LEN};
+  static const unsigned char withDec[] = {ITEM_CHAR_DEC, ITEM_UCHAR_DEC, ITEM_SHORT_DEC, ITEM_USHORT_DEC,
+                                          ITEM_LONG_DEC, ITEM_ULONG_DEC, ITEM_DOUBLE_LEN};
+  int integral;
+  double d = number_value(v, &integral);
+  int r = integral ? range_of(d) : RANGE_NONE;
+  int lenOnly = v->type != XB_T_DOUBLE && r <= RANGE_SHORT;
+  xb_flex_put_byte(w, lenOnly ? withLen[r] : withDec[r]);
+  if (r != RANGE_NONE) put_integral(w, r, (int64_t)d);
+  xb_flex_put_byte(w, item_len(v));
+  if (lenOnly) return;
+  xb_flex_put_byte(w, v->dec < UINT8_MAX ? v->dec : UINT8_MAX);
+  if (r == RANGE_NONE) xb_put_le_double(xb_flex_room(w, 8), d);
+}
+
+static int put_item(xb_flex_writer *w, const xb_item *v, const xb_flex_chain *up, unsigned depth) {
   switch (v->type) {
   case XB_T_STRING: {
     size_t n = v->v.s->len;
-    if (n > FLEX_COUNT_MAX) return 0;
-    put_byte(w, n ? ITEM_STRING : ITEM_EMPTY);
+    if (n > XB_FLEX_COUNT_MAX) return 0;
+    xb_flex_put_byte(w, n ? ITEM_STRING : ITEM_EMPTY);
     if (!n) return 1;
-    xb_put_le16(room(w, 2), (uint16_t)n);
-    put_bytes(w, xb_str_data(v->v.s), n);
+    xb_put_le16(xb_flex_room(w, 2), (uint16_t)n);
+    xb_flex_put_bytes(w, xb_str_data(v->v.s), n);
     return 1;
   }
   case XB_T_DATE:
-    if (!date_held(v)) return 0;
-    put_byte(w, ITEM_DATE);
-    xb_put_le32(room(w, 4), (uint32_t)v->v.i);
+    if (!xb_flex_date_held(v)) return 0;
+    xb_flex_put_byte(w, ITEM_DATE);
+    xb_put_le32(xb_flex_room(w, 4), (uint32_t)v->v.i);
     return 1;
-  case XB_T_LOGICAL: put_byte(w, v->v.l ? ITEM_TRUE : ITEM_FALSE); return 1;
-  case XB_T_ARRAY: put_byte(w, ITEM_ARRAY); return put_items(w, v->v.p, up, depth);
+  case XB_T_LOGICAL: xb_flex_put_byte(w, v->v.l ? ITEM_TRUE : ITEM_FALSE); return 1;
+  case XB_T_ARRAY: xb_flex_put_byte(w, ITEM_ARRAY); return xb_flex_put_array(w, v->v.p, up, depth);
   case XB_T_INT:
   case XB_T_UINT:
   case XB_T_DOUBLE: put_number(w, v); return 1;
-  default: put_byte(w, ITEM_NIL); return 1; /* NIL, and the values of no code, as Clipper stores a codeblock there */
+  default: xb_flex_put_byte(w, ITEM_NIL); return 1; /* NIL, and the values of no code, as Clipper stores a codeblock */
   }
 }
 
-/* `v` measured or written by `w`: its type in *type; 0 for a value the format does not hold within the limit. */
-static int put_value(writer *w, const xb_item *v, uint32_t *type) {
+/* A memo's value: its type, and its payload. */
+static int put_value(xb_flex_writer *w, const xb_item *v, uint32_t *type) {
   static const uint32_t types[] = {FLEX_CHAR, FLEX_SHORT, FLEX_SHORT, FLEX_LONG, FLEX_LONG, FLEX_ULONG, FLEX_DOUBLE};
   switch (v->type) {
   case XB_T_STRING:
     *type = XB_FLEX_TEXT;
     if (v->v.s->len > w->limit) return 0;
-    put_bytes(w, xb_str_data(v->v.s), v->v.s->len);
+    xb_flex_put_bytes(w, xb_str_data(v->v.s), v->v.s->len);
     return 1;
   case XB_T_NIL: *type = FLEX_NIL; return 1;
   case XB_T_LOGICAL: *type = v->v.l ? FLEX_TRUE : FLEX_FALSE; return 1;
   case XB_T_DATE:
     *type = FLEX_DATE;
-    if (!date_held(v)) return 0;
-    xb_put_le32(room(w, 4), (uint32_t)v->v.i);
+    if (!xb_flex_date_held(v)) return 0;
+    xb_put_le32(xb_flex_room(w, 4), (uint32_t)v->v.i);
     return 1;
-  case XB_T_ARRAY: *type = FLEX_ARRAY; return put_items(w, v->v.p, NULL, 0);
+  case XB_T_ARRAY: *type = FLEX_ARRAY; return xb_flex_put_array(w, v->v.p, NULL, 0);
   case XB_T_INT:
   case XB_T_UINT:
   case XB_T_DOUBLE: { /* by value alone, the signed codes first: 128 to 255 is a short, 32768 to 65535 a long */
@@ -279,7 +286,7 @@ static int put_value(writer *w, const xb_item *v, uint32_t *type) {
     double d = number_value(v, &integral);
     int r = integral ? range_of(d) : RANGE_NONE;
     *type = types[r];
-    if (r == RANGE_NONE) xb_put_le_double(room(w, 8), d);
+    if (r == RANGE_NONE) xb_put_le_double(xb_flex_room(w, 8), d);
     else put_integral(w, r == RANGE_UCHAR ? RANGE_SHORT : r == RANGE_USHORT ? RANGE_LONG : r, (int64_t)d);
     return 1;
   }
@@ -287,27 +294,14 @@ static int put_value(writer *w, const xb_item *v, uint32_t *type) {
   }
 }
 
+static const xb_flex_form flex_form = {put_value, put_item};
+
 int xb_flex_size(const xb_item *v, uint64_t limit, size_t *len) {
-  writer w = {.limit = limit < FLEX_PAYLOAD_MAX ? limit : FLEX_PAYLOAD_MAX, .counting = 1};
-  uint32_t type;
-  int ok = put_value(&w, v, &type) && w.len <= w.limit && w.len <= SIZE_MAX;
-  free(w.seen);
-  if (ok) *len = (size_t)w.len;
-  return ok;
+  return xb_flex_measure(&flex_form, v, limit < FLEX_PAYLOAD_MAX ? limit : FLEX_PAYLOAD_MAX, len);
 }
 
 int xb_flex_encode(const xb_item *v, uint64_t limit, uint32_t *type, unsigned char **bytes, size_t *len) {
-  size_t n;
-  if (!xb_flex_size(v, limit, &n)) return 0;
-  writer w = {.p = malloc(n ? n : 1), .cap = n, .limit = limit < FLEX_PAYLOAD_MAX ? limit : FLEX_PAYLOAD_MAX};
-  if (!w.p) xb_gc_fatal("out of memory");
-  if (!put_value(&w, v, type)) {
-    free(w.p);
-    return 0;
-  }
-  *bytes = w.p;
-  *len = (size_t)w.len;
-  return 1;
+  return xb_flex_write(&flex_form, v, limit < FLEX_PAYLOAD_MAX ? limit : FLEX_PAYLOAD_MAX, type, bytes, len);
 }
 
 /* An 80-bit extended double (little-endian: 64 bits of mantissa with its integer bit, then the sign and 15 bits of

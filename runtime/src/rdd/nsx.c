@@ -151,6 +151,7 @@ struct xb_bag {
   unsigned shift;           /* a place's offset: the place shifted by this (a large file's pages) */
   unsigned char head[NSX_PAGE]; /* as read and changed */
   uint32_t version, freeHead, size;
+  uint32_t sizeRead;        /* the header's length as last read or written (`size` may be the file's end past it) */
   int changed;              /* the session changed the file: the counter goes up at its end (the reference's) */
   int headDirty;
   xb_tag **tags;            /* in the slots' order */
@@ -188,11 +189,16 @@ static int damaged(int32_t *err) {
 
 /* Pages. */
 
-/* The page at place `at`, of any kind, pinned (release it). One whose kind is none, or whose free offset is past
- * what a page holds, is a broken file. */
+/* Whether `pos` is a page's offset past the header's, within the 32 bits of the offsets the pages are kept by. */
+static int page_pos(int64_t pos) {
+  return pos >= NSX_PAGE && pos <= (int64_t)UINT32_MAX - NSX_PAGE && !(pos % NSX_PAGE);
+}
+
+/* The page at place `at`, of any kind, pinned (release it). A place that is no page's (past 32 bits, not on a page's
+ * start), a kind of none, or a free offset past what a page holds is a broken file. */
 static page *fetch(xb_bag *b, uint32_t at, int32_t *err) {
   int64_t pos = file_pos(b, at);
-  if (!at || pos < NSX_PAGE || pos > (int64_t)UINT32_MAX - NSX_PAGE) {
+  if (!page_pos(pos)) {
     damaged(err);
     return NULL;
   }
@@ -250,14 +256,18 @@ static void touch(xb_bag *b, page *p) {
 
 static uint32_t place_of(const xb_bag *b, const page *p) { return p->head.offset >> b->shift; }
 
+/* The place after the file's last page (a part of a page counted whole). 0 after an error. */
+static uint32_t end_place(xb_bag *b, int32_t *err) {
+  int64_t end = xb_platform_file_seek(b->file.f, 0, FS_END, err);
+  if (end < 0) return 0;
+  int64_t pos = (end + NSX_PAGE - 1) / NSX_PAGE * NSX_PAGE;
+  if (pos > UINT32_MAX) return (uint32_t)damaged(err);
+  return (uint32_t)(pos >> b->shift);
+}
+
 /* A place at the end of the file (the reference's allocation, which builds use alone). 0 past 32 bits. */
 static uint32_t alloc_place(xb_bag *b, int32_t *err) {
-  if (!b->size) { /* not known: the file's length */
-    int64_t end = xb_platform_file_seek(b->file.f, 0, FS_END, err);
-    if (end < 0) return 0;
-    if (end > UINT32_MAX) return (uint32_t)damaged(err);
-    b->size = (uint32_t)(end >> b->shift);
-  }
+  if (!b->size && !(b->size = end_place(b, err))) return 0; /* not known: the file's length */
   uint32_t step = b->shift ? 1u : NSX_PAGE, at = b->size;
   if (file_pos(b, at) > (int64_t)UINT32_MAX - 2 * NSX_PAGE) return (uint32_t)damaged(err);
   b->size += step;
@@ -1307,7 +1317,11 @@ static int build_end(builder *bd, int32_t *err) {
 
 static unsigned char *slot_at(xb_bag *b, uint32_t i) { return b->head + NSX_H_SLOTS + (size_t)i * NSX_SLOT; }
 
-static uint32_t slot_count(xb_bag *b) { return xb_get_le16(b->head + NSX_H_COUNT); }
+/* The slots in use, NSX_TAGS at most (read_head refuses a header that counts more). */
+static uint32_t slot_count(xb_bag *b) {
+  uint32_t n = xb_get_le16(b->head + NSX_H_COUNT);
+  return n < NSX_TAGS ? n : NSX_TAGS;
+}
 
 /* Whether a slot's name is `name`, letter case aside, as the reference compares them (its first NSX_NAME). */
 static int slot_named(const unsigned char *s, const char *name) {
@@ -1319,11 +1333,18 @@ static int slot_named(const unsigned char *s, const char *name) {
   return 1;
 }
 
-/* The tag's slot gets its header's place: the slot of its name, else a new one after the others (its name written
- * NUL ended over what was there, as the reference writes it). */
-static void slot_put(xb_bag *b, const xb_tag *t) {
+/* The slot of tag `name`: slot_count() when no slot has it. */
+static uint32_t slot_of(xb_bag *b, const char *name) {
   uint32_t n = slot_count(b), i = 0;
-  while (i < n && !slot_named(slot_at(b, i), t->name)) ++i;
+  while (i < n && !slot_named(slot_at(b, i), name)) ++i;
+  return i;
+}
+
+/* The tag's slot gets its header's place: the slot of its name, else a new one after the others (its name written
+ * NUL ended over what was there, as the reference writes it). 0 when the header has no slot left. */
+static int slot_put(xb_bag *b, const xb_tag *t, int32_t *err) {
+  uint32_t n = slot_count(b), i = slot_of(b, t->name);
+  if (i == n && n >= NSX_TAGS) return damaged(err);
   unsigned char *s = slot_at(b, i);
   if (i == n) {
     size_t len = strlen(t->name);
@@ -1333,19 +1354,17 @@ static void slot_put(xb_bag *b, const xb_tag *t) {
   }
   xb_put_le32(s + NSX_NAME + 1, t->head);
   b->headDirty = 1;
+  return 1;
 }
 
 /* The slot of tag `name` goes, the slots after it (and one more, as the reference moves them) a place down. */
 static void slot_remove(xb_bag *b, const char *name) {
-  uint32_t n = slot_count(b);
-  for (uint32_t i = 0; i < n; ++i) {
-    if (!slot_named(slot_at(b, i), name)) continue;
-    memmove(slot_at(b, i), slot_at(b, i + 1), (size_t)(n - i) * NSX_SLOT);
-    memset(slot_at(b, n - 1), 0, NSX_SLOT);
-    xb_put_le16(b->head + NSX_H_COUNT, (uint16_t)(n - 1));
-    b->headDirty = 1;
-    return;
-  }
+  uint32_t n = slot_count(b), i = slot_of(b, name);
+  if (i == n) return;
+  memmove(slot_at(b, i), slot_at(b, i + 1), (size_t)(n - i) * NSX_SLOT);
+  memset(slot_at(b, n - 1), 0, NSX_SLOT);
+  xb_put_le16(b->head + NSX_H_COUNT, (uint16_t)(n - 1));
+  b->headDirty = 1;
 }
 
 static uint16_t type_code(char type) {
@@ -1401,32 +1420,27 @@ static void retire(xb_bag *b, xb_tag *t) {
   t->headDirty = t->headNew = 0;
 }
 
-/* A tag's text from its header: up to a NUL, NSX_T_TEXT bytes at most, trailing blanks left out. */
-static void header_text(const unsigned char *h, char *out) {
-  uint32_t n = 0;
-  while (n < NSX_T_TEXT && h[n]) ++n;
-  while (n && h[n - 1] == ' ') --n;
-  memcpy(out, h, n);
-  out[n] = '\0';
-}
-
-/* Reads the tag of slot `i`: 0 when its header is not an NSX tag's. */
-static int read_tag(xb_bag *b, uint32_t i, int32_t *err) {
+/* The tag of slot `i`, read from its header (not in the bag's list): NULL when the header is not an NSX tag's. */
+static xb_tag *read_tag(xb_bag *b, uint32_t i, int32_t *err) {
   unsigned char *s = slot_at(b, i), h[NSX_PAGE];
   uint32_t head = xb_get_le32(s + NSX_NAME + 1);
-  int64_t pos = file_pos(b, head);
-  if (!head || s[0] <= ' ' || pos < NSX_PAGE || pos > (int64_t)UINT32_MAX - NSX_PAGE) return damaged(err);
-  if (!xb_file_read_at(b->file.f, pos, h, NSX_PAGE, err)) return 0;
+  if (!head || s[0] <= ' ' || !page_pos(file_pos(b, head))) {
+    damaged(err);
+    return NULL;
+  }
+  if (!xb_file_read_at(b->file.f, file_pos(b, head), h, NSX_PAGE, err)) return NULL;
   char type = type_of(xb_get_le16(h + NSX_T_TYPE));
   uint32_t keyLen = xb_get_le16(h + NSX_T_KEY_LEN);
   if (h[0] != NSX_SIG || xb_get_le16(h + NSX_T_UNIQUE) > 1 || xb_get_le16(h + NSX_T_DESCEND) > 1 || !type ||
       !keyLen || keyLen > NSX_KEY_MAX || h[NSX_T_KEY] < ' ' ||
-      ((type == 'N' || type == 'D') && keyLen != XB_INDEX_NUMBER_LEN) || (type == 'L' && keyLen != 1))
-    return damaged(err);
+      ((type == 'N' || type == 'D') && keyLen != XB_INDEX_NUMBER_LEN) || (type == 'L' && keyLen != 1)) {
+    damaged(err);
+    return NULL;
+  }
   xb_index_info info;
   memset(&info, 0, sizeof info);
-  header_text(h + NSX_T_KEY, info.key);
-  if (h[NSX_T_FOR] >= ' ') header_text(h + NSX_T_FOR, info.cond);
+  xb_index_header_text(h + NSX_T_KEY, NSX_T_TEXT, info.key);
+  if (h[NSX_T_FOR] >= ' ') xb_index_header_text(h + NSX_T_FOR, NSX_T_TEXT, info.cond);
   info.type = type;
   info.keyLen = keyLen;
   info.unique = h[NSX_T_UNIQUE] != 0;
@@ -1441,21 +1455,73 @@ static int read_tag(xb_bag *b, uint32_t i, int32_t *err) {
   t->head = head;
   t->flags = h[NSX_T_FLAGS];
   t->root = xb_get_le32(h + NSX_T_ROOT);
-  xb_tag **grown = realloc(b->tags, (b->ntags + 1) * sizeof *grown);
-  if (!grown) xb_gc_fatal("out of memory");
-  b->tags = grown;
-  b->tags[b->ntags++] = t;
+  return t;
+}
+
+/* Whether tags `a` and `c` keep the same keys in the same order (not so for a tag another program made again under
+ * its name with another key, condition or kind). */
+static int same_keys(const xb_tag *a, const xb_tag *c) {
+  char key[XB_INDEX_KEY_MAX + 1], cond[XB_INDEX_KEY_MAX + 1]; /* `a`'s texts as its header gives them back */
+  xb_index_header_text((const unsigned char *)a->info.key, NSX_T_TEXT, key);
+  xb_index_header_text((const unsigned char *)a->info.cond, NSX_T_TEXT, cond);
+  return a->info.type == c->info.type && a->keyLen == c->keyLen && !a->info.unique == !c->info.unique &&
+         !a->info.descend == !c->info.descend && strcmp(key, c->info.key) == 0 && strcmp(cond, c->info.cond) == 0;
+}
+
+/* The bag's tags from the header's slots, in their order: a tag the bag had stays (the orders naming it keep it),
+ * found by its name, its header's place, root and flags read again; one whose keys changed (another program made it
+ * again), or that no slot names any more, retires, and the slot's tag is read as a new one. 0 after an error: the
+ * bag's tags as they were. */
+static int read_tags(xb_bag *b, int32_t *err) {
+  uint32_t n = slot_count(b);
+  xb_tag **list = calloc(n ? n : 1, sizeof *list);
+  if (!list) xb_gc_fatal("out of memory");
+  for (uint32_t k = 0; k < n; ++k) {
+    if ((list[k] = read_tag(b, k, err))) continue;
+    while (k) tag_free(list[--k]);
+    free(list);
+    return 0;
+  }
+  for (uint32_t k = 0; k < n; ++k) {
+    xb_tag *fresh = list[k];
+    for (uint32_t i = 0; i < b->ntags; ++i) {
+      xb_tag *t = b->tags[i];
+      if (!t || !slot_named(slot_at(b, k), t->name) || !same_keys(t, fresh)) continue;
+      t->head = fresh->head;
+      t->flags = fresh->flags;
+      t->root = fresh->root;
+      t->info.custom = fresh->info.custom;
+      t->info.partial = fresh->info.partial;
+      tag_free(fresh);
+      list[k] = t;
+      b->tags[i] = NULL;
+      break;
+    }
+  }
+  for (uint32_t i = 0; i < b->ntags; ++i)
+    if (b->tags[i]) retire(b, b->tags[i]);
+  free(b->tags);
+  b->tags = list;
+  b->ntags = n;
   return 1;
 }
 
-/* The header's fields into the bag. 0 when it is no NSX file's. */
+/* The header's fields into the bag. 0 when it is no NSX file's, or when its length is no whole count of pages (a page
+ * at least). A length short of the file's end is the end's: new pages never go over pages of the file. */
 static int read_head(xb_bag *b, int32_t *err) {
   const unsigned char *h = b->head;
-  if ((h[0] != NSX_SIG && h[0] != NSX_SIG_LARGE) || h[1] || slot_count(b) > NSX_TAGS) return damaged(err);
+  if ((h[0] != NSX_SIG && h[0] != NSX_SIG_LARGE) || h[1] || xb_get_le16(h + NSX_H_COUNT) > NSX_TAGS)
+    return damaged(err);
   b->shift = h[0] == NSX_SIG_LARGE ? NSX_PAGE_BITS : 0;
   b->version = xb_get_le16(h + NSX_H_VERSION);
   b->freeHead = xb_get_le32(h + NSX_H_FREE);
-  b->size = xb_get_le32(h + NSX_H_SIZE);
+  b->size = b->sizeRead = xb_get_le32(h + NSX_H_SIZE);
+  if (!b->size) return 1; /* not known: the file's end (alloc_place) */
+  int64_t pos = file_pos(b, b->size);
+  if (pos < NSX_PAGE || pos % NSX_PAGE) return damaged(err);
+  uint32_t end = end_place(b, err);
+  if (!end) return 0;
+  if (b->size < end) b->size = end;
   return 1;
 }
 
@@ -1464,10 +1530,7 @@ static int load(xb_bag *b, int32_t *err) {
   int64_t size = xb_platform_file_seek(b->file.f, 0, FS_END, err);
   if (size < 0) return 0;
   if (size < NSX_PAGE || size > UINT32_MAX) return damaged(err);
-  if (!xb_file_read_at(b->file.f, 0, b->head, NSX_PAGE, err) || !read_head(b, err)) return 0;
-  for (uint32_t i = 0, n = slot_count(b); i < n; ++i)
-    if (!read_tag(b, i, err)) return 0;
-  return 1;
+  return xb_file_read_at(b->file.f, 0, b->head, NSX_PAGE, err) && read_head(b, err) && read_tags(b, err);
 }
 
 static int write_tag_header(xb_bag *b, xb_tag *t, int32_t *err) {
@@ -1497,7 +1560,7 @@ static int write_head(xb_bag *b, int32_t *err) {
   h[1] = 0;
   xb_put_le16(h + NSX_H_VERSION, (uint16_t)b->version);
   xb_put_le32(h + NSX_H_FREE, b->freeHead);
-  xb_put_le32(h + NSX_H_SIZE, b->size);
+  xb_put_le32(h + NSX_H_SIZE, b->sizeRead = b->size);
   if (!xb_platform_file_write_at(b->file.f, 0, h, NSX_PAGE, err)) return 0;
   b->headDirty = 0;
   return 1;
@@ -1538,7 +1601,7 @@ static void again_end(xb_bag *b) {
 /* Whether tag `name` is one the REINDEX makes again (then it is no more to come). */
 static int again_take(xb_bag *b, const char *name) {
   for (uint32_t i = 0; i < b->nagain; ++i) {
-    if (strcmp(b->again[i], name) != 0) continue;
+    if (!slot_named((const unsigned char *)b->again[i], name)) continue;
     free(b->again[i]);
     memmove(&b->again[i], &b->again[i + 1], (b->nagain - i - 1) * sizeof *b->again);
     --b->nagain;
@@ -1553,7 +1616,7 @@ static void again_from(xb_bag *b, const char *name) {
   b->again = malloc((b->ntags ? b->ntags : 1) * sizeof *b->again);
   if (!b->again) xb_gc_fatal("out of memory");
   for (uint32_t i = 0; i < b->ntags; ++i) {
-    if (strcmp(b->tags[i]->name, name) == 0) continue;
+    if (slot_named((const unsigned char *)b->tags[i]->name, name)) continue;
     b->again[b->nagain] = malloc(strlen(b->tags[i]->name) + 1);
     if (!b->again[b->nagain]) xb_gc_fatal("out of memory");
     strcpy(b->again[b->nagain++], b->tags[i]->name);
@@ -1577,9 +1640,10 @@ static int start_file(xb_bag *b, int keep, int32_t *err) {
   return xb_platform_file_truncate(b->file.f, NSX_PAGE, err);
 }
 
+/* The tag named `name`, letter case aside, as the slots name them. */
 static xb_tag *find_tag(const xb_bag *b, const char *name) {
   for (uint32_t i = 0; i < b->ntags; ++i)
-    if (strcmp(b->tags[i]->name, name) == 0) return b->tags[i];
+    if (slot_named((const unsigned char *)b->tags[i]->name, name)) return b->tags[i];
   return NULL;
 }
 
@@ -1613,8 +1677,7 @@ static int fill_tag(xb_bag *b, xb_tag *t, const unsigned char *keys, const uint3
   b->changed = 1;
   t->headNew = 1;
   if (!t->head) {
-    if (!(t->head = alloc_place(b, err))) return 0;
-    slot_put(b, t);
+    if (!(t->head = alloc_place(b, err)) || !slot_put(b, t, err)) return 0;
   }
   if (!records) {
     page *r = new_page(b, err);
@@ -1649,7 +1712,7 @@ static int fill_tag(xb_bag *b, xb_tag *t, const unsigned char *keys, const uint3
  * after the others. 0 after an error. */
 static int add_tag(xb_bag *b, const char *name, const xb_index_info *info, xb_tag *old, const unsigned char *keys,
                    const uint32_t *recnos, uint32_t count, uint32_t records, xb_tag **out, int32_t *err) {
-  if (!old && b->ntags >= NSX_TAGS) return damaged(err);
+  if (!old && slot_of(b, name) >= NSX_TAGS) return damaged(err); /* no slot left in the header */
   xb_tag *t = tag_new(b, name, info);
   t->flags = (unsigned char)((info->partial ? NSX_TAG_PARTIAL : 0) | (info->custom ? NSX_TAG_CUSTOM : 0));
   uint32_t i = 0;
@@ -1683,34 +1746,22 @@ static int add_tag(xb_bag *b, const char *name, const xb_index_info *info, xb_ta
 
 /* Shared files (docs/rdd.md, rdd/ifile.h): the lock of the table's scheme taken around every operation, shared to
  * read and exclusive to change; the header read under it. Its counter, free list's head or length changed, another
- * program changed the file: the pages kept are dropped, the tags' headers found again by their names and read, and
- * the cursors placed again. A change is written before the lock goes, the counter one higher. */
+ * program changed the file: the pages kept are dropped, the tags read again from the slots (read_tags: the tags it
+ * added too, a tag it removed or made again with other keys finding no page), and the cursors placed again. A change
+ * is written before the lock goes, the counter one higher. */
 static int refresh(xb_ifile *f, int32_t *err) {
   xb_bag *b = f->owner;
   unsigned char h[NSX_PAGE];
   if (!xb_file_read_at(f->f, 0, h, NSX_PAGE, err)) return 0;
   if (!b->stale && xb_get_le16(h + NSX_H_VERSION) == b->version && xb_get_le32(h + NSX_H_FREE) == b->freeHead &&
-      xb_get_le32(h + NSX_H_SIZE) == b->size)
+      xb_get_le32(h + NSX_H_SIZE) == b->sizeRead)
     return 1;
   xb_ifile_forget(f);
-  memcpy(b->head, h, NSX_PAGE);
-  if (!read_head(b, err)) return 0;
-  b->stale = 0;
+  b->stale = 1; /* until the header and the tags are read whole */
   ++b->changes;
-  for (uint32_t i = 0; i < b->ntags; ++i) {
-    xb_tag *t = b->tags[i];
-    uint32_t n = slot_count(b), k = 0;
-    while (k < n && !slot_named(slot_at(b, k), t->name)) ++k;
-    unsigned char th[NSX_T_LEN];
-    t->head = k < n ? xb_get_le32(slot_at(b, k) + NSX_NAME + 1) : 0;
-    t->root = 0;
-    if (!t->head) continue; /* removed by another program: it finds no page */
-    if (!xb_file_read_at(f->f, file_pos(b, t->head), th, sizeof th, err)) return 0;
-    if (th[0] == NSX_SIG) {
-      t->flags = th[NSX_T_FLAGS];
-      t->root = xb_get_le32(th + NSX_T_ROOT);
-    }
-  }
+  memcpy(b->head, h, NSX_PAGE);
+  if (!read_head(b, err) || !read_tags(b, err)) return 0;
+  b->stale = 0;
   return 1;
 }
 
@@ -1930,11 +1981,13 @@ static int nsx_build(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *p
 }
 
 /* ordDestroy(): the tag's slot goes; when others stay, its pages and its header's page go to the free list, the
- * header's page as a page of zeros first, as the reference frees them. */
+ * header's page as a page of zeros first, as the reference frees them. A tag another program removed is gone
+ * already. */
 static int nsx_remove(xb_ctx *ctx, xb_bag *b, xb_tag *t, int32_t *err) {
   XB_UNUSED(ctx);
   if (!begin(b, XB_LOCK_WRITE, err)) return 0;
   again_end(b);
+  if (t->gone) return finish(b, 1, err);
   uint32_t i = 0;
   while (i < b->ntags && b->tags[i] != t) ++i;
   if (i == b->ntags) return finish(b, damaged(err), err);

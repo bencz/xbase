@@ -1062,15 +1062,6 @@ static xb_bag *bag_new(xb_shared *s, int readonly, int exclusive, const xb_ifile
   return b;
 }
 
-/* A key's text from a header: up to a NUL, `max` bytes at most, trailing blanks left out. */
-static void header_text(const unsigned char *h, uint32_t max, char *out) {
-  uint32_t n = 0;
-  while (n < max && n < XB_INDEX_KEY_MAX && h[n]) ++n;
-  while (n && h[n - 1] == ' ') --n;
-  memcpy(out, h, n);
-  out[n] = '\0';
-}
-
 /* The sizes of a tag's items for a key of `keyLen` bytes. */
 static void item_sizes(xb_tag *t, uint32_t keyLen) {
   t->keyLen = keyLen;
@@ -1100,9 +1091,9 @@ static int read_tag(xb_bag *b, uint32_t i, int32_t *err) {
     free(t);
     return 0;
   }
-  header_text(s + MDX_S_NAME, XB_INDEX_NAME_MAX, t->name);
-  header_text(h + MDX_T_KEY, MDX_T_KEY_MAX, t->info.key);
-  if (h[MDX_T_HAS_FOR]) header_text(h + MDX_T_FOR, MDX_T_FOR_MAX, t->info.cond);
+  xb_index_header_text(s + MDX_S_NAME, XB_INDEX_NAME_MAX, t->name);
+  xb_index_header_text(h + MDX_T_KEY, MDX_T_KEY_MAX, t->info.key);
+  if (h[MDX_T_HAS_FOR]) xb_index_header_text(h + MDX_T_FOR, MDX_T_FOR_MAX, t->info.cond);
   t->info.type = type;
   t->info.keyLen = keyLen;
   t->info.unique = h[MDX_T_UNIQUE] != 0 || (h[MDX_T_FORMAT] & MDX_UNIQUE) != 0;

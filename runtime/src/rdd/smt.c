@@ -2,8 +2,8 @@
  * binary field is little-endian (core/bytes.h):
  *
  *   the header, 512 bytes: 0 the block after the last one taken, 4 the block size, 8 "SIxMemo" and a NUL, 18 the
- *     count of the free runs listed (SMT_RUNS at most), from 20 the runs, 6 bytes each: their blocks (16 bits) and
- *     their first block (32 bits), by size (smallest first); zeros elsewhere;
+ *     count of the free runs listed (SMT_RUNS at most), from 20 the runs, 6 bytes each: their blocks (16 bits: a
+ *     longer run listed in pieces) and their first block (32 bits), by size (smallest first); zeros elsewhere;
  *   a memo from the start of a block: a string's bytes as they are, a value of another type in SIx's form (below);
  *     nothing after it: the file ends after the last memo's bytes (or before a block taken later).
  *
@@ -44,10 +44,10 @@
 #define SMT_LIST 20
 #define SMT_RUN 6             /* a run's blocks (16 bits) and first block (32 bits) */
 #define SMT_RUNS 82           /* the runs the header holds: (SMT_HEADER - SMT_LIST) / SMT_RUN */
+#define SMT_RUN_MAX UINT16_MAX /* a run's blocks in the header, at most */
 #define SMT_LOCK 0            /* the byte locked while a shared file changes */
 #define SMT_NONE 0x2020       /* a field's type of no memo: two blanks */
 #define SMT_FIELD 10          /* a memo field's bytes: type, length, block */
-#define SMT_COUNT_MAX UINT16_MAX /* an array's items, a string's bytes in an array */
 #define SMT_BLOCK_MAX (1u << 24) /* the largest block size taken: a block's byte offset stays within 64 bits */
 
 enum { SMT_NIL, SMT_STRING, SMT_INT, SMT_DOUBLE, SMT_DATE, SMT_LOGICAL, SMT_ARRAY };
@@ -242,17 +242,36 @@ static int read_header(xb_memo *m, int32_t *err) {
   return xb_file_read_at(m->f, 0, m->header, SMT_HEADER, err) && load(m, err);
 }
 
-/* The runs (the largest SMT_RUNS: a run's size in 16 bits, as the reference keeps it) and the next block into the
- * header, written; the file cut when the blocks taken shrank. */
+/* The runs and the next block into the header, written; the file cut when the blocks taken shrank. A run's size has 16
+ * bits there: a run of more blocks is listed in pieces of SMT_RUN_MAX blocks and its rest (the reference cuts its size
+ * to 16 bits, losing the blocks past them). The list holds the largest SMT_RUNS, by size. */
 static int write_header(xb_memo *m, int32_t *err) {
   if (!m->changed) return 1;
-  uint32_t n = m->count < SMT_RUNS ? m->count : SMT_RUNS, skip = m->count - n;
+  run list[SMT_RUNS];
+  uint32_t n = 0;
+  for (uint32_t i = m->count; i-- > 0 && n < SMT_RUNS;) { /* from the largest, its pieces last to first */
+    run r = m->runs[i];
+    uint32_t pieces = (r.size - 1) / SMT_RUN_MAX;
+    list[n++] = (run){r.offset + pieces * SMT_RUN_MAX, r.size - pieces * SMT_RUN_MAX};
+    while (pieces && n < SMT_RUNS) list[n++] = (run){r.offset + --pieces * SMT_RUN_MAX, SMT_RUN_MAX};
+  }
+  for (uint32_t i = 0; i < n / 2; ++i) { /* the runs' order again */
+    run t = list[i];
+    list[i] = list[n - 1 - i];
+    list[n - 1 - i] = t;
+  }
+  for (uint32_t i = 1; i < n; ++i) /* the pieces by size too, smallest first, equal sizes in that order */
+    for (uint32_t j = i; j > 0 && list[j - 1].size > list[j].size; --j) {
+      run t = list[j - 1];
+      list[j - 1] = list[j];
+      list[j] = t;
+    }
   xb_put_le16(m->header + SMT_COUNT, (uint16_t)n);
   memset(m->header + SMT_LIST, 0, SMT_HEADER - SMT_LIST);
   for (uint32_t i = 0; i < n; ++i) {
     unsigned char *p = m->header + SMT_LIST + (size_t)i * SMT_RUN;
-    xb_put_le16(p, (uint16_t)m->runs[skip + i].size);
-    xb_put_le32(p + 2, m->runs[skip + i].offset);
+    xb_put_le16(p, (uint16_t)list[i].size);
+    xb_put_le32(p + 2, list[i].offset);
   }
   xb_put_le32(m->header + SMT_NEXT, m->next);
   m->changed = 0;
@@ -357,7 +376,7 @@ static int get_value(xb_ctx *ctx, xb_flex_cursor *c, xb_array *parent, size_t i,
     xb_set_logical(r, *at != 0);
     return 1;
   case SMT_ARRAY: {
-    if (!xb_flex_take(c, 2, &at) || depth + 1 >= XB_FLEX_DEPTH) return 0;
+    if (!xb_flex_take(c, 2, &at) || depth >= XB_FLEX_DEPTH) return 0;
     size_t n = xb_get_le16(at);
     if (!xb_flex_owe(c, n)) return 0;
     xb_array *a = xb_array_alloc(n);
@@ -408,106 +427,64 @@ static int smt_read(xb_ctx *ctx, xb_memo *m, const xb_memo_ref *ref, xb_item *r,
   return ok;
 }
 
-/* A value being written in SIx's form: malloc'ed bytes that grow, within a memo's 32-bit length. */
-typedef struct writer {
-  unsigned char *p;
-  size_t len, cap;
-} writer;
-
-/* The arrays being written, from the innermost out. */
-typedef struct chain {
-  const xb_array *array;
-  const struct chain *up;
-} chain;
-
-/* Room for `n` more bytes: their place, NULL past a memo's 32-bit length. */
-static unsigned char *room(writer *w, size_t n) {
-  if (n > UINT32_MAX - w->len) return NULL;
-  if (w->cap - w->len < n) {
-    size_t cap = w->cap ? w->cap : 64;
-    while (cap - w->len < n) cap = cap > SIZE_MAX / 2 ? SIZE_MAX : cap * 2;
-    unsigned char *grown = realloc(w->p, cap);
-    if (!grown) xb_gc_fatal("out of memory");
-    w->p = grown;
-    w->cap = cap;
-  }
-  unsigned char *at = w->p + w->len;
-  w->len += n;
-  return at;
-}
-
-static int put_byte(writer *w, unsigned b) {
-  unsigned char *at = room(w, 1);
-  if (at) *at = (unsigned char)b;
-  return at != NULL;
-}
-
-/* A number: an integer of 32 bits as one, any other as a double with its width (the whole) and decimals. */
-static int put_number(writer *w, const xb_item *v) {
-  if ((v->type == XB_T_INT && v->v.i >= INT32_MIN && v->v.i <= INT32_MAX) ||
-      (v->type == XB_T_UINT && v->v.u <= INT32_MAX)) {
-    unsigned char *at = room(w, 5);
-    if (!at) return 0;
-    at[0] = SMT_INT;
-    xb_put_le32(at + 1, (uint32_t)(v->type == XB_T_INT ? v->v.i : (int64_t)v->v.u));
-    return 1;
-  }
-  int width, dec;
-  xb_num_field(v, &width, &dec);
-  int whole = dec ? width + dec + 1 : width;
-  unsigned char *at = room(w, 11);
-  if (!at) return 0;
-  at[0] = SMT_DOUBLE;
-  at[1] = (unsigned char)(whole < UINT8_MAX ? whole : UINT8_MAX);
-  at[2] = (unsigned char)(dec < UINT8_MAX ? dec : UINT8_MAX);
-  xb_put_le_double(at + 3, xb_num_value(v));
-  return 1;
-}
-
-static int put_value(writer *w, const xb_item *v, const chain *up, unsigned depth) {
+/* A value's type in SIx's form: a number an integer when it is one of 32 bits; a value SIx has no type for (a
+ * codeblock, an object, a hash) NIL. */
+static unsigned smt_type(const xb_item *v) {
   switch (v->type) {
-  case XB_T_STRING: {
-    size_t n = v->v.s->len;
-    unsigned char *at = n <= SMT_COUNT_MAX ? room(w, 3 + n) : NULL;
-    if (!at) return 0;
-    at[0] = SMT_STRING;
-    xb_put_le16(at + 1, (uint16_t)n);
-    memcpy(at + 3, xb_str_data(v->v.s), n);
-    return 1;
-  }
-  case XB_T_INT:
-  case XB_T_UINT:
-  case XB_T_DOUBLE: return put_number(w, v);
-  case XB_T_DATE: {
-    unsigned char *at = v->v.i >= 0 && v->v.i <= UINT32_MAX ? room(w, 5) : NULL;
-    if (!at) return 0;
-    at[0] = SMT_DATE;
-    xb_put_le32(at + 1, (uint32_t)v->v.i);
-    return 1;
-  }
-  case XB_T_LOGICAL: return put_byte(w, SMT_LOGICAL) && put_byte(w, v->v.l ? 1 : 0);
-  case XB_T_ARRAY: {
-    const xb_array *a = v->v.p;
-    if (depth + 1 >= XB_FLEX_DEPTH) return 0;
-    for (const chain *c = up; c; c = c->up)
-      if (c->array == a) return 0; /* an array holding itself */
-    size_t n = xb_array_length(a);
-    unsigned char *at = n <= SMT_COUNT_MAX ? room(w, 3) : NULL;
-    if (!at) return 0;
-    at[0] = SMT_ARRAY;
-    xb_put_le16(at + 1, (uint16_t)n);
-    chain here = {a, up};
-    for (size_t i = 0; i < n; ++i) {
-      xb_item it;
-      if (!xb_array_get(a, i, &it)) xb_set_nil(&it); /* an array another thread shrank meanwhile */
-      if (!put_value(w, &it, &here, depth + 1)) return 0;
-    }
-    return 1;
-  }
-  default: /* NIL, and in an array the values SIx has no type for (a codeblock, an object, a hash) */
-    return (v->type == XB_T_NIL || depth > 0) && put_byte(w, SMT_NIL);
+  case XB_T_STRING: return SMT_STRING;
+  case XB_T_INT: return v->v.i >= INT32_MIN && v->v.i <= INT32_MAX ? SMT_INT : SMT_DOUBLE;
+  case XB_T_UINT: return v->v.u <= INT32_MAX ? SMT_INT : SMT_DOUBLE;
+  case XB_T_DOUBLE: return SMT_DOUBLE;
+  case XB_T_DATE: return SMT_DATE;
+  case XB_T_LOGICAL: return SMT_LOGICAL;
+  case XB_T_ARRAY: return SMT_ARRAY;
+  default: return SMT_NIL;
   }
 }
+
+/* A value in SIx's form, an array's item or a memo (rdd/flex.h's writer). */
+static int put_item(xb_flex_writer *w, const xb_item *v, const xb_flex_chain *up, unsigned depth) {
+  unsigned type = smt_type(v);
+  xb_flex_put_byte(w, type);
+  switch (type) {
+  case SMT_STRING: {
+    size_t n = v->v.s->len;
+    if (n > XB_FLEX_COUNT_MAX) return 0;
+    xb_put_le16(xb_flex_room(w, 2), (uint16_t)n);
+    xb_flex_put_bytes(w, xb_str_data(v->v.s), n);
+    return 1;
+  }
+  case SMT_INT: xb_put_le32(xb_flex_room(w, 4), (uint32_t)(v->type == XB_T_INT ? v->v.i : (int64_t)v->v.u)); return 1;
+  case SMT_DOUBLE: { /* its width (the whole) and decimals, then the double */
+    int width, dec;
+    xb_num_field(v, &width, &dec);
+    int whole = dec ? width + dec + 1 : width;
+    xb_flex_put_byte(w, (unsigned)(whole < UINT8_MAX ? whole : UINT8_MAX));
+    xb_flex_put_byte(w, (unsigned)(dec < UINT8_MAX ? dec : UINT8_MAX));
+    xb_put_le_double(xb_flex_room(w, 8), xb_num_value(v));
+    return 1;
+  }
+  case SMT_DATE:
+    if (!xb_flex_date_held(v)) return 0;
+    xb_put_le32(xb_flex_room(w, 4), (uint32_t)v->v.i);
+    return 1;
+  case SMT_LOGICAL: xb_flex_put_byte(w, v->v.l ? 1 : 0); return 1;
+  case SMT_ARRAY: return xb_flex_put_array(w, v->v.p, up, depth);
+  default: return 1;
+  }
+}
+
+/* A memo: a string's bytes, a value of another type SIx has a type for in its form (its type the field's). */
+static int put_root(xb_flex_writer *w, const xb_item *v, uint32_t *type) {
+  *type = smt_type(v);
+  if (*type == SMT_STRING) { /* its bytes alone */
+    xb_flex_put_bytes(w, xb_str_data(v->v.s), v->v.s->len);
+    return 1;
+  }
+  return (*type != SMT_NIL || v->type == XB_T_NIL) && put_item(w, v, NULL, 0);
+}
+
+static const xb_flex_form smt_form = {put_root, put_item};
 
 /* The write (see the top of the file): the old memo's blocks freed when they are the file's, the new one's taken. */
 static int write_memo(xb_memo *m, const xb_memo_ref *old, uint32_t type, const void *p, size_t n, xb_memo_ref *ref,
@@ -560,11 +537,13 @@ static int smt_write(xb_memo *m, const xb_memo_ref *old, const char *p, size_t n
 
 static int smt_write_value(xb_memo *m, const xb_memo_ref *old, const xb_item *v, xb_memo_ref *ref, int *refused,
                            int32_t *err) {
-  writer w = {NULL, 0, 0};
+  uint32_t type;
+  unsigned char *p = NULL;
+  size_t n = 0;
   *ref = (xb_memo_ref){0, 0, 0};
-  *refused = !put_value(&w, v, NULL, 0);
-  int ok = *refused || locked_write(m, old, w.p[0], w.p, w.len, ref, err);
-  free(w.p);
+  *refused = !xb_flex_write(&smt_form, v, UINT32_MAX, &type, &p, &n); /* a memo's length: 32 bits */
+  int ok = *refused || locked_write(m, old, type, p, n, ref, err);
+  free(p);
   return ok;
 }
 

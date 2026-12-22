@@ -668,11 +668,9 @@ static int cdx_at(const xb_tag *t, uint32_t recno) {
 /* A tag's expression from the header's text area: `len` bytes at `pos` (the length field less 1), up to a NUL,
  * trailing blanks left out. */
 static void header_text(const unsigned char *h, uint32_t pos, uint32_t len, char *out) {
-  uint32_t n = 0;
-  while (n < len && pos + n < CDX_TEXT_MAX && n < XB_INDEX_KEY_MAX && h[CDX_TEXT + pos + n]) ++n;
-  while (n && h[CDX_TEXT + pos + n - 1] == ' ') --n;
-  memcpy(out, h + CDX_TEXT + pos, n);
-  out[n] = '\0';
+  uint32_t room = pos < CDX_TEXT_MAX ? CDX_TEXT_MAX - pos : 0;
+  if (room) xb_index_header_text(h + CDX_TEXT + pos, len < room ? len : room, out);
+  else out[0] = '\0';
 }
 
 /* Reads a tag's header: 0 when it is not one. */

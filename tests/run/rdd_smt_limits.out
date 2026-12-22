@@ -1,0 +1,13 @@
+
+block 1
+65535 x 65535 DBFNSX 33 1020
+1000 x 5       1000          5 abc          1.5 .T.          0
+nested 256        256
+nested 257 DBFNSX 33 1020        256
+empty next 512 runs
+written next 136050 runs
+70000 freed next 136050 runs 4465@66047 65535@512
+65536 freed next 136050 runs 1@136048 4465@66047 65535@512 65535@70513
+65535 taken next 136050 runs 1@136048 4465@66047 65535@70513
+4466 taken next 136050 runs 1@136048 4465@66047 61069@74979 65535@512
+read       4466 f b

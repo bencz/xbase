@@ -220,9 +220,10 @@ file is raised once the lock is let go, so that its handler may do anything, clo
   counts the area's orders (in the file). `REINDEX` makes each CDX file anew with its tags in their order (the first one
   makes the file, the others are added), each as it was described (its conditions, the partial flag cleared); when one
   fails, the orders after it in its file close with it (the file holds them no more; the reference keeps them open on
-  tags its file no longer has). A tag is partial when built with `NEXT`, `RECORD`, `REST` or `USECURRENT`. A tag is
-  added to an existing file only when it is a CDX file this reader takes; an empty file is made anew, another one is an
-  error (the reference makes any file it cannot read anew, losing what it holds).
+  tags its file no longer has). A tag is partial when built with `WHILE`, `NEXT`, `RECORD`, `REST` or `USECURRENT`, as
+  Clipper 5.3's `DBFCDX` marks it (a `FOR` condition alone does not; `tests/run/rdd_partial_flag.prg`). A tag is added
+  to an existing file only when it is a CDX file this reader takes; an empty file is made anew, another one is an error
+  (the reference makes any file it cannot read anew, losing what it holds).
 - `SET INDEX TO <files>` (`ordListClear()` and `ordListAdd()`), `USE ... INDEX <files>` (`dbSetIndex()`): an order
   opened when none is controlling becomes the controlling one, and the first record current; a file open already is
   not opened again; one that cannot be is `DBFNTX/1003` `Open error`, which may be retried. The key's type is the
@@ -874,8 +875,8 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   code of none, bytes cut short, an array's count past what the bytes left after the items the arrays around it still
   owe can hold) is a Read error (Clipper's error has no code then); a memo of FoxPro's picture type (0) is its bytes, as
   one of its object type (2) is in both (Clipper's is `Corruption detected`). The memo interface (`memo.h`: create,
-  open, read, write, zap, PACK's steps) is the same for DBT and FPT; values of other types than text are the FlexFile
-  formats' alone (`write_typed`).
+  open, read, write, zap, PACK's steps) is the same for DBT, FPT and SMT; values of other types than text are the
+  FlexFile formats' and SMT's alone (`write_value`).
   - Values (`flex.c`, `flex.h`, as Clipper's DBFCDX and DBFMEMO store them, byte for byte): a string is text (`""`: no
     memo); `NIL`, `.T.`, `.F.` a type of their own (1006, 1007, 1008) and no bytes; a date its Julian day (1009); a
     number by its value alone, the smallest of a signed byte, 16 bits, 32 bits (the negative ends left out) or unsigned
@@ -893,7 +894,9 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
     codeblock), whose default leaves the memo as it was; `FieldPut()` raises it too (Clipper's returns `NIL`). xbase's
     numbers past Clipper's (integers past 32 bits, unsigned ones) go as doubles, exact up to 2^53; a literal's width is
     the compiler's (Clipper keeps 10 columns for some small integer literals, xbase the default), which only an array's
-    item shows. `tests/run/rdd_flex_values.prg` checks the bytes of every code against Clipper's.
+    item shows. `tests/run/rdd_flex_values.prg` checks the bytes of every code against Clipper's. The writer, which
+    measures a value before it writes a byte and checks its arrays (`xb_flex_measure`, `xb_flex_write`,
+    `xb_flex_put_array`), is SMT's too: a format gives its form (`xb_flex_form`: its root value and its array items).
 - **DBV** (`fpt.c`, Clipper 5.3's `DBFMEMO` and `DBFBLOB`): FPT's format under the extension `.dbv`. `DBFMEMO`'s have
   the blocks of `SET MBLOCKSIZE`, `DBFBLOB`'s blocks of one byte (FlexFile's place of the size, `0x21C`). The bytes are
   Clipper's after the same operations (`rdd_dbfblob.prg`, `rdd_dbfmemo.prg`: values put, replaced and freed at random,
@@ -910,7 +913,9 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   bits), 5 a logical byte, 6 an array (its count in 16 bits, then its items, a string among them as type 1, its length
   in 16 bits and its bytes). A codeblock, an object or a hash is the driver's `1020` as for a FlexFile memo; in an array
   it is NIL (as the reference stores a codeblock there); an array of more than 65535 items, a string in one past 65535
-  bytes, an array holding itself or nested past 256 deep is not held (the reference cuts counts and lengths at 65535). A
+  bytes, an array holding itself or nested past 256 deep, or bytes past a memo's 32-bit length (measured before any is
+  written, an array held more than once measured once: FlexFile's writer) is not held (the reference cuts counts and
+  lengths at 65535). A
   write frees the old memo's blocks first (given back to the end when they end the blocks taken, the runs ending there
   with them; else joined to a run that ends where they start or starts where they end, only one listed after it joins it
   then, else a run of their own; past 82 runs a larger one takes the smallest's place), then the new memo takes the
@@ -922,8 +927,11 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   record's reference to blocks that are no memo of the file (in the header, past the blocks taken, of no bytes) frees
   nothing when the field is written again; a header of no block size or one past 16 MB, or whose next block is in the
   header, is an Open error, and a run listed that is no blocks of the file (in the header, past the blocks taken, over
-  another run) is left out. `tests/run/rdd_smt.prg` checks the files against the reference's after the same operations
-  (every type, appends, replacements at random, `PACK`, `ZAP`, exclusive and shared).
+  another run) is left out; a free run of more than 65535 blocks is listed in pieces of 65535 blocks and its rest (the
+  reference cuts its size to 16 bits, losing the blocks past them), which are runs of their own once the header is read
+  again (a memo larger than each goes elsewhere until a freed run joins them). `tests/run/rdd_smt.prg` checks the files
+  against the reference's after the same operations (every type, appends, replacements at random, `PACK`, `ZAP`,
+  exclusive and shared); `rdd_smt_limits.prg` the values and runs past the format's limits.
 - **NTX** (`ntx.c`): 1024-byte pages. Page 0 is the header: a signature (6, 7 with a condition), a counter of
   changes, the root's and the first free page's offsets, an entry's size (the key's and 8), the key's length and
   decimals, the entries a page holds (`floor(1022 / (entry + 2)) - 1`, made even) and half of that, the key's text,
@@ -1078,13 +1086,17 @@ from a file whole, so every host, little- or big-endian, 32- or 64-bit, writes t
   made empty by them, as the reference's. Where xbase is better than the reference: a key a unique tag adds that sorts
   after every key of its leaf and before the branch entry after it goes into that leaf (the reference puts it at the end
   of the last leaf after that entry, out of order); a damaged file (a count past a page's room, an entry past its leaf's
-  bytes, a path deeper than 32 pages, a link out of the file or to a free page, a free list through a page that is not
-  free, a walk past the entries the pages hold) is an error, never a loop or a read outside the file.
-  `tests/run/rdd_nsx.prg`, `rdd_nsx_bytes.prg` and `rdd_nsx_cross.prg` check the files against the reference's after the
-  same operations (builds of every key type, of thousands of records and of more than 65,536 (3-byte record numbers),
-  keys of 1 to 250 bytes with runs and `0xFF` bytes, thousands of random changes exclusive and shared, descending,
-  conditional and custom tags, tags replaced and removed, `REINDEX`, `PACK` and `ZAP`, files the reference made, read
-  and changed here).
+  bytes, a path deeper than 32 pages, a link out of the file, to a free page or to no page's start, a free list through
+  a page that is not free, a walk past the entries the pages hold, a header's length that is no whole count of pages)
+  is an error, never a loop or a read outside the file; a header's length short of the file's end is the end's, so
+  that new pages never go over live ones (the reference appends at the header's length). The header's 50 slots are a
+  limit in shared use too, a tag another program added counting (`Create error` past them; [the file
+  protocol](#the-file-protocol)). `tests/run/rdd_nsx.prg`, `rdd_nsx_bytes.prg` and `rdd_nsx_cross.prg` check the files
+  against the reference's after the same operations (builds of every key type, of thousands of records and of more
+  than 65,536 (3-byte record numbers), keys of 1 to 250 bytes with runs and `0xFF` bytes, thousands of random changes
+  exclusive and shared, descending, conditional and custom tags, tags replaced and removed, `REINDEX`, `PACK` and
+  `ZAP`, files the reference made, read and changed here); `rdd_nsx_shared.prg` tags another area adds, replaces and
+  makes again, and damaged headers and links.
 
 Every format is checked against the reference's files: what one writes, the other reads, and after the same operations
 the files are the same bytes (but the date of the last update). `tests/run/rdd_format.prg`, `rdd_memo_format.prg`,
@@ -1381,9 +1393,13 @@ Offsets are bytes of the file; POSIX takes them with `fcntl` locks, Windows with
 - Index read and change (NSX), as the reference's DBFNSX: a read lock to read and a write lock to change, on the byte
   of the table's lock scheme (1,000,000,000 by Clipper's, `DBFNSX`'s; `0x7FFFFFFE` by FoxPro's), waiting; the header
   page read under it, its counter, free list's head or length other than the last ones seen means the pages kept are
-  stale and the tags' headers are found again by their names. A change is written before the write lock goes, the
-  header with the counter plus one. SMT memos: a write lock on byte 0 of the memo file around every write, the header
-  read again under it. `SIXCDX`'s CDX files: the byte `0x7FFFFFFE` (FoxPro's scheme), as NTX's byte is used.
+  stale and the tags are read again from the header's slots: a tag the area has keeps its orders (its root and flags
+  read again), a tag another program added is known (a new tag takes a slot only while one of the 50 is left, a tag of
+  its name is replaced in its place), and a tag another program removed, or made again with another key, condition or
+  kind of key, finds no page (`1010` when its order is used; `ordDestroy()` of it closes the order). A change is written
+  before the write lock goes, the header with the counter plus one. SMT memos: a write lock on byte 0 of the memo file
+  around every write, the header read again under it. `SIXCDX`'s CDX files: the byte `0x7FFFFFFE` (FoxPro's scheme), as
+  NTX's byte is used.
 - An order's cursor is placed from the current record's key as it is now (the record read again, unless it has
   changes not yet written), so `SKIP` and `ordKeyNo()` follow a key another program changed.
 

@@ -23,7 +23,7 @@ typedef struct xb_index_info {
   char type;                       /* 0 until the key was evaluated */
   uint32_t keyLen, keyDec;
   int unique, descend;
-  int partial;                     /* built from some records only (NEXT, RECORD, REST, USECURRENT): CDX notes it */
+  int partial;                     /* built from some records only (WHILE, NEXT, RECORD, REST, USECURRENT) */
   int whole;                       /* a build's: every record was offered to it (no scope, WHILE or EVAL stopped it) */
   int custom;                      /* its entries are the program's (ordKeyAdd(), ordKeyDel()), not kept by changes */
   int production;                  /* in the table's production file: MDX notes it in the file's header */
@@ -167,6 +167,9 @@ void xb_index_double_key_value(const xb_index_info *info, const unsigned char *k
  * stored ascending. */
 int xb_index_bytes_compare(const xb_index_info *info, const unsigned char *a, const unsigned char *b, size_t len);
 int xb_index_stored_ascending(const xb_index_info *info);
+/* An expression's text (or a name) from an index file's header into `out` (room for `max` bytes and a NUL): up to a
+ * NUL, `max` bytes at most (and XB_INDEX_KEY_MAX), trailing blanks left out (CDX, MDX, NSX). */
+void xb_index_header_text(const unsigned char *h, size_t max, char *out);
 
 static inline void xb_index_number_key(double d, unsigned char *out) {
   if (d == 0) d = 0; /* minus zero */

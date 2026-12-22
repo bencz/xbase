@@ -27,7 +27,40 @@
 #include "xbrt_int.h"
 
 #define XB_FLEX_TEXT 1
-#define XB_FLEX_DEPTH 256 /* arrays nested deeper are not stored, nor read */
+#define XB_FLEX_DEPTH 256            /* arrays nested deeper are not stored, nor read */
+#define XB_FLEX_COUNT_MAX UINT16_MAX /* an array's items, a string's bytes in an array */
+#define XB_FLEX_ITEM_MOST 11         /* the bytes of an array's item of a fixed size, at most (a number's) */
+
+/* The writer of values in a format of values (FlexFile's, SMT's: rdd/smt.c): a payload measured first (nothing
+ * written, an array held more than once measured once), then written into bytes of the size measured, within `limit`
+ * bytes. A format's form writes its root value (and gives its type) and an array's item; an array's count and items go
+ * through xb_flex_put_array, which refuses an array of more than XB_FLEX_COUNT_MAX items, one holding itself, one
+ * nested deeper than XB_FLEX_DEPTH, and one past the limit. */
+typedef struct xb_flex_writer xb_flex_writer;
+
+/* The arrays being written, from the innermost out. */
+typedef struct xb_flex_chain {
+  const xb_array *array;
+  const struct xb_flex_chain *up;
+} xb_flex_chain;
+
+typedef struct xb_flex_form {
+  int (*root)(xb_flex_writer *w, const xb_item *v, uint32_t *type);
+  int (*item)(xb_flex_writer *w, const xb_item *v, const xb_flex_chain *up, unsigned depth);
+} xb_flex_form;
+
+/* Room for `n` more bytes: their place (measuring: a scratch place for at most XB_FLEX_ITEM_MOST bytes, else NULL). */
+unsigned char *xb_flex_room(xb_flex_writer *w, size_t n);
+void xb_flex_put_byte(xb_flex_writer *w, unsigned b);
+void xb_flex_put_bytes(xb_flex_writer *w, const void *p, size_t n);
+/* An array's count (little-endian 16 bits) and its items, each element read once; 0 when it is refused. */
+int xb_flex_put_array(xb_flex_writer *w, const xb_array *a, const xb_flex_chain *up, unsigned depth);
+/* Whether form `f` holds `v` in at most `limit` bytes, and their count in *len. */
+int xb_flex_measure(const xb_flex_form *f, const xb_item *v, uint64_t limit, size_t *len);
+/* `v` by form `f` as its type and payload (malloc'ed, of the size xb_flex_measure gives); 0 for a value it does not
+ * hold within `limit`. */
+int xb_flex_write(const xb_flex_form *f, const xb_item *v, uint64_t limit, uint32_t *type, unsigned char **bytes,
+                  size_t *len);
 
 /* Whether the format stores `v` in at most `limit` payload bytes (what the memo file still holds), and their count in
  * *len, measured without writing them (an array held more than once measured once): a string, NIL, a logical, a date
@@ -64,6 +97,9 @@ static inline int xb_flex_take(xb_flex_cursor *c, size_t n, const unsigned char 
   c->p += n;
   return 1;
 }
+
+/* Whether the format holds a date's Julian day (32 bits). */
+static inline int xb_flex_date_held(const xb_item *v) { return v->v.i >= 0 && v->v.i <= UINT32_MAX; }
 
 /* A number's width (its integer columns) from the whole width `len` it is stored with, the point and the `dec`
  * decimals counted (0: the default). */
