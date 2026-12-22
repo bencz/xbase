@@ -503,12 +503,15 @@ int xb_platform_resolve(const char *host, int family, int kind, xb_sockaddr *out
                         xb_sock_error *err);
 
 /* The poller of sockets (platform/<platform>/poller.c; docs/concurrency.md#io-reactor): epoll on Linux, kqueue on
- * macOS and the BSDs, WSAPoll on Windows. xb_platform_poller_arm sets what socket `s` waits for (XB_POLL_READ: data,
- * a connection, the end; XB_POLL_WRITE: room, a connection made or failed), one shot: reported once, then nothing
- * until it is armed again; `key` comes back with its event; `*added` (0 the first time) says the socket is known to
- * the poller. xb_platform_poller_forget drops a socket before it closes. xb_platform_poller_wait gives up to `max`
- * events once some come, waiting up to `ns` nanoseconds (< 0: no limit; 0: not at all): their count (it blocks:
- * xb_sleeping_run, unless `ns` is 0); xb_platform_poller_wake ends a wait from another thread. */
+ * macOS and the BSDs, which report a socket ready (readiness pollers), and an I/O completion port on Windows, which
+ * reports an operation ended (a completion poller). xb_platform_poller_arm sets what socket `s` waits for
+ * (XB_POLL_READ: data, a connection, the end; XB_POLL_WRITE: room, a connection made or failed), one shot: reported
+ * once, then nothing until it is armed again; `key` comes back with its event; `*added` (0 the first time) says the
+ * socket is known to the poller (a completion poller arms nothing: its events are the completions of the operations
+ * under way in its slots, below). xb_platform_poller_forget drops a socket before it closes.
+ * xb_platform_poller_wait gives up to `max` events once some come, waiting up to `ns` nanoseconds (< 0: no limit; 0:
+ * not at all): their count (it blocks: xb_sleeping_run, unless `ns` is 0); xb_platform_poller_wake ends a wait from
+ * another thread. */
 typedef struct xb_poller_impl *xb_poller;
 #define XB_POLL_READ 1u
 #define XB_POLL_WRITE 2u
@@ -522,5 +525,38 @@ int xb_platform_poller_arm(xb_poller p, xb_socket s, void *key, uint32_t want, i
 void xb_platform_poller_forget(xb_poller p, xb_socket s);
 int xb_platform_poller_wait(xb_poller p, xb_poll_event *events, int max, int64_t ns);
 void xb_platform_poller_wake(xb_poller p);
+
+/* A completion poller runs a socket's asynchronous operations itself, in two slots, one for each line of the socket
+ * (XB_POLL_READ: receives and accepts; XB_POLL_WRITE: sends and connects), each with at most one operation under way
+ * in buffers of its own (never in the collector's memory); the slot's completion is the line's event, with `key`. A
+ * readiness poller has no slots (xb_platform_poller_completes: 1 for a completion poller, 0 for a readiness one).
+ * xb_platform_poller_attach gives socket `s` its slots (`slots[0]` the reads', `[1]`
+ * the writes'; NULL for a readiness poller): 0 when the poller refuses the socket. The slot's line holder alone
+ * (docs/concurrency.md#io-reactor) starts and takes its operations: xb_platform_io_accept, _connect, _connected,
+ * _recv and _send are the platform's socket functions above when `slot` is NULL; with a slot, each takes the result of
+ * the operation that ended there when there is one, else starts one (an operation that ends at once is taken in the
+ * call), and is SOCKET_EAGAIN while one is under way. What a receive or an accept took is any next one's: the bytes a
+ * receive got are given to the receives that follow, up to their sizes, in order; a send's or a connection's result is
+ * its own operation's. xb_platform_poller_abandon: the slot's operation lost its owner (it ended without taking the
+ * result): one under way is canceled (a receive or an accept that ended meanwhile keeps what it took for the next).
+ * xb_platform_poller_slot_state: XB_SLOT_FREE, XB_SLOT_UNDER_WAY (its completion comes as an event) or XB_SLOT_DONE
+ * (a result waits to be taken). xb_platform_poller_detach gives the slot back once its socket closed: freed now, or
+ * when the completion of its operation under way comes (no event then names it). xb_platform_poller_owed: whether
+ * operations are under way whose completions the poller must still take (the reactor serves it while there are). */
+typedef struct xb_poll_slot xb_poll_slot;
+enum { XB_SLOT_FREE, XB_SLOT_UNDER_WAY, XB_SLOT_DONE };
+int xb_platform_poller_completes(void);
+int xb_platform_poller_attach(xb_poller p, xb_socket s, void *key, xb_poll_slot *slots[2]);
+void xb_platform_poller_abandon(xb_poll_slot *slot);
+int xb_platform_poller_slot_state(const xb_poll_slot *slot);
+void xb_platform_poller_detach(xb_poll_slot *slot);
+int xb_platform_poller_owed(xb_poller p);
+int xb_platform_io_accept(xb_poll_slot *slot, xb_socket s, xb_socket *out, xb_sock_error *err);
+int xb_platform_io_connect(xb_poll_slot *slot, xb_socket s, const xb_sockaddr *a, xb_sock_error *err);
+int xb_platform_io_connected(xb_poll_slot *slot, xb_socket s, xb_sock_error *err);
+int64_t xb_platform_io_recv(xb_poll_slot *slot, xb_socket s, void *buf, size_t n, xb_sockaddr *from,
+                            xb_sock_error *err);
+int64_t xb_platform_io_send(xb_poll_slot *slot, xb_socket s, const void *buf, size_t n, const xb_sockaddr *to,
+                            xb_sock_error *err);
 
 #endif

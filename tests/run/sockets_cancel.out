@@ -1,0 +1,18 @@
+
+listen .T.
+connect .T.
+accepted .T.
+writer       1892
+every byte once, in order .T. .T.
+receive canceled .T. .T.
+blocking receive after the cancel
+asynchronous receive and again
+send canceled .T. .T.
+accept canceled .T. .T.
+late connect .T.
+blocking accept .T. .T.
+late data late
+udp bind .T. .T.
+udp receive canceled .T. .T.
+udp next receive first .T.
+udp blocking receive second 127.0.0.1 .T.

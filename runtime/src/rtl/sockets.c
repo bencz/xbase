@@ -10,10 +10,13 @@
  * An asynchronous operation (the ...Async primitives) is tried at once, and completes its task then when it can; else
  * it waits in the I/O reactor (io/io.c), keeping its use of the socket, and is tried again each time the poller says
  * the socket is ready. Its task is claimed for each try (xb_task_claim), so that a token that cancels it meanwhile
- * never loses what a try took (bytes received, a connection accepted). A close ends the operations that wait with
- * SOCKET_EINVALID, as it ends a blocking wait. */
+ * never loses what a try took (bytes received, a connection accepted). With a completion poller (platform.h) the try
+ * runs in its line's slot: it starts the system's operation, or takes the result of the one that ended there; a result
+ * a canceled receive or accept leaves in its slot goes to the next one, blocking or not. A close ends the operations
+ * that wait with SOCKET_EINVALID, as it ends a blocking wait. */
 #include "rtl/flows.h"
 
+#include "core/shared_file.h"
 #include "core/text.h"
 #include "io/io.h"
 #include "platform/platform.h"
@@ -33,7 +36,7 @@ _Static_assert(XB_TABLE_SIZE(handle_vars) == S_COUNT_, "one S_ index per SocketH
 /* The most bytes one receive asks for: a larger request is this one. A wait looks whether the socket was closed every
  * WAIT_SLICE_MS (a close ends a wait on its own only where shutting the socket down wakes it: not a listener's on
  * macOS or Windows). */
-enum { RECEIVE_MOST = 16 * 1024 * 1024, WAIT_SLICE_MS = 100 };
+enum { RECEIVE_MOST = 16 * 1024 * 1024, WAIT_SLICE_MS = 100, OWED_PAUSE_MS = 1 };
 
 /* The system's socket, taken out (once) and closed, its reactor memory given back (no use is left that reaches it). */
 static void close_now(const xb_item *h) {
@@ -232,16 +235,22 @@ void xbf___SOCKETLISTEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv)
 }
 
 /* Waits for the socket of `h` (in use) to be readable or writable, up to `until` (< 0: no limit), in slices that each
- * look whether it was closed: 1, 0 after the limit, a close (SOCKET_EINVALID) or an error (kept in `*e`). */
-static int wait_ready(const xb_item *h, xb_socket s, int write, int64_t until, xb_sock_error *e) {
+ * look whether it was closed: 1, 0 after the limit, a close (SOCKET_EINVALID) or an error (kept in `*e`). While the
+ * read slot of `io` (NULL: none) is owed what a canceled operation left (xb_io_owed), which comes before what the
+ * socket has, the wait is for that instead, in pauses of OWED_PAUSE_MS, after each of which the caller looks at the
+ * slot again. */
+static int wait_ready(const xb_item *h, xb_socket s, xb_io_sock *io, int write, int64_t until, xb_sock_error *e) {
   for (;;) {
-    int64_t slice = WAIT_SLICE_MS * XB_NS_PER_MS, ns = slice;
+    int owed = io && xb_io_owed(io, XB_POLL_READ);
+    int64_t slice = (owed ? OWED_PAUSE_MS : WAIT_SLICE_MS) * XB_NS_PER_MS, ns = slice;
     if (until >= 0) {
       ns = until - xb_platform_monotonic_ns();
       if (ns < 0) ns = 0;
       if (ns > slice) ns = slice;
     }
-    int r = xb_platform_socket_wait(s, write, ns, e);
+    int r = 0;
+    if (owed) xb_shared_pause((uint32_t)((ns + XB_NS_PER_MS - 1) / XB_NS_PER_MS));
+    else r = xb_platform_socket_wait(s, write, ns, e);
     if (xb_atomic_load32(xb_object_word(h, S_CLOSING), XB_SEQ_CST)) { /* closed meanwhile */
       e->code = SOCKET_EINVALID;
       e->sys = 0;
@@ -253,22 +262,24 @@ static int wait_ready(const xb_item *h, xb_socket s, int write, int64_t until, x
       e->sys = 0;
       return 0;
     }
+    if (owed) return 1; /* the slot looked at again */
   }
 }
 
 static int64_t deadline_of(int64_t ns) { return ns < 0 ? -1 : xb_platform_monotonic_ns() + ns; }
 
 /* The operations that may wait, blocking or asynchronous: their arguments in an xb_io_op (its kind, count, address,
- * data and handle). A try (`tries`, by kind) runs with the socket in use: 1 when the operation ended, its result in
- * `*value` (a root) and its error in `*e`; 0 when the socket is not ready (it would wait). */
+ * data and handle). A try (`tries`, by kind) runs with the socket in use, in its line's slot (NULL: none, the
+ * socket's own call): 1 when the operation ended, its result in `*value` (a root) and its error in `*e`; 0 when the
+ * socket is not ready, or the operation is under way in the slot (it would wait). */
 enum { OP_ACCEPT, OP_CONNECT, OP_RECEIVE, OP_RECEIVE_FROM, OP_SEND, OP_KINDS_ };
 
-typedef int (*op_try)(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_item *value, xb_sock_error *e);
+typedef int (*op_try)(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_poll_slot *slot, xb_item *value, xb_sock_error *e);
 
-static int try_accept(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_item *value, xb_sock_error *e) {
+static int try_accept(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_poll_slot *slot, xb_item *value, xb_sock_error *e) {
   XB_UNUSED(ctx);
   xb_socket got = XB_SOCKET_NONE;
-  if (!xb_platform_socket_accept(s, &got, e) && e->code == SOCKET_EAGAIN) return 0;
+  if (!xb_platform_io_accept(slot, s, &got, e) && e->code == SOCKET_EAGAIN) return 0;
   if (got != XB_SOCKET_NONE) {
     xb_object *o = op->handle.v.p;
     handle_new(value, got, (int)o->vars[S_FAMILY].v.i, (int)o->vars[S_KIND].v.i, e);
@@ -276,14 +287,16 @@ static int try_accept(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_item *value, xb
   return 1;
 }
 
-/* A connection under way: made (.T.), failed (.F.), or still under way (a wake that came early: 0). */
-static int try_connect(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_item *value, xb_sock_error *e) {
+/* A connection under way: made (.T.), failed (.F.), or still under way (a wake that came early, an operation under
+ * way in the slot: 0; a slot's result is final). */
+static int try_connect(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_poll_slot *slot, xb_item *value, xb_sock_error *e) {
   XB_UNUSED(ctx);
   XB_UNUSED(op);
   xb_sockaddr peer;
-  int ok = xb_platform_socket_connected(s, e);
+  int ok = xb_platform_io_connected(slot, s, e);
+  if (!ok && slot && e->code == SOCKET_EAGAIN) return 0;
   if (ok && !xb_platform_socket_address(s, 1, &peer, e)) {
-    if (e->code == SOCKET_ENOTCONN) return 0;
+    if (e->code == SOCKET_ENOTCONN && !slot) return 0;
     ok = 0;
   }
   xb_set_logical(value, ok);
@@ -308,14 +321,14 @@ static void with_sender(xb_ctx *ctx, xb_item *value, const xb_sockaddr *from) {
   xb_gc_root_pop(ctx, 1);
 }
 
-static int try_receive(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_item *value, xb_sock_error *e) {
+static int try_receive(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_poll_slot *slot, xb_item *value, xb_sock_error *e) {
   int from = op->kind == OP_RECEIVE_FROM;
   char *buf = malloc((size_t)op->count);
   if (!buf) xb_gc_fatal("out of memory");
   xb_sockaddr sender;
   memset(&sender, 0, sizeof sender);
   int datagram = ((xb_object *)op->handle.v.p)->vars[S_KIND].v.i == SOCKET_DATAGRAM;
-  int64_t got = xb_platform_socket_recv(s, buf, (size_t)op->count, datagram ? &sender : NULL, e);
+  int64_t got = xb_platform_io_recv(slot, s, buf, (size_t)op->count, datagram ? &sender : NULL, e);
   if (got < 0 && e->code == SOCKET_EAGAIN) {
     free(buf);
     return 0;
@@ -331,15 +344,15 @@ static int try_receive(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_item *value, x
 /* What a send gives: the bytes sent, -1 after an error before any. */
 static void sent_value(xb_item *value, int64_t done, int failed) { xb_set_int(value, failed && !done ? -1 : done); }
 
-static int try_send(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_item *value, xb_sock_error *e) {
+static int try_send(xb_ctx *ctx, xb_socket s, xb_io_op *op, xb_poll_slot *slot, xb_item *value, xb_sock_error *e) {
   XB_UNUSED(ctx);
   int datagram = ((xb_object *)op->handle.v.p)->vars[S_KIND].v.i == SOCKET_DATAGRAM;
   int hasTo = op->addr.len != 0;
   for (;;) {
     size_t len = op->data.v.s->len;
     if (!datagram && op->count >= (int64_t)len) break; /* a stream's: all sent (nothing, for "") */
-    int64_t sent = xb_platform_socket_send(s, xb_str_data(op->data.v.s) + op->count, len - (size_t)op->count,
-                                           hasTo ? &op->addr : NULL, e);
+    int64_t sent = xb_platform_io_send(slot, s, xb_str_data(op->data.v.s) + op->count, len - (size_t)op->count,
+                                       hasTo ? &op->addr : NULL, e);
     if (sent < 0) {
       if (e->code == SOCKET_EAGAIN) return 0;
       sent_value(value, op->count, 1);
@@ -386,7 +399,8 @@ static void op_init(xb_io_op *op, int kind, const xb_item *h) {
 }
 
 /* Operation `op` of handle `h` run, waiting for its socket up to `until` (< 0: no limit): its result into `*value` (a
- * root), its error kept. A connection is begun first. */
+ * root), its error kept. A connection is begun first. A receive or an accept takes first what a canceled asynchronous
+ * one left in its slot (xb_io_result): the order of the bytes and connections is kept. */
 static void run_blocking(xb_ctx *ctx, const xb_item *h, xb_io_op *op, int64_t until, xb_item *value) {
   xb_gc_root_push(ctx, &op->handle); /* a collection during a wait may move them */
   xb_gc_root_push(ctx, &op->data);
@@ -397,11 +411,20 @@ static void run_blocking(xb_ctx *ctx, const xb_item *h, xb_io_op *op, int64_t un
   } else if (op->kind == OP_CONNECT && (xb_platform_socket_connect(s, &op->addr, &e) || e.code != SOCKET_EAGAIN)) {
     xb_set_logical(value, e.code == SOCKET_OK);
   } else {
-    while (!tries[op->kind](ctx, s, op, value, &e))
-      if (!wait_ready(h, s, op->want == XB_POLL_WRITE, until, &e)) {
+    xb_io_sock *io = op->want == XB_POLL_READ ? io_word(h) : NULL;
+    for (;;) {
+      xb_poll_slot *slot = io ? xb_io_result(io, op->want) : NULL;
+      int done = !slot && io && xb_io_owed(io, op->want) ? 0 : tries[op->kind](ctx, s, op, slot, value, &e);
+      if (slot) {
+        if (!done) xb_io_abandon(slot); /* it started one there after all: no one's */
+        xb_io_end(ctx, io, op->want);
+      }
+      if (done) break;
+      if (!wait_ready(h, s, io, op->want == XB_POLL_WRITE, until, &e)) {
         failed_value(op, value);
         break;
       }
+    }
     close_wins(h, op, value, &e);
   }
   if (s != XB_SOCKET_NONE) unuse(h);
@@ -651,8 +674,9 @@ static xb_socket socket_of(const xb_item *h) {
 }
 
 /* The reactor's try of a waiting operation (io.h). */
-static int op_attempt(xb_ctx *ctx, xb_io_op *op) {
+static int op_attempt(xb_ctx *ctx, xb_io_op *op, xb_poll_slot *slot) {
   if (!xb_task_claim(&op->task)) { /* canceled meanwhile */
+    if (slot) xb_io_abandon(slot);
     unuse(&op->handle);
     return 1;
   }
@@ -660,7 +684,7 @@ static int op_attempt(xb_ctx *ctx, xb_io_op *op) {
   xb_set_nil(&value);
   xb_gc_root_push(ctx, &value);
   xb_sock_error e = {SOCKET_EINVALID, 0};
-  int done = tries[op->kind](ctx, socket_of(&op->handle), op, &value, &e);
+  int done = tries[op->kind](ctx, socket_of(&op->handle), op, slot, &value, &e);
   if (!done && xb_task_unclaim(&op->task)) {
     xb_gc_root_pop(ctx, 1);
     return 0;
@@ -670,6 +694,7 @@ static int op_attempt(xb_ctx *ctx, xb_io_op *op) {
     set_error(&op->handle, &e);
     xb_task_settle_claimed(ctx, &op->task, 1, &value);
   } else {
+    if (slot) xb_io_abandon(slot);
     xb_task_cancel_claimed(ctx, &op->task); /* its token canceled it while it was claimed */
   }
   xb_gc_root_pop(ctx, 1);
@@ -747,12 +772,13 @@ static void async_start(xb_ctx *ctx, xb_item *ret, const char *what, uint32_t to
   if (held) {
     op->handle = argv[0]; /* again: a collection may have moved them */
     if (op->kind == OP_SEND) op->data = argv[1];
+    xb_poll_slot *slot = xb_io_slot(io, op->want);
     int done;
     if (op->kind == OP_CONNECT) {
-      done = xb_platform_socket_connect(s, &op->addr, &e) || e.code != SOCKET_EAGAIN;
+      done = xb_platform_io_connect(slot, s, &op->addr, &e) || e.code != SOCKET_EAGAIN;
       xb_set_logical(&value, e.code == SOCKET_OK);
     } else {
-      done = tries[op->kind](ctx, s, op, &value, &e);
+      done = tries[op->kind](ctx, s, op, slot, &value, &e);
     }
     if (done) {
       close_wins(&argv[0], op, &value, &e);
@@ -765,6 +791,7 @@ static void async_start(xb_ctx *ctx, xb_item *ret, const char *what, uint32_t to
       return;
     }
     if (promised && !xb_task_unclaim(ret)) { /* its token canceled it while it was claimed */
+      if (slot) xb_io_abandon(slot);
       xb_task_cancel_claimed(ctx, ret);
       xb_io_end(ctx, io, op->want);
       unuse(&argv[0]);

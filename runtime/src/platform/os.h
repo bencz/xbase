@@ -57,8 +57,8 @@ int xb_os_resolve(const char *host, int family, int kind, xb_sockaddr *out, uint
 int xb_os_net_start(void);
 int xb_os_address_take(xb_sockaddr *out, uint32_t *count, const void *sa, size_t len);
 
-/* A wait of `ns` nanoseconds as the whole milliseconds the systems' waits take (poll, epoll, WSAPoll): rounded up, so
- * that a wait never ends before its time; < 0 (no limit): -1; past INT_MAX milliseconds: INT_MAX. */
+/* A wait of `ns` nanoseconds as the whole milliseconds the systems' waits take (poll, epoll, an I/O completion port):
+ * rounded up, so that a wait never ends before its time; < 0 (no limit): -1; past INT_MAX milliseconds: INT_MAX. */
 static inline int xb_os_wait_ms(int64_t ns) {
   if (ns < 0) return -1;
   int64_t ms = ns / XB_NS_PER_MS + (ns % XB_NS_PER_MS != 0);

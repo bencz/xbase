@@ -8,12 +8,14 @@
 #include "platform/platform.h"
 
 /* An operation waiting for its socket (malloc'ed by its maker, freed here once it ended). attempt() tries it, with
- * its socket in use (the maker counted a use): 1 when it ended (its task settled, the use given back), 0 when the
- * socket is not ready after all (it waits again). fail() ends it without trying (its socket closed, its task canceled
- * meanwhile): its task given what the operation gives after an error (unless canceled), its use given back. Its
- * items are roots of the collector while it waits (xb_io_mark) and while it is tried. */
+ * its socket in use (the maker counted a use) and its line's slot (a completion poller's, platform.h; else NULL): 1
+ * when it ended (its task settled, the use given back; the slot abandoned when it did not take its result), 0 when
+ * the socket is not ready after all, or its operation is under way in the slot (it waits again). fail() ends it
+ * without trying (its socket closed, its task canceled meanwhile): its task given what the operation gives after an
+ * error (unless canceled), its use given back. Its items are roots of the collector while it waits (xb_io_mark) and
+ * while it is tried. */
 typedef struct xb_io_op {
-  int (*attempt)(xb_ctx *ctx, struct xb_io_op *op);
+  int (*attempt)(xb_ctx *ctx, struct xb_io_op *op, xb_poll_slot *slot);
   void (*fail)(xb_ctx *ctx, struct xb_io_op *op);
   uint32_t want;     /* XB_POLL_READ or XB_POLL_WRITE */
   int kind;          /* the maker's: which operation it is */
@@ -34,6 +36,18 @@ xb_io_sock *xb_io_sock_new(xb_socket s);
  * waits after all), 0 when the operation is to wait behind the others (xb_io_wait). */
 int xb_io_begin(xb_io_sock *io, uint32_t want);
 void xb_io_end(xb_ctx *ctx, xb_io_sock *io, uint32_t want);
+/* The slot of the line of `want` (NULL: none), which a new operation holding its line (xb_io_begin) tries in. */
+xb_poll_slot *xb_io_slot(xb_io_sock *io, uint32_t want);
+/* For a blocking operation, which takes no place in the lines: the line of `want` held, when nothing waits in it and
+ * its slot keeps the result of an operation that ended without its owner (a receive or an accept canceled after it
+ * took something): the slot, which the caller takes the result from, then gives the line back (xb_io_end); else
+ * NULL. xb_io_owed: whether nothing waits in the line and its slot has such a result, or an abandoned operation under
+ * way whose result may be one (looked at without holding the line): a blocking operation waits for it, which comes
+ * before what it would take itself. */
+xb_poll_slot *xb_io_result(xb_io_sock *io, uint32_t want);
+int xb_io_owed(xb_io_sock *io, uint32_t want);
+/* The slot's operation abandoned (xb_platform_poller_abandon), a worker found to take its completion. */
+void xb_io_abandon(xb_poll_slot *slot);
 /* `op` waits on `io` until it is ready (queued, the poller armed; `held`: at the head of its line, which the caller
  * held, given back): 0 when it could not (the poller could not start, or the socket closed): the caller ends it, its
  * items as they were (rooted meanwhile). */
@@ -49,7 +63,7 @@ void xb_io_free(xb_io_sock *io);
  * quiet keeps neither its socket nor its task. */
 #define XB_IO_SWEEP_NS (1000 * XB_NS_PER_MS)
 void xb_io_sweep(xb_ctx *ctx);
-/* Whether operations wait (the scheduler then serves the poller). */
+/* Whether operations wait, or completions the poller owes are still to come (the scheduler then serves the poller). */
 int xb_io_waiting(void);
 /* One wait at the poller (`ns` < 0: no limit; 0: a look), its events' operations tried: the events taken. A wait ends
  * early with xb_io_wake(). One flow at a time serves the poller (the scheduler sees to it). */

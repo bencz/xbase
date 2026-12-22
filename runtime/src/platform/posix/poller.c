@@ -2,7 +2,8 @@
  * interest is armed one shot (EPOLLONESHOT, EV_ONESHOT): reported once, then nothing until armed again, so that the
  * layer above (runtime/src/io) arms it while someone waits and an event never comes for a socket no one waits on. A
  * wake ends a wait from another thread: an eventfd on Linux, EVFILT_USER on kqueue (a pipe where it has none). The
- * wait itself blocks (os.h). */
+ * wait itself blocks (os.h). Both are readiness pollers: no slots, an operation is the socket's own non-blocking call,
+ * tried when the socket is ready. */
 #if defined(__linux__)
 #define _GNU_SOURCE
 #endif
@@ -206,3 +207,52 @@ void xb_platform_poller_wake(xb_poller p) {
 }
 
 #endif
+
+int xb_platform_poller_completes(void) { return 0; }
+
+int xb_platform_poller_attach(xb_poller p, xb_socket s, void *key, xb_poll_slot *slots[2]) {
+  (void)p;
+  (void)s;
+  (void)key;
+  slots[0] = slots[1] = NULL;
+  return 1;
+}
+
+/* No slot is ever given out: nothing to abandon, to look at or to give back. */
+void xb_platform_poller_abandon(xb_poll_slot *slot) { (void)slot; }
+int xb_platform_poller_slot_state(const xb_poll_slot *slot) {
+  (void)slot;
+  return XB_SLOT_FREE;
+}
+void xb_platform_poller_detach(xb_poll_slot *slot) { (void)slot; }
+int xb_platform_poller_owed(xb_poller p) {
+  (void)p;
+  return 0;
+}
+
+int xb_platform_io_accept(xb_poll_slot *slot, xb_socket s, xb_socket *out, xb_sock_error *err) {
+  (void)slot;
+  return xb_platform_socket_accept(s, out, err);
+}
+
+int xb_platform_io_connect(xb_poll_slot *slot, xb_socket s, const xb_sockaddr *a, xb_sock_error *err) {
+  (void)slot;
+  return xb_platform_socket_connect(s, a, err);
+}
+
+int xb_platform_io_connected(xb_poll_slot *slot, xb_socket s, xb_sock_error *err) {
+  (void)slot;
+  return xb_platform_socket_connected(s, err);
+}
+
+int64_t xb_platform_io_recv(xb_poll_slot *slot, xb_socket s, void *buf, size_t n, xb_sockaddr *from,
+                            xb_sock_error *err) {
+  (void)slot;
+  return xb_platform_socket_recv(s, buf, n, from, err);
+}
+
+int64_t xb_platform_io_send(xb_poll_slot *slot, xb_socket s, const void *buf, size_t n, const xb_sockaddr *to,
+                            xb_sock_error *err) {
+  (void)slot;
+  return xb_platform_socket_send(s, buf, n, to, err);
+}

@@ -4,6 +4,7 @@
  * closesocket() (os.h: both may block, run by platform/blocking.c). */
 #define _WIN32_WINNT 0x0602
 #include "platform/os.h"
+#include "platform/win32/net.h"
 
 #include "socket.ch"
 
@@ -40,8 +41,7 @@ int xb_os_net_start(void) {
   return startedOk;
 }
 
-/* The system's error `e` as the runtime's (socket.ch), kept in `*err` with the system's own. */
-static void fail(xb_sock_error *err, int e) {
+void xb_os_net_fail(xb_sock_error *err, int e) {
   int32_t code;
   switch (e) {
   case WSAEWOULDBLOCK:
@@ -77,7 +77,7 @@ static void fail(xb_sock_error *err, int e) {
   err->sys = e;
 }
 
-static void ok(xb_sock_error *err) {
+void xb_os_net_ok(xb_sock_error *err) {
   err->code = SOCKET_OK;
   err->sys = 0;
 }
@@ -94,16 +94,16 @@ int xb_platform_socket_open(int family, int kind, xb_socket *s, xb_sock_error *e
   int type = kind == SOCKET_DATAGRAM ? SOCK_DGRAM : kind == SOCKET_STREAM ? SOCK_STREAM : -1;
   *s = XB_SOCKET_NONE;
   if (!xb_os_net_start()) {
-    fail(err, WSASYSNOTREADY);
+    xb_os_net_fail(err, WSASYSNOTREADY);
     return 0;
   }
   if (af < 0 || type < 0) {
-    fail(err, WSAEAFNOSUPPORT);
+    xb_os_net_fail(err, WSAEAFNOSUPPORT);
     return 0;
   }
   SOCKET k = WSASocketW(af, type, 0, NULL, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
   if (k == INVALID_SOCKET || !prepared(k)) {
-    fail(err, WSAGetLastError());
+    xb_os_net_fail(err, WSAGetLastError());
     if (k != INVALID_SOCKET) closesocket(k);
     return 0;
   }
@@ -113,25 +113,25 @@ int xb_platform_socket_open(int family, int kind, xb_socket *s, xb_sock_error *e
     WSAIoctl(k, SIO_UDP_CONNRESET, &off, sizeof off, NULL, 0, &bytes, NULL, NULL);
   }
   *s = (xb_socket)k;
-  ok(err);
+  xb_os_net_ok(err);
   return 1;
 }
 
 int xb_platform_socket_bind(xb_socket s, const xb_sockaddr *a, xb_sock_error *err) {
   if (bind((SOCKET)s, (const struct sockaddr *)a->bytes, (int)a->len) != 0) {
-    fail(err, WSAGetLastError());
+    xb_os_net_fail(err, WSAGetLastError());
     return 0;
   }
-  ok(err);
+  xb_os_net_ok(err);
   return 1;
 }
 
 int xb_platform_socket_listen(xb_socket s, int backlog, xb_sock_error *err) {
   if (listen((SOCKET)s, backlog > 0 ? backlog : SOMAXCONN) != 0) {
-    fail(err, WSAGetLastError());
+    xb_os_net_fail(err, WSAGetLastError());
     return 0;
   }
-  ok(err);
+  xb_os_net_ok(err);
   return 1;
 }
 
@@ -141,13 +141,13 @@ int xb_platform_socket_accept(xb_socket s, xb_socket *out, xb_sock_error *err) {
     SOCKET k = accept((SOCKET)s, NULL, NULL);
     if (k != INVALID_SOCKET && prepared(k)) {
       *out = (xb_socket)k;
-      ok(err);
+      xb_os_net_ok(err);
       return 1;
     }
     int e = WSAGetLastError();
     if (k != INVALID_SOCKET) closesocket(k);
     if (e != WSAECONNRESET) { /* a connection gone before it was taken: the next one is tried */
-      fail(err, e);
+      xb_os_net_fail(err, e);
       return 0;
     }
   }
@@ -155,10 +155,10 @@ int xb_platform_socket_accept(xb_socket s, xb_socket *out, xb_sock_error *err) {
 
 int xb_platform_socket_connect(xb_socket s, const xb_sockaddr *a, xb_sock_error *err) {
   if (connect((SOCKET)s, (const struct sockaddr *)a->bytes, (int)a->len) != 0) {
-    fail(err, WSAGetLastError()); /* WSAEWOULDBLOCK: SOCKET_EAGAIN, finished when the socket can be written */
+    xb_os_net_fail(err, WSAGetLastError()); /* WSAEWOULDBLOCK: SOCKET_EAGAIN, finished when the socket can be written */
     return 0;
   }
-  ok(err);
+  xb_os_net_ok(err);
   return 1;
 }
 
@@ -166,10 +166,10 @@ int xb_platform_socket_connected(xb_socket s, xb_sock_error *err) {
   int e = 0, len = (int)sizeof e;
   if (getsockopt((SOCKET)s, SOL_SOCKET, SO_ERROR, (char *)&e, &len) != 0) e = WSAGetLastError();
   if (e) {
-    fail(err, e);
+    xb_os_net_fail(err, e);
     return 0;
   }
-  ok(err);
+  xb_os_net_ok(err);
   return 1;
 }
 
@@ -193,10 +193,10 @@ int64_t xb_platform_socket_recv(xb_socket s, void *buf, size_t n, xb_sockaddr *f
     got = recv((SOCKET)s, buf, want, 0);
   }
   if (got < 0) {
-    fail(err, WSAGetLastError());
+    xb_os_net_fail(err, WSAGetLastError());
     return -1;
   }
-  ok(err);
+  xb_os_net_ok(err);
   return got;
 }
 
@@ -205,20 +205,20 @@ int64_t xb_platform_socket_send(xb_socket s, const void *buf, size_t n, const xb
   int sent = to ? sendto((SOCKET)s, buf, want, 0, (const struct sockaddr *)to->bytes, (int)to->len)
                 : send((SOCKET)s, buf, want, 0);
   if (sent < 0) {
-    fail(err, WSAGetLastError());
+    xb_os_net_fail(err, WSAGetLastError());
     return -1;
   }
-  ok(err);
+  xb_os_net_ok(err);
   return sent;
 }
 
 int xb_platform_socket_shutdown(xb_socket s, int how, xb_sock_error *err) {
   int h = how == SOCKET_SHUT_READ ? SD_RECEIVE : how == SOCKET_SHUT_WRITE ? SD_SEND : SD_BOTH;
   if (shutdown((SOCKET)s, h) != 0) {
-    fail(err, WSAGetLastError());
+    xb_os_net_fail(err, WSAGetLastError());
     return 0;
   }
-  ok(err);
+  xb_os_net_ok(err);
   return 1;
 }
 
@@ -235,7 +235,7 @@ int xb_platform_socket_set(xb_socket s, int option, int64_t value, xb_sock_error
     name = TCP_NODELAY;
     break;
   case SOCKET_REUSEADDR: name = SO_REUSEADDR; break;
-  case SOCKET_REUSEPORT: fail(err, WSAEOPNOTSUPP); return 0; /* Windows has no port shared by listeners */
+  case SOCKET_REUSEPORT: xb_os_net_fail(err, WSAEOPNOTSUPP); return 0; /* Windows has no port shared by listeners */
   case SOCKET_EXCLUSIVEADDR: name = SO_EXCLUSIVEADDRUSE; break;
   case SOCKET_KEEPALIVE: name = SO_KEEPALIVE; break;
   case SOCKET_SENDBUFFER: name = SO_SNDBUF; break;
@@ -252,13 +252,13 @@ int xb_platform_socket_set(xb_socket s, int option, int64_t value, xb_sock_error
     arg = (const char *)&lg;
     len = (int)sizeof lg;
     break;
-  default: fail(err, WSAEINVAL); return 0;
+  default: xb_os_net_fail(err, WSAEINVAL); return 0;
   }
   if (setsockopt((SOCKET)s, level, name, arg, len) != 0) {
-    fail(err, WSAGetLastError());
+    xb_os_net_fail(err, WSAGetLastError());
     return 0;
   }
-  ok(err);
+  xb_os_net_ok(err);
   return 1;
 }
 
@@ -267,12 +267,12 @@ int xb_platform_socket_address(xb_socket s, int peer, xb_sockaddr *a, xb_sock_er
   int len = (int)sizeof st;
   struct sockaddr *sa = (struct sockaddr *)&st;
   if ((peer ? getpeername((SOCKET)s, sa, &len) : getsockname((SOCKET)s, sa, &len)) != 0) {
-    fail(err, WSAGetLastError());
+    xb_os_net_fail(err, WSAGetLastError());
     return 0;
   }
   memcpy(a->bytes, &st, (size_t)len);
   a->len = (uint32_t)len;
-  ok(err);
+  xb_os_net_ok(err);
   return 1;
 }
 
@@ -296,16 +296,16 @@ int xb_os_socket_wait(xb_socket s, int write, int64_t ns, xb_sock_error *err) {
     int r = select(0, write ? NULL : &ready, write ? &ready : NULL, &failed, limit);
     if (r > 0) break; /* ready, or an error the operation reports */
     if (r == 0) {
-      ok(err);
+      xb_os_net_ok(err);
       return 0;
     }
     int e = WSAGetLastError();
     if (e != WSAEINTR) {
-      fail(err, e);
+      xb_os_net_fail(err, e);
       return -1;
     }
   }
-  ok(err);
+  xb_os_net_ok(err);
   return 1;
 }
 
@@ -313,7 +313,7 @@ int xb_os_resolve(const char *host, int family, int kind, xb_sockaddr *out, uint
                   xb_sock_error *err) {
   *count = 0;
   if (!xb_os_net_start()) {
-    fail(err, WSASYSNOTREADY);
+    xb_os_net_fail(err, WSASYSNOTREADY);
     return 0;
   }
   int units = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, host, -1, NULL, 0);
@@ -347,6 +347,6 @@ int xb_os_resolve(const char *host, int family, int kind, xb_sockaddr *out, uint
     err->sys = 0;
     return 0;
   }
-  ok(err);
+  xb_os_net_ok(err);
   return 1;
 }
