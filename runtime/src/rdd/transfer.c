@@ -2,6 +2,7 @@
  * functions in rdd/transfer.prg use: __dbTransOpen opens the other file in an area of its own, __dbTrans copies the
  * records of a scope. */
 #include "rdd/rdd.h"
+#include "rdd/six.h"
 
 #include "core/file.h"
 #include "core/numeric.h"
@@ -40,6 +41,7 @@ uint32_t xb_area_open_own(xb_ctx *ctx, const char *path, const xb_rdd *rdd, int 
   uint32_t before = ctx->env->areaCurrent, n = xb_area_free(ctx);
   while (n == before || xb_area_at(ctx, n)) ++n; /* never the current area's number, even with no table there */
   int ok = xb_area_open_with(ctx, n, rdd, path, readonly, exclusive, text);
+  if (ok && xb_area_at(ctx, n)) xb_dbf_key_needed(xb_area_at(ctx, n));
   ctx->env->areaCurrent = before;
   return ok ? n : 0;
 }

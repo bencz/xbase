@@ -136,6 +136,47 @@ PROCEDURE Main()
    CLOSE
    ? Left( Bytes( "six_crypt3.dbf" ), 2 )
 
+   // A table dbCreate() makes and opens with a pending password: the opening takes the key
+   FErase( "six_crypt4.dbf" )
+   sx_SetPass( "pw4", 1 )
+   dbCreate( "six_crypt4", { { "NAME", "C", 10, 0 } }, , .T. )
+   ? "created open", sx_TableType(), ValType( sx_SetPass( 1, "" ) )
+   APPEND BLANK
+   REPLACE FIELD->NAME WITH "plainhere"
+   ? sx_IDType()
+   CLOSE
+   ? "in clear", "plainhere" $ FileText( "six_crypt4.dbf" ), Left( Bytes( "six_crypt4.dbf" ), 2 )
+   // the opening refused (a trigger's PREUSE): the pending password goes with it
+   FErase( "six_crypt4.dbf" )
+   sx_SetPass( "pw5", 1 )
+   sx_SetTrigger( TRIGGER_PENDING, "NoOpening" )
+   dbCreate( "six_crypt4", { { "NAME", "C", 10, 0 } }, , .T. )
+   ? "refused", Used(), Left( Bytes( "six_crypt4.dbf" ), 2 )
+   USE six_crypt4 EXCLUSIVE
+   ? "next opening", sx_TableType(), ValType( sx_SetPass( 1, "" ) )
+   CLOSE
+
+   // A copy from an encrypted table, which the copy opens without a key: a read error, nothing copied (the
+   // reference copies the ciphered bytes as values)
+   FErase( "six_crypt5.dbf" )
+   dbCreate( "six_crypt5", { { "NAME", "C", 10, 0 } } )
+   USE six_crypt5 EXCLUSIVE
+   APPEND BLANK
+   REPLACE FIELD->NAME WITH "secretrow"
+   ? "source", sx_DbfEncrypt( "pw" )
+   CLOSE
+   dbCreate( "six_crypt4", { { "NAME", "C", 10, 0 } } )
+   USE six_crypt4 EXCLUSIVE
+   BEGIN SEQUENCE WITH {| e | Break( e ) }
+      APPEND FROM six_crypt5
+   RECOVER USING x
+      ? "append from", x:subsystem, x:subCode, x:osCode
+   END SEQUENCE
+   ? LastRec(), "secretrow" $ FileText( "six_crypt4.dbf" )
+   CLOSE
+   FErase( "six_crypt4.dbf" )
+   FErase( "six_crypt5.dbf" )
+
    // No area, wrong arguments
    ? "none", sx_SetPass( "pw" ), sx_DbfEncrypt( "pw" ), sx_DbfDecrypt( "pw" ), sx_TableType(), sx_IDType(), ;
      sx_SetPass( 1, "" ), sx_TableName()
@@ -168,6 +209,16 @@ STATIC FUNCTION Bytes( cFile )
    FClose( h )
    c := Left( c, n )
 RETURN Hex( Left( c, 1 ) ) + "...." + Hex( SubStr( c, 5 ) )
+
+FUNCTION NoOpening()
+RETURN .F.
+
+STATIC FUNCTION FileText( cFile )
+   LOCAL h := FOpen( cFile ), c := Space( 4096 ), n
+
+   n := FRead( h, @c, Len( c ) )
+   FClose( h )
+RETURN Left( c, n )
 
 STATIC FUNCTION FromHex( c )
    LOCAL r := "", i

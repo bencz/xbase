@@ -548,7 +548,7 @@ void xbf_ORDKEYGOTO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   int64_t n = xb_num_to_i64(&argv[0]);
   xb_order *o = xb_area_order(a);
   if (!o) {
-    xb_set_logical(ret, xb_area_goto(ctx, a, n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0));
+    xb_set_logical(ret, xb_area_goto(ctx, a, xb_recno_of(n)));
     return;
   }
   if (n < 1) return;

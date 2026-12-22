@@ -97,5 +97,6 @@ fdecompress .T.          0 .T.
 empty .T. .T. 0100000001 .T.          0
 missing .F.          2 .F. .F.          2 .F.
 same file .F.          5
-short .F.
+short .F.         31 .F.
+length 0 .F.         31 .F. .T.
 args .F. .F. .F. .F. .F.

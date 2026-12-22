@@ -193,43 +193,52 @@ int xb_lzss_expand(xb_lzss_io *io) {
   return io->flush(io, 1);
 }
 
-/* The cipher's generator: a 32-bit state, and the 16-bit key of each byte (its low 3 bits a rotation, its low byte an
- * addition), seeded from the key's 7 overlapping 16-bit little-endian words, each step adding one of them. */
-#define SIX_MUL_LOW 0xDE6Du
-#define SIX_MUL_HIGH 0x278Du
+/* The cipher. Each byte gets a 16-bit number: turned right by the number's low 3 bits, then the number's low byte
+ * added (mod 256); deciphering undoes both. The numbers come from a 32-bit state multiplied by SIX_MULTIPLIER (mod
+ * 2^32) before each byte but the first: a byte's number is the state's high half made odd, plus the next of the key's
+ * SIX_WORDS overlapping little-endian 16-bit words (bytes 0-1, 1-2, ... 6-7, then again), mod 2^16. The first number,
+ * and the state, come from those words folded in turn into a 32-bit seed (its halves exchanged, times SIX_FOLD, plus
+ * the word), made odd: its low half is the first number, the seed with its halves exchanged the state. */
 #define SIX_WORDS 7
+#define SIX_MULTIPLIER 0x278DDE6Du
+#define SIX_FOLD 17u
+#define SIX_HALF 0xFFFFu
 
-static uint32_t six_seed(const unsigned char *key, uint16_t *k) {
-  uint32_t s = 0;
-  for (int i = 0; i < SIX_WORDS; ++i) s = ((s >> 16) + (s << 16)) * 17u + xb_get_le16(key + i);
-  s |= 1u;
-  *k = (uint16_t)s;
-  return (s << 16) + (s >> 16);
+typedef struct six_numbers {
+  const unsigned char *key;
+  uint32_t state;
+  unsigned number;
+  int word;
+} six_numbers;
+
+static uint32_t halves_exchanged(uint32_t v) { return v << 16 | v >> 16; }
+
+static void six_numbers_start(six_numbers *g, const unsigned char *key) {
+  uint32_t seed = 0;
+  for (int w = 0; w < SIX_WORDS; ++w) seed = halves_exchanged(seed) * SIX_FOLD + xb_get_le16(key + w);
+  seed |= 1u;
+  g->key = key;
+  g->word = 0;
+  g->number = seed & SIX_HALF;
+  g->state = halves_exchanged(seed);
 }
 
-static uint32_t six_next(uint32_t s, const unsigned char *word, uint16_t *k) {
-  uint32_t low = s & 0xFFFFu;
-  uint32_t a = SIX_MUL_LOW * low;
-  uint32_t b = SIX_MUL_HIGH * low + (a >> 16);
-  uint32_t high = (SIX_MUL_LOW * (s >> 16) + b) & 0xFFFFu;
-  s = high << 16 | (a & 0xFFFFu);
-  *k = (uint16_t)((high | 1u) + xb_get_le16(word));
-  return s;
+static void six_numbers_next(six_numbers *g) {
+  g->state *= SIX_MULTIPLIER;
+  g->number = ((g->state >> 16 | 1u) + xb_get_le16(g->key + g->word)) & SIX_HALF;
+  g->word = (g->word + 1) % SIX_WORDS;
 }
+
+/* `c` (a byte) turned right by `n` bits, 0 to 8. */
+static unsigned turned_right(unsigned c, unsigned n) { return (c >> n | c << (8 - n)) & 0xFFu; }
 
 static void six_cipher(const unsigned char *src, unsigned char *dst, size_t n, const unsigned char *key, int back) {
-  uint16_t k;
-  uint32_t s = six_seed(key, &k);
-  for (size_t i = 0, w = 0; i < n; ++i) {
-    unsigned shift = k & 7u, c = src[i];
-    if (back) {
-      c = (c - (k & 0xFFu)) & 0xFFu;
-      dst[i] = (unsigned char)(c << shift | c >> (8 - shift));
-    } else {
-      dst[i] = (unsigned char)(((c >> shift | c << (8 - shift)) + (k & 0xFFu)) & 0xFFu);
-    }
-    s = six_next(s, key + w, &k);
-    if (++w == SIX_WORDS) w = 0;
+  six_numbers g;
+  six_numbers_start(&g, key);
+  for (size_t i = 0; i < n; ++i, six_numbers_next(&g)) {
+    unsigned turn = g.number & 7u, add = g.number & 0xFFu;
+    dst[i] = (unsigned char)(back ? turned_right((src[i] - add) & 0xFFu, 8 - turn)
+                                  : (turned_right(src[i], turn) + add) & 0xFFu);
   }
 }
 

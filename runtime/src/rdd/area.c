@@ -460,6 +460,10 @@ int xb_area_close_asked(xb_ctx *ctx, uint32_t n) { return close_area(ctx, n, 1);
 int xb_area_orders_close(xb_ctx *ctx, xb_area *a) {
   int ok = xb_area_cold(ctx, a);
   if (a->closed) return 0;
+  if (a->hot) { /* the change could not have its keys: it goes too, never the record without them */
+    xb_dbf_rollback(ctx, a);
+    a->hot = a->touched = 0;
+  }
   while (a->norders) {
     xb_order *o = a->orders[--a->norders];
     ok = xb_order_close(ctx, a, o) && ok;
@@ -472,8 +476,23 @@ int xb_area_orders_close(xb_ctx *ctx, xb_area *a) {
 
 xb_order *xb_area_order(xb_area *a) { return a->order ? a->orders[a->order - 1] : NULL; }
 
+/* Passes over the areas at the end of a flow, after which no table opens any more. */
+#define CLOSE_PASSES 8
+
+static int any_open(const xb_ctx *ctx) {
+  for (uint32_t n = 0; n < ctx->env->areaCap; ++n)
+    if (ctx->env->areas[n]) return 1;
+  return 0;
+}
+
+/* Code the closes run (a trigger's events) may open tables, in areas passed already: they close too, and after
+ * CLOSE_PASSES passes an opening is refused, so the flow ends with every table written and closed. */
 void xb_area_close_all(xb_ctx *ctx) {
-  for (uint32_t n = 1; n <= ctx->env->areaCap; ++n) xb_area_close(ctx, n);
+  for (uint32_t pass = 1; pass <= CLOSE_PASSES + 1 && any_open(ctx); ++pass) {
+    if (pass > CLOSE_PASSES) ctx->env->areasEnding = 1;
+    for (uint32_t n = 1; n <= ctx->env->areaCap; ++n) xb_area_close(ctx, n);
+  }
+  ctx->env->areasEnding = 0;
 }
 
 int xb_area_name_legal(const char *s, size_t len) {
@@ -497,6 +516,10 @@ static int area_open_found(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const cha
                            size_t aliasLen, int readonly, int exclusive, const xb_text_open *text) {
   static XB_ALIGN8 uint64_t generations;
   if (!xb_area_close_asked(ctx, n)) return 0; /* its trigger kept the table there */
+  if (ctx->env->areasEnding) { /* the flow's tables are closing for good (xb_area_close_all) */
+    xb_error_of(ctx, rdd->name, EG_OPEN, 1001, "", path, 0, 0, 0, NULL, 0, NULL);
+    return 0;
+  }
   aliasLen = alias ? without_trailing_blanks(alias, aliasLen) : 0;
   int legal = !alias || xb_area_name_legal(alias, aliasLen);
   uint32_t taken = alias && legal ? area_of_alias(ctx, alias, aliasLen) : 0;

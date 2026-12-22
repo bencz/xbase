@@ -37,7 +37,14 @@ static int room_only(xb_lzss_io *io, int last) {
   XB_UNUSED(io);
   return last;
 }
-static int room_filled(xb_lzss_io *io, int last) { return last && io->outAt == io->outEnd; }
+/* Whether an expansion gave the length its bytes start with (a file's: its low 32 bits): what tells compressed bytes
+ * from others, strings and files alike. */
+static int whole_length(uint64_t produced, uint32_t stored) { return (uint32_t)produced == stored; }
+
+/* A string's expansion fills its buffer, of the length stored, exactly. */
+static int room_filled(xb_lzss_io *io, int last) {
+  return last && whole_length((uint64_t)(io->outAt - io->out), (uint32_t)(io->outEnd - io->out));
+}
 
 /* _sx_StrCompress( cString ): its length, then its bytes compressed; when they would take more than SIX_ROOM bytes
  * past its own, SIX_RAW and its bytes (the reference's rule). Another value is given back as it is. */
@@ -95,6 +102,7 @@ typedef struct file_io {
   xb_lzss_io io;
   xb_file in, out;
   int32_t err;
+  uint64_t produced;
   unsigned char inBuf[SIX_IO], outBuf[SIX_IO];
 } file_io;
 
@@ -112,12 +120,13 @@ static int file_flush(xb_lzss_io *io, int last) {
   file_io *f = io->arg;
   size_t n = (size_t)(io->outAt - io->out);
   io->outAt = io->out;
+  f->produced += n;
   return f->err == 0 && (!n || xb_platform_file_write(f->out, io->out, n, &f->err));
 }
 
 /* sx_FCompress() and sx_FDecompress(): the file `argv[0]` (found as SET DEFAULT and SET PATH say) into a new file
- * `argv[1]` (made in SET DEFAULT's directory): compressed after its length, or expanded from what follows its length.
- * .T. when done; FError() tells why not. */
+ * `argv[1]` (made in SET DEFAULT's directory): compressed after its length, or expanded from what follows its length,
+ * which it must give (whole_length; else the target goes). .T. when done; FError() tells why not. */
 static void file_codec(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int compress) {
   xb_set_logical(ret, 0);
   const xb_str *from = text_arg(argc, argv, 0), *to = text_arg(argc, argv, 1);
@@ -140,22 +149,27 @@ static void file_codec(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, 
   if (ok) {
     unsigned char head[SIX_LENGTH];
     int64_t size = xb_platform_file_seek(f->in, 0, FS_END, &f->err);
-    ok = size >= 0 && xb_platform_file_seek(f->in, compress ? 0 : SIX_LENGTH, FS_SET, &f->err) >= 0;
+    ok = size >= 0 && xb_platform_file_seek(f->in, 0, FS_SET, &f->err) >= 0;
     if (ok && compress) {
-      xb_put_le32(head, (uint32_t)size); /* its low 32 bits: the file is read to its end whatever they say */
+      xb_put_le32(head, (uint32_t)size); /* its low 32 bits */
       ok = xb_platform_file_write(f->out, head, SIX_LENGTH, &f->err);
-    } else if (ok && size < SIX_LENGTH) {
-      f->err = XB_FERR_FAILURE;
+    } else if (ok && xb_file_read_up_to(f->in, head, SIX_LENGTH, &f->err) != SIX_LENGTH) {
+      if (!f->err) f->err = XB_FERR_FAILURE;
       ok = 0;
     }
     f->io = (xb_lzss_io){f->inBuf, f->inBuf, file_fill, f->outBuf, f->outBuf, f->outBuf + SIX_IO, file_flush, f};
     ok = ok && (compress ? xb_lzss_compress(&f->io) : xb_lzss_expand(&f->io)) && !f->err;
+    if (ok && !compress && !whole_length(f->produced, xb_get_le32(head))) {
+      f->err = XB_FERR_FAILURE;
+      ok = 0;
+    }
     int32_t closeErr = 0;
     if (!xb_shared_plain_close(f->out, &closeErr) && ok) {
       f->err = closeErr;
       ok = 0;
     }
     xb_shared_plain_close(f->in, &closeErr);
+    if (!ok) xb_shared_plain_erase(dst, &closeErr); /* no target half made, or of other bytes */
   }
   ctx->env->file_error = ok ? 0 : f->err;
   xb_set_logical(ret, ok);
@@ -258,8 +272,8 @@ void xbf_SX_IDTYPE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 
 /* The record an item names: a number from 1, else the current record. */
 static uint32_t record_of(const xb_area *a, const xb_item *v) {
-  int64_t n = v && xb_is_number(v) ? xb_num_to_i64(v) : 0;
-  return n > 0 && n <= UINT32_MAX ? (uint32_t)n : a->recno;
+  uint32_t recno = xb_recno_of(v && xb_is_number(v) ? xb_num_to_i64(v) : 0);
+  return recno ? recno : a->recno;
 }
 
 /* sx_Rlock( [nRecord | aRecords] ): the record's lock (the current one's by default) taken, the others kept (each of
@@ -288,7 +302,7 @@ void xbf_SX_RLOCK(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
 /* The lock an item names let go: a record's (a number from 1), else every lock of the area. */
 static void unlock_item(xb_ctx *ctx, xb_area *a, const xb_item *v) {
   int64_t n = v && xb_is_number(v) ? xb_num_to_i64(v) : 0;
-  xb_area_unlock(ctx, a, n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0);
+  xb_area_unlock(ctx, a, xb_recno_of(n));
 }
 
 /* sx_Unlock( [nRecord | aRecords] ): the record's lock, each of the array's, or every lock of the area. */
@@ -436,6 +450,7 @@ int xb_six_trigger(xb_ctx *ctx, xb_area *a, int event, uint32_t field, xb_item *
 
 int xb_six_preuse(xb_ctx *ctx, const xb_rdd *rdd, xb_six_opening *o, xb_item *name) {
   pending_entry *e = pending_of(ctx, rdd, 0);
+  o->rdd = rdd;
   o->trigger = e ? e->trigger : NULL;
   o->on = o->trigger != NULL;
   o->outer = NULL;
@@ -469,7 +484,7 @@ void xb_six_opened(xb_ctx *ctx, xb_six_opening *o, xb_area *a) {
   unsigned char key[XB_SIX_KEY];
   int32_t err = 0;
   xb_area_pin(a);
-  if (take_password(ctx, a->rdd, key) && !xb_dbf_set_key(ctx, a, key, &err) && err)
+  if (take_password(ctx, o->rdd, key) && !xb_dbf_set_key(ctx, a, key, &err) && err)
     xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
   a->trigger = o->trigger;
   a->triggerOn = o->trigger && o->on;
@@ -477,10 +492,12 @@ void xb_six_opened(xb_ctx *ctx, xb_six_opening *o, xb_area *a) {
   xb_area_unpin(a);
 }
 
-int xb_six_created(xb_ctx *ctx, const xb_rdd *rdd, const char *path) {
-  unsigned char key[XB_SIX_KEY];
+int xb_six_created(xb_ctx *ctx, const xb_rdd *rdd, const char *path, int opens) {
+  pending_entry *e = pending_of(ctx, rdd, 0);
   int32_t err = 0;
-  if (!take_password(ctx, rdd, key) || xb_dbf_mark_encrypted(path, &err)) return 1;
+  if (!e || !e->keyed) return 1;
+  if (!opens) e->keyed = 0; /* else the opening that follows takes it */
+  if (!path || xb_dbf_mark_encrypted(path, &err)) return 1;
   xb_error_of(ctx, rdd->name, EG_CREATE, 1004, "", path, err, 0, 0, NULL, 0, NULL);
   return 0;
 }

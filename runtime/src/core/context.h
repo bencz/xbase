@@ -115,6 +115,8 @@ typedef struct xb_env {
   /* What the next openings take, by driver: sx_SetPass()'s passwords and sx_SetTrigger()'s triggers (rdd/sixtables.c;
    * malloc'ed, NULL: none). A flow's own. */
   struct xb_pending_open *pendingOpen;
+  int      areasEnding;    /* its areas close at its end, past the passes code they run may open tables in: no table
+                              opens any more (rdd/area.c) */
   struct xb_env *outer;    /* the environment set aside while this one runs (xb_env_enter), NULL: none; a root too */
   int32_t  outerDecimals;  /* SET DECIMALS of the code that set it aside, back when this one ends */
   /* An asynchronous function's (xb_env_park, core/ctx.c): its SET DECIMALS while suspended, its task (its address,

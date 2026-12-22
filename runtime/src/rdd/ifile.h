@@ -63,6 +63,8 @@ struct xb_ifile {
   int wrote;         /* the file changed since the lock was taken */
   int locked;        /* the kind of the lock held (XB_LOCK_READ, XB_LOCK_WRITE; XB_LOCK_NONE) */
   int raised;        /* a change inside a read hold (sx_ROXLock()): the write lock in its place until it ends */
+  uint32_t raisedAt; /* the hold level whose write hold raised it, the change of several operations (0: one) */
+  int outerOk;       /* the read hold's heldOk, back when that change ends */
 };
 
 /* At most `max` slots, of `pageSize` bytes each; `locks` the file's shared locks, its table's lock scheme's (rdd.h). */
@@ -91,8 +93,9 @@ void xb_ifile_forget(xb_ifile *f);
 /* An operation on the file: shared, under its lock (XB_LOCK_READ or XB_LOCK_WRITE, waiting), the format refreshing
  * what it keeps; ended by xb_ifile_finish (`wrote`: it changed the file, written now). A hold keeps the lock across
  * several operations, which take it no more themselves, until let go; nested holds count. A change inside a read hold
- * (the program's sx_ROXLock()) takes the write lock in its place, waiting, and ends written, the read lock taken back.
- * 0 after an error. */
+ * (the program's sx_ROXLock()), one operation or a write hold's, takes the write lock in its place and ends written
+ * whole, the read lock taken back; that write lock is tried for about half a second, never waited for (two holders
+ * would wait for each other): 0 with 33 when it cannot be had. 0 after an error. */
 int xb_ifile_begin(xb_ifile *f, int kind, int32_t *err);
 int xb_ifile_finish(xb_ifile *f, int ok, int wrote, int32_t *err);
 int xb_ifile_hold(xb_ifile *f, int write, int32_t *err);

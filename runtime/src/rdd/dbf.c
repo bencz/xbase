@@ -93,6 +93,8 @@ typedef struct dbf {
   unsigned char key[XB_SIX_KEY]; /* the records' key while `keyed` (sx_SetPass()): written encrypted under it */
   int keyed;
   int sealed;              /* the current record is encrypted in the file (or will be, written under the key) */
+  int keyNeeded;           /* an encrypted record read without a key is a read error (the runtime's own openings, which
+                              copy what they read: xb_dbf_key_needed) */
   unsigned char *out;      /* the current record encrypted as the file gets it, the end mark after it (malloc'ed) */
 } dbf;
 
@@ -592,6 +594,13 @@ static int dbf_load(xb_ctx *ctx, xb_area *a, int32_t *err) {
     return 0;
   }
   unseal(d);
+  if (d->sealed && !d->keyed && d->keyNeeded) { /* its bytes are no values: the blank record after the last */
+    *err = XB_FERR_ACCESS;
+    d->recno = d->count + 1;
+    blank(a, d);
+    d->loaded = 1;
+    return 0;
+  }
   d->lastRead = d->recno;
   d->loaded = 1;
   return 1;
@@ -1098,6 +1107,11 @@ int xb_dbf_set_key(xb_ctx *ctx, xb_area *a, const unsigned char *key, int32_t *e
   if (key) memcpy(d->key, key, XB_SIX_KEY);
   if (d->recno <= d->count) d->loaded = 0; /* read again under the key */
   return 1;
+}
+
+void xb_dbf_key_needed(xb_area *a) {
+  dbf *d = dbf_of(a);
+  if (d) d->keyNeeded = 1;
 }
 
 int xb_dbf_key(const xb_area *a, unsigned char *key) {

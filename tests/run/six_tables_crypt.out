@@ -46,6 +46,14 @@ readonly .T. .F.          2
 shared    
 memo .F. .F.          1 NIL
 83
+created open          2 C
+         2
+in clear .F. 06
+refused .F. 06
+next opening          2 U
+source .T.
+append from DBFNTX       1010          5
+         0 .F.
 none .F. .F. .F.          0          0 .F. 
 args .F. .F. .F. .F. .T. .T. .T. .T.
 cleared          2 82678A13826502AA763E

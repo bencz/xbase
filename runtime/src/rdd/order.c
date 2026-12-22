@@ -367,8 +367,6 @@ static int block_true(xb_ctx *ctx, xb_area *a, const xb_item *block) {
 }
 
 /* A record number from a number argument: 0 (no record) outside 1 .. 2^32-1. */
-static uint32_t recno_of(int64_t n) { return n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0; }
-
 /* The records of a new order, as ordCondSet() asked (xb_order_conditions): RECORD the one record; NEXT, REST and
  * WHILE from the start record (the current one by default); USECURRENT from the controlling order's first record in
  * its scope; else every record in the record order. Those that start somewhere walk the controlling order (the
@@ -383,9 +381,9 @@ static int collect(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_order_conditio
   int walk = cond->record > 0 || cond->next > 0 || cond->rest || hasWhile || cond->current;
   int64_t next = cond->record > 0 ? 1 : cond->next > 0 ? cond->next : 0;
   int ok;
-  if (cond->record > 0) ok = xb_area_goto(ctx, a, recno_of(cond->record));
+  if (cond->record > 0) ok = xb_area_goto(ctx, a, xb_recno_of(cond->record));
   else if (cond->next > 0 || cond->rest || hasWhile)
-    ok = cond->start <= 0 || xb_area_goto(ctx, a, recno_of(cond->start));
+    ok = cond->start <= 0 || xb_area_goto(ctx, a, xb_recno_of(cond->start));
   else if (cond->current) ok = xb_area_edge_raw(ctx, a, 1) >= 0;
   else ok = xb_area_goto(ctx, a, 1); /* the blank record when there is none: it gives the key's type */
   if (!ok || a->closed || (!o->info.type && !key_shape(ctx, a, o))) return 0; /* a rebuild keeps the file's shape */
@@ -1264,7 +1262,14 @@ int xb_area_cold(xb_ctx *ctx, xb_area *a) {
                                                                             entry_changed(a->orders[j]);
     if (changed && !apply_bag(ctx, a, k, evaluated, b)) { /* its handler may have changed the orders: no more */
       ok = 0;
+      if (!a->closed) a->hot = 1; /* the change stays pending: the record is never written without its keys */
       break;
+    }
+    for (uint32_t j = k; changed && j < evaluated; ++j) { /* the bag has them: a change still pending starts there */
+      xb_order *o = a->orders[j];
+      if (o->bag != b) continue;
+      memcpy(o->old, o->now, o->info.keyLen);
+      o->oldIn = o->nowIn;
     }
   }
   ok = ok && !a->closed;

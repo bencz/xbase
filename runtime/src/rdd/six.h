@@ -41,6 +41,9 @@ int xb_dbf_takes_key(const xb_area *a);
 /* The area's key (NULL: none, records written as they are); 0 for a table that takes none (memo fields, another
  * driver). The record's change is written first, under the key it was read with. */
 int xb_dbf_set_key(xb_ctx *ctx, xb_area *a, const unsigned char *key, int32_t *err);
+/* An area the runtime opened for itself (rdd/transfer.c: copies, the data layer's areas), which gets no password: a
+ * record read encrypted without a key is a read error (5), never its ciphered bytes taken as values. */
+void xb_dbf_key_needed(xb_area *a);
 /* The area's key into `key`: 0 for none. */
 int xb_dbf_key(const xb_area *a, unsigned char *key);
 /* Whether the table is marked encrypted (its version byte), and whether the current record was read encrypted: -1 for
@@ -76,14 +79,16 @@ static inline int xb_six_triggered(const xb_area *a) { return a->trigger && a->t
  * none): the trigger is the area's, sx_SetPass()'s pending password its key (taken once), and its POSTUSE event
  * comes. */
 typedef struct xb_six_opening {
+  const xb_rdd *rdd;            /* the driver asked for (its pending password's) */
   const xb_funcref *trigger;
   int on;
   struct xb_six_opening *outer; /* an opening its trigger's code began */
 } xb_six_opening;
 int xb_six_preuse(xb_ctx *ctx, const xb_rdd *rdd, xb_six_opening *o, xb_item *name);
 void xb_six_opened(xb_ctx *ctx, xb_six_opening *o, xb_area *a);
-/* A table dbCreate() made at `path`: with a pending password for `rdd` (taken), marked encrypted (when it has no memo
- * fields). 0 after an error (raised). */
-int xb_six_created(xb_ctx *ctx, const xb_rdd *rdd, const char *path);
+/* A table dbCreate() made at `path`: with a pending password for `rdd`, marked encrypted (when it has no memo fields);
+ * the password is taken, unless the table `opens` at once: that opening takes it (its area's key). With `path` NULL
+ * the pending password just goes (the opening failed). 0 after an error (raised). */
+int xb_six_created(xb_ctx *ctx, const xb_rdd *rdd, const char *path, int opens);
 
 #endif

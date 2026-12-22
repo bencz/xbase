@@ -42,7 +42,7 @@ static void version(xb_item *ret, const char *driver, int detailed) {
 /* A block number (a BLOB pointer) of an argument: 0 for none or what is not one. */
 static uint32_t pointer_of(const xb_item *v) {
   int64_t n = v && xb_is_number(v) ? xb_num_to_i64(v) : 0;
-  return n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0;
+  return xb_recno_of(n);
 }
 
 /* A pointer as Clipper gives it: an integer of 10 columns (stored so in an array: rdd/flex.h). */
@@ -256,7 +256,7 @@ static int record_arg(const xb_area *a, uint32_t argc, const xb_item *argv, uint
   }
   if (!xb_is_number(&argv[k])) return 0;
   int64_t n = xb_num_to_i64(&argv[k]);
-  *recno = n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0;
+  *recno = xb_recno_of(n);
   return 1;
 }
 

@@ -418,15 +418,17 @@ static void create_table(xb_ctx *ctx, const xb_db_place *p, uint32_t argc, xb_it
     return;
   }
   char *path = xb_file_new_path(ctx, xb_str_data(p->name), p->name->len, rdd->ext);
-  int created = xb_db_create(ctx, rdd, path, fields, n) && xb_six_created(ctx, rdd, path);
+  int opens = argc > 3 && argv[3].type == XB_T_LOGICAL;
+  int created = xb_db_create(ctx, rdd, path, fields, n) && xb_six_created(ctx, rdd, path, opens);
   free(path);
   free(fields);
-  if (!created) return;
+  if (!created || !opens) return;
   uint32_t before = ctx->env->areaCurrent;
-  if (argc > 3 && argv[3].type == XB_T_LOGICAL &&
-      !open_table(ctx, argv[3].v.l, rdd, p->name, xb_db_str_arg(argc, argv, 4), p->readonly,
-                  !ctx->env->settings->set_shared, p->held.type == XB_T_STRING))
+  if (!open_table(ctx, argv[3].v.l, rdd, p->name, xb_db_str_arg(argc, argv, 4), p->readonly,
+                  !ctx->env->settings->set_shared, p->held.type == XB_T_STRING)) {
     ctx->env->areaCurrent = before; /* unlike dbUseArea(), the area current before stays */
+    xb_six_created(ctx, rdd, NULL, 0); /* a pending password the opening did not take goes */
+  }
 }
 
 /* dbCreate( cFile, aStruct, [cDriver], [lNewArea], [cAlias] ): creates the table (the driver's extension added to a

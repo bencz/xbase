@@ -381,6 +381,8 @@ void xb_areas_mark(xb_env *env, int (*mark)(xb_item *));
 /* The structures a DBF table can have (a field at least; completing the lengths of dates, logicals and memos), which
  * text files share: the DBF driver's check. */
 int xb_dbf_check(xb_ctx *ctx, const xb_rdd *rdd, xb_field_info *fields, uint32_t count);
+/* A number as a record's (or a memo block's) number: 0 for none (below 1, past 32 bits). */
+static inline uint32_t xb_recno_of(int64_t n) { return n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0; }
 /* Eof() and dbInfo( DBI_EOF ). */
 static inline int xb_area_eof_shown(const xb_area *a) { return a->eof && !a->endHidden; }
 /* Whether a byte is a true logical's in a table or a text file: T, t, Y or y. */

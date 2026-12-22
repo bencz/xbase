@@ -26,8 +26,10 @@ touching the rest (SQL engines later), each as a library when it needs one.
   which `SKIP 0` keeps and any other move ends (a scope walk visits that record). The order of
   navigation is the controlling order's when there is one ([Orders](#orders)), the record order otherwise. Any move, and
   `dbAppend`, makes `Found()` false. The filter, its text and the last `LOCATE`'s condition are roots of the collector
-  (`xb_areas_mark`). Every table is written and closed when the program ends (`xb_program_run`), whatever ended it; an
-  area is free before the error of a close that failed is raised.
+  (`xb_areas_mark`). Every table is written and closed when the program ends (`xb_program_run`), whatever ended it,
+  and when a flow ends, also the tables code the closes run opens meanwhile (a trigger's events: [SIx
+  tables](#six-tables)), pass after pass; past eight passes an opening is refused (the driver's `Open error`), so the
+  end comes with every table written. An area is free before the error of a close that failed is raised.
 - Code that runs blocks over an area (navigation through a filter, the scope walk, `LOCATE`, `CONTINUE`, `dbEval`)
   pins it (`xb_area_pin`): a block that closes the area, or closes it and opens another table there, ends the command
   where it is, and the area's memory lives until the command lets go of it.
@@ -1048,7 +1050,9 @@ The SIx driver's functions of tables, memos, locks, encryption, compression and 
 on the current area; with no table they give a neutral value (`.F.`, 0, `""`, `NIL`), no error. The bytes they write are
 the reference's (`tests/run/six_tables_codec.prg`, `six_tables_crypt.prg`, `six_tables_triggers.prg`,
 `six_tables_locks.prg`, `six_tables_memo.prg`, each checked against it; where xbase does otherwise, below, the tests
-say so).
+say so; `six_tables_rox_threads.prg`, `six_tables_pending.prg` and `six_tables_flow_end.prg` check that two ROX holders
+never wait for each other for good, that no record is written without its keys and that no record a trigger writes
+as a flow ends is lost).
 
 - Compression (SIx's LZSS: a ring of 2048 bytes starting as blanks, matches of 3 to 18 bytes, a flags byte before
   every eight items; byte for byte the reference's across alphabets and lengths around the ring's and a match's).
@@ -1060,29 +1064,31 @@ say so).
   Another value comes back as it is from both. `sx_Compress( xValue )` and `sx_Decompress()` do the same to a string
   and to an array's elements (a new array), other values as they are. `sx_FCompress( cSource, cTarget )` writes the
   source file's length (its low 32 bits) and its compressed bytes into a new target file, `sx_FDecompress()` the bytes
-  after the length expanded; the source as `SET DEFAULT` and `SET PATH` find it, the target made in `SET DEFAULT`'s
-  directory; `.T.` sets `FError()` to 0, `.F.` tells why: a source and target that are one file (5), a compressed file
-  shorter than its length (31; the reference makes an empty file).
+  after the length expanded, which must give that length, as a string's must (the reference ignores it); the source as
+  `SET DEFAULT` and `SET PATH` find it, the target made in `SET DEFAULT`'s directory; `.T.` sets `FError()` to 0, `.F.`
+  tells why, and leaves no target: a source and target that are one file (5), a compressed file shorter than its
+  length or of bytes that do not give it (31; the reference makes an empty file of the first).
 - Cipher: `sx_Encrypt( cString, [cPassword] )` and `sx_Decrypt()`, under an 8-byte key: the password's first 8 bytes
   (NULs after a shorter one), or without one the current area's key; a value that is no string of a byte or more, or
   no key, comes back as it is. A generator seeded from the key's seven 16-bit words gives each byte a 16-bit number:
   the byte is turned right by its low 3 bits and gets its low byte added.
 - Encrypted tables (`DBF` drivers' tables of plain fields, their version byte's low half 3 or 6; `dbf.c`): a password's
   key is the password ciphered under itself; a record written while the area has a key is encrypted (its flag `E`, `D`
-  deleted), marked table or not, and one read encrypted is deciphered under it (without one its bytes stay as they
-  are, and written back it keeps its flag). `sx_SetPass( cPassword )` gives the current area that key (`""`: none),
-  its record written and read again: whether it took it (`.F.` for a table of memo fields, which takes none; the
-  reference's `.T.`). `sx_SetPass( cPassword, nMode,
-  [cDriver] )` keeps the password for the next table `USE` (`dbUseArea()`) opens with that driver (the default one
-  without it; `""` none; a flow's own, taken once): its key; or `dbCreate()` makes: marked encrypted. `sx_SetPass( 1, ""
-  )` gives the area's key (`NIL`: none). `sx_DbfEncrypt( [cPassword] )` writes every record again encrypted (under the
-  password's key, else the area's) and marks the table (the version byte's low half 6); `sx_DbfDecrypt( [cPassword] )`
-  writes them plain (under the area's key, else the password's) and takes the mark and the key away; each needs the
-  table exclusive and writable and gives whether the table is then encrypted (decrypted). `sx_TableType()`: 2 for a
-  marked table, 1 for another `DBF` table (0: none, or another driver's); `sx_IDType()` the same of the current record.
-  Safer than the reference: with no key at all, encrypting and decrypting are refused (`.F.`; the reference marks
-  plain records encrypted, and writes encrypted ones as plain), and so is decrypting a table open shared or `READONLY`
-  (the reference tries).
+  deleted), marked table or not, and one read encrypted is deciphered under it (without one its bytes stay as they are,
+  and written back it keeps its flag). `sx_SetPass( cPassword )` gives the current area that key (`""`: none), its
+  record written and read again: whether it took it (`.F.` for a table of memo fields, which takes none; the reference's
+  `.T.`). `sx_SetPass( cPassword, nMode, [cDriver] )` keeps the password for the next table `USE` (`dbUseArea()`) opens
+  with that driver (the default one without it; `""` none; a flow's own, taken once): its key; or `dbCreate()` makes:
+  marked encrypted, and the area it opens it in (lNewArea) takes the key. `sx_SetPass( 1, "" )` gives the area's key
+  (`NIL`: none). `sx_DbfEncrypt( [cPassword] )` writes every record again encrypted (under the password's key, else the
+  area's) and marks the table (the version byte's low half 6); `sx_DbfDecrypt( [cPassword] )` writes them plain (under
+  the area's key, else the password's) and takes the mark and the key away; each needs the table exclusive and writable
+  and gives whether the table is then encrypted (decrypted). `sx_TableType()`: 2 for a marked table, 1 for another `DBF`
+  table (0: none, or another driver's); `sx_IDType()` the same of the current record. Safer than the reference: with no
+  key at all, encrypting and decrypting are refused (`.F.`; the reference marks plain records encrypted, and writes
+  encrypted ones as plain), and so is decrypting a table open shared or `READONLY` (the reference tries). The tables the
+  runtime opens for itself (the copies' `APPEND FROM` source, the data layer's areas) take no password: a record of
+  theirs read encrypted is a `Read error` (5), never its ciphered bytes copied as values (the reference copies them).
 - Triggers: a function an area calls at its events (`six.ch`'s `EVENT_*`) with the event, the area's number, the field
   (1-based; 0) and, for `EVENT_PREUSE` (the name as given), `EVENT_PUT` (the value to write) and `EVENT_GET` (the value
   read), that value by reference, which it may change (the name opened, the value written, the value read). `.T.` lets
@@ -1125,12 +1131,14 @@ say so).
   protocol](#the-file-protocol), the same bytes as the reference's: programs of both exclude each other's writers)
   held for the program across its operations (`xb_ifile_hold`), until as many `sx_ROXUnlock()` (one more does nothing;
   the reference ends with an internal error) or the file closes. Other users read it; their changes wait (another
-  program, another flow) or, in another area of the same flow, which would wait for itself, fail with its write error
-  (`sx_Rollback()` takes the record's change back). The holder's own changes take the write lock in its place for each
-  change and the read lock back after (the reference's end with an internal error): each order's change is written
-  under it alone, so another program may read between two orders' changes of one record. `sx_IsMyROX()`: whether the
-  area holds it; `sx_IsROXLock()`: or another user holds the file's lock now (the reference's `.T.` whenever the order
-  is there).
+  program, another flow) or, in another area of the same flow, which would wait for itself, fail with its write error.
+  The holder's own change of a record's keys takes the write lock in its place and the read lock back after (the
+  reference's end with an internal error), the file's entries written whole; that write lock is tried for about half a
+  second, never waited for (two holders would wait for each other for good): when it cannot be had, the change's write
+  error (33). A change whose keys could not be written stays pending, never written without them: the record's next
+  writes (a move, `COMMIT`, `UNLOCK`) try again, `sx_Rollback()` drops it, and closing the area drops it (a record
+  appended keeps its blank). `sx_IsMyROX()`: whether the area holds it; `sx_IsROXLock()`: or another user holds the
+  file's lock now (the reference's `.T.` whenever the order is there).
 - Memos and structures: `sx_IsDBT( [cDriver] )` (`rddInfo( RDDI_MEMOTYPE )`), `sx_MemoExt( [cExtension], [cDriver] )`
   (the extension before; a FlexFile driver's files take the new one, `SET MFILEEXT`; a `DBT` file's is always `.dbt`),
   `sx_MemoBlk( [nSize], [cDriver] )` and `sx_SetMemoBlock()` (`rddInfo( RDDI_MEMOBLOCKSIZE )`), `sx_Blob2File( cFile,
