@@ -699,3 +699,49 @@ int xb_platform_spool_ready(void) {
   xb_blocking_run(run_spool_ready, &a);
   return a.r;
 }
+
+typedef struct os_socket_wait {
+  xb_socket s;
+  int write;
+  int64_t ns;
+  xb_sock_error *err;
+  int r;
+} os_socket_wait;
+
+static void run_socket_wait(void *p) {
+  os_socket_wait *a = p;
+  a->r = xb_os_socket_wait(a->s, a->write, a->ns, a->err);
+}
+
+int xb_platform_socket_wait(xb_socket s, int write, int64_t ns, xb_sock_error *err) {
+  os_socket_wait a = {s, write, ns, err, -1};
+  xb_sleeping_run(run_socket_wait, &a);
+  return a.r;
+}
+
+typedef struct os_resolve {
+  const char *host;
+  int family, kind;
+  xb_sockaddr *out;
+  uint32_t max, *count;
+  xb_sock_error *err;
+  int r;
+} os_resolve;
+
+static void run_resolve(void *p) {
+  os_resolve *a = p;
+  a->r = xb_os_resolve(a->host, a->family, a->kind, a->out, a->max, a->count, a->err);
+}
+
+int xb_platform_resolve(const char *host, int family, int kind, xb_sockaddr *out, uint32_t max, uint32_t *count,
+                        xb_sock_error *err) {
+  os_resolve a = {host, family, kind, out, max, count, err, 0};
+  xb_sleeping_run(run_resolve, &a);
+  return a.r;
+}
+
+static void run_socket_close(void *p) { xb_os_socket_close(*(xb_socket *)p); }
+
+void xb_platform_socket_close(xb_socket s) {
+  if (s != XB_SOCKET_NONE) xb_blocking_run(run_socket_close, &s);
+}

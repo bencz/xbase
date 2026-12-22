@@ -25,6 +25,7 @@ add_library(xbrt STATIC
   src/core/sync.c
   src/core/text.c
   src/platform/blocking.c
+  src/platform/netaddr.c
   src/platform/random.c
   src/gc/gc.c
   src/types/array.c
@@ -83,6 +84,7 @@ add_library(xbrt STATIC
   src/rtl/arrays.c
   src/rtl/blocktree.c
   src/rtl/channels.c
+  src/rtl/sockets.c
   src/rtl/callback.c
   src/rtl/cstruct.c
   src/rtl/ffi.c
@@ -119,10 +121,10 @@ include(CMakePushCheckState)
 # The system libraries the runtime needs, and so every program: names, or the linker's arguments (the runtime's module
 # file, below, gives them to xbc's link step).
 if(WIN32)
-  target_sources(xbrt PRIVATE src/platform/win32/platform.c)
-  set(XB_RUNTIME_SYSTEM_LIBS shell32 synchronization) # CommandLineToArgvW; WaitOnAddress
+  target_sources(xbrt PRIVATE src/platform/win32/platform.c src/platform/win32/net.c)
+  set(XB_RUNTIME_SYSTEM_LIBS shell32 synchronization ws2_32) # CommandLineToArgvW; WaitOnAddress; Winsock
 else()
-  target_sources(xbrt PRIVATE src/platform/posix/platform.c)
+  target_sources(xbrt PRIVATE src/platform/posix/platform.c src/platform/posix/net.c)
   find_package(Threads REQUIRED)
   set(XB_RUNTIME_SYSTEM_LIBS m ${CMAKE_THREAD_LIBS_INIT} ${CMAKE_DL_LIBS}) # libm; threads; dlopen (the FFI)
   # Atomic operations of every size the runtime uses (platform/atomic.h); a target without native ones for some size
@@ -152,7 +154,7 @@ set(XB_RUNTIME_PRG src/rtl/achoice.prg src/rtl/alert.prg src/rtl/arrays.prg src/
     src/rtl/console.prg src/rtl/controls.prg src/rtl/database.prg src/rtl/dates.prg src/rtl/errorsys.prg
     src/rtl/expressions.prg src/rtl/files.prg src/rtl/get.prg src/rtl/getsys.prg src/rtl/internals.prg
     src/rtl/keyboard.prg src/rtl/languages.prg src/rtl/memoedit.prg src/rtl/menu.prg src/rtl/menubar.prg
-    src/rtl/queries.prg src/rtl/screen.prg src/rtl/tbrowse.prg src/rtl/terminal.prg src/rtl/time.prg
+    src/rtl/queries.prg src/rtl/screen.prg src/rtl/socket.prg src/rtl/tbrowse.prg src/rtl/terminal.prg src/rtl/time.prg
     src/rdd/drivers.prg src/rdd/forms.prg src/rdd/list.prg src/rdd/queryarea.prg src/rdd/six.prg
     src/rdd/sixorders.prg src/rdd/tables.prg src/rdd/transfer.prg)
 foreach(prg ${XB_RUNTIME_PRG})

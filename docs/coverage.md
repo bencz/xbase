@@ -233,6 +233,9 @@ Tasks ([concurrency.md](concurrency.md#tasks)): **CancellationTokenSource** (and
 workers alive, its target and its most), **TaskYield** (the `Task` object's `Result`, `Wait`, `IsCompleted`, `IsFailed`,
 `IsCanceled`, `Error`, `ContinueWith`).
 
+Sockets ([concurrency.md](concurrency.md#sockets), xbase's): **Socket** (TCP streams and UDP datagrams over IPv4 and
+IPv6; the codes of `socket.ch`).
+
 Objects ([runtime.md](runtime.md#classes)): **ClassAssociate** (`ASSOCIATE CLASS`), **Enumerable** (the class
 collections inherit; the built-in types' classes are `SCALAR CLASS`es), **OrderedEnumerable** (the class of `OrderBy`'s
 ordered sequences), **ObjHasMethod**, **ObjHasVar**, **ObjImplements**, **ObjIsKindOf**, **ObjMethods**, **ObjSend**,

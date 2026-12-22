@@ -456,4 +456,50 @@ char *xb_platform_getenv(const char *name);
  * for it to end: its exit status, -1 when it could not start. For RUN, a language feature. */
 int xb_platform_run(const char *command);
 
+/* Sockets (platform/<platform>/net.c, platform/netaddr.c; docs/concurrency.md#sockets): TCP streams and UDP datagrams
+ * over IPv4 and IPv6, every one non-blocking and not inherited by programs the process runs. The codes (families,
+ * kinds, options, errors) are socket.ch's. An operation that fails says why in `*err`: its SOCKET_E* code and the
+ * system's own; SOCKET_EAGAIN is an operation that would wait (a connection in progress, nothing to read, no room to
+ * write). xb_platform_socket_accept retries past a connection gone before it was taken. xb_platform_socket_recv and
+ * xb_platform_socket_send give the bytes they moved (0 read: the other side ended), -1 after an error; `from`/`to` an
+ * address for datagrams (NULL for a stream): a datagram longer than `n` gives its first `n` bytes with
+ * SOCKET_ETRUNCATED in `*err`. xb_platform_socket_connected tells how a connection that was in progress ended, once
+ * the socket can be written. xb_platform_socket_close may block (a linger): xb_blocking_run. xb_platform_socket_wait
+ * waits up to `ns` nanoseconds (< 0: no limit) for the socket to be readable (`write` 0: data, a connection, the end)
+ * or writable: 1, 0 at the limit, -1 after an error (it blocks: xb_sleeping_run). An address is the system's, as
+ * bytes; xb_platform_address_parse reads a numeric one (no name resolved) into `*a` with `port`: its family, 0 for
+ * text that is none; xb_platform_address_text writes its numeric text: its family, 0 for none.
+ * xb_platform_resolve gives the addresses a host name has (`family` SOCKET_ANY: both), each once, up to `max`, in the
+ * system's order: 0 after an error (SOCKET_ENAME: none; SOCKET_ETIMEOUT: the name servers did not answer); it blocks
+ * (xb_sleeping_run). */
+typedef intptr_t xb_socket;
+#define XB_SOCKET_NONE ((xb_socket)-1)
+#define XB_SOCKADDR_MAX 128
+#define XB_SOCKADDR_TEXT 64 /* the longest numeric text of an address, with its NUL */
+typedef struct xb_sockaddr {
+  uint32_t len;
+  unsigned char bytes[XB_SOCKADDR_MAX];
+} xb_sockaddr;
+typedef struct xb_sock_error {
+  int32_t code; /* SOCKET_E* (socket.ch), SOCKET_OK after a success */
+  int32_t sys;  /* the system's code: errno, WSAGetLastError(), getaddrinfo's */
+} xb_sock_error;
+int xb_platform_socket_open(int family, int kind, xb_socket *s, xb_sock_error *err);
+int xb_platform_socket_bind(xb_socket s, const xb_sockaddr *a, xb_sock_error *err);
+int xb_platform_socket_listen(xb_socket s, int backlog, xb_sock_error *err);
+int xb_platform_socket_accept(xb_socket s, xb_socket *out, xb_sock_error *err);
+int xb_platform_socket_connect(xb_socket s, const xb_sockaddr *a, xb_sock_error *err);
+int xb_platform_socket_connected(xb_socket s, xb_sock_error *err);
+int64_t xb_platform_socket_recv(xb_socket s, void *buf, size_t n, xb_sockaddr *from, xb_sock_error *err);
+int64_t xb_platform_socket_send(xb_socket s, const void *buf, size_t n, const xb_sockaddr *to, xb_sock_error *err);
+int xb_platform_socket_shutdown(xb_socket s, int how, xb_sock_error *err);
+void xb_platform_socket_close(xb_socket s);
+int xb_platform_socket_set(xb_socket s, int option, int64_t value, xb_sock_error *err);
+int xb_platform_socket_address(xb_socket s, int peer, xb_sockaddr *a, xb_sock_error *err);
+int xb_platform_socket_wait(xb_socket s, int write, int64_t ns, xb_sock_error *err);
+int xb_platform_address_parse(const char *text, uint16_t port, xb_sockaddr *a);
+int xb_platform_address_text(const xb_sockaddr *a, char *out, size_t max, uint16_t *port);
+int xb_platform_resolve(const char *host, int family, int kind, xb_sockaddr *out, uint32_t max, uint32_t *count,
+                        xb_sock_error *err);
+
 #endif

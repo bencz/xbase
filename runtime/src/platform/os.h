@@ -45,5 +45,13 @@ int xb_os_spool_end(xb_spool s);
 int xb_os_spool_ready(void);
 int64_t xb_os_input_read(void *buf, size_t n, int64_t ns);
 int64_t xb_os_console_read(xb_console_event *events, size_t n, int64_t ns);
+int xb_os_socket_wait(xb_socket s, int write, int64_t ns, xb_sock_error *err);
+void xb_os_socket_close(xb_socket s);
+int xb_os_resolve(const char *host, int family, int kind, xb_sockaddr *out, uint32_t max, uint32_t *count,
+                  xb_sock_error *err);
+/* Sockets' services started (Winsock; elsewhere nothing): whether they are. An address the system gave, of `len`
+ * bytes, added to `out` (`*count` of them) unless it is there already or is no IPv4 or IPv6 one: whether it was. */
+int xb_os_net_start(void);
+int xb_os_address_take(xb_sockaddr *out, uint32_t *count, const void *sa, size_t len);
 
 #endif

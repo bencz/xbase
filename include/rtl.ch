@@ -337,6 +337,24 @@ EXTERN FUNCTION TaskWorkers() NATIVE CHECKED
 EXTERN FUNCTION TaskYield() NATIVE CHECKED
 EXTERN FUNCTION ThreadStart( bWork, ... ) NATIVE CHECKED
 
+// Sockets (docs/concurrency.md#sockets): the Socket class (rtl/socket.prg) over the primitives of rtl/sockets.c, whose
+// codes are socket.ch's
+EXTERN FUNCTION Socket() NATIVE
+EXTERN FUNCTION __SocketAccept( hSocket, [nTimeout] ) NATIVE
+EXTERN FUNCTION __SocketAddress( hSocket, [lPeer] ) NATIVE
+EXTERN FUNCTION __SocketBind( hSocket, [cAddress], [nPort] ) NATIVE
+EXTERN FUNCTION __SocketClose( hSocket ) NATIVE
+EXTERN FUNCTION __SocketConnect( hSocket, cAddress, nPort, [nTimeout] ) NATIVE
+EXTERN FUNCTION __SocketError( hSocket ) NATIVE
+EXTERN FUNCTION __SocketIsOpen( hSocket ) NATIVE
+EXTERN FUNCTION __SocketListen( hSocket, [nBacklog] ) NATIVE
+EXTERN FUNCTION __SocketOpen( [nFamily], [nKind] ) NATIVE
+EXTERN FUNCTION __SocketOption( hSocket, nOption, xValue ) NATIVE
+EXTERN FUNCTION __SocketReceive( hSocket, nMax, [nTimeout], [@cAddress], [@nPort] ) NATIVE
+EXTERN FUNCTION __SocketResolve( cHost, [nFamily], [nKind], [@aError] ) NATIVE
+EXTERN FUNCTION __SocketSend( hSocket, cData, [nTimeout], [cAddress], [nPort] ) NATIVE
+EXTERN FUNCTION __SocketShutdown( hSocket, [nHow] ) NATIVE
+
 // Databases (work areas)
 EXTERN FUNCTION AFields( [aNames], [aTypes], [aLengths], [aDecimals] ) NATIVE
 EXTERN FUNCTION Alias( [nArea] ) NATIVE

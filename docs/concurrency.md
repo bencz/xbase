@@ -423,6 +423,46 @@ same as .NET (170-240 ms against 160-195 ms); ten thousand handlers suspended at
 terms) spreads over every processor; .NET's loop is about 1.4 times faster there, for reasons of numeric code, not of
 the tasks.
 
+### Sockets
+
+Done, blocking (`rtl/socket.prg` over `rtl/sockets.c`, the platform's sockets in `platform/<platform>/net.c`; the codes
+in `socket.ch`, shared by the C side and the program); *(planned)* their asynchronous methods, on the poller of
+[I/O reactor](#io-reactor).
+
+- `Socket():New( [nFamily], [nKind] )`: `SOCKET_IPV4`, `SOCKET_IPV6`, or `SOCKET_ANY` (the default: the family of the
+  first address it binds, listens or connects to); `SOCKET_STREAM` (TCP, the default) or `SOCKET_DATAGRAM` (UDP). The
+  system's socket is made once the family is known, non-blocking and not inherited by programs the process runs (`RUN`):
+  from the call that makes it where the system has `SOCK_CLOEXEC` (macOS sets it right after, as `accept` does too).
+- `Bind( cHost, nPort )`, `Listen( cHost, nPort, [nBacklog] )`, `Accept( [nTimeout] )` (a new `Socket`; a connection
+  gone before it was taken is passed over), `Connect( cHost, nPort, [nTimeout] )`: a host is a name or a numeric
+  address (`""` or NIL: any address of the family, to bind); a name resolves through the system (`getaddrinfo`, on
+  the blocking side: the worker's place goes to another task), each address once (`SOCKET_ETIMEOUT` when the name
+  servers did not answer), and `Connect()` tries its addresses in the system's order, each but the first with a new
+  socket of its family, until one takes the connection; a numeric address is itself, resolved by no one (`::1`
+  answers even where the host has no IPv6 address configured, as the system's resolver would not). `Listen()` makes
+  the address the socket's at once after a restart with `SOCKET_REUSEADDR`, except on Windows, where that option would
+  let another program bind the same port: there the address is the socket's alone (`SOCKET_EXCLUSIVEADDR`).
+- `Receive( [nMax], [nTimeout] )`: up to nMax bytes (4096 by default, 16 MB at most) once some are there, `""` when the
+  other side ended the stream; `Send( cData, [nTimeout] )`: all of the data (a stream's, in as many writes as it
+  takes), the bytes sent; `ReceiveFrom( [nMax], [nTimeout], @cHost, @nPort )` and `SendTo( cData, cHost, nPort )` for
+  datagrams, each one whole, an empty one too: one longer than nMax gives its first nMax bytes, `Error()`
+  `SOCKET_ETRUNCATED` (the rest is gone, as the systems keep no part of a datagram). `Shutdown( [nHow] )`, `Close()`
+  (`Dispose()`), `IsOpen()`, `SetOption( nOption, xValue )` (`SOCKET_NODELAY`, `SOCKET_REUSEADDR`, `SOCKET_REUSEPORT`
+  where the system has it, `SOCKET_EXCLUSIVEADDR`, `SOCKET_KEEPALIVE`, the buffers, `SOCKET_BROADCAST`, `SOCKET_V6ONLY`,
+  `SOCKET_LINGER` in seconds, `.F.` or -1 off), `LocalAddress()` and `RemoteAddress()` (`{ cAddress, nPort }`).
+- A time limit is in milliseconds (NIL: none); a wait runs on the blocking side (`xb_platform_socket_wait`: `poll`,
+  `select` on Windows, which reports a connection that failed), its worker's place given to another task meanwhile.
+  An operation that fails gives NIL, `.F.` or -1 and keeps why, as the file functions keep `FError()`: `Error()`
+  (`SOCKET_E*`: refused, reset, closed, timed out, ...), `SystemError()` (the system's code), `ErrorText()`; an
+  operation on a socket closed already is `SOCKET_EINVALID`.
+- A socket an operation of another flow waits on may be closed: the close shuts it down (a wait ends at once where
+  that wakes it) and every wait looks whether its socket was closed each 100 ms (a listener's `Accept()` on macOS and
+  Windows, which a shutdown does not wake), ending with `SOCKET_EINVALID`; the system's socket goes when the last
+  operation using it ends, so that none reaches a number the system gave to another socket since. A close itself may
+  wait (a linger), on the blocking side. A socket the program no longer reaches is closed by the collector (its
+  handle's destructor): one held only by a variable no code reads again may close before its other end is done, so a
+  program keeps its sockets until it `Close()`s them.
+
 ### Channels
 
 Done (`rtl/channels.c`). `Channel( [nCapacity] )` keeps up to nCapacity values
@@ -479,10 +519,9 @@ sent and not received yet (without it, or 0: any number; a capacity below 0, pas
   `xb_io_recv`, `xb_io_send`, each completing a task (`AWAIT` of it in the program), a token canceling it. An
   operation that can finish at once finishes at once (no task suspended, no poller call): a socket with data waiting
   answers a read in the caller.
-- Sockets live in the platform layer (`runtime/src/platform/<platform>/`: TCP and UDP, IPv4 and IPv6, non-blocking,
-  options, shutdown, close), the poller and the operations in `runtime/src/io/`; name resolution (`getaddrinfo`) runs
-  on the blocking pool. The program sees them as the runtime's class `Socket` (blocking methods and `...Async` ones),
-  on which the libraries (TLS, HTTP, WebSocket, database clients) build.
+- Sockets live in the platform layer (done: [Sockets](#sockets), their blocking side), the poller and the
+  operations in `runtime/src/io/`. The program sees them as the runtime's class `Socket` (its blocking methods done,
+  its `...Async` ones with the poller), on which the libraries (TLS, HTTP, WebSocket, database clients) build.
 - Later, measured: io_uring on Linux (multishot accept and receive, buffers provided to the kernel so that an idle
   connection holds no read buffer), and a poller per worker if one poller is shown to be the limit.
 

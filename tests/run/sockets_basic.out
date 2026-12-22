@@ -1,0 +1,30 @@
+
+listen .T.          0 .T.
+port .T. 127.0.0.1
+accepted .T. 127.0.0.1 .T.
+server got hello
+server sent          5
+server end .T.          0
+client HELLO
+big    2097152 .T. .T.
+timeout NIL .T. timed out
+by name .T. hello
+by name NAMED
+closed while waiting NIL .T. 
+closed accepting NIL .T.
+closed .F. NIL .T.
+closed .F. .T. invalid argument or socket
+refused .F. .T. connection refused
+udp bind .T. .T.
+udp sent          4
+udp got ping 127.0.0.1 .T.
+udp reply          4 pong
+udp timeout NIL .T.
+udp empty          0 []          0
+udp cut         10 .T. datagram truncated
+options .T. .F. .T. .T. .F.
+ipv6 .T. ::1
+ipv6 HELLO
+unconnected NIL .T.         -1 .F.
+bad .F. .T.
+bad .F. .T.

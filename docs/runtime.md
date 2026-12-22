@@ -1726,7 +1726,8 @@ Each one moved from C is measured against its C version (callgrind).
   (`Alert`, `GET` and `READ`, `@ PROMPT` and
   `MENU TO`, `TBrowse`, `MemoEdit`, `SetKey`, `WAIT` and `ACCEPT`: `rtl/alert.prg`, `rtl/get.prg`, `rtl/getsys.prg`,
   `rtl/menu.prg`, `rtl/tbrowse.prg`, `rtl/memoedit.prg`, `rtl/keyboard.prg`, `rtl/terminal.prg`;
-  [terminal.md](terminal.md)), the classes of expression trees and queries (`rtl/expressions.prg`, `rtl/queries.prg`,
+  [terminal.md](terminal.md)), the `Socket` class (`rtl/socket.prg`, [concurrency.md](concurrency.md#sockets)), the
+  classes of expression trees and queries (`rtl/expressions.prg`, `rtl/queries.prg`,
   `rtl/database.prg`: [data.md](data.md)) and the work areas' drivers, copies and listings (`rdd/*.prg`:
   [rdd.md](rdd.md)). Measured against their C versions (callgrind, x86-64): 200 000 `? i, "abc", .T.` take 267M
   instructions (220M in C; about 6% more time to `/dev/null`); `AEval` over a million elements with `{| x | n += x }`,
