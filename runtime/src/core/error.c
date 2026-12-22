@@ -33,9 +33,6 @@ void xbf_ERRORNEW(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_object(ret, xb_object_new(&error_class));
 }
 
-/* A text of the error object: the empty string shared (xb_str_empty), else a new one. */
-static void set_text(xb_item *it, const char *s) { xb_set_str(it, *s ? xb_str_new(s, strlen(s)) : xb_str_empty()); }
-
 /* "BASE", the subsystem of the runtime's errors: one string never collected (the layout of xb_str, as xb_str1 has it),
  * not one per error. */
 typedef struct static_text {
@@ -173,15 +170,15 @@ static void make_error(xb_ctx *ctx, const failure *f, xb_item *r) {
   }
   xb_str *description = f->description ? NULL : xb_language_error(ctx, f->gencode, f->subcode);
   if (description) xb_set_str(&e->vars[ERR_DESCRIPTION], description);
-  else set_text(&e->vars[ERR_DESCRIPTION], f->description ? f->description : "");
+  else xb_set_text(&e->vars[ERR_DESCRIPTION], f->description ? f->description : "");
   xb_gc_write(e);
-  set_text(&e->vars[ERR_OPERATION], f->operation);
+  xb_set_text(&e->vars[ERR_OPERATION], f->operation);
   xb_gc_write(e);
-  if (f->subsystem) set_text(&e->vars[ERR_SUBSYSTEM], f->subsystem);
+  if (f->subsystem) xb_set_text(&e->vars[ERR_SUBSYSTEM], f->subsystem);
   else xb_set_str(&e->vars[ERR_SUBSYSTEM], (xb_str *)&base_subsystem);
   xb_gc_write(e);
   if (f->filename) {
-    set_text(&e->vars[ERR_FILENAME], f->filename);
+    xb_set_text(&e->vars[ERR_FILENAME], f->filename);
     xb_gc_write(e);
   }
   xb_set_int(&e->vars[ERR_GENCODE], f->gencode);

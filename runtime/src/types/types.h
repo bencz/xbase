@@ -8,7 +8,8 @@
 /* Uninitialized string of `len` bytes (plus the terminating NUL). */
 xb_str *xb_str_alloc(uint64_t len);
 /* A NUL-terminated C string as a string item. */
-static inline void xb_set_text(xb_item *it, const char *s) { xb_set_str(it, xb_str_new(s, strlen(s))); }
+static inline void xb_set_bytes(xb_item *it, const char *s, size_t n) { xb_set_str(it, xb_str_new(s, n)); }
+static inline void xb_set_text(xb_item *it, const char *s) { xb_set_bytes(it, s, strlen(s)); }
 /* xb_hash_bytes of the string's bytes, computed once: kept in `hash` (literals carry theirs; a string an append grows
  * keeps its room there, and is hashed each time). */
 uint32_t xb_str_hash(xb_str *s); /* 64-bit: checked before it is narrowed to size_t (32-bit hosts) */

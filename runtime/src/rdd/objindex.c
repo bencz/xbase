@@ -50,8 +50,6 @@ static const char *bag_name(const char *path) {
   return name;
 }
 
-static void set_text(xb_item *it, const char *s, size_t len) { xb_set_str(it, xb_str_new(s, len)); }
-
 static int is_true(const xb_item *v) { return v->type == XB_T_LOGICAL && v->v.l; }
 
 /* `len` bytes from `key` in hexadecimal into `out`: upper case, as SQL's hex() writes them (a driver compares them as
@@ -68,7 +66,7 @@ static void key_item(const unsigned char *key, size_t len, xb_item *out) {
   char *hex = malloc(2 * len + 1);
   if (!hex) xb_gc_fatal("out of memory");
   hex_into(key, len, hex);
-  set_text(out, hex, 2 * len);
+  xb_set_bytes(out, hex, 2 * len);
   free(hex);
 }
 
@@ -440,7 +438,7 @@ static int obj_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int
   xb_set_nil(&r);
   xb_gc_root_push(ctx, &arg);
   xb_gc_root_push(ctx, &r);
-  set_text(&arg, b->name, strlen(b->name));
+  xb_set_text(&arg, b->name);
   int ok = xb_obj_table_send(ctx, a, "ORDERBAG", &r, 1, &arg) && !a->closed;
   if (ok && r.type == XB_T_NIL) {
     *err = XB_FERR_NOT_FOUND;
@@ -492,17 +490,17 @@ static int obj_build(xb_ctx *ctx, xb_area *a, xb_bag **bag, const char *path, co
   xb_set_nil(&r);
   for (int i = 0; i < NARGS; ++i) xb_gc_root_push(ctx, &args[i]);
   xb_gc_root_push(ctx, &r);
-  set_text(&args[0], b->name, strlen(b->name));
-  set_text(&args[1], name, strlen(name));
-  set_text(&args[2], info->key, strlen(info->key));
-  set_text(&args[3], info->cond, strlen(info->cond));
+  xb_set_text(&args[0], b->name);
+  xb_set_text(&args[1], name);
+  xb_set_text(&args[2], info->key);
+  xb_set_text(&args[3], info->cond);
   xb_set_logical(&args[4], info->unique);
   xb_set_logical(&args[5], info->descend);
   xb_set_logical(&args[6], fresh);
   char *hex = malloc(2 * len * count + 1);
   if (!hex) xb_gc_fatal("out of memory");
   hex_into(keys, len * count, hex);
-  set_text(&args[7], hex, 2 * len * count);
+  xb_set_bytes(&args[7], hex, 2 * len * count);
   free(hex);
   xb_array *list = xb_array_alloc(count);
   xb_set_array(&args[8], list);
