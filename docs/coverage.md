@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 554 of 562 done. Commands (`std.ch` families): 157 of 157 done.
+Functions: 559 of 562 done. Commands (`std.ch` families): 157 of 157 done.
 
 ## Statements (grammar)
 
@@ -68,26 +68,27 @@ uses, [rdd.md](rdd.md#drivers-written-in-xbase)).
 
 ## Functions
 
-### Databases (RDD core) (119 of 121 done)
+### Databases (RDD core) (121 of 121 done)
 
 **AFields**, **Alias**, **Bof**, **dbAppend**, **dbClearFilter** (**dbClearFil**, the name Clipper documents),
 **dbClearIndex** (**dbClearInd**, the name Clipper documents), **dbClearRelation** (**dbClearRel**, the name Clipper
 documents), **dbCloseAll**, **dbCloseArea**, **dbCommit**, **dbCommitAll**, **dbCreate**, **dbCreateIndex**
-(**dbCreateInd**, the name Clipper documents), **dbDelete**, **dbEval**, **Dbf**, **DBFBLOB**, *DBFDBT* (Harbour's),
-**dbFieldInfo**, **dbFileGet**, **dbFilePut**, **dbFilter**, **DBFMEMO**, *DBFSMT* (Harbour's), **dbGoBottom**,
-**dbGoto**, **dbGoTop**, **dbInfo**, **dbOrderInfo**, **dbRecall**, **dbRecordInfo**, **dbReindex**, **dbRelation**,
-**dbRLock**, **dbRLockList**, **dbRSelect**, **dbRUnlock**, **dbSeek**, **dbSelectArea** (**dbSelectAr**, the name
-Clipper documents), **dbSetDriver**, **dbSetFilter**, **dbSetIndex**, **dbSetOrder**, **dbSetRelation** (**dbSetRelat**,
-the name Clipper documents), **dbSkip**, **dbStruct**, **dbTableExt**, **dbUnlock**, **dbUnlockAll**, **dbUseArea**,
-**Deleted**, **Delim**, **Eof**, **FCount**, **FieldGet**, **FieldName**, **FieldPos**, **FieldPut**, **FLock**,
-**Found**, **Header**, **IndexExt**, **IndexKey**, **IndexOrd**, **LastRec**, **Lock**, **LUpdate**, **MemoSetSuper**,
-**NetErr**, **ordBagClear** (an extension of Harbour's: [rdd.md](rdd.md#orders)), **ordBagExt**, **ordBagName**,
-**ordCondSet**, **ordCount**, **ordCreate**, **ordCustom** (an extension of Harbour's: [rdd.md](rdd.md#orders)),
-**ordDescend**, **ordDestroy**, **ordFindRec** (an extension of Harbour's: [rdd.md](rdd.md#orders)), **ordFor**,
-**ordIsUnique**, **ordKey**, **ordKeyAdd**, **ordKeyCount**, **ordKeyDel**, **ordKeyGoto**, **ordKeyNo**,
-**ordKeyRelPos** (an extension of Harbour's: [rdd.md](rdd.md#orders)), **ordKeyVal**, **ordListAdd**, **ordListClear**,
-**ordListRebuild**, **ordName**, **ordNumber**, **ordScope**, **ordSetFocus**, **ordSetRelation**, **ordSkipRaw** (an
-extension of Harbour's: [rdd.md](rdd.md#orders)), **ordSkipUnique**, **ordWildSeek** (an extension of Harbour's:
+(**dbCreateInd**, the name Clipper documents), **dbDelete**, **dbEval**, **Dbf**, **DBFBLOB**, **DBFDBT** (Harbour's, a
+driver here: [rdd.md](rdd.md#drivers)), **dbFieldInfo**, **dbFileGet**, **dbFilePut**, **dbFilter**, **DBFMEMO**,
+**DBFSMT** (Harbour's, a driver here: [rdd.md](rdd.md#drivers)), **dbGoBottom**, **dbGoto**, **dbGoTop**, **dbInfo**,
+**dbOrderInfo**, **dbRecall**, **dbRecordInfo**, **dbReindex**, **dbRelation**, **dbRLock**, **dbRLockList**,
+**dbRSelect**, **dbRUnlock**, **dbSeek**, **dbSelectArea** (**dbSelectAr**, the name Clipper documents),
+**dbSetDriver**, **dbSetFilter**, **dbSetIndex**, **dbSetOrder**, **dbSetRelation** (**dbSetRelat**, the name Clipper
+documents), **dbSkip**, **dbStruct**, **dbTableExt**, **dbUnlock**, **dbUnlockAll**, **dbUseArea**, **Deleted**,
+**Delim**, **Eof**, **FCount**, **FieldGet**, **FieldName**, **FieldPos**, **FieldPut**, **FLock**, **Found**,
+**Header**, **IndexExt**, **IndexKey**, **IndexOrd**, **LastRec**, **Lock**, **LUpdate**, **MemoSetSuper**, **NetErr**,
+**ordBagClear** (an extension of Harbour's: [rdd.md](rdd.md#orders)), **ordBagExt**, **ordBagName**, **ordCondSet**,
+**ordCount**, **ordCreate**, **ordCustom** (an extension of Harbour's: [rdd.md](rdd.md#orders)), **ordDescend**,
+**ordDestroy**, **ordFindRec** (an extension of Harbour's: [rdd.md](rdd.md#orders)), **ordFor**, **ordIsUnique**,
+**ordKey**, **ordKeyAdd**, **ordKeyCount**, **ordKeyDel**, **ordKeyGoto**, **ordKeyNo**, **ordKeyRelPos** (an extension
+of Harbour's: [rdd.md](rdd.md#orders)), **ordKeyVal**, **ordListAdd**, **ordListClear**, **ordListRebuild**,
+**ordName**, **ordNumber**, **ordScope**, **ordSetFocus**, **ordSetRelation**, **ordSkipRaw** (an extension of
+Harbour's: [rdd.md](rdd.md#orders)), **ordSkipUnique**, **ordWildSeek** (an extension of Harbour's:
 [rdd.md](rdd.md#orders)), **rddList**, **rddName**, **rddRegister** ([rdd.md](rdd.md#drivers)), **rddSetDefault**,
 **RDDSYS**, **RecCount**, **RecNo**, **RecSize**, **RLock**, **SDF**, **Select**, **Used**, **_DBF**, **_DBFCDX**,
 **_dtxCondSet**
@@ -176,7 +177,7 @@ more safely: [terminal.md](terminal.md#get-and-read)), **ReadUpdated**, **ReadVa
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
 **Stuff**, **Upper**, **Word**
 
-### Language, settings and runtime (90 of 96 done)
+### Language, settings and runtime (93 of 96 done)
 
 **AltD**, **AMPM**, **Break**, **cftsAdd**, **cftsClose**, **cftsCrea**, **cftsDelete**, **cftsIfDel**, **cftsNext**,
 **cftsOpen**, **cftsRecN**, **cftsReplac**, **cftsSet**, **cftsUndel**, **cftsVeri**, **cftsVers** (HiPer-SEEK's, not
@@ -184,19 +185,21 @@ Clipper 5.3's: [rdd.md](rdd.md#hiper-seek-indexes)), **CLIPPER520** (Clipper 5.2
 mark Clipper's modules link against: [runtime.md](runtime.md#clippers-internal-functions)), **Days**, **dbDrop** (an
 extension of Harbour's: [rdd.md](rdd.md#a-tables-files)), **dbExists** (an extension of Harbour's:
 [rdd.md](rdd.md#a-tables-files)), **DBFCDX**, **DBFMDX** (the driver and its MDX orders: [rdd.md](rdd.md#drivers)),
-*DBFFPT*, **DBFNDX** (the driver and its NDX orders: [rdd.md](rdd.md#drivers)), *DBFNSX*, **DBFNTX**, **DbgShadow**,
-**dbRename** (an extension of Harbour's: [rdd.md](rdd.md#a-tables-files)), **DefPath**, **DirRemove**, **Do**,
-**ElapTime**, **Empty**, **ErrorInHandler**, **ErrorLevel**, **Eval**, **FieldBlock**, **FieldDec**, **FieldLen**,
-**FieldType**, **FieldWBlock**, **FKLabel**, **FKMax**, **Get**, **GetE**, *IOUSR_Register* (Harbour's, not Clipper
-5.3's: [runtime.md](runtime.md#clippers-internal-functions)), *IOUSR_SetError* (Harbour's), **IsAffirm**, **IsColor**,
+**DBFFPT** (the driver: [rdd.md](rdd.md#drivers)), **DBFNDX** (the driver and its NDX orders: [rdd.md](rdd.md#drivers)),
+**DBFNSX** (the driver, its NSX orders and SMT memos: [rdd.md](rdd.md#drivers)), **DBFNTX**, **DbgShadow**, **dbRename**
+(an extension of Harbour's: [rdd.md](rdd.md#a-tables-files)), **DefPath**, **DirRemove**, **Do**, **ElapTime**,
+**Empty**, **ErrorInHandler**, **ErrorLevel**, **Eval**, **FieldBlock**, **FieldDec**, **FieldLen**, **FieldType**,
+**FieldWBlock**, **FKLabel**, **FKMax**, **Get**, **GetE**, *IOUSR_Register* (Harbour's, not Clipper 5.3's:
+[runtime.md](runtime.md#clippers-internal-functions)), *IOUSR_SetError* (Harbour's), **IsAffirm**, **IsColor**,
 **IsDefColor**, **IsNegative**, **MakeDir**, **Memory**, **MemVarBlock**, **MMiddleDown** (Harbour's:
 [terminal.md](terminal.md#the-mouse)), **NationMsg**, **NetName**, **NoSnow**, **OS**, **Pad**, **PCount**,
 **ProcFile**, **ProcLine**, **ProcName**, **PValue**, **rddInfo** (an extension of Harbour's:
 [rdd.md](rdd.md#information-functions)), **ReadKey**, **RestScreen**, **SaveScreen**, **Secs**, **Set**, **SetCancel**,
-**SetMode**, **SetTypeahead**, *SIXCDX*, **sx_ClearOrder**, **sx_FindRec** ([rdd.md](rdd.md#six-functions)), *SYMBOL*
-(no function of Clipper 5.3, nor here: [runtime.md](runtime.md#clippers-internal-functions)), **SYSINIT**, **TBColumn**,
-**TBrowse**, **TBrowseDB**, **Tone**, **TopBar**, **Trim**, **TString**, **Type**, **ValType**, **Version**,
-**_eInstVar**, **_GetNumCol**, **_IsGraphic**, **_NatMsgVer**, **_NatSortVer**, **_SetVideoMode**
+**SetMode**, **SetTypeahead**, **SIXCDX** (the driver: [rdd.md](rdd.md#drivers)), **sx_ClearOrder**, **sx_FindRec**
+([rdd.md](rdd.md#six-functions)), *SYMBOL* (no function of Clipper 5.3, nor here:
+[runtime.md](runtime.md#clippers-internal-functions)), **SYSINIT**, **TBColumn**, **TBrowse**, **TBrowseDB**, **Tone**,
+**TopBar**, **Trim**, **TString**, **Type**, **ValType**, **Version**, **_eInstVar**, **_GetNumCol**, **_IsGraphic**,
+**_NatMsgVer**, **_NatSortVer**, **_SetVideoMode**
 
 ## xbase functions
 

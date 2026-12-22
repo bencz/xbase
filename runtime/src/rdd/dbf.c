@@ -16,7 +16,6 @@
  * written under a key has the flag 'E' ('D' deleted), the rest of its bytes ciphered. */
 #include "rdd/rdd.h"
 
-#include "rdd/flex.h"
 #include "rdd/index.h"
 #include "rdd/memo.h"
 #include "rdd/pages.h"
@@ -26,6 +25,8 @@
 #include "core/file.h"
 #include "core/grow.h"
 #include "core/shared_file.h"
+
+#include "dbinfo.ch"
 
 #include <stdlib.h>
 #include <string.h>
@@ -175,7 +176,7 @@ static int field_readable(char type, uint32_t len) {
 
 const char *xb_dbf_memo_ext(xb_ctx *ctx, const xb_memo_format *mf) {
   const char *chosen = ctx->env->settings->db.memoExt;
-  return mf->write_typed && chosen[0] ? chosen : mf->ext;
+  return mf->infoType == DB_MEMO_FPT && chosen[0] ? chosen : mf->ext;
 }
 
 char *xb_dbf_memo_path(xb_ctx *ctx, const char *path, const xb_memo_format *mf) {
@@ -203,6 +204,7 @@ static const xb_memo_format *memo_format_of(const xb_rdd *rdd, unsigned char ver
   if (version == xb_memo_dbt.version) return &xb_memo_dbt;
   if (version == xb_memo_dbt4.version) return &xb_memo_dbt4;
   if (version == xb_memo_fpt.version) return &xb_memo_fpt;
+  if (version == xb_memo_smt.version) return &xb_memo_smt;
   return version == DBF_VERSION ? rdd->memo : NULL;
 }
 
@@ -791,6 +793,17 @@ static void put_memo_block(char *p, uint32_t len, uint32_t block) {
   for (int i = DBF_MEMO_LEN - 1; block && i >= 0; --i, block /= 10) p[i] = (char)('0' + block % 10);
 }
 
+/* The memo a field of `len` bytes names (rdd/memo.h): its format's reference, else the block it holds. */
+static void memo_ref(const xb_memo_format *mf, const char *p, uint32_t len, xb_memo_ref *ref) {
+  if (mf->get_ref) mf->get_ref((const unsigned char *)p, len, ref);
+  else *ref = (xb_memo_ref){memo_block(p, len), 0, 0};
+}
+
+static void put_memo_ref(const xb_memo_format *mf, char *p, uint32_t len, const xb_memo_ref *ref) {
+  if (mf->put_ref) mf->put_ref((unsigned char *)p, len, ref);
+  else put_memo_block(p, len, ref->block);
+}
+
 static int dbf_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r, int32_t *err) {
   dbf *d = state(a);
   if (!dbf_load(ctx, a, err)) return 0;
@@ -800,7 +813,9 @@ static int dbf_get(xb_ctx *ctx, xb_area *a, uint32_t field, xb_item *r, int32_t 
     xb_field_decode(fi, p, r);
     return 1;
   }
-  if (!d->memoFormat->read(ctx, d->memo, memo_block(p, fi->len), r, err)) return 0;
+  xb_memo_ref ref;
+  memo_ref(d->memoFormat, p, fi->len, &ref);
+  if (!d->memoFormat->read(ctx, d->memo, &ref, r, err)) return 0;
   if (r->type == XB_T_STRING) r->width = XB_STR_MEMO;
   return 1;
 }
@@ -815,19 +830,18 @@ static int dbf_put(xb_ctx *ctx, xb_area *a, uint32_t field, const xb_item *v, in
     r = xb_field_encode(fi, p, v);
     if (r == XB_PUT_TYPE) return r;
   } else { /* the memo file is written at once; an empty memo is none */
-    uint32_t block = 0, old = memo_block(p, fi->len), type;
-    unsigned char *bytes;
-    size_t n;
+    const xb_memo_format *mf = d->memoFormat;
+    xb_memo_ref old, ref;
+    memo_ref(mf, p, fi->len, &old);
     if (v->type == XB_T_STRING) {
-      if (!d->memoFormat->write(d->memo, old, xb_str_data(v->v.s), v->v.s->len, &block, err)) return XB_PUT_FAILED;
-    } else { /* a FlexFile memo's value of another type (rdd/flex.h); one it does not hold: the area's error */
-      if (!xb_memo_typed(d->memoFormat, d->memo) || !xb_flex_encode(v, xb_fpt_room(d->memo), &type, &bytes, &n))
-        return XB_PUT_TYPE;
-      int ok = d->memoFormat->write_typed(d->memo, old, type, bytes, n, &block, err);
-      free(bytes);
-      if (!ok) return XB_PUT_FAILED;
+      if (!mf->write(d->memo, &old, xb_str_data(v->v.s), v->v.s->len, &ref, err)) return XB_PUT_FAILED;
+    } else { /* a value of another type in a format of values (rdd/flex.h, rdd/smt.c); one it does not hold: the
+                area's error */
+      int refused = 1;
+      if (mf->write_value && !mf->write_value(d->memo, &old, v, &ref, &refused, err)) return XB_PUT_FAILED;
+      if (refused) return XB_PUT_TYPE;
     }
-    put_memo_block(p, fi->len, block);
+    put_memo_ref(mf, p, fi->len, &ref);
   }
   d->dirty = d->changed = 1;
   return r;
@@ -872,9 +886,10 @@ static int copy_memos(xb_area *a, uint32_t *blocks, int32_t *err) {
   dbf *d = state(a);
   for (uint32_t k = 0; k < a->nfields; ++k) {
     if (a->fields[k].type != 'M') continue;
-    uint32_t block = memo_block((const char *)d->record + a->fields[k].offset, a->fields[k].len);
+    xb_memo_ref ref;
+    memo_ref(d->memoFormat, (const char *)d->record + a->fields[k].offset, a->fields[k].len, &ref);
     *blocks = 0;
-    if (block && !d->memoFormat->pack_copy(d->memo, block, blocks, err)) return 0;
+    if (ref.block && !d->memoFormat->pack_copy(d->memo, &ref, blocks, err)) return 0;
     ++blocks;
   }
   return 1;
@@ -886,8 +901,12 @@ static void set_memos(xb_area *a, const uint32_t *blocks, uint32_t shift) {
   for (uint32_t k = 0; k < a->nfields; ++k) {
     if (a->fields[k].type != 'M') continue;
     char *p = (char *)d->record + a->fields[k].offset;
-    uint32_t block = blocks ? *blocks++ : memo_block(p, a->fields[k].len);
-    put_memo_block(p, a->fields[k].len, block ? block - shift : 0);
+    xb_memo_ref ref;
+    memo_ref(d->memoFormat, p, a->fields[k].len, &ref);
+    uint32_t block = blocks ? *blocks++ : ref.block;
+    if (!ref.block && !block) continue; /* no memo: the field as it is */
+    ref.block = block ? block - shift : 0;
+    put_memo_ref(d->memoFormat, p, a->fields[k].len, &ref);
   }
 }
 
@@ -967,8 +986,8 @@ static int pack(xb_area *a, int keepAll, int32_t *err) {
     ok = cut(d, err) && (!memos || d->memoFormat->pack_move(d->memo, from, &shift, err));
   }
   for (size_t k = 0; ok && k < nRemoved; ++k) {
-    uint32_t none;
-    ok = d->memoFormat->write(d->memo, removed[k], NULL, 0, &none, err);
+    xb_memo_ref gone = {removed[k], 0, 0}, none;
+    ok = d->memoFormat->write(d->memo, &gone, NULL, 0, &none, err);
   }
   free(removed);
   for (uint32_t k = 1; ok && shift && k <= d->count; k += (uint32_t)per) { /* the memo blocks moved down by `shift` */
@@ -1258,3 +1277,11 @@ const xb_rdd xb_rdd_dbfmdx = DBF_DRIVER("DBFMDX", &xb_memo_dbt4, &xb_index_mdx, 
 const xb_rdd xb_rdd_dbfcdx_plain = DBF_DRIVER("_DBFCDX", &xb_memo_dbt, &xb_index_cdx, XB_LOCKS_CLIPPER);
 /* DBFMEMO over DBFNTX, its super driver until MemoSetSuper() names another (rdd/blob.c). */
 const xb_rdd xb_rdd_dbfmemo = DBF_DRIVER("DBFMEMO", &xb_memo_dbv, &xb_index_ntx, XB_LOCKS_CLIPPER);
+/* The reference's drivers of tables with memos and no orders of their own: FPT, DBT and SMT memos. */
+const xb_rdd xb_rdd_dbffpt = DBF_DRIVER("DBFFPT", &xb_memo_fpt, NULL, XB_LOCKS_CLIPPER);
+const xb_rdd xb_rdd_dbfdbt = DBF_DRIVER("DBFDBT", &xb_memo_dbt, NULL, XB_LOCKS_CLIPPER);
+const xb_rdd xb_rdd_dbfsmt = DBF_DRIVER("DBFSMT", &xb_memo_smt, NULL, XB_LOCKS_CLIPPER);
+/* DBFNSX, SIx's driver: NSX orders, SMT memos for the tables it creates, Clipper's locks. */
+const xb_rdd xb_rdd_dbfnsx = DBF_DRIVER("DBFNSX", &xb_memo_smt, &xb_index_nsx, XB_LOCKS_CLIPPER);
+/* SIXCDX, SIx's CDX driver: CDX orders in SIx's form, FPT memos for the tables it creates, FoxPro's locks. */
+const xb_rdd xb_rdd_sixcdx = DBF_DRIVER("SIXCDX", &xb_memo_fpt, &xb_index_sixcdx, XB_LOCKS_FOXPRO);

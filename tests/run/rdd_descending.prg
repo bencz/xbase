@@ -1,13 +1,14 @@
-// SET DESCENDING and ordDescend( , , lDescend ): an ascending order turned walks, seeks, counts and scopes exactly
-// as an order built DESCENDING on the same key does (unique keys: equal keys aside), NTX and CDX, at every place; the
-// turn is the area's, not the file's (the order opened again walks as built). Then Clipper's example (CDX tags).
+// SET DESCENDING and ordDescend( , , lDescend ): an ascending order turned walks, seeks, counts and scopes exactly as
+// an order built DESCENDING on the same key does (unique keys: equal keys aside), NTX, CDX, NSX and SIx's CDX, at every
+// place; the turn is the area's, not the file's (the order opened again walks as built). Then Clipper's example (CDX
+// tags).
 #include "ord.ch"
 
 FIELD NAME, N
 
 PROCEDURE Main()
    LOCAL cRdd
-   FOR EACH cRdd IN { "DBFNTX", "DBFCDX" }
+   FOR EACH cRdd IN { "DBFNTX", "DBFCDX", "DBFNSX", "SIXCDX" }
       Compare( cRdd )
    NEXT
    Example()

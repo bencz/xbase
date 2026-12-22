@@ -46,6 +46,14 @@ int xb_index_stored_ascending(const xb_index_info *info) {
   return 0;
 }
 
+void xb_index_header_text(const unsigned char *h, size_t max, char *out) {
+  size_t n = 0;
+  while (n < max && n < XB_INDEX_KEY_MAX && h[n]) ++n;
+  while (n && h[n - 1] == ' ') --n;
+  memcpy(out, h, n);
+  out[n] = '\0';
+}
+
 void xb_index_double_key_value(const xb_index_info *info, const unsigned char *key, uint16_t dec, xb_item *r) {
   switch (info->type) {
   case 'C': xb_set_str(r, xb_str_new((const char *)key, info->keyLen)); return;

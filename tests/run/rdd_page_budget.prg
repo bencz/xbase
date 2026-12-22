@@ -1,10 +1,10 @@
 // The pages that tables and indexes keep in memory count in one total for the process, which __dbPageCache() reports
-// with its budget: past each file's minimum, a cache grows only while the total stays within the budget, else it
-// reuses its own oldest pages; a closed file's pages leave the total. Searched the same way under the default budget
-// and under one too small for them (NTX: four files of one order; CDX: one file of four tags), every key is found
-// at its record, and the pages kept are a fraction of what the default lets them take. The files start with
-// "rdd_page_budget", deleted at the end.
-REQUEST DBFCDX
+// with its budget: past each file's minimum, a cache grows only while the total stays within the budget, else it reuses
+// its own oldest pages; a closed file's pages leave the total. Searched the same way under the default budget and under
+// one too small for them (NTX: four files of one order; CDX and NSX: one file of four tags), every key is found at its
+// record, and the pages kept are a fraction of what the default lets them take. The files start with "rdd_page_budget",
+// deleted at the end.
+REQUEST DBFCDX, DBFNSX
 FIELD K1, K2, K3, K4
 
 #define RECORDS 50000
@@ -31,6 +31,13 @@ PROCEDURE Main()
    nSmall := Search( "DBFCDX" )
    ? "CDX none:", nSmall <= 2 * 1024 * 1024, nSmall * 4 < nFull, "closed:", __dbPageCache()[ 1 ]
 
+   __dbPageCache( nDefault )
+   nFull := Search( "DBFNSX" )
+   ? "NSX default:", nFull > 2 * 1024 * 1024, "closed:", __dbPageCache()[ 1 ] // 4096 pages kept at most
+   __dbPageCache( 0 )
+   nSmall := Search( "DBFNSX" )
+   ? "NSX none:", nSmall <= 2 * 1024 * 1024, nSmall * 4 < nFull, "closed:", __dbPageCache()[ 1 ]
+
    __dbPageCache( 12345 )
    ? "ignored:", __dbPageCache( -1 )[ 2 ], __dbPageCache( -0.5 )[ 2 ], __dbPageCache( "x" )[ 2 ], __dbPageCache()[ 2 ]
    __dbPageCache( nDefault )
@@ -51,7 +58,7 @@ STATIC PROCEDURE Build()
       REPLACE K1 WITH KeyOf( n, 1 ), K2 WITH KeyOf( n, 2 ), K3 WITH KeyOf( n, 3 ), K4 WITH KeyOf( n, 4 )
    NEXT
    CLOSE
-   FOR EACH cRdd IN { "DBFNTX", "DBFCDX" }
+   FOR EACH cRdd IN { "DBFNTX", "DBFCDX", "DBFNSX" }
       USE rdd_page_budget VIA cRdd EXCLUSIVE NEW
       IF cRdd == "DBFNTX"
          INDEX ON K1 TO rdd_page_budget1

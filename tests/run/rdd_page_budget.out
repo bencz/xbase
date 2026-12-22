@@ -5,4 +5,6 @@ set to 1 MB, before: .T.
 NTX 1 MB: .T. .T. closed:          0
 CDX default: .T. closed:          0
 CDX none: .T. .T. closed:          0
+NSX default: .T. closed:          0
+NSX none: .T. .T. closed:          0
 ignored:      12345      12345      12345      12345

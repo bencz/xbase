@@ -26,6 +26,11 @@ static void seed(xb_registry *r) {
   xb_registry_seed(r, xb_rdd_dbfmdx.name, &xb_rdd_dbfmdx);
   xb_registry_seed(r, xb_rdd_dbfmemo.name, &xb_rdd_dbfmemo);
   xb_registry_seed(r, xb_rdd_dbfblob.name, &xb_rdd_dbfblob);
+  xb_registry_seed(r, xb_rdd_dbffpt.name, &xb_rdd_dbffpt);
+  xb_registry_seed(r, xb_rdd_dbfdbt.name, &xb_rdd_dbfdbt);
+  xb_registry_seed(r, xb_rdd_dbfsmt.name, &xb_rdd_dbfsmt);
+  xb_registry_seed(r, xb_rdd_dbfnsx.name, &xb_rdd_dbfnsx);
+  xb_registry_seed(r, xb_rdd_sixcdx.name, &xb_rdd_sixcdx);
   xb_registry_seed(r, xb_rdd_sdf.name, &xb_rdd_sdf);
   xb_registry_seed(r, xb_rdd_delim.name, &xb_rdd_delim);
 }
@@ -585,6 +590,17 @@ static int area_open_found(xb_ctx *ctx, uint32_t n, const xb_rdd *rdd, const cha
   ctx->env->opening = outer;
   if (rdd->index && rdd->index->tagged) {
     a->production = xb_file_path_replace_ext(path, rdd->index->ext);
+    size_t start, ext, len = strlen(a->production);
+    xb_file_name_parts(a->production, len, &start, &ext);
+    if (rdd->index->productionOnPath && !start && !xb_file_exists(a->production)) { /* SET DEFAULT's, SET PATH's */
+      char *found = xb_file_found_path(ctx, a->production, len, NULL);
+      if (xb_file_exists(found)) {
+        free(a->production);
+        a->production = found;
+      } else {
+        free(found);
+      }
+    }
     xb_area_pin(a);
     int ok = xb_area_open_production(ctx, a);
     int closed = a->closed;

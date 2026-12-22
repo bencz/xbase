@@ -131,7 +131,14 @@ struct xb_bag {
   uint32_t ndead;
   uint32_t changes;          /* changes of any of its tags: cursors placed before are placed again */
   int stale;                 /* shared: the pages kept are read again at the next lock */
+  int six;                   /* SIx's file (SIXCDX): a key repeats no byte of the trailing fill of the key before it,
+                                and a custom tag is marked partial and custom */
 };
+
+/* The options that mark a custom tag. */
+static unsigned char custom_options(const xb_bag *b) {
+  return b->six ? CDX_OPT_CUSTOM | CDX_OPT_PARTIAL : CDX_OPT_CUSTOM;
+}
 
 static const xb_ifile_ops cdx_file; /* the file's part of the shared layer (below) */
 
@@ -344,16 +351,21 @@ static int whole(node *p, int32_t *err) {
   return 0;
 }
 
-/* The trailing fill bytes of a key, and how many bytes it repeats of `prev` (none: 0), at most its length less
- * those. */
+/* The trailing fill bytes of a key, and (dup_of) how many bytes it repeats of `prev`, at most dup_room's. */
 static unsigned char trail_of(const xb_tag *t, const unsigned char *k) {
   uint32_t n = 0;
   while (n < t->keyLen && k[t->keyLen - 1 - n] == t->fill) ++n;
   return (unsigned char)n;
 }
 
+/* The bytes a key with `trl` trailing fill bytes may repeat of the key before it, which has `prevTrl`: its length less
+ * its trail; in SIx's files (SIXCDX), less the longer of the two trails. */
+static uint32_t dup_room(const xb_tag *t, unsigned char trl, unsigned char prevTrl) {
+  return t->keyLen - (t->bag->six && prevTrl > trl ? prevTrl : trl);
+}
+
 static unsigned char dup_of(const xb_tag *t, const unsigned char *prev, const unsigned char *k, uint32_t trl) {
-  uint32_t lim = t->keyLen - trl, n = 0;
+  uint32_t lim = dup_room(t, (unsigned char)trl, t->bag->six ? trail_of(t, prev) : 0), n = 0;
   while (n < lim && prev[n] == k[n]) ++n;
   return (unsigned char)n;
 }
@@ -656,11 +668,9 @@ static int cdx_at(const xb_tag *t, uint32_t recno) {
 /* A tag's expression from the header's text area: `len` bytes at `pos` (the length field less 1), up to a NUL,
  * trailing blanks left out. */
 static void header_text(const unsigned char *h, uint32_t pos, uint32_t len, char *out) {
-  uint32_t n = 0;
-  while (n < len && pos + n < CDX_TEXT_MAX && n < XB_INDEX_KEY_MAX && h[CDX_TEXT + pos + n]) ++n;
-  while (n && h[CDX_TEXT + pos + n - 1] == ' ') --n;
-  memcpy(out, h + CDX_TEXT + pos, n);
-  out[n] = '\0';
+  uint32_t room = pos < CDX_TEXT_MAX ? CDX_TEXT_MAX - pos : 0;
+  if (room) xb_index_header_text(h + CDX_TEXT + pos, len < room ? len : room, out);
+  else out[0] = '\0';
 }
 
 /* Reads a tag's header: 0 when it is not one. */
@@ -687,7 +697,7 @@ static int read_tag(xb_bag *b, xb_tag *t, uint32_t header, int32_t *err) {
   if (forLen > 1) header_text(h, forPos, forLen - 1, t->info.cond);
   t->info.keyLen = t->keyLen;
   t->info.unique = (t->options & CDX_OPT_UNIQUE) != 0;
-  t->info.custom = (t->options & CDX_OPT_CUSTOM) != 0;
+  t->info.custom = (t->options & custom_options(b)) == custom_options(b);
   t->info.partial = (t->options & CDX_OPT_PARTIAL) != 0;
   t->info.descend = xb_get_le16(h + CDX_DESCEND) != 0;
   t->fill = ' ';
@@ -1227,7 +1237,7 @@ static int leaf_insert(node *p, uint32_t i, const unsigned char *k, uint32_t rec
   uint32_t len = t->keyLen;
   unsigned char oldDup = i < p->n ? p->dup[i] : 0, trl = trail_of(t, k), dup = 0;
   if (i > 0) {
-    uint32_t lim = len - trl;
+    uint32_t lim = dup_room(t, trl, p->trl[i - 1]);
     if (oldDup > lim) {
       dup = (unsigned char)lim;
     } else {
@@ -1271,7 +1281,7 @@ static int leaf_delete(node *p, uint32_t i) {
     space -= p->dup[i + 1];
     unsigned char d = 0;
     if (i > 0) {
-      uint32_t lim = len - p->trl[i + 1];
+      uint32_t lim = dup_room(p->tag, p->trl[i + 1], p->trl[i - 1]);
       d = p->dup[i + 1] < p->dup[i] ? p->dup[i + 1] : p->dup[i];
       if (d > lim) {
         d = (unsigned char)lim;
@@ -1867,7 +1877,9 @@ static int cdx_set_custom(xb_ctx *ctx, xb_tag *t, int on, int32_t *err) {
   XB_UNUSED(ctx);
   xb_bag *b = t->bag;
   if (!begin(b, XB_LOCK_WRITE, err)) return 0;
-  t->options = (unsigned char)(on ? t->options | CDX_OPT_CUSTOM : t->options & ~CDX_OPT_CUSTOM);
+  if (b->six && !t->info.custom == !on) return finish(b, 1, err); /* SIx's: no change, nothing written */
+  t->options = (unsigned char)(on ? t->options | custom_options(b) : t->options & ~CDX_OPT_CUSTOM);
+  if (b->six) t->options |= CDX_OPT_PARTIAL; /* SIx's marks either change partial */
   t->info.custom = on != 0;
   return finish(b, write_header(b, t, err), err);
 }
@@ -1991,10 +2003,11 @@ static int add_tag(xb_bag *b, const char *name, const xb_index_info *info, const
   t->info = *info;
   t->options = (unsigned char)(CDX_OPT_COMPOUND | CDX_OPT_COMPACT | (info->unique ? CDX_OPT_UNIQUE : 0) |
                                (info->cond[0] ? CDX_OPT_FOR : 0) | (info->partial ? CDX_OPT_PARTIAL : 0) |
-                               (info->custom ? CDX_OPT_CUSTOM : 0));
+                               (info->custom ? custom_options(b) : 0));
   cdx_set_type(t, info->type);
   unsigned char k[CDX_NAME];
   name_key(t, k);
+  if (b->six && info->custom) count = 0; /* SIx's custom tag is made empty, by REINDEX too */
   int ok = new_header(b, &t->header, err) && build_tree(b, t, keys, recnos, count, records, err) &&
            tree_add(b, &b->directory, k, t->header, err) && write_header(b, t, err);
   if (!ok) {
@@ -2008,6 +2021,9 @@ static int add_tag(xb_bag *b, const char *name, const xb_index_info *info, const
   *out = t;
   return 1;
 }
+
+/* Whether the area's files are SIx's (its driver's orders SIXCDX's). */
+static int sixth(const struct xb_area *a) { return a && a->rdd->index == &xb_index_sixcdx; }
 
 static xb_bag *bag_new(xb_shared *s, int readonly, int exclusive, const xb_ifile_locks *locks) {
   xb_bag *b = calloc(1, sizeof *b);
@@ -2041,10 +2057,11 @@ static int load(xb_bag *b, int32_t *err) {
 static int cdx_open(xb_ctx *ctx, struct xb_area *a, const char *path, int readonly, int exclusive,
                     const xb_ifile_locks *locks, xb_bag **out,
                     int32_t *err) {
-  XB_UNUSED(ctx); XB_UNUSED(a);
+  XB_UNUSED(ctx);
   xb_shared *s;
   if (!xb_shared_open(path, readonly, exclusive, 0, &s, err)) return 0;
   xb_bag *b = bag_new(s, readonly, exclusive, locks);
+  b->six = sixth(a);
   int ok = begin(b, XB_LOCK_READ, err);
   if (ok) {
     ok = load(b, err);
@@ -2069,7 +2086,7 @@ static int cdx_build(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *p
                      const xb_index_info *info,
                      const unsigned char *keys, const uint32_t *recnos, uint32_t count, uint32_t records, int readonly,
                      int exclusive, const xb_ifile_locks *locks, xb_tag **tag, int32_t *err) {
-  XB_UNUSED(ctx); XB_UNUSED(a);
+  XB_UNUSED(ctx);
   if (strlen(name) > CDX_NAME) {
     *err = XB_FERR_FAILURE;
     return 0;
@@ -2087,6 +2104,7 @@ static int cdx_build(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *p
     xb_shared *s;
     if (!xb_shared_open(path, 0, made || exclusive, made ? XB_SHARED_MAKE : 0, &s, err)) return 0;
     b = bag_new(s, 0, exclusive, locks);
+    b->six = sixth(a);
   }
   if (made) { /* nobody else has the file: no lock to take */
     b->file.held = 1;
@@ -2139,42 +2157,30 @@ static int cdx_build(xb_ctx *ctx, struct xb_area *a, xb_bag **bag, const char *p
   return 1;
 }
 
+/* CDX's operations, which SIx's files share. */
+#define CDX_OPERATIONS                                                                                                 \
+  .tagged = 1, .keyMax = CDX_KEY_MAX, .tiesByRecord = 1, .custom = 1, .key_shape = xb_index_double_key_shape,        \
+  .value_key = xb_index_double_value_key, .key_value = xb_index_double_key_value, .compare = xb_index_bytes_compare, \
+  .stored_descending = xb_index_stored_ascending, .open = cdx_open, .tag_count = cdx_tag_count,                     \
+  .tag_at = cdx_tag_at, .build = cdx_build, .remove = cdx_remove, .set_custom = cdx_set_custom,                     \
+  .set_type = cdx_set_type, .hold = cdx_hold, .let_go = cdx_let_go, .busy = cdx_busy, .flush = cdx_flush,         \
+  .sync = cdx_sync,                                                                                                  \
+  .close = cdx_close, .handle = cdx_handle, .first = cdx_first, .last = cdx_last, .next = cdx_next,                 \
+  .prev = cdx_prev, .seek = cdx_seek, .find = cdx_find, .count = cdx_count, .count_before = cdx_count_before,       \
+  .select = cdx_select, .key = cdx_key, .at = cdx_at, .replace = cdx_replace
+
 const xb_index_format xb_index_cdx = {
     .ext = ".cdx",
     .lockScheme = 2,
-    .tagged = 1,
-    .keyMax = CDX_KEY_MAX,
-    .tiesByRecord = 1,
-    .custom = 1,
-    .key_shape = xb_index_double_key_shape,
-    .value_key = xb_index_double_value_key,
-    .key_value = xb_index_double_key_value,
-    .compare = xb_index_bytes_compare,
-    .stored_descending = xb_index_stored_ascending,
-    .open = cdx_open,
-    .tag_count = cdx_tag_count,
-    .tag_at = cdx_tag_at,
-    .build = cdx_build,
-    .remove = cdx_remove,
-    .set_custom = cdx_set_custom,
-    .set_type = cdx_set_type,
-    .hold = cdx_hold,
-    .let_go = cdx_let_go,
-    .busy = cdx_busy,
-    .flush = cdx_flush,
-    .sync = cdx_sync,
-    .close = cdx_close,
-    .handle = cdx_handle,
-    .first = cdx_first,
-    .last = cdx_last,
-    .next = cdx_next,
-    .prev = cdx_prev,
-    .seek = cdx_seek,
-    .find = cdx_find,
-    .count = cdx_count,
-    .count_before = cdx_count_before,
-    .select = cdx_select,
-    .key = cdx_key,
-    .at = cdx_at,
-    .replace = cdx_replace,
+    CDX_OPERATIONS,
+};
+
+/* SIXCDX's: SIx's form of the files (xb_bag's `six`), FoxPro's locks; ordKeyAdd() and ordKeyDel() of an order that
+ * is not custom do nothing. */
+const xb_index_format xb_index_sixcdx = {
+    .ext = ".cdx",
+    .lockScheme = 3,
+    .customQuiet = 1,
+    .productionOnPath = 1,
+    CDX_OPERATIONS,
 };

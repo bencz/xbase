@@ -931,8 +931,9 @@ void xbf_RDDNAME(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (a) xb_set_str(ret, xb_str_new(a->rdd->name, strlen(a->rdd->name)));
 }
 
-/* DBFNTX(), DBFNDX(), DBFCDX(), _DBFCDX(), DBFMDX(), DBFMEMO(), DBFBLOB(), _DBF(), SDF(), DELIM(): the drivers' names
- * as functions, which REQUEST links in as Clipper's programs do; they do nothing (every driver is always there). */
+/* DBFNTX(), DBFNDX(), DBFCDX(), _DBFCDX(), DBFMDX(), DBFMEMO(), DBFBLOB(), DBFFPT(), DBFDBT(), DBFSMT(), DBFNSX(),
+ * SIXCDX(), _DBF(), SDF(), DELIM(): the drivers' names as functions, which REQUEST links in as Clipper's programs do;
+ * they do nothing (every driver is always there). */
 void xbf_DBFNTX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ctx);
   XB_UNUSED(ret);
@@ -946,6 +947,11 @@ void xbf_DBFMDX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_D
 void xbf__DBFCDX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 void xbf_DBFMEMO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 void xbf_DBFBLOB(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
+void xbf_DBFFPT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
+void xbf_DBFDBT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
+void xbf_DBFSMT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
+void xbf_DBFNSX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
+void xbf_SIXCDX(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 void xbf__DBF(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) { xbf_DBFNTX(ctx, ret, argc, argv); }
 /* RDDSYS(): Clipper's module that sets the default driver when a program starts; a program's ANNOUNCE RDDSYS with an
  * INIT procedure of its own takes its place there, and here it does nothing. */

@@ -1,13 +1,13 @@
-// SEEK over orders of a character, a number and a date, ascending and DESCENDING, in NTX and CDX files, of a table
-// with equal keys, blank and empty values, negative and fractional numbers: each key of a list (whole, partial,
-// longer, blank, between and past the keys, of another case) sought plainly, with SOFTSEEK, with LAST and with
+// SEEK over orders of a character, a number and a date, ascending and DESCENDING, in NTX, CDX, NSX and SIx's CDX files,
+// of a table with equal keys, blank and empty values, negative and fractional numbers: each key of a list (whole,
+// partial, longer, blank, between and past the keys, of another case) sought plainly, with SOFTSEEK, with LAST and with
 // both; each shows the record found (0 past the end), Found() and Eof(), then the next record SKIP gives. The files
 // start with "rdd_seek_matrix" and are deleted at the end.
-REQUEST DBFCDX
+REQUEST DBFCDX, DBFNSX, SIXCDX
 
 PROCEDURE Main()
    LOCAL cRdd, cKey, lDesc
-   FOR EACH cRdd IN { "DBFNTX", "DBFCDX" }
+   FOR EACH cRdd IN { "DBFNTX", "DBFCDX", "DBFNSX", "SIXCDX" }
       dbCreate( "rdd_seek_matrix", { { "C", "C", 6, 0 }, { "N", "N", 8, 2 }, { "D", "D", 8, 0 } }, cRdd )
       USE rdd_seek_matrix VIA cRdd EXCLUSIVE
       APPEND BLANK

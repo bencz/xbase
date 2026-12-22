@@ -44,6 +44,7 @@ add_library(xbrt STATIC
   src/rdd/dbt.c
   src/rdd/dbt4.c
   src/rdd/fpt.c
+  src/rdd/smt.c
   src/rdd/ifile.c
   src/rdd/locks.c
   src/rdd/index.c
@@ -54,6 +55,7 @@ add_library(xbrt STATIC
   src/rdd/info.c
   src/rdd/ndx.c
   src/rdd/ntx.c
+  src/rdd/nsx.c
   src/rdd/objdriver.c
   src/rdd/objindex.c
   src/rdd/ordcmd.c

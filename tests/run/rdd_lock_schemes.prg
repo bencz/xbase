@@ -77,7 +77,8 @@ PROCEDURE Main()
    USE
    FErase( "rlsm.dbf" )
    ?
-   FOR EACH cDrv IN { "DBFNTX", "DBFCDX", "DBFNDX", "DBFMDX", "_DBFCDX", "DBFMEMO", "DBFBLOB", "SDF", "DELIM" }
+   FOR EACH cDrv IN { "DBFNTX", "DBFCDX", "DBFNDX", "DBFMDX", "_DBFCDX", "DBFMEMO", "DBFBLOB", "DBFFPT", "DBFDBT", ;
+                      "DBFSMT", "DBFNSX", "SIXCDX", "SDF", "DELIM" }
       ? cDrv
       FOR EACH n IN { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 21, 22, 24, 26, 27, 28, 29, 30, 31, 32, 33, ;
                       36, 37, 99 }

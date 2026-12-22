@@ -108,6 +108,8 @@ int xb_area_orders_clear(xb_ctx *ctx, xb_area *a, const xb_order_bag *keep);
 /* Adds an order to the area's list: after the others of its file, else a production file's first and another's
  * last. Its position, from 1. */
 uint32_t xb_area_add_order(xb_area *a, xb_order *o);
+/* The same, the order placed before its file's order of place `rank` among them (from 0; past them: after them). */
+uint32_t xb_area_add_order_at(xb_area *a, xb_order *o, uint32_t rank);
 /* USE: opens the table's production order file when there is one, unless SET AUTOPEN is off (with sx_StrXCheck() on,
  * a DBF table's when its header says it has one); SET AUTORDER's order of it controlling (none when there is no such
  * order; an error raised). 0 when the file the header names could not be opened (the error raised): the USE fails. */

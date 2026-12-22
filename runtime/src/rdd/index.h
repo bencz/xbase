@@ -1,8 +1,8 @@
 /* Order files of the DBF drivers: NTX (Clipper's, one order per file; rdd/ntx.c), NDX (dBASE III's, one order per
- * file; rdd/ndx.c), CDX (FoxPro's, orders as the tags of one file; rdd/cdx.c) and MDX (dBASE IV's, tags too;
- * rdd/mdx.c), one interface. A file is a bag; each order in it a tag, which keeps a cursor on one entry that navigation
- * moves without searching again. Every operation works in the order's own order (a descending order's first entry is
- * its greatest key), whatever the file stores. */
+ * file; rdd/ndx.c), CDX (FoxPro's, orders as the tags of one file, and SIx's form of it; rdd/cdx.c), MDX (dBASE IV's,
+ * tags too; rdd/mdx.c) and NSX (SIx's, tags too; rdd/nsx.c), one interface. A file is a bag; each order in it a tag,
+ * which keeps a cursor on one entry that navigation moves without searching again. Every operation works in the
+ * order's own order (a descending order's first entry is its greatest key), whatever the file stores. */
 #ifndef XB_INDEX_H
 #define XB_INDEX_H
 
@@ -28,7 +28,7 @@ typedef struct xb_index_info {
   char type;                       /* 0 until the key was evaluated */
   uint32_t keyLen, keyDec;
   int unique, descend;
-  int partial;                     /* records may lack their entries: built from some only (NEXT, RECORD, REST,
+  int partial;                     /* records may lack their entries: built from some only (WHILE, NEXT, RECORD, REST,
                                       USECURRENT; CDX notes it), chilled or made custom since */
   int whole;                       /* a build's: every record was offered to it (no scope, WHILE or EVAL stopped it) */
   int custom;                      /* its entries are the program's (ordKeyAdd(), ordKeyDel()), not kept by changes */
@@ -65,6 +65,12 @@ typedef struct xb_index_format {
   int32_t typeError;  /* the subcode of a key of another type (0: 1026) */
   int alwaysOpens;    /* the production file opens with the table whatever SET AUTOPEN, none of its orders controlling
                          whatever SET AUTORDER (Clipper's DBFMDX) */
+  int keepsPlace;     /* a tag replaced by one of its name keeps its place among its file's tags (NSX's slots): its
+                         order keeps its place in the area's list too */
+  int customQuiet;    /* ordKeyAdd() and ordKeyDel() of an order that is not custom do nothing and give .F. (SIx's
+                         CDX), not the driver's Argument error */
+  int productionOnPath; /* a table named without a directory finds its production file in SET DEFAULT's directory
+                           and SET PATH's too when it is not beside it (SIx's CDX) */
   int noFiles;        /* its bags are no files (the orders of drivers written in xBase): none is erased or looked for
                          on the disk (a missing one opens as XB_FERR_NOT_FOUND). Its callbacks run the driver's code,
                          whose error handlers may close the area: one that ends with the area closed fails (0, or -1
@@ -152,7 +158,9 @@ typedef struct xb_index_format {
 extern const xb_index_format xb_index_ntx;
 extern const xb_index_format xb_index_ndx;
 extern const xb_index_format xb_index_cdx;
+extern const xb_index_format xb_index_sixcdx;  /* rdd/cdx.c: SIx's CDX files (SIXCDX) */
 extern const xb_index_format xb_index_mdx;
+extern const xb_index_format xb_index_nsx;     /* rdd/nsx.c: SIx's NSX files (DBFNSX) */
 extern const xb_index_format xb_index_object; /* rdd/objindex.c */
 
 /* A number's key in CDX files and NDX keys in memory: its double, big-endian, the sign bit set for one not below zero
@@ -170,6 +178,9 @@ void xb_index_double_key_value(const xb_index_info *info, const unsigned char *k
  * stored ascending. */
 int xb_index_bytes_compare(const xb_index_info *info, const unsigned char *a, const unsigned char *b, size_t len);
 int xb_index_stored_ascending(const xb_index_info *info);
+/* An expression's text (or a name) from an index file's header into `out` (room for `max` bytes and a NUL): up to a
+ * NUL, `max` bytes at most (and XB_INDEX_KEY_MAX), trailing blanks left out (CDX, MDX, NSX). */
+void xb_index_header_text(const unsigned char *h, size_t max, char *out);
 
 static inline void xb_index_number_key(double d, unsigned char *out) {
   if (d == 0) d = 0; /* minus zero */

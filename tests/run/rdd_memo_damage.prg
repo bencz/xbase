@@ -2,7 +2,7 @@
 // the file (a new memo goes after the last one, never over it; the reference loses it), a record whose memo block is
 // past the end (an empty memo; PACK makes it none), memos out of record order and two records on one memo (PACK gives
 // each its own copy); a .dbt shorter than its header is an Open error (the reference opens it), a table of a memo
-// format xbase does not have (version 0xE5, HiPer-SIx's SMT) with memos Corruption detected. The memo file is made
+// format xbase does not have (version 0xB5) with memos Corruption detected. The memo file is made
 // ".dbt" also beside a table named in upper case, and found as ".DBT" there when there is no ".dbt". An FPT memo whose
 // length goes past the file is a Read error. Functions that give back their argument unchanged keep a memo's "M"
 // (AllTrim, PadR to its length), HardCR() makes a plain string. The files start with "rdd_memo_damage" (upper case for
@@ -43,7 +43,7 @@ PROCEDURE Main()
    ? "short dbt:", Used()
    CLOSE ALL
    Make()
-   PutBytes( "rdd_memo_damage.dbf", 0, Chr( 0xE5 ) )
+   PutBytes( "rdd_memo_damage.dbf", 0, Chr( 0xB5 ) )
    BEGIN SEQUENCE
       USE rdd_memo_damage NEW
    END SEQUENCE
