@@ -4,7 +4,7 @@ Inventory of the commands and runtime functions of the language, and what xbase 
 update it in the same change that implements an item. Status: **done** (behavior checked against Clipper/Harbour),
 *missing*.
 
-Functions: 420 of 562 done. Commands (`std.ch` families): 156 of 157 done.
+Functions: 448 of 562 done. Commands (`std.ch` families): 156 of 157 done.
 
 ## Statements (grammar)
 
@@ -91,10 +91,11 @@ extension of Harbour's: [rdd.md](rdd.md#orders)), **ordSkipUnique**, **ordWildSe
 [rdd.md](rdd.md#orders)), **rddList**, **rddName**, **rddRegister** ([rdd.md](rdd.md#drivers)), **rddSetDefault**, **RDDSYS**, **RecCount**,
 **RecNo**, **RecSize**, **RLock**, **SDF**, **Select**, **Used**, **_DBF**, **_DBFCDX**, **_dtxCondSet**
 
-### Databases (SIx/HiPer-SEEK extensions) (0 of 115 done)
+### Databases (SIx/HiPer-SEEK extensions) (15 of 115 done)
 
-*hs_Add*, *hs_Close*, *hs_Create*, *hs_Delete*, *hs_Filter*, *hs_IfDel*, *hs_Index*, *hs_KeyCount*, *hs_Next*,
-*hs_Open*, *hs_Replace*, *hs_Set*, *hs_Undelete*, *hs_Verify*, *hs_Version*, *rdd_Count*, *rdd_Info*, *rdd_Name*,
+**hs_Add**, **hs_Close**, **hs_Create**, **hs_Delete**, **hs_Filter**, **hs_IfDel**, **hs_Index**, **hs_KeyCount**,
+**hs_Next**, **hs_Open**, **hs_Replace**, **hs_Set**, **hs_Undelete**, **hs_Verify**, **hs_Version** (HiPer-SEEK
+indexes: [rdd.md](rdd.md#hiper-seek-indexes)), *rdd_Count*, *rdd_Info*, *rdd_Name*,
 *sxChar*, *sxDate*, *sxLog*, *sxNum*, *sx_AutoOpen*, *sx_AutoShare*, *sx_Blob2File*, *sx_Chill*, *sx_ClrScope*,
 *sx_Compress*, *sx_dbCreate*, *sx_DbfDecrypt*, *sx_DbfEncrypt*, *sx_Decompress*, *sx_Decrypt*, *sx_DefTrigger*,
 *sx_Descend*, *sx_DToP*, *sx_Encrypt*, *sx_Error*, *sx_FCompress*, *sx_FDecompress*, *sx_File2Blob*, *sx_FileOrder*,
@@ -170,10 +171,11 @@ more safely: [terminal.md](terminal.md#get-and-read)), **ReadUpdated**, **ReadVa
 **PadL**, **PadR**, **RAt**, **Replicate**, **Right**, **RTrim**, **SoundEx**, **Space**, **StrTran**, **StrZero**,
 **Stuff**, **Upper**, **Word**
 
-### Language, settings and runtime (73 of 96 done)
+### Language, settings and runtime (86 of 96 done)
 
-**AltD**, **AMPM**, **Break**, *cftsAdd*, *cftsClose*, *cftsCrea*, *cftsDelete*, *cftsIfDel*, *cftsNext*, *cftsOpen*,
-*cftsRecN*, *cftsReplac*, *cftsSet*, *cftsUndel*, *cftsVeri*, *cftsVers* (HiPer-SEEK's, not Clipper 5.3's), *CLIPPER520*
+**AltD**, **AMPM**, **Break**, **cftsAdd**, **cftsClose**, **cftsCrea**, **cftsDelete**, **cftsIfDel**, **cftsNext**,
+**cftsOpen**, **cftsRecN**, **cftsReplac**, **cftsSet**, **cftsUndel**, **cftsVeri**, **cftsVers** (HiPer-SEEK's, not
+Clipper 5.3's: [rdd.md](rdd.md#hiper-seek-indexes)), *CLIPPER520*
 (not Clipper 5.3's), *CLIPPER530* (a mark Clipper's libraries link against, no function), **Days**, **dbDrop** (an
 extension of Harbour's: [rdd.md](rdd.md#a-tables-files)), **dbExists** (an extension of Harbour's:
 [rdd.md](rdd.md#a-tables-files)), **DBFCDX**, **DBFMDX** (the driver and its MDX orders: [rdd.md](rdd.md#drivers)),

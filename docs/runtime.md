@@ -2031,14 +2031,15 @@ services below, which tasks are built on too ([concurrency.md](concurrency.md)).
   head compiled code reads: pending requests, `SET DECIMALS`, the chain of frames, the stack limit; the C roots, a
   `BREAK` on its way, the error blocks running, `Type()`'s trap) and caches of its own (the macro cache), and points at
   the environment of the flow it runs (`xb_env`): `ErrorBlock()`, the memory variables, the `SET` values, `FError()`,
-  `DosError()`, the language and the codepage, the work areas and their settings. Each thread context has one
-  environment, made with it. A new flow's starts as a copy of its creator's: `xb_env_capture` makes a snapshot of it,
-  an array that the thread or task object keeps (the scalar `SET` values, `SET DECIMALS` too, as the bytes of a string;
-  the settings' texts: the date format, `SET DEFAULT` and `SET PATH`; `ErrorBlock()`; the language's texts; the PRIVATE
-  bindings, pairs of a name, its number when it is permanent or else its text, and its cell), and `xb_env_restore` gives
-a new environment its values; work areas, none. A task runs in an
-  environment of its own, made from its snapshot, that `xb_env_enter` puts in front of the thread's (the one set aside
-  is `xb_env.outer`, marked by the collector too) and `xb_env_leave` closes and takes away. An asynchronous function's
+  `DosError()`, the language and the codepage, the work areas and their settings, the HiPer-SEEK indexes open
+  (`xb_env.hsx`). Each thread context has one environment, made with it. A new flow's starts as a copy of its
+  creator's: `xb_env_capture` makes a snapshot of it, an array that the thread or task object keeps (the scalar `SET`
+  values, `SET DECIMALS` too, as the bytes of a string; the settings' texts: the date format, `SET DEFAULT` and `SET
+  PATH`; `ErrorBlock()`; the language's texts; the PRIVATE bindings, pairs of a name, its number when it is permanent
+  or else its text, and its cell), and `xb_env_restore` gives a new environment its values; work areas and HiPer-SEEK
+  indexes, none. A task runs in an environment of its own, made from its snapshot, that `xb_env_enter` puts in front
+  of the thread's (the one set aside is `xb_env.outer`, marked by the collector too) and `xb_env_leave` closes and
+  takes away. An asynchronous function's
   environment is its own from its call to its end: `xb_env_inherit` makes it from its caller's directly (no snapshot:
   the structure copied, the PRIVATE bindings shared until either changes them, no work area), and between steps
   `xb_env_park` sets it aside (`SET DECIMALS` kept) until `xb_env_unpark` puts it back in front of the thread's. The SET

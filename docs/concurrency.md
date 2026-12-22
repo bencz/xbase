@@ -153,8 +153,8 @@ The context is split in two (done, [runtime.md](runtime.md#threads-and-synchroni
   macro cache), and a pointer to the current flow's environment.
 - The **environment** of a flow of execution (`xb_env`): the `SET` values, `ErrorBlock`, the memory variables, the
   current work area number, `SET LANGUAGE` and `SET CODEPAGE`, `FError()` and `DosError()`, the default RDD, and the
-  flow's work areas. A task runs in an environment of its own, made from the snapshot its creator's gave it, in front of
-  the thread's (done).
+  flow's work areas and HiPer-SEEK indexes ([rdd.md](rdd.md#hiper-seek-indexes)). A task runs in an environment of
+  its own, made from the snapshot its creator's gave it, in front of the thread's (done).
   An `ASYNC` function has an environment of its own from its call to its end (done): at the call a copy of its caller's
   (the `SET` values, `ErrorBlock()`, the language, the code page, the default driver, the PRIVATE variables visible, the
   same variables; the `SET` values and the bindings shared until one of the two changes them, and borrowed without a
@@ -170,8 +170,8 @@ The context is split in two (done, [runtime.md](runtime.md#threads-and-synchroni
   the context when it changes, so that switching between suspended tasks is a pointer store and that copy.
 
 Sequential code shares one environment and sees every `SET` as Clipper does. A new flow (`TaskRun`, `ThreadStart`, an
-`ASYNC` call) starts with a copy of its creator's environment and a table of work areas of its own, empty (done): what
-it changes never reaches its creator.
+`ASYNC` call) starts with a copy of its creator's environment and a table of work areas of its own, empty, and no
+HiPer-SEEK index open (done): what it changes never reaches its creator.
 
 `PUBLIC` variables are program-wide, in one shared table (read without locking, created under a lock: done,
 [runtime.md](runtime.md#memory-variables)); `PRIVATE` variables belong to the environment, and a new flow sees the ones

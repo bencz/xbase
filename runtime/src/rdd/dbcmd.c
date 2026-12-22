@@ -490,6 +490,7 @@ static void shrink(xb_ctx *ctx, const char *fn, int all) {
   xb_area_unpin(a);
   if (!cold) return;
   ++a->packs; /* a pack that fails part way may have renumbered records already */
+  xb_area_map_drop(a);
   if (!(all ? a->rdd->zap(ctx, a, &err) : a->rdd->pack(ctx, a, &err))) {
     a->recno = a->rdd->lastrec(ctx, a, XB_LASTREC_FRESH) + 1; /* where the driver is left */
     a->bof = a->eof = 1;
@@ -559,11 +560,13 @@ void xbf_LUPDATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_date(ret, a ? a->rdd->last_update(ctx, a) : 0);
 }
 
-/* dbSetFilter( bCondition, [cText] ), dbClearFilter(), dbFilter(): the records the block rejects do not show. */
+/* dbSetFilter( bCondition, [cText] ), dbClearFilter(), dbFilter(): the records the block rejects do not show; setting
+ * or clearing the filter drops hs_Filter()'s record map. */
 void xbf_DBSETFILTER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   XB_UNUSED(ret);
   xb_area *a = xb_db_record(ctx, "DBSETFILTER");
   if (!a) return;
+  xb_area_map_drop(a);
   if (argc > 0 && argv[0].type == XB_T_BLOCK) a->filter = argv[0];
   else xb_set_nil(&a->filter);
   if (xb_db_str_arg(argc, argv, 1)) a->filter_text = argv[1];
@@ -576,6 +579,7 @@ void xbf_DBCLEARFILTER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
   XB_UNUSED(argv);
   xb_area *a = xb_area_record(ctx);
   if (!a) return;
+  xb_area_map_drop(a);
   xb_set_nil(&a->filter);
   xb_set_str(&a->filter_text, xb_str_empty());
 }

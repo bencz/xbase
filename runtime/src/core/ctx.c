@@ -131,6 +131,7 @@ static void env_free(xb_ctx *ctx, xb_env *env) {
   env->privateLen = 0;
   if (env->privates) free(env->privates); /* most environments never had these */
   if (env->areas) free(env->areas);
+  xb_hsx_close_all(env);
   env->privates = NULL;
   env->areas = NULL;
   env->opening = NULL;
@@ -261,6 +262,7 @@ xb_env *xb_env_inherit(xb_ctx *ctx) {
   env->file_error = 0;
   env->areas = NULL;
   env->opening = NULL;
+  env->hsx = NULL;
   env->areaCap = 0;
   env->areaCurrent = 1;
   env->netErr = 0;
@@ -493,6 +495,7 @@ void xb_env_reap(xb_ctx *ctx) { close_parked(ctx, 0); }
 void xb_env_reap_all(xb_ctx *ctx) { close_parked(ctx, 1); }
 
 void xb_env_close_areas(xb_ctx *ctx) {
+  xb_hsx_close_all(ctx->env);
   uint32_t open = 0;
   for (uint32_t n = 0; n < ctx->env->areaCap && !open; ++n) open = ctx->env->areas[n] != NULL;
   if (!open) return;

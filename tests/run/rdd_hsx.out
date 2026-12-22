@@ -1,0 +1,51 @@
+
+version: .T. .T. .T.
+create:          0
+next before any set (xbase: 0):          0
+set on no entry:        -13          0          0
+add:          1          2          3          4          5          6
+count:          6          6
+find [hello]:          1 1 3 6          0
+find [HeLLo]:          1 1 3 6          0
+find [brown]:          1 2 5          0
+find [o]:          1 1 2 3 4 5 6          0
+find []:          1 1 2 3 4 5 6          0
+find [zebra]:          1          0
+find [lo wo]:          1 1          0
+find [hello]:          1 1 3          0
+ifdel:          0          1         -7         -7         -7          1
+delete:          1         -8          1         -7         -7
+undelete:          1         -9          0         -7
+replace:          1         -7         -7          1          1          1          0
+find [hello]:          1 1 2 3 6          0
+find [zz]:          1 4          0
+close:          1        -18
+open:          0          6
+find [hello]:          1 1 2 3 6          0
+verify:          1          1          1          1          0          0          0          0          0
+verify, words (xbase: each word):          1          0          1
+verify, hs_Set()'s value:          1          0          1
+verify, no source:        -16        -16        -16
+verify, values: .F. .T. .F. .F. .T. .F.
+verify a string (xbase: its text): .F. .T.
+cfts: .T.          1          2          5          0          0          1
+modes:         -1          0        -20          6 /          1          6          1          1          0          0          7          7 /          1          7          1          1          1          0          8          8 /        -10        -18        -18          1          2          0        -20          8 /          1          8          1          1          3          0        -20          8 /        -10        -18        -18          1          4          0        -20          8 /          1          8          1          1          5          0        -20          8 /          1          8          1          1
+read-only:          0        -20        -20        -20        -20        -16          0          1
+create while open:          0         -1          1
+handles:          0          1          1          0          1          1        -18        -18
+open missing:        -10        -16        -16        -16
+create bad:        -16        -16        -16         -1        -16
+bad arguments:
+        -16        -16        -16        -18        -18
+        -16        -16        -18        -16        -16
+         -7        -16        -16        -18
+        -16        -16        -18        -16
+        -16        -18        -16        -16
+        -16        -16        -18        -18
+        -16        -16        -18        -16        -16        -18
+        -16        -16        -16        -18        -16
+add to an empty one:          1          1          0          1          1          0
+closed by its own key (xbase):        -18        -18        -18
+text key (xbase: lDeleted taken):          0          1          2          1          1          1          2          1          1
+kept:          0          3          3          1          1
+block key:          0          1          1          0        -16          1
