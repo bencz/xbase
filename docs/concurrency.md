@@ -465,18 +465,26 @@ sent and not received yet (without it, or 0: any number; a capacity below 0, pas
 
 ### I/O reactor
 
-One reactor per worker, polled when the worker has nothing to run and when it parks (with the next timer as the
-timeout):
+*(Planned, phase 5; the design below is the one the work follows.)* One poller for the process, the system's
+(epoll on Linux, kqueue on macOS and the BSDs, one I/O completion port on Windows), which no thread of its own serves:
 
-- Linux: io_uring (multishot accept and receive, buffers provided to the kernel so that an idle connection holds no
-  read buffer, asynchronous file reads and writes); epoll where io_uring is unavailable or disabled, with
-  `SO_REUSEPORT` listeners per worker.
-- macOS and the BSDs: kqueue; file I/O on the blocking pool.
-- Windows: one I/O completion port shared by the workers (`GetQueuedCompletionStatusEx`); files and sockets opened for
-  overlapped I/O.
-- Platform layer (`runtime/src/platform/`): sockets (TCP and UDP, IPv4 and IPv6, non-blocking, accept, connect, read,
-  write, shutdown, options), the reactor, wake-ups between threads, positional asynchronous file I/O, monotonic time
-  in nanoseconds; the portable part (reactor interface, timers, buffers) in `runtime/src/io/`.
+- A worker that finds nothing to run, before it parks, waits in the poller instead (one worker at a time: the
+  others park as today), with the next timer's deadline as its limit; what it finds ready becomes tasks it runs or
+  hands to the others. A submission that finds a worker waiting in the poller wakes it through the poller itself
+  (an `eventfd`, `EVFILT_USER`, `PostQueuedCompletionStatus`), so a worker is never asleep in the poller while work
+  waits. Workers that run tasks look at the poller without waiting every so many tasks (as they look at the pool's
+  queue), and so does the monitor when none waits in it, so that ready connections are served under load too.
+- The interface is completion-based (an operation is started, its end delivered), which IOCP and io_uring are and
+  which epoll and kqueue give by trying the operation when the socket is ready: `xb_io_accept`, `xb_io_connect`,
+  `xb_io_recv`, `xb_io_send`, each completing a task (`AWAIT` of it in the program), a token canceling it. An
+  operation that can finish at once finishes at once (no task suspended, no poller call): a socket with data waiting
+  answers a read in the caller.
+- Sockets live in the platform layer (`runtime/src/platform/<platform>/`: TCP and UDP, IPv4 and IPv6, non-blocking,
+  options, shutdown, close), the poller and the operations in `runtime/src/io/`; name resolution (`getaddrinfo`) runs
+  on the blocking pool. The program sees them as the runtime's class `Socket` (blocking methods and `...Async` ones),
+  on which the libraries (TLS, HTTP, WebSocket, database clients) build.
+- Later, measured: io_uring on Linux (multishot accept and receive, buffers provided to the kernel so that an idle
+  connection holds no read buffer), and a poller per worker if one poller is shown to be the limit.
 
 ## Shared objects
 
