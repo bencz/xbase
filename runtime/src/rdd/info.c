@@ -75,7 +75,8 @@ static void cut(xb_item *v, const xb_item *start, const xb_item *count) {
 /* The value of the memo at `block` into `r` (0: ""), the area's read error raised when it cannot be read. */
 static int value_at(xb_ctx *ctx, const xb_area *a, const xb_dbf_facts *f, uint32_t block, xb_item *r) {
   int32_t err = 0;
-  if (f->memoFormat->read(ctx, f->memo, block, r, &err)) return 1;
+  xb_memo_ref ref = {block, 0, 0};
+  if (f->memoFormat->read(ctx, f->memo, &ref, r, &err)) return 1;
   xb_set_nil(r);
   xb_area_error(ctx, a, EG_READ, 1010, "", err);
   return 0;
@@ -568,9 +569,9 @@ void xbf_RDDINFO(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   case RDDI_TABLETYPE:
     if (dbf) xb_set_int(ret, DB_DBF_STD);
     break;
-  case RDDI_MEMOTYPE: xb_set_int(ret, !mf ? DB_MEMO_NONE : mf->write_typed ? DB_MEMO_FPT : DB_MEMO_DBT); break;
+  case RDDI_MEMOTYPE: xb_set_int(ret, mf ? mf->infoType : DB_MEMO_NONE); break;
   case RDDI_MEMOVERSION:
-    if (mf) xb_set_int(ret, mf->write_typed ? DB_MEMOVER_FLEX : DB_MEMOVER_STD);
+    if (mf) xb_set_int(ret, mf->infoVersion);
     break;
   case RDDI_MEMOBLOCKSIZE:
     if (rdd == &xb_rdd_dbfblob) xb_set_int(ret, XB_BLOB_BLOCK);

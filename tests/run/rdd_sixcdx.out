@@ -1,0 +1,26 @@
+
+SIXCDX  3 .cdx .fpt
+built     77312 1452696665
+   TC      2811       15830388
+   TN      2811       15840946
+   TD      2811       15838411
+   TF      1668        7103392
+exclusive    124416 1865494727
+   TC      3096       18952792
+   TN      3096       19216329
+   TD      3096       19105587
+   TF      1738        7781607
+shared    138240  939353873
+custom .T.    50
+not custom .F. .F. .F.
+turned on .T.
+custom    141312  412194603
+reindex     0    100864  847208472
+   TC      3096       18952792
+   TN         0              0
+   TD      3096       19105587
+   TF      1738        7781607
+   TK         0              0
+opened again .T. .T.  5
+through the path  5
+DBFCDX  0

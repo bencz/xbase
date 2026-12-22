@@ -174,12 +174,17 @@ static void create_order(xb_ctx *ctx, const char *fn, const xb_str *bag, const x
   int fresh = !name;
   xb_area_pin(a);
   int ok = xb_area_cold(ctx, a);
-  uint32_t same = ok && !a->closed ? bag_open(a, path) : 0;
+  uint32_t same = ok && !a->closed ? bag_open(a, path) : 0, rank = UINT32_MAX;
   int wasOpen = same != 0;
   if (same && fresh) { /* the file is made anew: its orders go */
     while (ok && !a->closed && (same = bag_open(a, path)) != 0) ok = close_order(ctx, a, same);
-  } else if (same) { /* a tag of the name is replaced */
-    uint32_t old = xb_area_order_named(a, name, strlen(name), a->orders[same - 1]->bag->path);
+  } else if (same) { /* a tag of the name is replaced: in a format that keeps its place, its order keeps its own */
+    const xb_order_bag *b = a->orders[same - 1]->bag;
+    uint32_t old = xb_area_order_named(a, name, strlen(name), b->path);
+    if (old && a->rdd->index->keepsPlace) {
+      rank = 0;
+      for (uint32_t i = 0; i + 1 < old; ++i) rank += a->orders[i]->bag == b;
+    }
     if (old) ok = close_order(ctx, a, old);
   }
   xb_order *o = NULL;
@@ -194,7 +199,7 @@ static void create_order(xb_ctx *ctx, const char *fn, const xb_str *bag, const x
     o = NULL;
   }
   if (o) {
-    a->order = xb_area_add_order(a, o);
+    a->order = xb_area_add_order_at(a, o, rank);
     int32_t err = 0;
     if (o->bag->production && !wasOpen && !a->rdd->set_production(ctx, a, 1, &err))
       xb_area_error(ctx, a, EG_WRITE, 1011, "", err);
@@ -595,13 +600,13 @@ void xbf_ORDSKIPUNIQUE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
 /* ordKeyAdd( [xOrder], [cBag], [xKey] ), ordKeyDel(): the current record's entry of key xKey (NIL or none: its key)
  * comes into or leaves a custom order (none named: the controlling one) when the record meets the order's condition
  * (xb_order_key_change); .F. at the end, with no such order, for a removal of an entry that is not there, and after an
- * error. An order that is not custom is the driver's 1052 Argument error. */
+ * error. An order that is not custom is the driver's 1052 Argument error (SIXCDX's: nothing, .F.). */
 static void key_change(xb_ctx *ctx, xb_area *a, xb_order *o, const xb_item *key, const char *fn, int add,
                        xb_item *ret) {
   xb_set_logical(ret, 0);
   if (!o || a->eof) return;
   if (!o->info.custom) {
-    xb_error_of(ctx, a->rdd->name, EG_ARG, 1052, fn, NULL, 0, 0, 0, NULL, 0, NULL);
+    if (!o->format->customQuiet) xb_error_of(ctx, a->rdd->name, EG_ARG, 1052, fn, NULL, 0, 0, 0, NULL, 0, NULL);
     return;
   }
   int done = 0;

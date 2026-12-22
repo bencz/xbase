@@ -30,6 +30,8 @@
 #include "core/file.h"
 #include "core/shared_file.h"
 
+#include "dbinfo.ch"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -272,7 +274,8 @@ int xb_fpt_payload(xb_memo *m, uint32_t block, uint32_t *type, unsigned char **p
   return 0;
 }
 
-static int fpt_read(xb_ctx *ctx, xb_memo *m, uint32_t block, xb_item *r, int32_t *err) {
+static int fpt_read(xb_ctx *ctx, xb_memo *m, const xb_memo_ref *ref, xb_item *r, int32_t *err) {
+  uint32_t block = ref->block;
   if (!block) {
     xb_set_str(r, xb_str_empty());
     return 1;
@@ -586,15 +589,25 @@ static int apply(xb_memo *m, const change *c, uint32_t *block, int32_t *err) {
   return ok;
 }
 
-static int fpt_write(xb_memo *m, uint32_t old, const char *p, size_t n, uint32_t *block, int32_t *err) {
-  change c = {old, XB_FLEX_TEXT, p, n, FIELD};
-  return apply(m, &c, block, err);
+static int fpt_write(xb_memo *m, const xb_memo_ref *old, const char *p, size_t n, xb_memo_ref *ref, int32_t *err) {
+  change c = {old->block, XB_FLEX_TEXT, p, n, FIELD};
+  *ref = (xb_memo_ref){0, 0, 0};
+  return apply(m, &c, &ref->block, err);
 }
 
-static int fpt_write_typed(xb_memo *m, uint32_t old, uint32_t type, const unsigned char *p, size_t n, uint32_t *block,
+/* A value of another type than a string (rdd/flex.h): only a file with the FlexFile mark holds one. */
+static int fpt_write_value(xb_memo *m, const xb_memo_ref *old, const xb_item *v, xb_memo_ref *ref, int *refused,
                            int32_t *err) {
-  change c = {old, type, p, n, FIELD};
-  return apply(m, &c, block, err);
+  uint32_t type;
+  unsigned char *bytes;
+  size_t n;
+  *ref = (xb_memo_ref){0, 0, 0};
+  *refused = !m->flex || !xb_flex_encode(v, xb_fpt_room(m), &type, &bytes, &n);
+  if (*refused) return 1;
+  change c = {old->block, type, bytes, n, FIELD};
+  int ok = apply(m, &c, &ref->block, err);
+  free(bytes);
+  return ok;
 }
 
 int xb_fpt_put(xb_memo *m, uint32_t old, uint32_t type, const unsigned char *p, size_t n, uint32_t *block,
@@ -605,7 +618,7 @@ int xb_fpt_put(xb_memo *m, uint32_t old, uint32_t type, const unsigned char *p, 
 
 int xb_fpt_flex(const xb_memo *m) { return m->flex; }
 
-int xb_memo_typed(const xb_memo_format *mf, const xb_memo *m) { return mf->write_typed && xb_fpt_flex(m); }
+int xb_memo_typed(const xb_memo_format *mf, const xb_memo *m) { return mf->infoType == DB_MEMO_FPT && xb_fpt_flex(m); }
 
 uint64_t xb_fpt_room(const xb_memo *m) {
   uint64_t used = (uint64_t)pos_of(m, m->next) + FPT_ITEM_HEAD + pages_bytes(m);
@@ -687,7 +700,8 @@ static int fpt_pack_begin(xb_memo *m, uint32_t *from, int32_t *err) {
   return write_next(m, err);
 }
 
-static int fpt_pack_copy(xb_memo *m, uint32_t block, uint32_t *copy, int32_t *err) {
+static int fpt_pack_copy(xb_memo *m, const xb_memo_ref *ref, uint32_t *copy, int32_t *err) {
+  uint32_t block = ref->block;
   unsigned char head[FPT_ITEM_HEAD];
   if (!xb_file_read_at(m->f, pos_of(m, block), head, sizeof head, err)) return 0;
   uint64_t bytes = (uint64_t)xb_get_be32(head + 4) + FPT_ITEM_HEAD;
@@ -733,7 +747,7 @@ static int fpt_sync(xb_memo *m, int32_t *err) { return xb_platform_file_sync(m->
   .sync = fpt_sync, \
   .read = fpt_read, \
   .write = fpt_write, \
-  .write_typed = fpt_write_typed, \
+  .write_value = fpt_write_value, \
   .zap = fpt_zap, \
   .pack_begin = fpt_pack_begin, \
   .pack_copy = fpt_pack_copy, \
@@ -743,11 +757,15 @@ static int fpt_sync(xb_memo *m, int32_t *err) { return xb_platform_file_sync(m->
 const xb_memo_format xb_memo_fpt = {
     .ext = ".fpt",
     .version = 0xF5,
+    .infoType = DB_MEMO_FPT,
+    .infoVersion = DB_MEMOVER_FLEX,
     FPT_OPERATIONS
 };
 
 const xb_memo_format xb_memo_dbv = {
     .ext = ".dbv",
     .version = XB_MEMO_DBT_VERSION,
+    .infoType = DB_MEMO_FPT,
+    .infoVersion = DB_MEMOVER_FLEX,
     FPT_OPERATIONS
 };

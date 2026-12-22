@@ -310,28 +310,6 @@ int xb_flex_encode(const xb_item *v, uint64_t limit, uint32_t *type, unsigned ch
   return 1;
 }
 
-/* The bytes a decode reads: `p` up to `end`, and the items the arrays read so far still have to come (each takes a
- * byte at least, so that an array's count is checked against the bytes the others leave). */
-typedef struct cursor {
-  const unsigned char *p, *end;
-  size_t owed;
-} cursor;
-
-/* Whether `n` more items can come after the ones owed: then they are owed too. */
-static int owe(cursor *c, size_t n) {
-  size_t left = (size_t)(c->end - c->p);
-  if (left < c->owed || left - c->owed < n) return 0;
-  c->owed += n;
-  return 1;
-}
-
-static int take(cursor *c, size_t n, const unsigned char **at) {
-  if ((size_t)(c->end - c->p) < n) return 0;
-  *at = c->p;
-  c->p += n;
-  return 1;
-}
-
 /* An 80-bit extended double (little-endian: 64 bits of mantissa with its integer bit, then the sign and 15 bits of
  * exponent) as the nearest double. */
 static double extended(const unsigned char *p) {
@@ -342,17 +320,12 @@ static double extended(const unsigned char *p) {
   return p[9] & 0x80 ? -d : d;
 }
 
-/* An item's width from its `len`, which counts the point and the `dec` decimals too (item_len's inverse). */
-static uint16_t width_of(unsigned len, unsigned dec) {
-  return (uint16_t)(!len || !dec ? len : len > dec + 1 ? len - dec - 1 : 0);
-}
-
 /* A number of an array item: an integer of `len` columns (0: the default), or with `asDouble` a double of `dec`
  * decimals. */
 static void set_number(xb_item *r, int64_t v, int asDouble, unsigned len, unsigned dec) {
   if (asDouble) xb_set_double(r, (double)v, (uint16_t)dec);
   else xb_set_int(r, v);
-  r->width = width_of(len, dec);
+  r->width = xb_flex_width_of(len, dec);
 }
 
 /* The integer codes: their value's bytes and sign, then a width byte (codes with it) and a decimals byte (codes with
@@ -368,12 +341,12 @@ static const struct {
     {ITEM_ULONG_DEC, 4, 0, 1, 1},
 };
 
-static int get_integer(cursor *c, unsigned code, xb_item *r) {
+static int get_integer(xb_flex_cursor *c, unsigned code, xb_item *r) {
   for (size_t k = 0; k < sizeof ints / sizeof *ints; ++k) {
     if (ints[k].code != code) continue;
     const unsigned char *at;
     unsigned size = ints[k].size;
-    if (!take(c, (size_t)size + ints[k].len + ints[k].dec, &at)) return 0;
+    if (!xb_flex_take(c, (size_t)size + ints[k].len + ints[k].dec, &at)) return 0;
     uint32_t u = size == 1 ? at[0] : size == 2 ? xb_get_le16(at) : xb_get_le32(at);
     int64_t v = !ints[k].sign ? (int64_t)u : size == 1 ? (int8_t)u : size == 2 ? (int16_t)u : (int32_t)u;
     set_number(r, v, ints[k].dec, ints[k].len ? at[size] : 0, ints[k].dec ? at[size + 1] : 0);
@@ -382,12 +355,12 @@ static int get_integer(cursor *c, unsigned code, xb_item *r) {
   return 0; /* a code of none (Clipper's error) */
 }
 
-static int get_items(xb_ctx *ctx, cursor *c, xb_array *a, unsigned depth);
+static int get_items(xb_ctx *ctx, xb_flex_cursor *c, xb_array *a, unsigned depth);
 
 /* An array item into element `i` of `a` (reachable): an array is put there before its items are read. */
-static int get_item(xb_ctx *ctx, cursor *c, xb_array *a, size_t i, unsigned depth) {
+static int get_item(xb_ctx *ctx, xb_flex_cursor *c, xb_array *a, size_t i, unsigned depth) {
   const unsigned char *at;
-  if (!take(c, 1, &at)) return 0;
+  if (!xb_flex_take(c, 1, &at)) return 0;
   c->owed--; /* this one */
   unsigned code = *at;
   xb_item v;
@@ -398,41 +371,41 @@ static int get_item(xb_ctx *ctx, cursor *c, xb_array *a, size_t i, unsigned dept
   case ITEM_TRUE:
   case ITEM_FALSE: xb_set_logical(&v, code == ITEM_TRUE); break;
   case ITEM_LOGICAL:
-    if (!take(c, 1, &at)) return 0;
+    if (!xb_flex_take(c, 1, &at)) return 0;
     xb_set_logical(&v, *at != 0);
     break;
   case ITEM_DATE:
-    if (!take(c, 4, &at)) return 0;
+    if (!xb_flex_take(c, 4, &at)) return 0;
     xb_set_date(&v, xb_get_le32(at));
     break;
   case ITEM_STRING: {
-    if (!take(c, 2, &at)) return 0;
+    if (!xb_flex_take(c, 2, &at)) return 0;
     size_t n = xb_get_le16(at);
-    if (!take(c, n, &at)) return 0;
+    if (!xb_flex_take(c, n, &at)) return 0;
     xb_set_str(&v, xb_str_new((const char *)at, n));
     break;
   }
   case ITEM_ARRAY: {
-    if (!take(c, 2, &at) || depth + 1 >= XB_FLEX_DEPTH) return 0;
+    if (!xb_flex_take(c, 2, &at) || depth + 1 >= XB_FLEX_DEPTH) return 0;
     size_t n = xb_get_le16(at);
-    if (!owe(c, n)) return 0;
+    if (!xb_flex_owe(c, n)) return 0;
     xb_array *inner = xb_array_alloc(n);
     xb_set_array(&v, inner);
     xb_array_put(a, i, &v);
     return get_items(ctx, c, inner, depth + 1);
   }
   case ITEM_DOUBLE:
-    if (!take(c, 8, &at)) return 0;
+    if (!xb_flex_take(c, 8, &at)) return 0;
     xb_num_default_dec(ctx, &v, xb_get_le_double(at));
     break;
   case ITEM_EXTENDED:
-    if (!take(c, FLEX_EXTENDED_LEN, &at)) return 0;
+    if (!xb_flex_take(c, FLEX_EXTENDED_LEN, &at)) return 0;
     xb_num_default_dec(ctx, &v, extended(at));
     break;
   case ITEM_DOUBLE_LEN:
-    if (!take(c, FLEX_DOUBLE_LEN, &at)) return 0;
+    if (!xb_flex_take(c, FLEX_DOUBLE_LEN, &at)) return 0;
     xb_set_double(&v, xb_get_le_double(at + 2), at[1]);
-    v.width = width_of(at[0], at[1]);
+    v.width = xb_flex_width_of(at[0], at[1]);
     break;
   default:
     if (!get_integer(c, code, &v)) return 0;
@@ -442,14 +415,14 @@ static int get_item(xb_ctx *ctx, cursor *c, xb_array *a, size_t i, unsigned dept
   return 1;
 }
 
-static int get_items(xb_ctx *ctx, cursor *c, xb_array *a, unsigned depth) {
+static int get_items(xb_ctx *ctx, xb_flex_cursor *c, xb_array *a, unsigned depth) {
   for (size_t i = 0, n = xb_array_length(a); i < n; ++i)
     if (!get_item(ctx, c, a, i, depth)) return 0;
   return 1;
 }
 
 int xb_flex_decode(xb_ctx *ctx, uint32_t type, const unsigned char *p, size_t n, xb_item *r) {
-  cursor c = {p, p + n, 0};
+  xb_flex_cursor c = {p, p + n, 0};
   const unsigned char *at;
   xb_set_nil(r);
   switch (type) {
@@ -458,9 +431,9 @@ int xb_flex_decode(xb_ctx *ctx, uint32_t type, const unsigned char *p, size_t n,
   case FLEX_OBJECT: xb_set_str(r, xb_str_new((const char *)p, n)); return 1;
   case FLEX_ARRAY:
   case FLEX_ARRAY_TOO: {
-    if (!take(&c, 2, &at)) return 0;
+    if (!xb_flex_take(&c, 2, &at)) return 0;
     size_t count = xb_get_le16(at);
-    if (!owe(&c, count)) return 0;
+    if (!xb_flex_owe(&c, count)) return 0;
     xb_array *a = xb_array_alloc(count);
     xb_set_array(r, a);
     return get_items(ctx, &c, a, 0);

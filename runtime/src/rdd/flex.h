@@ -41,6 +41,36 @@ int xb_flex_encode(const xb_item *v, uint64_t limit, uint32_t *type, unsigned ch
 /* The value of a memo of `type` from its `n` payload bytes into `r`, a root (an array is made in it): 0 for a type
  * that is no value's or bytes that are not one. */
 int xb_flex_decode(xb_ctx *ctx, uint32_t type, const unsigned char *p, size_t n, xb_item *r);
+/* The bytes a decode of values reads (FlexFile's, SMT's: rdd/smt.c): `p` up to `end`, and the items the arrays read so
+ * far still have to come (each takes a byte at least, so that an array's count is checked against the bytes the
+ * others leave). */
+typedef struct xb_flex_cursor {
+  const unsigned char *p, *end;
+  size_t owed;
+} xb_flex_cursor;
+
+/* Whether `n` more items can come after the ones owed: then they are owed too. */
+static inline int xb_flex_owe(xb_flex_cursor *c, size_t n) {
+  size_t left = (size_t)(c->end - c->p);
+  if (left < c->owed || left - c->owed < n) return 0;
+  c->owed += n;
+  return 1;
+}
+
+/* The next `n` bytes at `*at`, taken: 0 past the end. */
+static inline int xb_flex_take(xb_flex_cursor *c, size_t n, const unsigned char **at) {
+  if ((size_t)(c->end - c->p) < n) return 0;
+  *at = c->p;
+  c->p += n;
+  return 1;
+}
+
+/* A number's width (its integer columns) from the whole width `len` it is stored with, the point and the `dec`
+ * decimals counted (0: the default). */
+static inline uint16_t xb_flex_width_of(unsigned len, unsigned dec) {
+  return (uint16_t)(!len || !dec ? len : len > dec + 1 ? len - dec - 1 : 0);
+}
+
 /* Whether `type` is a value's (a memo a record may point at; not the free list's page or a free area). */
 int xb_flex_is_value(uint32_t type);
 /* The type letter dbInfo( DBI_BLOB_DIRECT_TYPE ) gives for a memo of `type`, as Clipper's: "C" text, "A" an array,

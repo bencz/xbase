@@ -1,13 +1,13 @@
-// SET DESCENDING in a shared table (NTX and CDX): area ta walks the order turned, area tb the same order as built, and
-// tb changes keys and appends records between ta's moves. ta's walks, seeks, key numbers, counts and scopes stay those
-// of tb's order the other way round, read again from the file after each change.
+// SET DESCENDING in a shared table (NTX, CDX, NSX and SIx's CDX): area ta walks the order turned, area tb the same
+// order as built, and tb changes keys and appends records between ta's moves. ta's walks, seeks, key numbers, counts
+// and scopes stay those of tb's order the other way round, read again from the file after each change.
 #include "ord.ch"
 
 FIELD NAME
 
 PROCEDURE Main()
    LOCAL cRdd
-   FOR EACH cRdd IN { "DBFNTX", "DBFCDX" }
+   FOR EACH cRdd IN { "DBFNTX", "DBFCDX", "DBFNSX", "SIXCDX" }
       Shared( cRdd )
    NEXT
    FErase( "rdddsh.dbf" )

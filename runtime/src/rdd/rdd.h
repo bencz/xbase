@@ -430,6 +430,11 @@ extern const xb_rdd xb_rdd_dbfcdx; /* DBFCDX: FPT memos, CDX orders */
 extern const xb_rdd xb_rdd_dbfmdx; /* DBFMDX: dBASE IV's DBT memos, MDX orders */
 extern const xb_rdd xb_rdd_dbfcdx_plain; /* _DBFCDX: DBT memos, CDX orders */
 extern const xb_rdd xb_rdd_dbfmemo; /* DBFMEMO over DBFNTX: DBV memos, NTX orders */
+extern const xb_rdd xb_rdd_dbffpt; /* DBFFPT: FPT memos, no orders */
+extern const xb_rdd xb_rdd_dbfdbt; /* DBFDBT: DBT memos, no orders */
+extern const xb_rdd xb_rdd_dbfsmt; /* DBFSMT: SMT memos, no orders */
+extern const xb_rdd xb_rdd_dbfnsx; /* DBFNSX: SMT memos, NSX orders */
+extern const xb_rdd xb_rdd_sixcdx; /* SIXCDX: FPT memos, CDX orders in SIx's form */
 extern const xb_rdd xb_rdd_dbfblob; /* DBFBLOB: a DBV file alone (rdd/blob.c) */
 #define XB_BLOB_BLOCK 1                     /* a DBFBLOB file's block size, whatever SET MBLOCKSIZE says */
 extern const xb_rdd xb_rdd_sdf;    /* SDF and DELIM text files (rdd/text.c) */

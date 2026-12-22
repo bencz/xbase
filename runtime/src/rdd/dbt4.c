@@ -24,6 +24,8 @@
 #include "core/file.h"
 #include "core/shared_file.h"
 
+#include "dbinfo.ch"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -181,11 +183,11 @@ static int read_text(xb_memo *m, uint32_t block, char **text, size_t *len, int32
   return 1;
 }
 
-static int dbt4_read(xb_ctx *ctx, xb_memo *m, uint32_t block, xb_item *r, int32_t *err) {
+static int dbt4_read(xb_ctx *ctx, xb_memo *m, const xb_memo_ref *ref, xb_item *r, int32_t *err) {
   XB_UNUSED(ctx);
   char *text;
   size_t len;
-  if (!read_text(m, block, &text, &len, err)) return 0;
+  if (!read_text(m, ref->block, &text, &len, err)) return 0;
   xb_set_str(r, xb_str_new(text ? text : "", len));
   free(text);
   return 1;
@@ -243,12 +245,12 @@ static int write_memo(xb_memo *m, uint32_t old, const char *p, size_t n, uint32_
   return xb_platform_file_write_at(m->f, 0, head, DBT4_LINK, err);
 }
 
-static int dbt4_write(xb_memo *m, uint32_t old, const char *p, size_t n, uint32_t *block, int32_t *err) {
-  *block = 0;
+static int dbt4_write(xb_memo *m, const xb_memo_ref *old, const char *p, size_t n, xb_memo_ref *ref, int32_t *err) {
+  *ref = (xb_memo_ref){0, 0, 0};
   if (!n) return 1;
-  if (xb_shared_exclusive(m->s)) return write_memo(m, old, p, n, block, err);
+  if (xb_shared_exclusive(m->s)) return write_memo(m, old->block, p, n, &ref->block, err);
   if (!xb_shared_lock(m->s, XB_DBASE_LOCK, 1, XB_LOCK_WRITE, 1, err)) return 0;
-  int ok = read_chain(m, err) && append(m, p, n, block, err); /* another program may have added memos */
+  int ok = read_chain(m, err) && append(m, p, n, &ref->block, err); /* another program may have added memos */
   if (ok) { /* the chain as this write left it */
     unsigned char word[DBT4_LINK];
     int64_t end = xb_platform_file_seek(m->f, 0, FS_END, err);
@@ -281,11 +283,11 @@ static int dbt4_pack_begin(xb_memo *m, uint32_t *from, int32_t *err) {
   return 1;
 }
 
-static int dbt4_pack_copy(xb_memo *m, uint32_t block, uint32_t *copy, int32_t *err) {
+static int dbt4_pack_copy(xb_memo *m, const xb_memo_ref *ref, uint32_t *copy, int32_t *err) {
   char *text;
   size_t len;
   *copy = 0;
-  if (!read_text(m, block, &text, &len, err)) return 0;
+  if (!read_text(m, ref->block, &text, &len, err)) return 0;
   int ok = !len || append(m, text, len, copy, err);
   free(text);
   return ok;
@@ -308,6 +310,8 @@ const xb_memo_format xb_memo_dbt4 = {
     .ext = ".dbt",
     .newBlock = DBT4_BLOCK,
     .version = 0x8B,
+    .infoType = DB_MEMO_DBT,
+    .infoVersion = DB_MEMOVER_STD,
     .create = dbt4_create,
     .open = dbt4_open,
     .close = dbt4_close,

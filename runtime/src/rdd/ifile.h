@@ -1,8 +1,8 @@
-/* What the index formats (rdd/ntx.c, rdd/ndx.c, rdd/cdx.c, rdd/mdx.c) share of an index file: the pages kept in
- * memory, in the slots of rdd/pages.h, and the lock of a shared file held across an operation (docs/rdd.md, Sharing).
- * A format's page structure starts with an xb_ipage; the format reads, decodes and encodes its pages, this layer finds
- * them, gives up the one used longest ago that no operation holds, and writes the changed ones back through the
- * format. */
+/* What the index formats (rdd/ntx.c, rdd/ndx.c, rdd/cdx.c, rdd/mdx.c, rdd/nsx.c) share of an index file: the pages
+ * kept in memory, in the slots of rdd/pages.h, and the lock of a shared file held across an operation (docs/rdd.md,
+ * Sharing). A format's page structure starts with an xb_ipage; the format reads, decodes and encodes its pages, this
+ * layer finds them, gives up the one used longest ago that no operation holds, and writes the changed ones back through
+ * the format. */
 #ifndef XB_RDD_IFILE_H
 #define XB_RDD_IFILE_H
 
@@ -10,8 +10,9 @@
 
 #include "core/shared_file.h"
 
-/* The pages an NTX, NDX or MDX file keeps (rdd/pages.h, made as pages come): exclusive; shared (other programs' changes
- * drop them, and each change writes them back); whatever the process's budget (more than an operation holds). */
+/* The pages an NTX, NDX, MDX or NSX file keeps (rdd/pages.h, made as pages come): exclusive; shared (other programs'
+ * changes drop them, and each change writes them back); whatever the process's budget (more than an operation
+ * holds). */
 #define XB_IFILE_CACHE 4096
 #define XB_IFILE_CACHE_SHARED 512
 #define XB_IFILE_CACHE_MIN 256

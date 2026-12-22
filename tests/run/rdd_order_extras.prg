@@ -1,16 +1,16 @@
-// The reference's order functions on every order format (NTX, NDX, CDX, MDX): ordKeyRelPos (read and set, at the end,
-// in a scope, past hidden records), ordWildSeek (forward, backward, continued, none, a key that is no string, patterns
-// that match the start of a key, a custom order's own keys), ordFindRec (in the order, outside its condition, past the
-// last, continued after the current entry, a custom order's entries), ordSkipRaw (through the filter and deleted
-// records, past both ends, back from the end, Bof() left behind), ordBagClear (a file open, by position, one not open, a key changed
-// before) and ordCustom. Checked against the reference on NTX and CDX; where xbase differs on purpose
-// (docs/rdd.md#orders): ordBagClear closes the file's orders (the production one's too) and is .F. for a file not
-// open, ordCustom turns the flag both ways (as dbOrderInfo( DBOI_CUSTOM )), a position read is exact (also in a
-// scope) and one set is the one moved to, and a filter that closes the orders it is read through is DBCMD/1050 (the
-// reference's crashes).
+// The reference's order functions on every order format (NTX, NDX, CDX, MDX, NSX, SIx's CDX): ordKeyRelPos (read and
+// set, at the end, in a scope, past hidden records), ordWildSeek (forward, backward, continued, none, a key that is no
+// string, patterns that match the start of a key, a custom order's own keys), ordFindRec (in the order, outside its
+// condition, past the last, continued after the current entry, a custom order's entries), ordSkipRaw (through the
+// filter and deleted records, past both ends, back from the end, Bof() left behind), ordBagClear (a file open, by
+// position, one not open, a key changed before) and ordCustom. Checked against the reference on NTX and CDX; where
+// xbase differs on purpose (docs/rdd.md#orders): ordBagClear closes the file's orders (the production one's too) and is
+// .F. for a file not open, ordCustom turns the flag both ways (as dbOrderInfo( DBOI_CUSTOM )), a position read is exact
+// (also in a scope) and one set is the one moved to, and a filter that closes the orders it is read through is
+// DBCMD/1050 (the reference's crashes).
 #include "set.ch"
 
-REQUEST DBFCDX, DBFNDX, DBFMDX
+REQUEST DBFCDX, DBFNDX, DBFMDX, DBFNSX, SIXCDX
 
 FIELD K, N
 
@@ -18,7 +18,7 @@ STATIC s_nCode := 0
 
 PROCEDURE Main()
    LOCAL cDrv
-   FOR EACH cDrv IN { "DBFNTX", "DBFNDX", "DBFCDX", "DBFMDX" }
+   FOR EACH cDrv IN { "DBFNTX", "DBFNDX", "DBFCDX", "DBFMDX", "DBFNSX", "SIXCDX" }
       Exercise( cDrv )
       Edges( cDrv )
    NEXT
@@ -33,7 +33,7 @@ STATIC PROCEDURE Exercise( cDrv )
       APPEND BLANK
       REPLACE K WITH a[ i ], N WITH i
    NEXT
-   cBag := iif( cDrv $ "DBFCDX,DBFMDX", NIL, "roek" )
+   cBag := iif( cDrv $ "DBFCDX,DBFMDX,DBFNSX,SIXCDX", NIL, "roek" )
    IF cBag == NIL
       INDEX ON K TAG k
       INDEX ON N TAG n
@@ -92,8 +92,8 @@ STATIC PROCEDURE Edges( cDrv )
       APPEND BLANK
       REPLACE K WITH a[ i ], N WITH i
    NEXT
-   cBag := iif( cDrv $ "DBFCDX,DBFMDX", "roe", "roek" )
-   IF cDrv $ "DBFCDX,DBFMDX"
+   cBag := iif( cDrv $ "DBFCDX,DBFMDX,DBFNSX,SIXCDX", "roe", "roek" )
+   IF cDrv $ "DBFCDX,DBFMDX,DBFNSX,SIXCDX"
       INDEX ON K TAG k
    ELSE
       INDEX ON K TO roek
@@ -134,7 +134,7 @@ STATIC PROCEDURE Edges( cDrv )
    ordListAdd( cBag )
    ordSetFocus( 1 )
    ? "after", dbSeek( "zzz" ), RecNo(), dbSeek( "apple" )
-   IF cDrv == "DBFCDX"
+   IF cDrv $ "DBFCDX,DBFNSX,SIXCDX"
       INDEX ON K TAG c CUSTOM
       GO 2
       ordKeyAdd( , , "zzzz    " )

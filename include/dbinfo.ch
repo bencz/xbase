@@ -116,7 +116,9 @@
 #define DB_MEMO_NONE        0
 #define DB_MEMO_DBT         1
 #define DB_MEMO_FPT         2
+#define DB_MEMO_SMT         3
 #define DB_MEMOVER_STD      1
+#define DB_MEMOVER_SIX      2
 #define DB_MEMOVER_FLEX     3
 /* Lock schemes (SET DBFLOCKSCHEME, RDDI_LOCKSCHEME, DBI_LOCKSCHEME; docs/rdd.md#the-file-protocol): the reference's
  * numbers (4 and 5, its schemes past 32-bit records and of 64-bit files, are taken by number), and xbase's 7, dBASE

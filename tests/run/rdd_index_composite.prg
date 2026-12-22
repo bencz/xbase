@@ -1,17 +1,17 @@
-// Orders on keys of several fields, NTX and CDX alike: NOME + CIDADE with 2, 3, 4 and 5 fields, a number through Str()
-// and a date through DToC() and DToS() before a name, separators between the fields, and a key built at run time
-// from a list of field names (a macro). Each order lists the records in its key's order (equal names then by city,
-// state, ...); SEEK of a whole key, of the first fields padded to their width (a part of a key), of fields not padded
-// (no match: a field takes its whole width in the key), with SOFTSEEK and from the last of equal keys; a REPLACE of
-// one field moves its record in every open order; FOR and UNIQUE; the keys and their lengths after the table and its
-// orders are opened again. The files start with "rdd_index_composite", deleted at the end.
-REQUEST DBFCDX
+// Orders on keys of several fields, NTX, CDX, NSX and SIx's CDX alike: NOME + CIDADE with 2, 3, 4 and 5 fields, a
+// number through Str() and a date through DToC() and DToS() before a name, separators between the fields, and a key
+// built at run time from a list of field names (a macro). Each order lists the records in its key's order (equal names
+// then by city, state, ...); SEEK of a whole key, of the first fields padded to their width (a part of a key), of
+// fields not padded (no match: a field takes its whole width in the key), with SOFTSEEK and from the last of equal
+// keys; a REPLACE of one field moves its record in every open order; FOR and UNIQUE; the keys and their lengths after
+// the table and its orders are opened again. The files start with "rdd_index_composite", deleted at the end.
+REQUEST DBFCDX, DBFNSX, SIXCDX
 FIELD CODIGO, NOME, CIDADE, ESTADO, BAIRRO, CEP, NUMERO, DATA
 
 PROCEDURE Main()
    LOCAL cRdd
    SET DATE ANSI
-   FOR EACH cRdd IN { "DBFNTX", "DBFCDX" }
+   FOR EACH cRdd IN { "DBFNTX", "DBFCDX", "DBFNSX", "SIXCDX" }
       ? "==", cRdd
       rddSetDefault( cRdd )
       Composite( cRdd == "DBFNTX" )

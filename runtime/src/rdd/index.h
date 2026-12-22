@@ -1,8 +1,8 @@
 /* Order files of the DBF drivers: NTX (Clipper's, one order per file; rdd/ntx.c), NDX (dBASE III's, one order per
- * file; rdd/ndx.c), CDX (FoxPro's, orders as the tags of one file; rdd/cdx.c) and MDX (dBASE IV's, tags too;
- * rdd/mdx.c), one interface. A file is a bag; each order in it a tag, which keeps a cursor on one entry that navigation
- * moves without searching again. Every operation works in the order's own order (a descending order's first entry is
- * its greatest key), whatever the file stores. */
+ * file; rdd/ndx.c), CDX (FoxPro's, orders as the tags of one file, and SIx's form of it; rdd/cdx.c), MDX (dBASE IV's,
+ * tags too; rdd/mdx.c) and NSX (SIx's, tags too; rdd/nsx.c), one interface. A file is a bag; each order in it a tag,
+ * which keeps a cursor on one entry that navigation moves without searching again. Every operation works in the
+ * order's own order (a descending order's first entry is its greatest key), whatever the file stores. */
 #ifndef XB_INDEX_H
 #define XB_INDEX_H
 
@@ -59,6 +59,12 @@ typedef struct xb_index_format {
   int32_t typeError;  /* the subcode of a key of another type (0: 1026) */
   int alwaysOpens;    /* the production file opens with the table whatever SET AUTOPEN, none of its orders controlling
                          whatever SET AUTORDER (Clipper's DBFMDX) */
+  int keepsPlace;     /* a tag replaced by one of its name keeps its place among its file's tags (NSX's slots): its
+                         order keeps its place in the area's list too */
+  int customQuiet;    /* ordKeyAdd() and ordKeyDel() of an order that is not custom do nothing and give .F. (SIx's
+                         CDX), not the driver's Argument error */
+  int productionOnPath; /* a table named without a directory finds its production file in SET DEFAULT's directory
+                           and SET PATH's too when it is not beside it (SIx's CDX) */
   int noFiles;        /* its bags are no files (the orders of drivers written in xBase): none is erased or looked for
                          on the disk (a missing one opens as XB_FERR_NOT_FOUND). Its callbacks run the driver's code,
                          whose error handlers may close the area: one that ends with the area closed fails (0, or -1
@@ -141,7 +147,9 @@ typedef struct xb_index_format {
 extern const xb_index_format xb_index_ntx;
 extern const xb_index_format xb_index_ndx;
 extern const xb_index_format xb_index_cdx;
+extern const xb_index_format xb_index_sixcdx;  /* rdd/cdx.c: SIx's CDX files (SIXCDX) */
 extern const xb_index_format xb_index_mdx;
+extern const xb_index_format xb_index_nsx;     /* rdd/nsx.c: SIx's NSX files (DBFNSX) */
 extern const xb_index_format xb_index_object; /* rdd/objindex.c */
 
 /* A number's key in CDX files and NDX keys in memory: its double, big-endian, the sign bit set for one not below zero

@@ -731,10 +731,18 @@ int xb_area_orders_clear(xb_ctx *ctx, xb_area *a, const xb_order_bag *keep) {
   return ok;
 }
 
-uint32_t xb_area_add_order(xb_area *a, xb_order *o) {
-  uint32_t at = o->bag->production ? 0 : a->norders;
-  for (uint32_t i = 0; i < a->norders; ++i)
-    if (a->orders[i]->bag == o->bag) at = i + 1;
+uint32_t xb_area_add_order(xb_area *a, xb_order *o) { return xb_area_add_order_at(a, o, UINT32_MAX); }
+
+uint32_t xb_area_add_order_at(xb_area *a, xb_order *o, uint32_t rank) {
+  uint32_t at = o->bag->production ? 0 : a->norders, seen = 0;
+  for (uint32_t i = 0; i < a->norders; ++i) {
+    if (a->orders[i]->bag != o->bag) continue;
+    if (seen++ == rank) {
+      at = i;
+      break;
+    }
+    at = i + 1;
+  }
   xb_order **grown = realloc(a->orders, (a->norders + 1) * sizeof *grown);
   if (!grown) xb_gc_fatal("out of memory");
   a->orders = grown;

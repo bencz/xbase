@@ -1,6 +1,7 @@
 /* Memo files of the DBF driver's M fields: DBT (dBASE III and Clipper, rdd/dbt.c; dBASE IV, rdd/dbt4.c), FPT
- * (FoxPro, rdd/fpt.c) and DBV (Clipper's DBFMEMO and DBFBLOB, FPT's format), one interface. A memo is found by the
- * number of its first block, kept in the record (0: none). */
+ * (FoxPro, rdd/fpt.c), DBV (Clipper's DBFMEMO and DBFBLOB, FPT's format) and SMT (SIx's, rdd/smt.c), one interface. A
+ * memo is found by the number of its first block, kept in the record (0: none); an SMT record keeps the value's type
+ * and length beside it. */
 #ifndef XB_MEMO_H
 #define XB_MEMO_H
 
@@ -8,12 +9,24 @@
 
 typedef struct xb_memo xb_memo;
 
+/* What a record's memo field names: the memo's first block (0: none); SMT's also the value's type and its bytes. */
+typedef struct xb_memo_ref {
+  uint32_t block, type, len;
+} xb_memo_ref;
+
 #define XB_MEMO_DBT_VERSION 0x83 /* a table's version byte with DBT memos, and with DBFMEMO's DBV memos */
 
 typedef struct xb_memo_format {
   const char *ext;        /* ".dbt", ".fpt" */
   unsigned char version;  /* the version byte of a table with memo fields in this format */
-  uint32_t newBlock;      /* the block size of a new file (0: SET MBLOCKSIZE's, a FlexFile format's) */
+  uint32_t newBlock;      /* the block size of a new file (0: SET MBLOCKSIZE's, a FlexFile format's and SMT's) */
+  int infoType;           /* rddInfo()'s RDDI_MEMOTYPE and RDDI_MEMOVERSION of its files (dbinfo.ch's DB_MEMO_*, */
+  int infoVersion;        /* DB_MEMOVER_*) */
+  /* A format whose records name a memo with more than its block (SMT: binary fields): the reference a memo field's
+   * `len` bytes hold, and those bytes for a reference; NULL for the others, whose field holds the block's digits, or
+   * the block in 4 bytes (rdd/dbf.c). */
+  void (*get_ref)(const unsigned char *field, uint32_t len, xb_memo_ref *ref);
+  void (*put_ref)(unsigned char *field, uint32_t len, const xb_memo_ref *ref);
   /* Creates an empty memo file (emptying one of the name nobody uses), of blocks of `blockSize` bytes where the format
    * lets the program choose (FPT; SET MBLOCKSIZE). */
   int (*create)(const char *path, uint32_t blockSize, int32_t *err);
@@ -25,14 +38,16 @@ typedef struct xb_memo_format {
   xb_file (*handle)(const xb_memo *m);
   /* Has the system write the file to the disk (COMMIT; the memo of a table open for writing). */
   int (*sync)(xb_memo *m, int32_t *err);
-  /* The value of the memo that starts at `block` in `r`, a root: a string, or in a FlexFile format any value it holds
-   * (rdd/flex.h; SET DECIMALS for a double's decimals). */
-  int (*read)(xb_ctx *ctx, xb_memo *m, uint32_t block, xb_item *r, int32_t *err);
-  /* A record's memo becomes `n` bytes (0: none): the memo at `old` (0: none) is replaced, the new block in `block`. */
-  int (*write)(xb_memo *m, uint32_t old, const char *p, size_t n, uint32_t *block, int32_t *err);
-  /* A FlexFile format's write of a value of any type it holds (its type and payload: xb_flex_encode); NULL for a
-   * format of text alone. Only the FlexFile formats (FPT, DBV) set it, whose files the xb_fpt_ functions take. */
-  int (*write_typed)(xb_memo *m, uint32_t old, uint32_t type, const unsigned char *p, size_t n, uint32_t *block,
+  /* The value of the memo `ref` names in `r`, a root: a string, or in a format of values (FlexFile's, SMT's) any
+   * value it holds (rdd/flex.h, rdd/smt.c; SET DECIMALS for a double's decimals). */
+  int (*read)(xb_ctx *ctx, xb_memo *m, const xb_memo_ref *ref, xb_item *r, int32_t *err);
+  /* A record's memo becomes the text of `n` bytes: the memo `old` names (block 0: none) is replaced, the new one named
+   * in `ref` (block 0: none, an empty text being no memo where the format writes none). */
+  int (*write)(xb_memo *m, const xb_memo_ref *old, const char *p, size_t n, xb_memo_ref *ref, int32_t *err);
+  /* A format of values: a value of another type than a string it holds replaces the memo `old` names, the new one in
+   * `ref`; `*refused` for a value it does not hold (nothing written). NULL for a format of text alone (and an FPT
+   * file without the FlexFile mark refuses every one). The FlexFile formats' files the xb_fpt_ functions take. */
+  int (*write_value)(xb_memo *m, const xb_memo_ref *old, const xb_item *v, xb_memo_ref *ref, int *refused,
                      int32_t *err);
   /* Leaves the file with no memo. */
   int (*zap)(xb_memo *m, int32_t *err);
@@ -42,7 +57,7 @@ typedef struct xb_memo_format {
    * block then `shift` less, 0 when they stay), the records follow, and what is before the copies, or the old memos
    * when they stayed, is dropped (pack_end). */
   int (*pack_begin)(xb_memo *m, uint32_t *from, int32_t *err);
-  int (*pack_copy)(xb_memo *m, uint32_t block, uint32_t *copy, int32_t *err);
+  int (*pack_copy)(xb_memo *m, const xb_memo_ref *ref, uint32_t *copy, int32_t *err);
   int (*pack_move)(xb_memo *m, uint32_t from, uint32_t *shift, int32_t *err);
   int (*pack_end)(xb_memo *m, uint32_t from, uint32_t shift, int32_t *err);
 } xb_memo_format;
@@ -52,6 +67,8 @@ extern const xb_memo_format xb_memo_dbt4; /* dBASE IV's DBT (DBFMDX) */
 extern const xb_memo_format xb_memo_fpt;
 /* DBV files (Clipper's DBFMEMO and DBFBLOB): FPT files under another extension, their table's version byte DBT's. */
 extern const xb_memo_format xb_memo_dbv;
+/* SMT files (SIx's, DBFNSX's): values of every type SIx keeps, their type and length in the record. */
+extern const xb_memo_format xb_memo_smt;
 
 /* What a FlexFile file (of xb_memo_fpt or xb_memo_dbv, with the FlexFile mark) also keeps: its root (the block of a
  * value the program put there, 0 for none; read again from the header when shared), the root's lock (its 4 bytes in
