@@ -1,0 +1,43 @@
+
+runtime objects:
+GENERATOR          0 BASE/0 __OBJGETSLOT BASE/0 __OBJSETSLOT BASE/0 __OBJSETSLOT
+ERROR          0 BASE/0 __OBJGETSLOT BASE/0 __OBJSETSLOT BASE/0 __OBJSETSLOT
+MUTEX          0 BASE/0 __OBJGETSLOT BASE/0 __OBJSETSLOT BASE/0 __OBJSETSLOT
+THREAD          0 BASE/0 __OBJGETSLOT BASE/0 __OBJSETSLOT BASE/0 __OBJSETSLOT
+RPOINT          0 BASE/0 __OBJGETSLOT BASE/0 __OBJSETSLOT BASE/0 __OBJSETSLOT
+the generator still runs: .T.          1 .T.          2 .F.
+the error keeps its fields: kept          0 
+methods of a generator:
+MOVENEXT          0 .T.
+CURRENT          1 .T.
+kinds:
+NID          1          1 .F.
+OPART          1          2 .F.
+APARTS          1          3 .F.
+XEITHER          1          4 .F.
+ONAMED          1          5 .F.
+OUNTYPED          1          6 .F.
+COWNER          1          7 .F.
+NOPENED          2          0 .F.
+CLOSE          3          0 .F.
+BALANCE          4          0 .T.
+OWNER          4          0 .F.
+SECRET          4          0 .T.
+NOTE          4          0 .T.
+an ACCESS over an inherited variable:
+NID          4 SAVINGS .F.         99
+         0
+class numbers:
+.T. .T. .T. .T.
+from classes:
+ACCOUNT NIL p
+PART PART
+NIL NIL named
+named p
+         1
+error: BASE          0 OBJCLASSNUMBER Argument error
+error: BASE          0 OBJCLASSNUMBER Argument error
+error: BASE          0 OBJFROMCLASS Argument error
+error: BASE          0 OBJFROMCLASS Argument error
+error: BASE          0 OBJFROMCLASS Argument error
+error: BASE          0 OBJFROMCLASS Argument error

@@ -31,6 +31,7 @@
  * still receives the object itself as Self. */
 #include "xbrt_int.h"
 
+#include "reflect.ch"
 #include "rtl/collections.h"
 #include "xbclass.h"
 
@@ -76,7 +77,11 @@ typedef struct cls {
   const char *refused;      /* why it makes no objects (`broken`, or it is ABSTRACT), else NULL: one test per object */
   xb_class_make make;       /* published in def->make when compiled code may make its objects itself (xbrt.h) */
   uint32_t initsBefore;     /* C_LINE: the INIT evaluations in progress when it began */
+  uint32_t number;          /* its identity among the classes prepared (xb_class_number), from 1 */
 } cls;
+
+/* The classes prepared so far (under `preparing`): the last one's number. */
+static uint32_t classesNumbered;
 
 /* The lock of preparations, and the INIT evaluations in progress under it, nested (a class met again in C_LINE with
  * more of them than when it began was reached through INIT values). */
@@ -384,6 +389,7 @@ static cls *prepare_locked(xb_ctx *ctx, xb_class_def *def) {
     c = calloc(1, sizeof *c);
     if (!c) xb_gc_fatal("out of memory");
     c->def = def;
+    c->number = ++classesNumbered;
     xb_atomic_storeptr(&def->runtime, c, XB_RELEASE);
   }
   if (c->state == C_NONE) {
@@ -880,6 +886,19 @@ static const char *spelled_or(const char *spelled, const char *message) {
   return spelled && *spelled ? spelled : message;
 }
 
+/* Whether a message from outside any class assigns `name` (an EXPORTED ASSIGN, or a variable's assignment not
+ * READONLY): what `o:name := x` reaches. */
+static int assigned_from_outside(const cls *c, const char *name) {
+  const char *set = setter_of(name);
+  uint32_t id;
+  int found = xb_names_find(&c->messages, set, strlen(set), &id);
+  free((char *)set);
+  if (!found) return 0;
+  const member *m = &c->members[id];
+  return (m->kind == XB_MK_METHOD || m->kind == XB_MK_SET || m->kind == XB_MK_CLASS_SET) &&
+         xb_member_scope_ok(m, NULL, 0);
+}
+
 /* What reflection tells of member `m` of class `c`, answering `message` (its "_NAME" for an assignment). */
 static void member_info(const cls *c, const member *m, const char *message, xb_member_info *out) {
   *out = (xb_member_info){message[0] == '_' ? message + 1 : message, NULL, NULL, m->owner, NULL, 0, m->flags, 0, 0};
@@ -890,13 +909,16 @@ static void member_info(const cls *c, const member *m, const char *message, xb_m
     out->spelled = d->spelled;
     out->type = d->type;
     out->attributes = d->attributes;
+    out->kind = d->flags & XB_MEMBER_ACCESS ? MEMBER_ACCESS : MEMBER_METHOD;
+    if (out->kind == MEMBER_ACCESS && !assigned_from_outside(c, message)) out->flags |= XB_MEMBER_READONLY;
   } else {
-    out->classVar = m->kind == XB_MK_CLASS_GET || m->kind == XB_MK_CLASS_SET;
-    const xb_class_var_def *d = out->classVar ? &m->owner->classVars[m->index] : &m->owner->vars[m->index];
+    int classVar = m->kind == XB_MK_CLASS_GET || m->kind == XB_MK_CLASS_SET;
+    const xb_class_var_def *d = classVar ? &m->owner->classVars[m->index] : &m->owner->vars[m->index];
     out->spelled = d->spelled;
     out->type = d->type;
     out->attributes = d->attributes;
-    if (!out->classVar) out->slot = c->area[position(c, m->owner)] + m->index;
+    out->kind = classVar ? MEMBER_CLASSVAR : MEMBER_VARIABLE;
+    if (!classVar) out->slot = c->area[position(c, m->owner)] + m->index;
   }
   out->spelled = spelled_or(out->spelled, out->message);
 }
@@ -910,7 +932,9 @@ uint32_t xb_class_members(const xb_object *o, int methods, int all, xb_member_in
       const char *name = methods ? o->cls->methods[k].name : o->cls->vars[k].name;
       if (name[0] == (methods ? '_' : '(')) continue; /* the runtime's own variables: xb_var_answers */
       uint32_t flags = !methods && o->cls->vars[k].rule == XB_VAR_READ ? XB_MEMBER_READONLY : 0;
-      if (out) out[n] = (xb_member_info){name, name, NULL, NULL, NULL, 0, flags, k, 0};
+      if (out)
+        out[n] = (xb_member_info){name, name, NULL, NULL, NULL, 0, flags, methods ? 0 : k,
+                                  methods ? (uint32_t)MEMBER_METHOD : (uint32_t)MEMBER_VARIABLE};
       ++n;
     }
     return n;
@@ -946,6 +970,33 @@ uint32_t xb_class_line(const xb_object *o, const xb_class_def *const **line) {
   if (!c) return 0;
   *line = (const xb_class_def *const *)c->line;
   return c->nline;
+}
+
+uint32_t xb_class_number(const xb_object *o) {
+  return o->cls->compiled ? o->cls->compiled->number : 0;
+}
+
+xb_class_def *xb_class_member_type(const xb_object *o, const char *message, const char *name) {
+  const cls *c = o->cls->compiled;
+  uint32_t id;
+  if (!c || !xb_names_find(&c->messages, message, strlen(message), &id)) return NULL;
+  const member *m = &c->members[id];
+  xb_class_def *const *classes;
+  uint32_t n;
+  if (m->kind == XB_MK_METHOD) {
+    classes = m->owner->methods[m->index].typeClasses;
+    n = m->owner->methods[m->index].ntypeClasses;
+  } else if (m->kind == XB_MK_GET || m->kind == XB_MK_SET) {
+    classes = m->owner->vars[m->index].typeClasses;
+    n = m->owner->vars[m->index].ntypeClasses;
+  } else {
+    classes = m->owner->classVars[m->index].typeClasses;
+    n = m->owner->classVars[m->index].ntypeClasses;
+  }
+  for (uint32_t k = 0; k < n; ++k)
+    if (strcmp(classes[k]->name, name) == 0)
+      return classes[k]->flags & (XB_CLASS_INTERFACE | XB_CLASS_SCALAR) ? NULL : classes[k];
+  return NULL;
 }
 
 uint32_t xb_object_fields(const xb_object *o, int assign, const char **out, const char **spelled, uint32_t *slots) {

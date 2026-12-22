@@ -6,6 +6,8 @@
 #include "xir/BlockTree.h"
 #include "xir/passes/Passes.h"
 
+#include "common/Text.h"
+
 #include "xbrt.h" // XB_BLOCK_PREFIX
 
 #include <algorithm>
@@ -65,12 +67,34 @@ void Generator::declareClasses(const xb::Module &ast) {
       cls.interfaces.push_back({p, it == local.end() ? -1 : it->second});
     }
     auto listOf = [](int32_t attributes) { return uint32_t(attributes + 1); }; // kNoAttributes: 0
+    // The module's classes a reflection form names: each word after a CLASS word (Parser::parseValueType's forms).
+    auto classesOf = [&](const std::string &form) {
+      std::vector<int32_t> found;
+      std::string word, previous;
+      for (size_t k = 0; k <= form.size(); ++k) {
+        if (k < form.size() && form[k] != ' ' && form[k] != '|') {
+          word += form[k];
+          continue;
+        }
+        if (word.empty()) continue;
+        auto it = previous == "CLASS" ? local.find(upperCase(word)) : local.end();
+        if (it != local.end() && std::find(found.begin(), found.end(), it->second) == found.end())
+          found.push_back(it->second);
+        previous = std::move(word);
+        word.clear();
+      }
+      return found;
+    };
+    auto reflected = [&](const std::string &spelled, const std::string &type, int32_t attributes) {
+      return Module::Class::Reflected{spelled, type, listOf(attributes), classesOf(type)};
+    };
     for (const auto &[from, to] : {std::pair{&c->vars, &cls.vars}, std::pair{&c->classVars, &cls.classVars}})
-      for (const ClassVarDecl &v : *from) to->push_back({v.name, v.flags, {v.spelled, v.type, listOf(v.attributes)}});
+      for (const ClassVarDecl &v : *from) to->push_back({v.name, v.flags, reflected(v.spelled, v.type, v.attributes)});
     cls.friendClasses = c->friendClasses;
     cls.friendFunctions = c->friendFunctions;
     for (const ClassMethodDecl &m : c->methods) {
-      Module::Class::Method method{m.message(), nullptr, m.flags, {m.spelled, m.type, listOf(m.attributes)}, {}};
+      uint32_t flags = m.flags | (m.kind == FuncDecl::Member::Access ? XB_MEMBER_ACCESS : 0u);
+      Module::Class::Method method{m.message(), nullptr, flags, reflected(m.spelled, m.type, m.attributes), {}};
       for (size_t k = 0; k < m.paramSpelled.size(); ++k) method.params.push_back({m.paramSpelled[k], m.paramTypes[k]});
       if (c->isInterface) cls.methods.push_back(method);
       if (!m.impl) continue;

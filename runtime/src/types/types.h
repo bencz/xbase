@@ -439,10 +439,12 @@ int      xb_class_kind_of(const xb_object *o, const char *name);
 #define XB_INTERFACE_SEEN 64 /* the interfaces it goes through, at most */
 int      xb_class_implements(const xb_object *o, const char *name);
 int      xb_class_has(const xb_object *o, const char *message, int method);
-/* A member as reflection tells it: its message ("NAME"; an ASSIGN method's "_NAME"), its name as declared, its AS
- * type's form (NULL without one), the compiled class that declares it (NULL: a runtime class's member), a method's
- * declaration, its ATTRIBUTE list among those of owner->attributes (0: none), its scope and XB_MEMBER_READONLY, an
- * instance variable's slot among the object's variables, and whether it is a class variable. */
+/* A member as reflection tells it: its message ("NAME"; xb_class_member's "_NAME" for an ASSIGN method), its name as
+ * declared, its AS type's form (NULL without one), the compiled class that declares it (NULL: a runtime class's
+ * member), a method's declaration, its ATTRIBUTE list among those of owner->attributes (0: none), its scope and
+ * XB_MEMBER_READONLY (an ACCESS's too, when no message from outside the class assigns its name), an instance
+ * variable's slot among the object's variables (0 for any other member), and its kind (reflect.ch's MEMBER_VARIABLE,
+ * MEMBER_CLASSVAR, MEMBER_METHOD or MEMBER_ACCESS). */
 typedef struct xb_member_info {
   const char *message;
   const char *spelled;
@@ -452,7 +454,7 @@ typedef struct xb_member_info {
   uint32_t attributes;
   uint32_t flags;
   uint32_t slot;
-  int classVar;
+  uint32_t kind;
 } xb_member_info;
 /* The variables (instance and class variables) or the methods (ACCESS included; not the assigning "_NAME" ones, nor
  * operators) an object answers, the EXPORTED ones only unless `all`, in the order of its class's table; of a runtime
@@ -465,6 +467,12 @@ int      xb_class_member(const xb_object *o, const char *message, xb_member_info
 xb_class_def *xb_class_registered(const char *name);
 /* The line of an object's compiled class (the class, then its ancestors) and its length; 0 for a runtime class. */
 uint32_t xb_class_line(const xb_object *o, const xb_class_def *const **line);
+/* The identity of an object's compiled class (two classes of one name differ), from 1; 0 for a runtime class. */
+uint32_t xb_class_number(const xb_object *o);
+/* The class `name` (upper case) names as the AS type of the member of an object's compiled class that answers
+ * `message` (upper case): the class of the name its declaring module has (a STATIC CLASS too), as the compiler found
+ * it; NULL when the type names no class of its module so (the caller looks the name up as registered). */
+xb_class_def *xb_class_member_type(const xb_object *o, const char *message, const char *name);
 /* The instance variables of any object that a message from outside its class reads (`assign` 0) or assigns (1): of a
  * compiled class the EXPORTED ones (to assign, not READONLY), in the order of its table; of a runtime class those a
  * message names (to assign, not XB_VAR_READ). Their names (upper case, without the "_" of an assignment) into `out`,

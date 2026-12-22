@@ -153,8 +153,9 @@ EXTERN FUNCTION __dbRow( oTemplate ) NATIVE
 EXTERN FUNCTION DatabaseDriver() NATIVE
 EXTERN FUNCTION __RddRegister( oDriver, cName, lDefault, lKeep ) NATIVE
 EXTERN FUNCTION ClassAssociate( oObject, cType ) NATIVE
-EXTERN FUNCTION ClassInstance( cClass ) NATIVE
 EXTERN FUNCTION ObjAttributes( oObject, [cMember], [lInherited] ) NATIVE
+EXTERN FUNCTION ObjClassNumber( oObject ) NATIVE
+EXTERN FUNCTION ObjFromClass( cClass, [oObject], [cMember] ) NATIVE
 EXTERN FUNCTION ObjHasMethod( oObject, cName ) NATIVE
 EXTERN FUNCTION ObjHasVar( oObject, cName ) NATIVE
 EXTERN FUNCTION ObjImplements( oObject, cInterface ) NATIVE RESULT LOGICAL TOTAL
@@ -164,6 +165,7 @@ EXTERN FUNCTION ObjSend( xValue, cMessage, ... ) NATIVE
 EXTERN FUNCTION ObjVars( oObject, [lDetails], [lAll] ) NATIVE
 EXTERN FUNCTION __ObjGetSlot( oObject, nSlot ) NATIVE
 EXTERN FUNCTION __ObjSetSlot( oObject, nSlot, xValue ) NATIVE
+EXTERN FUNCTION __TypeLetters( cName ) NATIVE
 
 // Strings
 EXTERN FUNCTION AllTrim( cString AS STRING ) NATIVE FOLD RESULT STRING TOTAL

@@ -268,6 +268,9 @@ xb_add_codegen_test(tbaa_heap_items x86_64-linux-gnu "store [^\n]*!tbaa .*!\"hea
 # target (the runtime computes it alike for other strings), in the header laid
 # out for the target.
 xb_add_codegen_test(x86_64_string_hash x86_64-linux-gnu "i32 239963683, i64 7, \\[8 x i8\\] c\"cliente" hashes)
+# An interface's VAR and METHOD keep their AS types' forms in the class tables (tests/codegen/interface_types.prg).
+xb_add_codegen_test(interface_var_type x86_64-linux-gnu "c\"CLASS ShadeDepthMarker\\\\00\"" codegen/interface_types)
+xb_add_codegen_test(interface_method_type x86_64-linux-gnu "c\"CLASS ToneDepthMarker\\\\00\"" codegen/interface_types)
 # C functions (tests/codegen/ffi_calls.prg): narrow integers extended as each target's convention asks (32-bit ones on
 # PowerPC 64, not on x86-64), LONG 32 bits on Windows but Cygwin, STDCALL on 32-bit Windows with the decorated names
 # a LIBRARY's function is looked for by.

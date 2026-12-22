@@ -438,6 +438,8 @@ void writeReflected(Writer &w, const Module::Class::Reflected &r) {
   w.str(r.spelled);
   w.str(r.type);
   w.u(r.attributes);
+  w.u(r.classes.size());
+  for (int32_t k : r.classes) w.s(k);
 }
 
 void writeClassDeclaration(Writer &w, WriteState &st, const Module::Class &c) {
@@ -583,10 +585,17 @@ bool classesNamed(const Module &m) {
       for (auto &i : b->insts)
         if (!named(i->classIndex) || (i->op == Op::ClassNew && i->classIndex < 0)) return false;
   }
-  for (const Module::Class &c : m.classes)
+  auto own = [&](int32_t k) { return k >= 0 && k < (int32_t)m.classes.size(); };
+  for (const Module::Class &c : m.classes) {
     for (const auto *list : {&c.parents, &c.interfaces})
       for (const auto &p : *list)
         if (p.local >= (int32_t)m.classes.size() || p.local < -1) return false;
+    for (const auto *list : {&c.vars, &c.classVars})
+      for (const auto &v : *list)
+        if (!std::all_of(v.reflected.classes.begin(), v.reflected.classes.end(), own)) return false;
+    for (const auto &mt : c.methods)
+      if (!std::all_of(mt.reflected.classes.begin(), mt.reflected.classes.end(), own)) return false;
+  }
   return true;
 }
 
@@ -875,6 +884,8 @@ Module::Class::Reflected readReflected(Reader &r) {
   out.spelled = r.str();
   out.type = r.str();
   out.attributes = (uint32_t)r.u();
+  size_t n = r.count();
+  for (size_t k = 0; k < n && r.ok; ++k) out.classes.push_back((int32_t)r.s());
   return out;
 }
 

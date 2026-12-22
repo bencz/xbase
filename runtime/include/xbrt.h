@@ -941,6 +941,7 @@ void     xb_mv_field(xb_ctx *ctx, xb_item *r, const xb_memvar *m, xb_field_cache
 #define XB_MEMBER_SHARED    8u  /* a class variable whose subclasses share it */
 #define XB_MEMBER_ABSTRACT  16u /* a method without a body: a subclass that makes objects implements it */
 #define XB_MEMBER_FINAL     32u /* a method no subclass declares again */
+#define XB_MEMBER_ACCESS    64u /* an ACCESS method (reflection's MEMBER_ACCESS: a property) */
 #define XB_CLASS_STATIC     1u  /* xb_class_def flags: STATIC CLASS */
 #define XB_CLASS_SCALAR     2u  /* SCALAR CLASS: the class of the values of a type, named as ClassName() names it */
 #define XB_CLASS_RUNTIME    4u  /* a class of the runtime (xbc --runtime): a program's SCALAR CLASS of a type answers
@@ -977,16 +978,53 @@ static inline const char *xb_type_class_name(uint32_t type) {
   default: return NULL;
   }
 }
-/* Reflection (rtl/objects.c) reads a member's name as declared (`spelled`; NULL when it is the message itself), its AS
- * type's form (`type`: the type's names in upper case, CLASS followed by the class's name as written, ARRAY OF type,
- * alternatives joined by `|`; NULL without one) and its ATTRIBUTE list (`attributes`: 1 + the list's position in the
- * array the class's `attributes` function returns, an array of lists, each an array of { cName, aArgs }; 0 for none). */
+/* The names of the value types an AS declaration writes, which the compiler's parser reads and reflection's forms
+ * write (docs/runtime.md#reflection): each name, the name a reflection form gives it (synonyms written as one), and the
+ * tags of the values it holds (0: ANY, any value). NULL past the last one. */
+typedef struct xb_type_name {
+  const char *name;
+  const char *canonical;
+  uint32_t tags;
+} xb_type_name;
+static inline const xb_type_name *xb_type_name_at(size_t k) {
+  static const xb_type_name names[] = {
+      {XB_TYPE_NAME_NIL, XB_TYPE_NAME_NIL, 1u << XB_T_NIL},
+      {XB_TYPE_NAME_LOGICAL, XB_TYPE_NAME_LOGICAL, 1u << XB_T_LOGICAL},
+      {"INTEGER", "INTEGER", 1u << XB_T_INT},
+      {"DOUBLE", "DOUBLE", 1u << XB_T_DOUBLE},
+      {"UNSIGNED", "UNSIGNED", 1u << XB_T_UINT},
+      {XB_TYPE_NAME_NUMERIC, XB_TYPE_NAME_NUMERIC, (1u << XB_T_INT) | (1u << XB_T_DOUBLE)},
+      {XB_TYPE_NAME_CHARACTER, XB_TYPE_NAME_CHARACTER, 1u << XB_T_STRING},
+      {"STRING", XB_TYPE_NAME_CHARACTER, 1u << XB_T_STRING},
+      {XB_TYPE_NAME_DATE, XB_TYPE_NAME_DATE, 1u << XB_T_DATE},
+      {XB_TYPE_NAME_ARRAY, XB_TYPE_NAME_ARRAY, 1u << XB_T_ARRAY},
+      {XB_TYPE_NAME_HASH, XB_TYPE_NAME_HASH, 1u << XB_T_HASH},
+      {XB_TYPE_NAME_BLOCK, XB_TYPE_NAME_BLOCK, 1u << XB_T_BLOCK},
+      {"CODEBLOCK", XB_TYPE_NAME_BLOCK, 1u << XB_T_BLOCK},
+      {"OBJECT", "OBJECT", 1u << XB_T_OBJECT},
+      {"CLASS", "CLASS", 1u << XB_T_OBJECT}, /* CLASS name */
+      {XB_TYPE_NAME_SYMBOL, XB_TYPE_NAME_SYMBOL, 1u << XB_T_SYMBOL},
+      {XB_TYPE_NAME_POINTER, XB_TYPE_NAME_POINTER, 1u << XB_T_POINTER},
+      {"ANY", "ANY", 0},
+      {"USUAL", "ANY", 0},
+      {"ANYTYPE", "ANY", 0},
+  };
+  return k < sizeof names / sizeof names[0] ? &names[k] : NULL;
+}
+/* Reflection (rtl/objects.c) reads a member's name as declared (`spelled`; NULL when it is the message itself), its
+ * AS type's form (`type`: the type's names in upper case, CLASS followed by the class's name as written, ARRAY OF
+ * type, alternatives joined by `|`; NULL without one), the classes of its module that the form names (`typeClasses`:
+ * each CLASS name the compiler found among the module's own classes, a STATIC CLASS too, once, which ObjFromClass()
+ * makes for the member) and its ATTRIBUTE list (`attributes`: 1 + the list's position in the array the class's
+ * `attributes` function returns, an array of lists, each an array of { cName, aArgs }; 0 for none). */
 typedef struct xb_class_var_def {
   const char *name;         /* upper-cased */
   uint32_t flags;
   uint32_t attributes;
   const char *spelled;
   const char *type;
+  struct xb_class_def *const *typeClasses;
+  uint32_t ntypeClasses;
 } xb_class_var_def;
 typedef struct xb_class_param_def {
   const char *spelled;
@@ -1004,6 +1042,8 @@ typedef struct xb_class_method_def {
   const char *type;         /* what it returns */
   const xb_class_param_def *params; /* its parameters as its declaration names them */
   uint32_t nparamDefs;
+  struct xb_class_def *const *typeClasses;
+  uint32_t ntypeClasses;
 } xb_class_method_def;
 typedef struct xb_class_parent {
   const char *name;         /* upper-cased */
@@ -2077,9 +2117,9 @@ void xb_screen_console(const struct xb_codepage *cp, const char *text, size_t le
 void xb_term_resized(int32_t rows, int32_t cols);
 /* A device's events that come as such, not as bytes (a window's): a key's Inkey() code (inkey.ch; K_WINDOW_CLOSE when
  * the user closes the window; 0 is none: not posted, 0 returned) and where it came from (`kind`, terminal.ch's
- * TERM_KEY_TYPED for a character or a control key, else a named key), and the mouse's report: `action` moved, pressed or
- * released (terminal.ch's TERM_MOUSE_*), `button` which one, at (row, col), from which the queue makes Clipper's
- * mouse events. Any thread. */
+ * TERM_KEY_TYPED for a character or a control key, else a named key), and the mouse's report: `action` moved,
+ * pressed or released (terminal.ch's TERM_MOUSE_*), `button` which one, at (row, col), from which the queue makes
+ * Clipper's mouse events. Any thread. */
 int xb_term_post_key(int32_t code, int kind);
 void xb_term_post_mouse(int action, int button, int32_t row, int32_t col);
 /* The driver took the whole screen: the line output ends, the console's text goes on the model alone and the standard

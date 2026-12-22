@@ -242,9 +242,9 @@ IPv6; the codes of `socket.ch`), **SocketErrorText** (the text of a code of `soc
 TLS, the `tls` library ([libraries.md](libraries.md#tls), xbase's): **TlsStream** (TLS over any stream, client and
 server, ALPN and SNI), **TlsClientContext**, **TlsServerContext** (the codes of `tls.ch`).
 
-Objects ([runtime.md](runtime.md#classes)): **ClassAssociate** (`ASSOCIATE CLASS`), **ClassInstance**,
-**ObjAttributes**, `__ObjGetSlot()`, `__ObjSetSlot()` (xbase's reflection, [runtime.md](runtime.md#reflection); the
-constants of `reflect.ch`), **Enumerable** (the class
+Objects ([runtime.md](runtime.md#classes)): **ClassAssociate** (`ASSOCIATE CLASS`), **ObjAttributes**,
+**ObjClassNumber**, **ObjFromClass**, `__ObjGetSlot()`, `__ObjSetSlot()`, `__TypeLetters()` (xbase's reflection,
+[runtime.md](runtime.md#reflection); the constants of `reflect.ch`), **Enumerable** (the class
 collections inherit; the built-in types' classes are `SCALAR CLASS`es), **OrderedEnumerable** (the class of `OrderBy`'s
 ordered sequences), **ObjHasMethod**, **ObjHasVar**, **ObjImplements**, **ObjIsKindOf**, **ObjMethods**, **ObjSend**,
 **ObjVars**; the interfaces `IEnumerable`, `IEnumerator`, `IOrderedEnumerable` and `IDisposable`. Expression trees

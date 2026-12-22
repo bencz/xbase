@@ -470,7 +470,7 @@ private:
   llvm::StructType *classDefTy_ = nullptr;  // xb_class_def
   llvm::StructType *classMakeTy_ = nullptr; // xb_class_make: { cls, model, nvars, nempty, empty }
   // xb_class_method_def: { message, fn, flags, nparams, direct, direct_kind, attributes, spelled, type, params,
-  // nparamDefs }
+  // nparamDefs, typeClasses, ntypeClasses }
   llvm::StructType *methodDefTy_ = nullptr;
   llvm::StructType *gcHdrTy_ = nullptr;     // xb_gc_hdr: { size, kind, state, flags }
   llvm::StructType *refTy_ = nullptr;       // xb_ref: { coll, index, value, key, loop }

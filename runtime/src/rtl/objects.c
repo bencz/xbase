@@ -1,8 +1,7 @@
-/* Reflection on objects, with xbase names: ObjIsKindOf, ObjHasVar,
- * ObjHasMethod, ObjVars, ObjMethods, ObjAttributes, ObjSend and ClassInstance; and ClassAssociate (scalar
- * classes). Names are compared in any
- * letter case. They see objects of compiled classes (types/class.c) and of
- * the runtime's own classes (their variables; they have no methods). */
+/* Reflection on objects, with xbase names: ObjIsKindOf, ObjHasVar, ObjHasMethod, ObjVars, ObjMethods, ObjAttributes,
+ * ObjClassNumber, ObjSend and ObjFromClass; and ClassAssociate (scalar classes). Names are compared in any letter
+ * case. They see objects of compiled classes (types/class.c) and of the runtime's own classes (the variables and
+ * methods a message names; no types nor attributes). */
 #include "xbrt_int.h"
 
 #include "reflect.ch"
@@ -98,25 +97,55 @@ static void set_text(xb_item *it, const char *s) {
   else xb_set_nil(it);
 }
 
-/* The attributes of list `list` of class `def` (1 + its position among the lists its `attributes` function returns, 0
- * for none, NULL def: a runtime class's member) appended to the rooted array `out`, each { cName, aArgs }. */
-static void attributes_into(xb_ctx *ctx, const xb_class_def *def, uint32_t list, xb_item *out) {
-  if (!def || !list || !def->attributes) return;
-  xb_item lists, entries;
-  xb_set_nil(&lists);
+/* The ATTRIBUTE lists of class `def` (what its `attributes` function returns: an array of lists) into `lists`, rooted
+ * by the caller: {} for none (NULL def: a runtime class). */
+static void lists_of(xb_ctx *ctx, const xb_class_def *def, xb_item *lists) {
+  xb_set_nil(lists);
+  if (def && def->attributes) def->attributes(ctx, lists, 0, NULL);
+  if (lists->type != XB_T_ARRAY) xb_set_array(lists, xb_array_alloc(0));
+}
+
+/* The attributes of list `list` (1 + its position among `lists`, lists_of's; 0 for none) appended to the rooted array
+ * `out`, each { cName, aArgs }. */
+static void attributes_into(xb_ctx *ctx, const xb_item *lists, uint32_t list, xb_item *out) {
+  if (!list) return;
+  xb_item entries;
   xb_set_nil(&entries);
-  xb_gc_root_push(ctx, &lists);
   xb_gc_root_push(ctx, &entries);
-  def->attributes(ctx, &lists, 0, NULL);
-  if (lists.type == XB_T_ARRAY && xb_array_get(lists.v.p, list - 1, &entries) && entries.type == XB_T_ARRAY) {
+  if (xb_array_get(lists->v.p, list - 1, &entries) && entries.type == XB_T_ARRAY) {
     const xb_array *a = entries.v.p;
     for (size_t k = 0; k < a->len; ++k) xb_array_append(ctx, out->v.p, &xb_array_items(a)[k]);
   }
-  xb_gc_root_pop(ctx, 2);
+  xb_gc_root_pop(ctx, 1);
+}
+
+/* The ATTRIBUTE lists of the classes of an object's line, each class's made the first time one of its members needs
+ * them: `lists` (rooted by the caller) an array of one element per class of `line`, NIL until made. */
+typedef struct line_lists {
+  const xb_class_def *const *line;
+  uint32_t n;
+  xb_item *lists;
+} line_lists;
+
+/* The attributes of member `m` appended to the rooted array `out`. */
+static void member_attributes(xb_ctx *ctx, line_lists *cache, const xb_member_info *m, xb_item *out) {
+  uint32_t at = 0;
+  while (at < cache->n && cache->line[at] != m->owner) ++at;
+  if (!m->attributes || at == cache->n) return;
+  xb_item lists;
+  xb_set_nil(&lists);
+  xb_gc_root_push(ctx, &lists);
+  xb_array_get(cache->lists->v.p, at, &lists);
+  if (lists.type == XB_T_NIL) {
+    lists_of(ctx, m->owner, &lists);
+    put_element(cache->lists->v.p, at, &lists);
+  }
+  attributes_into(ctx, &lists, m->attributes, out);
+  xb_gc_root_pop(ctx, 1);
 }
 
 /* A member's details (reflect.ch's MEMBER_*) into `r`, rooted by the caller. */
-static void member_details(xb_ctx *ctx, xb_item *r, const xb_object *o, const xb_member_info *m) {
+static void member_details(xb_ctx *ctx, xb_item *r, const xb_object *o, const xb_member_info *m, line_lists *cache) {
   xb_array *a = xb_array_alloc(MEMBER_LEN);
   xb_set_array(r, a);
   xb_item v;
@@ -129,7 +158,7 @@ static void member_details(xb_ctx *ctx, xb_item *r, const xb_object *o, const xb
   set_text(&v, m->type && *m->type ? m->type : NULL);
   put_element(a, MEMBER_TYPE - 1, &v);
   xb_set_array(&v, xb_array_alloc(0));
-  attributes_into(ctx, m->owner, m->attributes, &v);
+  member_attributes(ctx, cache, m, &v);
   put_element(a, MEMBER_ATTRIBUTES - 1, &v);
   xb_set_int(&v, m->flags & XB_SCOPE_MASK);
   put_element(a, MEMBER_SCOPE - 1, &v);
@@ -137,8 +166,10 @@ static void member_details(xb_ctx *ctx, xb_item *r, const xb_object *o, const xb
   put_element(a, MEMBER_READONLY - 1, &v);
   set_text(&v, m->owner ? m->owner->name : o->cls->name);
   put_element(a, MEMBER_CLASS - 1, &v);
-  xb_set_int(&v, m->method || m->classVar ? 0 : (int64_t)m->slot + 1);
+  xb_set_int(&v, m->kind == MEMBER_VARIABLE ? (int64_t)m->slot + 1 : 0);
   put_element(a, MEMBER_SLOT - 1, &v);
+  xb_set_int(&v, m->kind);
+  put_element(a, MEMBER_KIND - 1, &v);
   uint32_t nparams = m->method ? m->method->nparamDefs : 0;
   xb_array *params = xb_array_alloc(nparams);
   xb_set_array(&v, params);
@@ -172,15 +203,22 @@ static void names(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int m
   xb_class_members(o, methods, all, list);
   xb_array *a = xb_array_alloc(n);
   xb_set_array(ret, a); /* rooted there while the elements are made */
-  xb_item v;
+  xb_item v, lists;
   xb_set_nil(&v);
+  xb_set_nil(&lists);
   xb_gc_root_push(ctx, &v);
+  xb_gc_root_push(ctx, &lists);
+  line_lists cache = {NULL, 0, &lists};
+  if (details) {
+    cache.n = xb_class_line(o, &cache.line);
+    xb_set_array(&lists, xb_array_alloc(cache.n));
+  }
   for (uint32_t k = 0; k < n; ++k) {
-    if (details) member_details(ctx, &v, o, &list[k]);
+    if (details) member_details(ctx, &v, o, &list[k], &cache);
     else set_text(&v, list[k].message);
     put_element(a, k, &v);
   }
-  xb_gc_root_pop(ctx, 1);
+  xb_gc_root_pop(ctx, 2);
   free(list);
 }
 
@@ -208,51 +246,82 @@ void xbf_OBJATTRIBUTES(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
     return;
   }
   xb_set_array(ret, xb_array_alloc(0));
+  xb_item lists;
+  xb_set_nil(&lists);
+  xb_gc_root_push(ctx, &lists);
   if (argc > 1 && argv[1].type == XB_T_STRING) {
     char buf[NAME_SIZE];
     char *name = upper_name(&argv[1], buf);
     xb_member_info m;
     int found = xb_class_member(o, name, &m);
     xb_name_upper_free(name, buf);
-    if (found) attributes_into(ctx, m.owner, m.attributes, ret);
-    return;
+    if (found && m.attributes) {
+      lists_of(ctx, m.owner, &lists);
+      attributes_into(ctx, &lists, m.attributes, ret);
+    }
+  } else {
+    const xb_class_def *const *line;
+    uint32_t n = xb_class_line(o, &line);
+    if (n && !(argc > 2 && argv[2].type == XB_T_LOGICAL && argv[2].v.l)) n = 1;
+    for (uint32_t k = 0; k < n; ++k) {
+      if (!line[k]->classAttributes) continue;
+      lists_of(ctx, line[k], &lists);
+      attributes_into(ctx, &lists, line[k]->classAttributes, ret);
+    }
   }
-  const xb_class_def *const *line;
-  uint32_t n = xb_class_line(o, &line);
-  if (n && !(argc > 2 && argv[2].type == XB_T_LOGICAL && argv[2].v.l)) n = 1;
-  for (uint32_t k = 0; k < n; ++k) attributes_into(ctx, line[k], line[k]->classAttributes, ret);
+  xb_gc_root_pop(ctx, 1);
 }
 
-/* ClassInstance( cClass ): a new object of the class registered as cClass (in any letter case), as its class function
- * makes it (New is not sent); NIL when no such class makes objects (none, an interface, a SCALAR CLASS, a STATIC
- * CLASS, which only its module knows). cClass not a string is BASE/0; an ABSTRACT class is its class function's
- * error. */
-void xbf_CLASSINSTANCE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  char buf[NAME_SIZE];
+/* ObjClassNumber( oObject ): the identity of the object's class, a number from 1 that no other class has during the
+ * run (two classes of one name, STATIC CLASSes of two modules or a program's class named like a runtime's, differ);
+ * 0 for an object of the runtime's own classes. Anything but an object is BASE/0. */
+void xbf_OBJCLASSNUMBER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  const xb_object *o = object_arg(argc, argv);
+  if (!o) xb_fn_arg_error(ctx, ret, 0, "OBJCLASSNUMBER", argc, argv);
+  else xb_set_int(ret, (int64_t)xb_class_number(o));
+}
+
+/* ObjFromClass( cClass, [oObject, cMember] ): a new object of class cClass (in any letter case), as its class function
+ * makes it (New is not sent): the class registered under the name; with oObject and cMember, the class the AS type of
+ * the object's member cMember (a variable's or a method's name, any scope) names so, as its declaring module knows it
+ * (its own class of the name, a STATIC CLASS too), else the registered one. NIL when no such class makes objects
+ * (none, an interface, a SCALAR CLASS, a STATIC CLASS reached by name alone). cClass not a string, an oObject that is
+ * no object, or a cMember that is no string, is BASE/0; an ABSTRACT class is its class function's error. */
+void xbf_OBJFROMCLASS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  char buf[NAME_SIZE], memberBuf[NAME_SIZE];
   char *name = argc ? upper_name(&argv[0], buf) : NULL;
-  if (!name) {
-    xb_fn_arg_error(ctx, ret, 0, "CLASSINSTANCE", argc, argv);
+  int scoped = argc > 1 && argv[1].type != XB_T_NIL;
+  const xb_object *o = scoped && argv[1].type == XB_T_OBJECT ? argv[1].v.p : NULL;
+  char *member = o && argc > 2 ? upper_name(&argv[2], memberBuf) : NULL;
+  if (!name || (scoped && !member)) {
+    if (name) xb_name_upper_free(name, buf);
+    if (member) xb_name_upper_free(member, memberBuf);
+    xb_fn_arg_error(ctx, ret, 0, "OBJFROMCLASS", argc, argv);
     return;
   }
-  xb_class_def *def = xb_class_registered(name);
+  xb_class_def *def = member ? xb_class_member_type(o, member, name) : NULL;
+  if (!def) def = xb_class_registered(name);
   xb_name_upper_free(name, buf);
+  if (member) xb_name_upper_free(member, memberBuf);
   if (def) xb_class_instance(ctx, ret, def);
   else xb_set_nil(ret);
 }
 
 /* The object and slot of __ObjGetSlot( oObject, nSlot ) and __ObjSetSlot( oObject, nSlot, xValue ) (a MEMBER_SLOT:
- * from 1), the slot from 0; NULL when they are no such pair (a C structure's object has no item variables). */
+ * from 1), the slot from 0; NULL when they are no such pair. Only an object of a class compiled from xBase qualifies:
+ * a runtime class's slots (a generator's resume point, an FFI object's address, a thread's handle, the Error class's
+ * typed fields) hold what only the runtime may read or write, and a C structure's object has no item variables. */
 static xb_object *slot_args(uint32_t argc, xb_item *argv, uint32_t *slot) {
   xb_object *o = argc > 1 && argv[0].type == XB_T_OBJECT ? argv[0].v.p : NULL;
-  if (!o || o->cls->ctype || argv[1].type != XB_T_INT || argv[1].v.i < 1 || (uint64_t)argv[1].v.i > o->nvars)
+  if (!o || !o->cls->compiled || argv[1].type != XB_T_INT || argv[1].v.i < 1 || (uint64_t)argv[1].v.i > o->nvars)
     return NULL;
   *slot = (uint32_t)(argv[1].v.i - 1);
   return o;
 }
 
-/* __ObjGetSlot( oObject, nSlot ), __ObjSetSlot( oObject, nSlot, xValue ): an instance variable by its slot, whatever
- * its scope and READONLY (what JsonInclude reaches, rtl/jsonserializer.prg); the set returns xValue. Others are
- * BASE/0. */
+/* __ObjGetSlot( oObject, nSlot ), __ObjSetSlot( oObject, nSlot, xValue ): an instance variable of an object of a
+ * compiled class by its slot, whatever its scope and READONLY (what JsonInclude reaches, rtl/jsonserializer.prg); the
+ * set returns xValue. Any other object (the runtime's own classes), or a slot out of range, is BASE/0. */
 void xbf___OBJGETSLOT(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   uint32_t slot;
   xb_object *o = slot_args(argc, argv, &slot);

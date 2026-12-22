@@ -580,6 +580,7 @@ std::unique_ptr<ClassDecl> Parser::parseClass(std::vector<AttributeDecl> attribu
                     (atStmtKw("CLASS") && (isKw(ahead(), "VAR") || isKw(ahead(), "DATA")));
     if (cls->isInterface && (atStmtKw("VAR") || atStmtKw("DATA"))) { // VAR name: the messages NAME and _NAME
       advance();
+      size_t first = cls->methods.size();
       do {
         if (!at(Tok::Ident)) {
           expect(Tok::Ident, "variable name");
@@ -596,7 +597,8 @@ std::unique_ptr<ClassDecl> Parser::parseClass(std::vector<AttributeDecl> attribu
         }
         advance();
       } while (accept(Tok::Comma));
-      asType();
+      std::string type = asType(); // what the ACCESS returns and the ASSIGN takes
+      for (size_t k = first; k < cls->methods.size(); ++k) cls->methods[k].type = type;
       endOfStmt();
       continue;
     }
@@ -813,27 +815,17 @@ std::string Parser::operatorMessage() {
 // tags, as a parameter without AS). Clipper's and Harbour's names too: CHARACTER (STRING), CODEBLOCK (BLOCK), CLASS
 // name (OBJECT), ARRAY OF type (ARRAY), USUAL and ANYTYPE (ANY), and POINTER, values xbase has none of yet (any
 // value). Empty, with what is wrong in `error`, when it is no type. `form`, when given, gets the type's reflection form
-// (what a class's tables keep of a member's type, docs/runtime.md#reflection): each name in upper case, the synonyms as
-// CHARACTER, BLOCK and ANY, `CLASS name` with the class's name as written, `ARRAY OF type`, alternatives joined by `|`.
+// (what a class's tables keep of a member's type, docs/runtime.md#reflection): each name in upper case, a synonym as
+// the name it stands for, `CLASS name` with the class's name as written, `ARRAY OF type`, alternatives joined by `|`.
+// The names, their synonyms and the tags each holds are xbrt.h's (xb_type_name_at), which reflection reads too.
 std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error, bool alternatives,
                                                 std::string *form) {
-  static const std::pair<const char *, const char *> synonyms[] = {
-      {"STRING", "CHARACTER"}, {"CODEBLOCK", "BLOCK"}, {"USUAL", "ANY"}, {"ANYTYPE", "ANY"}};
-  auto canonical = [&](const std::string &name) {
-    for (const auto &[synonym, as] : synonyms)
-      if (name == synonym) return std::string(as);
-    return name;
+  auto named = [&]() -> const xb_type_name * { // the type the current token names (xbrt.h's table), or null
+    const xb_type_name *found = nullptr;
+    for (size_t k = 0; at(Tok::Ident) && !found && xb_type_name_at(k); ++k)
+      if (cur().upper == xb_type_name_at(k)->name) found = xb_type_name_at(k);
+    return found;
   };
-  static const std::pair<const char *, uint32_t> names[] = {
-      {"NIL", 1u << XB_T_NIL},       {"LOGICAL", 1u << XB_T_LOGICAL},
-      {"INTEGER", 1u << XB_T_INT},   {"DOUBLE", 1u << XB_T_DOUBLE},   {"UNSIGNED", 1u << XB_T_UINT},
-      {"NUMERIC", (1u << XB_T_INT) | (1u << XB_T_DOUBLE)},
-      {"STRING", 1u << XB_T_STRING}, {"CHARACTER", 1u << XB_T_STRING},
-      {"DATE", 1u << XB_T_DATE},     {"ARRAY", 1u << XB_T_ARRAY},
-      {"HASH", 1u << XB_T_HASH},     {"BLOCK", 1u << XB_T_BLOCK},
-      {"CODEBLOCK", 1u << XB_T_BLOCK}, {"OBJECT", 1u << XB_T_OBJECT},
-      {"CLASS", 1u << XB_T_OBJECT},  {"SYMBOL", 1u << XB_T_SYMBOL}, {"POINTER", 1u << XB_T_POINTER}};
-  static const char *const anyNames[] = {"ANY", "USUAL", "ANYTYPE"};
   auto integer = [&](int64_t &out) {
     bool minus = accept(Tok::Minus);
     if (!at(Tok::Number) || !cur().isInt || cur().isUnsigned) return false; // a RANGE's ends are integers
@@ -842,8 +834,8 @@ std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error,
     return true;
   };
   ValueType t;
-  if (at(Tok::Ident) && std::find(std::begin(anyNames), std::end(anyNames), cur().upper) != std::end(anyNames)) {
-    if (form) *form = canonical(cur().upper);
+  if (const xb_type_name *any = named(); any && !any->tags) {
+    if (form) *form = any->canonical;
     advance();
     if (alternatives && at(Tok::Pipe)) {
       error = "ANY is any value: no other type joins it";
@@ -852,13 +844,12 @@ std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error,
     return t;
   }
   do {
-    uint32_t tags = 0;
-    if (at(Tok::Ident))
-      for (const auto &[name, bits] : names)
-        if (cur().upper == name) tags = bits;
+    const xb_type_name *type = named();
+    uint32_t tags = type ? type->tags : 0;
     if (!tags) {
-      error = "expected a type name (NIL, LOGICAL, INTEGER, DOUBLE, NUMERIC, STRING or CHARACTER, DATE, ARRAY [OF "
-              "type], HASH, BLOCK or CODEBLOCK, OBJECT or CLASS name, SYMBOL, ANY, USUAL, ANYTYPE or POINTER)";
+      error = "expected a type name (NIL, LOGICAL, INTEGER, DOUBLE, UNSIGNED, NUMERIC, STRING or CHARACTER, DATE, "
+              "ARRAY [OF type], HASH, BLOCK or CODEBLOCK, OBJECT or CLASS name, SYMBOL, ANY, USUAL, ANYTYPE or "
+              "POINTER)";
       return std::nullopt;
     }
     std::string name = cur().upper;
@@ -869,7 +860,7 @@ std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error,
     bool isInteger = name == "INTEGER";
     t.tags |= tags;
     advance();
-    std::string part = canonical(name);
+    std::string part = type->canonical;
     if (name == "CLASS") { // CLASS name: an object of that class
       if (!at(Tok::Ident)) {
         error = "CLASS needs the class's name";

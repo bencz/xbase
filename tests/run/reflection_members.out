@@ -4,30 +4,30 @@ APOINTS OOWNER APEOPLE XEITHER BRULE DWHEN OOTHER HMAP OANY XALL UNTYPED CNAME N
 AREA LABEL DESCRIBE
 APOINTS OOWNER APEOPLE XEITHER BRULE DWHEN OOTHER HMAP OANY XALL UNTYPED MYSECRET CNAME NSIDES NCODE NMADE
 vars:
-APOINTS aPoints [ARRAY OF ARRAY OF NUMERIC] attrs 0 scope 0 of POLYGON slot 1
-OOWNER oOwner [CLASS Person] attrs 0 scope 0 of POLYGON slot 2
-APEOPLE aPeople [ARRAY OF CLASS Person] attrs 0 scope 0 of POLYGON slot 3
-XEITHER xEither [NUMERIC|CHARACTER|NIL] attrs 0 scope 0 of POLYGON slot 4
-BRULE bRule [BLOCK] attrs 0 scope 0 of POLYGON slot 5
-DWHEN dWhen [DATE] attrs 0 scope 0 of POLYGON slot 6
-OOTHER oOther [CLASS Person] attrs 0 scope 0 of POLYGON slot 7
-HMAP hMap [HASH] attrs 0 scope 0 of POLYGON slot 8
-OANY oAny [OBJECT] attrs 0 scope 0 of POLYGON slot 9
-XALL xAll [ANY] attrs 0 scope 0 of POLYGON slot 10
-UNTYPED untyped [NIL] attrs 0 scope 0 of POLYGON slot 11
-CNAME cName [CHARACTER] attrs 0 scope 0 of SHAPE slot 13
-NSIDES nSides [INTEGER] attrs 0 scope 0 readonly of SHAPE slot 14
-NMADE nMade [NUMERIC] attrs 0 scope 0 of SHAPE slot 0
+APOINTS aPoints [ARRAY OF ARRAY OF NUMERIC] attrs 0 scope 0 of POLYGON slot 1 kind 1
+OOWNER oOwner [CLASS Person] attrs 0 scope 0 of POLYGON slot 2 kind 1
+APEOPLE aPeople [ARRAY OF CLASS Person] attrs 0 scope 0 of POLYGON slot 3 kind 1
+XEITHER xEither [NUMERIC|CHARACTER|NIL] attrs 0 scope 0 of POLYGON slot 4 kind 1
+BRULE bRule [BLOCK] attrs 0 scope 0 of POLYGON slot 5 kind 1
+DWHEN dWhen [DATE] attrs 0 scope 0 of POLYGON slot 6 kind 1
+OOTHER oOther [CLASS Person] attrs 0 scope 0 of POLYGON slot 7 kind 1
+HMAP hMap [HASH] attrs 0 scope 0 of POLYGON slot 8 kind 1
+OANY oAny [OBJECT] attrs 0 scope 0 of POLYGON slot 9 kind 1
+XALL xAll [ANY] attrs 0 scope 0 of POLYGON slot 10 kind 1
+UNTYPED untyped [NIL] attrs 0 scope 0 of POLYGON slot 11 kind 1
+CNAME cName [CHARACTER] attrs 0 scope 0 of SHAPE slot 13 kind 1
+NSIDES nSides [INTEGER] attrs 0 scope 0 readonly of SHAPE slot 14 kind 1
+NMADE nMade [NUMERIC] attrs 0 scope 0 of SHAPE slot 0 kind 2
 all vars:
-MYSECRET mySecret [NIL] attrs 0 scope 2 of POLYGON slot 12
-NCODE nCode [ANY] attrs 0 scope 1 of SHAPE slot 15
+MYSECRET mySecret [NIL] attrs 0 scope 2 of POLYGON slot 12 kind 1
+NCODE nCode [ANY] attrs 0 scope 1 of SHAPE slot 15 kind 1
 methods:
-AREA Area [DOUBLE] attrs 0 scope 0 of POLYGON slot 0
-LABEL Label [NIL] attrs 0 scope 0 of POLYGON slot 0
-DESCRIBE Describe [CHARACTER] attrs 0 scope 0 of SHAPE slot 0 (cPrefix CHARACTER) (nWidth NIL)
+AREA Area [DOUBLE] attrs 0 scope 0 of POLYGON slot 0 kind 3
+LABEL Label [NIL] attrs 0 scope 0 of POLYGON slot 0 kind 4
+DESCRIBE Describe [CHARACTER] attrs 0 scope 0 of SHAPE slot 0 kind 3 (cPrefix CHARACTER) (nWidth NIL)
 error object:
-ARGS ARGS [NIL] attrs 0 scope 0 of ERROR slot 1
-CANDEFAULT CANDEFAULT [NIL] attrs 0 scope 0 of ERROR slot 2
+ARGS ARGS [NIL] attrs 0 scope 0 of ERROR slot 1 kind 1
+CANDEFAULT CANDEFAULT [NIL] attrs 0 scope 0 of ERROR slot 2 kind 1
          0
 POLYGON shape          0 .F. Ana
 NIL NIL NIL NIL
@@ -36,8 +36,8 @@ readonly slot:          3          3
 error: BASE          0 OBJVARS Argument error
 error: BASE          0 OBJVARS Argument error
 error: BASE          0 OBJMETHODS Argument error
-error: BASE          0 CLASSINSTANCE Argument error
-error: BASE          0 CLASSINSTANCE Argument error
+error: BASE          0 OBJFROMCLASS Argument error
+error: BASE          0 OBJFROMCLASS Argument error
 error: BASE          0 __OBJGETSLOT Argument error
 error: BASE          0 __OBJGETSLOT Argument error
 error: BASE          0 __OBJGETSLOT Argument error

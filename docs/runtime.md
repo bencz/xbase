@@ -955,44 +955,66 @@ function and, when it has one, its direct entry with the parameters it takes and
 
 A class's tables keep, besides what the rules above need, what a program may ask of its members
 (`xb_class_var_def`, `xb_class_method_def` in `xbrt.h`): each member's name as declared (`spelled`, `NULL` when it is
-the message itself; the message, in upper case, is what a send matches, in any letter case), its `AS` type's form (`type`: each type's name in upper case,
-`STRING` as `CHARACTER`, `CODEBLOCK` as `BLOCK`, `USUAL` and `ANYTYPE` as `ANY`, `CLASS name` with the class's name as
-written, `ARRAY OF type`, alternatives joined by `|`, as `NUMERIC|CHARACTER`, `ARRAY OF` taking one type: `ARRAY OF
-INTEGER|CHARACTER` is an array of integers or a string; `TYPE name` the same for a type's name, else `CLASS name`), a method's parameters as its declaration in the class names them (`params`: name and type
-form each) and its `AS` type, and the member's attributes ([compiler.md](compiler.md#grammar)): `attributes` is 1 + the
-position of its list in the array the class's `attributes` function returns (0: none), each list an array of
-`{ cName, aArgs }`, the class's own list `classAttributes`. The function makes new arrays at each call. The functions
-(`rtl/objects.c`; names in any letter case; constants in `include/reflect.ch`, which `objects.c` includes too):
+the message itself; the message, in upper case, is what a send matches, in any letter case), its `AS` type's form
+(`type`: each type's name in upper case, a synonym as the name it stands for, `STRING` as `CHARACTER`, `CODEBLOCK` as
+`BLOCK`, `USUAL` and `ANYTYPE` as `ANY`, `CLASS name` with the class's name as written, `ARRAY OF type`, alternatives
+joined by `|`, as `NUMERIC|CHARACTER`, `ARRAY OF` taking one type: `ARRAY OF INTEGER|CHARACTER` is an array of
+integers or a string; `TYPE name` the same for a type's name, else `CLASS name`), the classes of its module the form
+names (`typeClasses`: each `CLASS name` the compiler found among the module's own classes, a `STATIC CLASS` too, so
+that `ObjFromClass` can make one for the member), a method's parameters as its declaration in the class names them
+(`params`: name and type form each) and its `AS` type, and the member's attributes
+([compiler.md](compiler.md#grammar)): `attributes` is 1 + the position of its list in the array the class's
+`attributes` function returns (0: none), each list an array of `{ cName, aArgs }`, the class's own list
+`classAttributes`. The function makes new arrays at each call, so reflection calls it once per class a call needs.
+The type names, their synonyms and the value tags each holds are one table, `xb_type_name_at` in `xbrt.h`, which the
+compiler's parser reads too. An ACCESS method has `XB_MEMBER_ACCESS` among its flags. The functions (`rtl/objects.c`;
+names in any letter case; constants in `include/reflect.ch`, which `objects.c` and `types/class.c` include too):
 
 - `ObjIsKindOf( o, cClass )` (the class or one it inherits from), `ObjHasVar( o, cName )` and `ObjHasMethod( o,
   cName )` (any scope; ACCESS and ASSIGN are methods), `ObjImplements( o, cInterface )` (above).
 - `ObjVars( o, [lDetails], [lAll] )` and `ObjMethods( o, [lDetails], [lAll] )`: the EXPORTED instance and class
-  variables (methods, ACCESS included, ASSIGN left out), upper-cased, in table order; with `lAll`, those of every
-  scope. With `lDetails` each member is an array instead: `MEMBER_NAME` (the message), `MEMBER_DECLARED` (as
-  declared), `MEMBER_TYPE` (the form, `NIL` without one), `MEMBER_ATTRIBUTES` (as `ObjAttributes` gives them),
-  `MEMBER_SCOPE` (`MEMBER_EXPORTED` 0, `MEMBER_PROTECTED` 1, `MEMBER_HIDDEN` 2: `XB_SCOPE_*`), `MEMBER_READONLY`,
-  `MEMBER_CLASS` (the class that declares it), `MEMBER_SLOT` (an instance variable's position among the object's
-  variables, from 1; 0 for a class variable or a method) and `MEMBER_PARAMS` (`{ { cName, cType }, ... }`: `PARAM_NAME`,
-  `PARAM_TYPE`, `NIL` without a type). The runtime's own classes answer with their variables (as declared: their names) and no methods.
-  Anything but an object, or a flag neither logical nor `NIL`, is `BASE/0`.
+  variables (methods, ACCESS included, ASSIGN left out), upper-cased, in table order (the class's own members in the
+  order declared, then each ancestor's); with `lAll`, those of every scope. With `lDetails` each member is an array
+  instead: `MEMBER_NAME` (the message), `MEMBER_DECLARED` (as declared), `MEMBER_TYPE` (the form, `NIL` without one),
+  `MEMBER_ATTRIBUTES` (as `ObjAttributes` gives them), `MEMBER_SCOPE` (`MEMBER_EXPORTED` 0, `MEMBER_PROTECTED` 1,
+  `MEMBER_HIDDEN` 2: `XB_SCOPE_*`), `MEMBER_READONLY` (a READONLY variable; an ACCESS whose name no message from
+  outside the class assigns: no EXPORTED ASSIGN nor variable assignment of the name), `MEMBER_CLASS` (the class that
+  declares it), `MEMBER_SLOT` (an instance variable's position among the object's variables, from 1; 0 for any other
+  member), `MEMBER_PARAMS` (`{ { cName, cType }, ... }`: `PARAM_NAME`, `PARAM_TYPE`, `NIL` without a type) and
+  `MEMBER_KIND` (`MEMBER_VARIABLE` 1, `MEMBER_CLASSVAR` 2, `MEMBER_METHOD` 3, `MEMBER_ACCESS` 4). An object of the
+  runtime's own classes answers with the variables and methods a message names (their names as declared: a generator
+  has the variable `CURRENT` and the method `MOVENEXT`), methods of slot 0, with no types nor attributes. Anything
+  but an object, or a flag neither logical nor `NIL`, is `BASE/0`.
 - `ObjAttributes( o, [cMember], [lInherited] )`: the attributes of the object's class, `{ { cName, aArgs }, ... }` in
   the order written (with `lInherited`, then those of each class of its line in order), or of the member answering
   `cMember` (a variable's name, a method's message, `_NAME` an assignment's; any scope); `{}` for none, or for a member
   the object does not answer. Anything but an object, a `cMember` neither a string nor `NIL`, or an `lInherited`
   neither logical nor `NIL` is `BASE/0`.
-- `ClassInstance( cClass )`: a new object of the class registered under the name, as its class function makes it
-  (`xb_class_instance`: `New` is not sent); `NIL` when no registered class makes objects of that name (none, an
-  interface, a `SCALAR CLASS`, or a `STATIC CLASS`, which only its module knows). A `cClass` that is no string is
-  `BASE/0`; a class that makes no objects gives its class function's error.
-- `__ObjGetSlot( o, nSlot )` and `__ObjSetSlot( o, nSlot, xValue )` (returns `xValue`): an instance variable by its
-  `MEMBER_SLOT`, whatever its scope and READONLY (what the JSON serializer's `JsonInclude` reaches); `nSlot` an integer
-  from 1 to the object's number of variables, else (and for a C structure's object) `BASE/0`.
+- `ObjClassNumber( o )`: the identity of the object's class, a number from 1 that no other class has during the run,
+  given as the class is first prepared (two classes of one name differ: `STATIC CLASS`es of two modules, a program's
+  class named like a runtime's); 0 for an object of the runtime's own classes. Anything but an object is `BASE/0`.
+- `ObjFromClass( cClass, [oObject, cMember] )`: a new object of the class, as its class function makes it
+  (`xb_class_instance`: `New` is not sent): the class registered under the name; with `oObject` and `cMember`, the
+  class the `AS` type of the object's member `cMember` (any scope) names so, as its declaring module knows it (its
+  own class of the name, a `STATIC CLASS` too: the member's `typeClasses`), else the registered one. `NIL` when no
+  such class makes objects (none, an interface, a `SCALAR CLASS`, or a `STATIC CLASS` named alone, which only its
+  module knows). A `cClass` that is no string, an `oObject` that is no object or a `cMember` that is no string with
+  it, is `BASE/0`; a class that makes no objects gives its class function's error.
+- `__ObjGetSlot( o, nSlot )` and `__ObjSetSlot( o, nSlot, xValue )` (returns `xValue`): an instance variable of an
+  object of a compiled class by its `MEMBER_SLOT`, whatever its scope and READONLY (what the JSON serializer's
+  `JsonInclude` reaches); `nSlot` an integer from 1 to the object's number of variables, else `BASE/0`. An object of
+  the runtime's own classes (an error, a generator, a thread, a mutex, an FFI or a C structure's object) is `BASE/0`:
+  its slots hold what only the runtime reads and writes.
+- `__TypeLetters( cName )` (`rtl/lang.c`): the `ValType()` letters of the values a type name holds (`xb_type_name_at`;
+  `"N"` for `NUMERIC`, `INTEGER` or `UNSIGNED`, `"O"` for `CLASS`), each once; `""` for `ANY`; `NIL` for a name that
+  is no type's (a class's). What the JSON serializer reads a member's type with.
 - `ObjSend( x, cMessage, ... )`: `x:cMessage( ... )` from outside the class; `_NAME` assigns.
 
 `types/class.c` gives them `xb_class_members` (the members `ObjVars` and `ObjMethods` list, `xb_member_info` each),
-`xb_class_member` (the member a message reaches), `xb_class_registered` and `xb_class_line`; `xb_object_fields` lists
-the instance variables a message from outside reads or assigns, with their names as declared and their slots: what
-`JsonEncode` writes and `JsonDecode` fills ([json.md](json.md#objects)).
+`xb_class_member` (the member a message reaches), `xb_class_registered`, `xb_class_line`, `xb_class_number` and
+`xb_class_member_type` (the class of a member's `typeClasses`); `xb_object_fields` lists the instance variables a
+message from outside reads or assigns, with their names as declared and their slots: what `JsonEncode` writes and
+`JsonDecode` fills ([json.md](json.md#objects)).
 
 ## References
 

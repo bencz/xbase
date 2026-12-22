@@ -195,15 +195,16 @@ Statements:
   name [INHERIT | FROM parent, ...] [IMPLEMENTS interface, ...]` (an `ABSTRACT CLASS` makes no objects, a `FINAL CLASS`
   has no subclasses, not both), then members, then `ENDCLASS` (or `END [CLASS]`); an interface is `INTERFACE name
   [INHERIT | FROM interface, ...]`, then `METHOD name[( params )]`, `ACCESS name`, `ASSIGN name( param )` and `VAR name,
-  ...` (the messages `NAME` and `_NAME`) declarations without bodies, then `ENDINTERFACE` (or `END [INTERFACE]`). A
+  ...` (the messages `NAME` and `_NAME`, each with the VAR's `AS` type) declarations without bodies, then
+  `ENDINTERFACE` (or `END [INTERFACE]`). A
   class's members: `EXPORTED:` (`EXPORT:`, `VISIBLE:`), `PROTECTED:` and `HIDDEN:` set the scope of the members after
   them; `VAR | DATA name, ... [AS | TYPE type] [INIT | ASSIGN expr] [scope] [READONLY | RO]` (the type checks nothing:
   the class's tables keep it for reflection, as they keep each member's name as written, a method's `AS` type and its
   parameters' names and types, [runtime.md](runtime.md#reflection); each name gets the INIT expression; `scope` is
-  `EXPORTED`, `VISIBLE`, `PROTECTED` or `HIDDEN`); `CLASSVAR`, `CLASSDATA`, `CLASS VAR` or `CLASS DATA`, as `VAR` with `SHARED` too, declare class variables; `FRIEND CLASS name,
-  ...` and `FRIEND FUNCTION name, ...`; `DESTRUCTOR name[()]` (one per class, implemented as a procedure: `METHOD
-  PROCEDURE name CLASS ...` or `DESTRUCTOR name CLASS ...`; a method implementation may also be written `METHOD FUNCTION
-  name`); `METHOD name[( params )] [AS type] [OPERATOR "op"] [CONSTRUCTOR] [ABSTRACT | FINAL] [INLINE expr, ...]
+  `EXPORTED`, `VISIBLE`, `PROTECTED` or `HIDDEN`); `CLASSVAR`, `CLASSDATA`, `CLASS VAR` or `CLASS DATA`, as `VAR`
+  with `SHARED` too, declare class variables; `FRIEND CLASS name, ...` and `FRIEND FUNCTION name, ...`;
+  `DESTRUCTOR name[()]` (one per class, implemented as a procedure: `METHOD PROCEDURE name CLASS ...` or `DESTRUCTOR
+  name CLASS ...`; a method implementation may also be written `METHOD FUNCTION name`); `METHOD name[( params )] [AS type] [OPERATOR "op"] [CONSTRUCTOR] [ABSTRACT | FINAL] [INLINE expr, ...]
   [scope]` (with `OPERATOR`, the method answers the operator; an `ABSTRACT` method has no body and makes its class an
   `ABSTRACT CLASS`, a `FINAL` one no subclass declares again); `OPERATOR "op" [UNARY] [ARG | ARGS name, ...] INLINE
   expr, ... [scope]` (`"-" UNARY` is unary minus; the operators a class may overload are listed in
@@ -910,11 +911,17 @@ sources references all of theirs from a table the linker must resolve (`keepRefe
 - Classes ([runtime.md](runtime.md#classes)): a module emits an `xb_class_def` per class (in `xb.module.classes`, in a
   library exported as `xbx_LIBRARY$MODULE$classes`, where a program naming the library's classes reaches it: its name,
   its parents (each one's name, and its entry when the module has the class), its variables with their flags, its
-  methods with their functions and flags, its INIT function, `XB_CLASS_STATIC` for a `STATIC CLASS`,
-  `XB_CLASS_ABSTRACT`, `XB_CLASS_FINAL`, its interfaces) and an interface as one of `XB_CLASS_INTERFACE` (its methods
-  the messages it requires, with no function) and registers them (`xb_classes_register`) with the module, with the class
-  variables, the friends' names and the destructor; the driver checks each class whose line the module holds whole
-  against the rules of `ABSTRACT`, `FINAL` and interfaces (`ClassModel::check`, [runtime.md](runtime.md#classes)), and
+  methods with their functions and flags (`XB_MEMBER_ACCESS` for an ACCESS), its INIT function, `XB_CLASS_STATIC` for
+  a `STATIC CLASS`, `XB_CLASS_ABSTRACT`, `XB_CLASS_FINAL`, its interfaces) and an interface as one of
+  `XB_CLASS_INTERFACE` (its methods the messages it requires, with no function) and registers them
+  (`xb_classes_register`) with the module, with the class variables, the friends' names and the destructor. What
+  reflection reads comes with them ([runtime.md](runtime.md#reflection)): each variable's and method's name as declared
+  (null when it is the message), its `AS` type's form, the entries of the module's own classes that form names
+  (`xb.class.types`, from `Reflected::classes`, which `Gen` finds after each `CLASS` word of the form) and its
+  `ATTRIBUTE` list's number, a method's parameters (`xb.class.params`: name and type form each), and the class's
+  `CLS:(ATTRIBUTES)` function with its own list's number; the driver checks each class whose line the module holds
+  whole against the rules of `ABSTRACT`, `FINAL` and interfaces (`ClassModel::check`,
+  [runtime.md](runtime.md#classes)), and
   `speculate-sends` speculates on the classes that make objects of their own only (not `ABSTRACT` ones nor interfaces).
   Every `send` calls `xb_op_send_from` with its own inline cache (`xb.send.cache`, a private zeroed `xb_send_cache`:
   `XB_SEND_CACHE_WORDS` pointer-sized words) and, from a method or one of its codeblocks (`classIndex`, `superSend`),

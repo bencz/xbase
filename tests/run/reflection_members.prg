@@ -1,9 +1,9 @@
 // Reflection on members: names kept as declared while messages stay upper case (a variable reached in any letter
 // case, ObjVars() unchanged); ObjVars( o, .T. ) and ObjMethods( o, .T. ) details (reflect.ch: the message, the name
 // as declared, the AS type's form, the attributes, the scope, READONLY, the declaring class, the slot, a method's
-// parameters), lAll for every scope; the type forms (each name in upper case, synonyms as CHARACTER, BLOCK and ANY,
-// CLASS name as written, ARRAY OF type nested, alternatives, TYPE name); inherited members; class variables; a
-// runtime class (Error); ClassInstance() (any letter case; NIL for an unknown class, an interface, a STATIC CLASS);
+// parameters, the kind), lAll for every scope; the type forms (each name in upper case, synonyms as CHARACTER, BLOCK
+// and ANY, CLASS name as written, ARRAY OF type nested, alternatives, TYPE name); inherited members; class variables; a
+// runtime class (Error); ObjFromClass() (any letter case; NIL for an unknown class, an interface, a STATIC CLASS);
 // __ObjGetSlot()/__ObjSetSlot() of any scope and READONLY; and the argument errors.
 #include "reflect.ch"
 
@@ -84,9 +84,9 @@ PROCEDURE Main()
    ? Details( a[ 2 ] )
    ? Len( ObjMethods( ErrorNew(), .T. ) )
 
-   oNew := ClassInstance( "polygon" )
-   ? oNew:ClassName(), oNew:cName, Len( oNew:aPoints ), oNew == o, ClassInstance( "PERSON" ):FirstName
-   ? ClassInstance( "NoSuchClass" ), ClassInstance( "IShape" ), ClassInstance( "Local" ), ClassInstance( "" )
+   oNew := ObjFromClass( "polygon" )
+   ? oNew:ClassName(), oNew:cName, Len( oNew:aPoints ), oNew == o, ObjFromClass( "PERSON" ):FirstName
+   ? ObjFromClass( "NoSuchClass" ), ObjFromClass( "IShape" ), ObjFromClass( "Local" ), ObjFromClass( "" )
 
    a := ObjVars( o, .T., .T. )
    AEval( a, {| m | IIF( m[ MEMBER_NAME ] == "MYSECRET", e := m[ MEMBER_SLOT ], NIL ) } )
@@ -95,7 +95,7 @@ PROCEDURE Main()
    ? "readonly slot:", __ObjSetSlot( o, e, 3 ), o:nSides
 
    FOR EACH a IN { {|| ObjVars( 1 ) }, {|| ObjVars( o, "x" ) }, {|| ObjMethods( o, .T., 1 ) }, ;
-                   {|| ClassInstance( 1 ) }, {|| ClassInstance() }, {|| __ObjGetSlot( o, 0 ) }, ;
+                   {|| ObjFromClass( 1 ) }, {|| ObjFromClass() }, {|| __ObjGetSlot( o, 0 ) }, ;
                    {|| __ObjGetSlot( o, 99 ) }, {|| __ObjGetSlot( "x", 1 ) }, {|| __ObjSetSlot( o, 1 ) }, ;
                    {|| __ObjGetSlot( o, "1" ) } }
       TRY
@@ -119,7 +119,7 @@ STATIC FUNCTION Details( a )
    LOCAL c := a[ MEMBER_NAME ] + " " + a[ MEMBER_DECLARED ] + " [" + IIF( a[ MEMBER_TYPE ] == NIL, "NIL", ;
       a[ MEMBER_TYPE ] ) + "] attrs " + LTrim( Str( Len( a[ MEMBER_ATTRIBUTES ] ) ) ) + " scope " + ;
       LTrim( Str( a[ MEMBER_SCOPE ] ) ) + IIF( a[ MEMBER_READONLY ], " readonly", "" ) + " of " + a[ MEMBER_CLASS ] + ;
-      " slot " + LTrim( Str( a[ MEMBER_SLOT ] ) ), p
+      " slot " + LTrim( Str( a[ MEMBER_SLOT ] ) ) + " kind " + LTrim( Str( a[ MEMBER_KIND ] ) ), p
    IF Len( a ) != MEMBER_LEN
       c += " (length " + LTrim( Str( Len( a ) ) ) + ")"
    ENDIF

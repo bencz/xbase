@@ -18,6 +18,32 @@ void xbf_VALTYPE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_str(ret, (xb_str *)&xb_str_bytes[c]); /* the shared one-byte string */
 }
 
+/* __TypeLetters( cName ): the ValType() letters of the values a type of that name holds (xb_type_name_at's names, in
+ * any letter case: "N" for NUMERIC, INTEGER or UNSIGNED, "C" for CHARACTER or STRING, "O" for CLASS, ...), each once;
+ * "" for ANY (any value), NIL for a name that is no type's (a class's). cName not a string is BASE/0. */
+void xbf___TYPELETTERS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  if (!argc || argv[0].type != XB_T_STRING) {
+    xb_fn_arg_error(ctx, ret, 0, "__TYPELETTERS", argc, argv);
+    return;
+  }
+  char buf[32];
+  char *name = xb_name_upper("", xb_str_data(argv[0].v.s), argv[0].v.s->len, buf, sizeof buf);
+  const xb_type_name *t = NULL;
+  for (size_t k = 0; (t = xb_type_name_at(k)) != NULL && strcmp(t->name, name) != 0; ++k) continue;
+  xb_name_upper_free(name, buf);
+  if (!t) {
+    xb_set_nil(ret);
+    return;
+  }
+  char letters[XB_T_COUNT_ + 1] = {0};
+  size_t n = 0;
+  for (uint32_t tag = 0; tag < XB_T_COUNT_; ++tag) {
+    char letter = XB_TYPE_LETTERS[tag];
+    if ((t->tags & (1u << tag)) && !memchr(letters, letter, n)) letters[n++] = letter;
+  }
+  xb_set_str(ret, xb_str_new(letters, n));
+}
+
 void xbf_LEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (argc && argv[0].type == XB_T_STRING) {
     xb_set_int(ret, (int64_t)argv[0].v.s->len);

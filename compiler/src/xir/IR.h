@@ -429,11 +429,13 @@ public:
     };
     std::vector<Parent> parents, interfaces;        // INHERIT, IMPLEMENTS
     // What reflection reads of a member (xb_class_var_def, xb_class_method_def): its name as declared, its AS type's
-    // form (empty: none) and its attributes (1 + the position of their list in what `attributes` returns, 0: none).
+    // form (empty: none), its attributes (1 + the position of their list in what `attributes` returns, 0: none) and
+    // the module's classes the form names (CLASS name), each once.
     struct Reflected {
       std::string spelled;
       std::string type;
       uint32_t attributes = 0;
+      std::vector<int32_t> classes;
     };
     struct Variable {
       std::string name;

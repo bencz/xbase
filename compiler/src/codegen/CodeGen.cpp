@@ -86,7 +86,8 @@ void CodeGen::initTypes() {
   tlabTy_ = StructType::create(ctx_, {ptrTy_, ptrTy_, intPtrTy_, i16_}, "xb_tlab");
   classMakeTy_ = StructType::create(ctx_, {ptrTy_, ptrTy_, i32_, i32_, ptrTy_}, "xb_class_make");
   methodDefTy_ = StructType::create(
-      ctx_, {ptrTy_, ptrTy_, i32_, i32_, ptrTy_, i32_, i32_, ptrTy_, ptrTy_, ptrTy_, i32_}, "xb_class_method_def");
+      ctx_, {ptrTy_, ptrTy_, i32_, i32_, ptrTy_, i32_, i32_, ptrTy_, ptrTy_, ptrTy_, i32_, ptrTy_, i32_},
+      "xb_class_method_def");
   gcHdrTy_ = StructType::create(ctx_, {i32_, i8_, i8_, i16_}, "xb_gc_hdr");
   classDefTy_ = StructType::create(ctx_,
                                    {ptrTy_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_, i32_, ptrTy_, i32_,
@@ -448,7 +449,7 @@ void CodeGen::genClasses(const xir::Module &m) {
   classTable_ = nullptr;
   if (m.classes.empty()) return;
   auto *parentTy = StructType::get(ctx_, {ptrTy_, ptrTy_});
-  auto *varTy = StructType::get(ctx_, {ptrTy_, i32_, i32_, ptrTy_, ptrTy_}); // xb_class_var_def
+  auto *varTy = StructType::get(ctx_, {ptrTy_, i32_, i32_, ptrTy_, ptrTy_, ptrTy_, i32_}); // xb_class_var_def
   auto *paramTy = StructType::get(ctx_, {ptrTy_, ptrTy_});                    // xb_class_param_def
   auto *methodTy = methodDefTy_;
   auto *defTy = classDefTy_;
@@ -464,16 +465,24 @@ void CodeGen::genClasses(const xir::Module &m) {
   };
   // A member's name as declared: none (NULL) when it is its message already.
   auto spelled = [&](const std::string &s, const std::string &message) { return nameOrNull(s == message ? "" : s); };
-  auto var = [&](const xir::Module::Class::Variable &v) {
-    return ConstantStruct::get(varTy, {name(v.name), ConstantInt::get(i32_, v.flags),
-                                       ConstantInt::get(i32_, v.reflected.attributes),
-                                       spelled(v.reflected.spelled, v.name), nameOrNull(v.reflected.type)});
-  };
   // A constant array of `ty` holding `elems`, or a null pointer when there are none.
   auto table = [&](Type *ety, const std::vector<Constant *> &elems, const char *label) -> Constant * {
     if (elems.empty()) return ConstantPointerNull::get(ptrTy_);
     auto *aty = ArrayType::get(ety, elems.size());
     return new GlobalVariable(mod_, aty, true, GlobalValue::PrivateLinkage, ConstantArray::get(aty, elems), label);
+  };
+  // The module's classes a member's type names (`typeClasses`, `ntypeClasses`).
+  auto typeClasses = [&](const xir::Module::Class::Reflected &r) -> std::pair<Constant *, Constant *> {
+    std::vector<Constant *> defs;
+    for (int32_t k : r.classes) defs.push_back(classDef(k));
+    return {table(ptrTy_, defs, "xb.class.types"), ConstantInt::get(i32_, defs.size())};
+  };
+  auto var = [&](const xir::Module::Class::Variable &v) {
+    auto [classes, nclasses] = typeClasses(v.reflected);
+    return ConstantStruct::get(varTy, {name(v.name), ConstantInt::get(i32_, v.flags),
+                                       ConstantInt::get(i32_, v.reflected.attributes),
+                                       spelled(v.reflected.spelled, v.name), nameOrNull(v.reflected.type), classes,
+                                       nclasses});
   };
   std::vector<Constant *> defs;
   for (const xir::Module::Class &c : m.classes) {
@@ -497,13 +506,15 @@ void CodeGen::genClasses(const xir::Module &m) {
       std::vector<Constant *> params;
       for (const auto &p : mt.params)
         params.push_back(ConstantStruct::get(paramTy, {name(p.spelled), nameOrNull(p.type)}));
+      auto [classes, nclasses] = typeClasses(mt.reflected);
       methods.push_back(ConstantStruct::get(
           methodTy, {name(mt.message), fnOrNull(mt.fn), ConstantInt::get(i32_, mt.flags),
                      ConstantInt::get(i32_, has ? mt.fn->numParams : 0),
                      has ? static_cast<Constant *>(direct->second) : ConstantPointerNull::get(ptrTy_),
                      ConstantInt::get(i32_, kind), ConstantInt::get(i32_, mt.reflected.attributes),
                      spelled(mt.reflected.spelled, mt.message), nameOrNull(mt.reflected.type),
-                     table(paramTy, params, "xb.class.params"), ConstantInt::get(i32_, params.size())}));
+                     table(paramTy, params, "xb.class.params"), ConstantInt::get(i32_, params.size()), classes,
+                     nclasses}));
     }
     defs.push_back(ConstantStruct::get(
         defTy, {name(c.name), table(parentTy, parents, "xb.class.parents"), ConstantInt::get(i32_, parents.size()),
