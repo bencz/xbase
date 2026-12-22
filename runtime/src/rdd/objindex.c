@@ -13,6 +13,7 @@
 #include "core/text.h"
 #include "platform/platform.h"
 #include "rdd/index.h"
+#include "rdd/order.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,7 +22,6 @@
 struct xb_tag {
   xb_bag *bag;
   int64_t handle;     /* the driver's number of the order */
-  int stale;          /* its keys are no longer the rows' (the driver said so as it opened the bag) */
   xb_index_info info;
   char name[XB_INDEX_NAME_MAX + 1];
   int on;             /* the cursor is on an entry */
@@ -105,33 +105,75 @@ static void bad_answer(xb_ctx *ctx, const xb_bag *b) {
   xb_error_of(ctx, b->area->rdd->name, EG_CORRUPTION, 1012, "", b->name, 0, 0, 0, NULL, 0, NULL);
 }
 
-/* A message of the cursor's: the driver's { nRecno, cKey } puts the cursor there (1), NIL on none (0); after an error
- * (raised) -1. */
-static int cursor(xb_ctx *ctx, xb_tag *t, const char *message, uint32_t argc, const xb_item *args, uint32_t *recno,
-                  int32_t *err) {
+/* A cursor's answer (dborder.ch's ORDER_ENTRY_*) into the cursor: 1 on an entry, 0 for none, -1 for an answer that
+ * is none of the protocol's; `*marked` whether it says records of the order are marked. */
+static int entry_from(xb_tag *t, const xb_item *r, int *marked, uint32_t *recno) {
+  *marked = 0;
+  t->on = 0;
+  if (r->type == XB_T_NIL) return 0;
+  const xb_array *entry = r->type == XB_T_ARRAY ? r->v.p : NULL;
+  if (!entry || entry->len < ORDER_ENTRY_KEY || entry->len > ORDER_ENTRY_MARKED) return -1;
+  const xb_item *f = xb_array_items(entry);
+  if (entry->len == ORDER_ENTRY_MARKED) {
+    if (f[ORDER_ENTRY_MARKED - 1].type != XB_T_LOGICAL) return -1;
+    *marked = is_true(&f[ORDER_ENTRY_MARKED - 1]);
+    if (f[ORDER_ENTRY_RECNO - 1].type == XB_T_NIL && f[ORDER_ENTRY_KEY - 1].type == XB_T_NIL) return 0;
+  }
+  int64_t n = xb_is_number(&f[ORDER_ENTRY_RECNO - 1]) ? xb_num_to_i64(&f[ORDER_ENTRY_RECNO - 1]) : 0;
+  if (n < 1 || n > UINT32_MAX - 1 || !key_from(t, &f[ORDER_ENTRY_KEY - 1])) return -1;
+  t->on = 1;
+  t->recno = (uint32_t)n;
+  *recno = t->recno;
+  return 1;
+}
+
+/* Sends a message of the cursor's or a count's (its arguments rooted here) until its answer says no records of the
+ * order are marked (each time the work area gives them their keys: xb_order_settle_marks()), at most XB_MARK_ROUNDS
+ * times, then takes the answer as it stands: through `take`, whose result it gives (-1 for an answer of another shape:
+ * "Corruption detected"). -1 after an error (raised; *err XB_INDEX_RAISED). */
+static int settled(xb_ctx *ctx, xb_tag *t, const char *message, uint32_t argc, xb_item *args, int32_t *err,
+                   int (*take)(xb_tag *t, const xb_item *r, int *marked, void *out), void *out) {
+  xb_area *a = t->bag->area;
   xb_item r;
   xb_set_nil(&r);
+  for (uint32_t i = 0; i < argc; ++i) xb_gc_root_push(ctx, &args[i]);
   xb_gc_root_push(ctx, &r);
-  *err = 0;
-  int got = tag_send(ctx, t, message, argc, args, &r) ? 0 : -1;
-  if (got == 0) {
-    t->on = 0;
-    const xb_array *entry = r.type == XB_T_ARRAY ? r.v.p : NULL;
-    int64_t n = entry && entry->len == 2 && xb_is_number(&xb_array_items(entry)[0])
-                    ? xb_num_to_i64(&xb_array_items(entry)[0])
-                    : 0;
-    if (n >= 1 && n <= UINT32_MAX - 1 && key_from(t, &xb_array_items(entry)[1])) {
-      t->on = 1;
-      t->recno = (uint32_t)n;
-      *recno = t->recno;
-      got = 1;
-    } else if (r.type != XB_T_NIL) {
+  *err = XB_INDEX_RAISED;
+  int got = -1;
+  for (int round = 0;; ++round) {
+    xb_set_nil(&r);
+    if (!tag_send(ctx, t, message, argc, args, &r)) break; /* raised, or the area closed: `t` may be gone */
+    int marked;
+    got = take(t, &r, &marked, out);
+    if (got < 0) {
       bad_answer(ctx, t->bag);
-      got = -1;
+      break;
+    }
+    if (!marked || round == XB_MARK_ROUNDS) {
+      *err = 0;
+      break;
+    }
+    int settle = xb_order_settle_marks(ctx, a, t);
+    got = -1;
+    if (settle < 0 || a->closed) break;
+    if (settle == 0) { /* nothing to do: the answer as it stands */
+      got = take(t, &r, &marked, out);
+      *err = 0;
+      break;
     }
   }
-  xb_gc_root_pop(ctx, 1);
+  xb_gc_root_pop(ctx, argc + 1);
   return got;
+}
+
+static int take_entry(xb_tag *t, const xb_item *r, int *marked, void *out) {
+  return entry_from(t, r, marked, out);
+}
+
+/* A message of the cursor's: the cursor on the driver's entry (1), on none (0); after an error (raised) -1. */
+static int cursor(xb_ctx *ctx, xb_tag *t, const char *message, uint32_t argc, xb_item *args, uint32_t *recno,
+                  int32_t *err) {
+  return settled(ctx, t, message, argc, args, err, take_entry, recno);
 }
 
 /* The cursor's entry as the driver's arguments: its key and record number (NIL and 0 when it is on none). */
@@ -212,20 +254,29 @@ static void bound_item(xb_ctx *ctx, const xb_tag *t, const xb_index_bound *b, xb
   xb_gc_root_pop(ctx, 1);
 }
 
-/* A count the driver gives for `message` (the arguments rooted by the caller): 1, 0 after an error. */
-static int counted(xb_ctx *ctx, xb_tag *t, const char *message, uint32_t argc, const xb_item *args, uint64_t *n,
+/* A count's answer (dborder.ch's ORDER_COUNT_*): 1, -1 for an answer of another shape. */
+static int take_count(xb_tag *t, const xb_item *r, int *marked, void *out) {
+  XB_UNUSED(t);
+  const xb_item *value = r;
+  *marked = 0;
+  if (r->type == XB_T_ARRAY) {
+    const xb_array *pair = r->v.p;
+    if (pair->len != ORDER_COUNT_MARKED || xb_array_items(pair)[ORDER_COUNT_MARKED - 1].type != XB_T_LOGICAL)
+      return -1;
+    value = &xb_array_items(pair)[ORDER_COUNT_VALUE - 1];
+    *marked = is_true(&xb_array_items(pair)[ORDER_COUNT_MARKED - 1]);
+  }
+  if (!xb_is_number(value)) return -1;
+  int64_t got = xb_num_to_i64(value);
+  *(uint64_t *)out = got > 0 ? (uint64_t)got : 0;
+  return 1;
+}
+
+/* A count the driver gives for `message`: 1, 0 after an error (raised). */
+static int counted(xb_ctx *ctx, xb_tag *t, const char *message, uint32_t argc, xb_item *args, uint64_t *n,
                    int32_t *err) {
-  xb_item r;
-  xb_set_nil(&r);
-  xb_gc_root_push(ctx, &r);
-  int sent = tag_send(ctx, t, message, argc, args, &r);
-  int number = sent && xb_is_number(&r);
-  int64_t got = number ? xb_num_to_i64(&r) : 0;
-  xb_gc_root_pop(ctx, 1);
-  *err = 0;
-  *n = got > 0 ? (uint64_t)got : 0;
-  if (sent && !number) bad_answer(ctx, t->bag);
-  return number;
+  *n = 0;
+  return settled(ctx, t, message, argc, args, err, take_count, n) > 0;
 }
 
 static int obj_count(xb_ctx *ctx, xb_tag *t, const xb_index_bound *lo, const xb_index_bound *hi, uint64_t *n,
@@ -281,6 +332,7 @@ static int obj_replace(xb_ctx *ctx, xb_tag *t, const unsigned char *old, const u
   if (key) key_item(key, t->info.keyLen, &args[1]);
   int ok = tag_send(ctx, t, "ORDERKEY", 2, args, NULL);
   xb_gc_root_pop(ctx, 1);
+  if (!ok) *err = XB_INDEX_RAISED;
   return ok;
 }
 
@@ -310,21 +362,31 @@ static void tag_retire(xb_bag *b, xb_tag *t) {
   b->retired[b->nretired++] = t;
 }
 
-/* An order of the bag: in the place of one of its name (retired), or after the others. */
+/* An order of the bag: one of its name made again in its place (the same memory, which the work area's order names),
+ * else after the others, in the memory of a retired one of the name if there is one (the retired ones stay as many as
+ * the names the bag had). */
 static xb_tag *tag_add(xb_bag *b, int64_t handle, const xb_index_info *info, const char *name) {
-  xb_tag *t = calloc(1, sizeof *t);
-  if (!t) xb_gc_fatal("out of memory");
-  uint32_t at = 0;
-  while (at < b->ntags && strcmp(b->tags[at]->name, name) != 0) ++at;
-  if (at < b->ntags) {
-    tag_retire(b, b->tags[at]);
-  } else {
+  xb_tag *t = NULL;
+  for (uint32_t i = 0; !t && i < b->ntags; ++i)
+    if (strcmp(b->tags[i]->name, name) == 0) t = b->tags[i];
+  for (uint32_t i = 0; !t && i < b->nretired; ++i)
+    if (strcmp(b->retired[i]->name, name) == 0) {
+      t = b->retired[i];
+      b->retired[i] = b->retired[--b->nretired];
+    }
+  int listed = 0;
+  for (uint32_t i = 0; t && i < b->ntags; ++i) listed |= b->tags[i] == t;
+  if (!t) {
+    t = calloc(1, sizeof *t);
+    if (!t) xb_gc_fatal("out of memory");
+  }
+  if (!listed) {
     xb_tag **grown = realloc(b->tags, (b->ntags + 1) * sizeof *grown);
     if (!grown) xb_gc_fatal("out of memory");
     b->tags = grown;
-    ++b->ntags;
+    b->tags[b->ntags++] = t;
   }
-  b->tags[at] = t;
+  memset(t, 0, sizeof *t);
   t->bag = b;
   t->handle = handle;
   t->info = *info;
@@ -360,8 +422,7 @@ static int tag_from(xb_bag *b, const xb_item *it) {
   info.descend = is_true(&f[ORDER_DESCEND - 1]);
   info.keyLen = (uint32_t)len;
   info.keyDec = (uint32_t)dec;
-  xb_tag *t = tag_add(b, xb_num_to_i64(&f[ORDER_HANDLE - 1]), &info, name);
-  t->stale = is_true(&f[ORDER_STALE - 1]);
+  tag_add(b, xb_num_to_i64(&f[ORDER_HANDLE - 1]), &info, name);
   return 1;
 }
 
@@ -394,6 +455,7 @@ static int obj_open(xb_ctx *ctx, xb_area *a, const char *path, int readonly, int
   }
   xb_gc_root_pop(ctx, 2);
   if (!ok) {
+    if (*err != XB_FERR_NOT_FOUND) *err = XB_INDEX_RAISED;
     obj_close_bag(b);
     return 0;
   }
@@ -448,7 +510,10 @@ static int obj_build(xb_ctx *ctx, xb_area *a, xb_bag **bag, const char *path, co
   xb_set_int(&args[9], (int64_t)len);
   xb_set_int(&args[10], (int64_t)info->keyDec);
   xb_set_logical(&args[11], info->whole);
-  int ok = xb_obj_table_send(ctx, a, "ORDERCREATE", &r, NARGS, args) && !a->closed && xb_is_number(&r);
+  int sent = xb_obj_table_send(ctx, a, "ORDERCREATE", &r, NARGS, args) && !a->closed;
+  int ok = sent && xb_is_number(&r);
+  if (sent && !ok) bad_answer(ctx, b);
+  if (!ok) *err = XB_INDEX_RAISED;
   if (ok && fresh) { /* the bag made anew: its other orders went */
     for (uint32_t i = 0; i < b->ntags; ++i) tag_retire(b, b->tags[i]);
     b->ntags = 0;
@@ -462,7 +527,10 @@ static int obj_build(xb_ctx *ctx, xb_area *a, xb_bag **bag, const char *path, co
 
 static int obj_remove(xb_ctx *ctx, xb_bag *b, xb_tag *t, int32_t *err) {
   *err = 0;
-  if (!tag_send(ctx, t, "ORDERREMOVE", 0, NULL, NULL)) return 0;
+  if (!tag_send(ctx, t, "ORDERREMOVE", 0, NULL, NULL)) {
+    *err = XB_INDEX_RAISED;
+    return 0;
+  }
   for (uint32_t i = 0; i < b->ntags; ++i)
     if (b->tags[i] == t) {
       memmove(&b->tags[i], &b->tags[i + 1], (b->ntags - i - 1) * sizeof *b->tags);
@@ -497,7 +565,38 @@ static int obj_close(xb_ctx *ctx, xb_bag *b, int32_t *err) {
   return 1;
 }
 
-static int obj_stale(const xb_tag *t) { return t->stale; }
+/* OrderMarked( nHandle ): the records whose entries others changed, { nRecno, ... } (NIL: none). */
+static int obj_marked(xb_ctx *ctx, xb_tag *t, uint32_t **recnos, uint32_t *n, int32_t *err) {
+  *err = 0;
+  *recnos = NULL;
+  *n = 0;
+  xb_area *a = t->bag->area;
+  xb_item r;
+  xb_set_nil(&r);
+  xb_gc_root_push(ctx, &r);
+  int sent = tag_send(ctx, t, "ORDERMARKED", 0, NULL, &r);
+  const xb_array *list = sent && r.type == XB_T_ARRAY ? r.v.p : NULL;
+  int ok = sent && (list || r.type == XB_T_NIL);
+  if (ok && list && list->len) {
+    uint32_t *out = malloc(list->len * sizeof *out);
+    if (!out) xb_gc_fatal("out of memory");
+    for (size_t i = 0; ok && i < list->len; ++i) {
+      const xb_item *it = &xb_array_items(list)[i];
+      int64_t recno = xb_is_number(it) ? xb_num_to_i64(it) : 0;
+      ok = recno >= 1 && recno <= UINT32_MAX - 1;
+      out[i] = (uint32_t)recno;
+    }
+    if (ok) {
+      *recnos = out;
+      *n = (uint32_t)list->len;
+    } else {
+      free(out);
+    }
+  }
+  if (sent && !ok) bad_answer(ctx, t->bag); /* sent: the area is open, the tag there */
+  xb_gc_root_pop(ctx, 1);
+  return ok && !a->closed;
+}
 
 static xb_file obj_handle(const xb_bag *b) {
   XB_UNUSED(b);
@@ -542,5 +641,5 @@ const xb_index_format xb_index_object = {
     .key = obj_key,
     .at = obj_at,
     .replace = obj_replace,
-    .stale = obj_stale,
+    .marked = obj_marked,
 };

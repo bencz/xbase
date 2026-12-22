@@ -366,33 +366,45 @@ the driver's table ([rdd.md](rdd.md#drivers-written-in-xbase)), which answers th
   engine on that expression, kept by the engine whoever writes the table: in SQLite, character fields (one, or several
   joined with `+`) in a database of UTF-8 text, a field's bytes those of its column's text as the work area reads it
   (a number's text as SQLite writes it, a blob's bytes up to a NUL) padded with blanks and cut to its width, built over
-  every record (no scope, `WHILE`, `NEXT` or `EVAL` stopped it) with no `FOR`;
+  every record (no scope, `WHILE`, `NEXT` or `EVAL` stopped it) with no `FOR`, not unique;
 - any other key (`Upper()`, `Str()`, a number, a date, a function of the program's, ...), a key with a `FOR` condition,
-  and an order built over part of the records, is computed by xBase, as `DBF` computes its keys, into a column of the
-  table's for the order (NULL for a record it leaves out), with an index of the engine on it. The work areas keep it.
-  A write through the engine's `Table` (`Insert()`, a query's `Update()`) marks the table's such orders stale, and a
-  work area that opens one builds it again from every record (a read-only one uses it as it is); another program's SQL
-  leaves it as it was until `REINDEX`. *(Planned)*: a `FOR` the provider translates exactly as the index's `WHERE`,
-  with the translator of the queries;
+  a unique order and an order built over part of the records, is computed by xBase, as `DBF` computes its keys, into a
+  column of the table's for the order (NULL for a record it leaves out), with an index of the engine on it. The work
+  areas keep it. Rows others write are found by triggers of the order's on the table (`XB_TI_<n>` on inserts,
+  `XB_TU_<n>` on changes of the fields or of the deleted mark), which every program's writes fire: they mark the row
+  in the table `XB_DIRTY` (the order's number and the rowid; a rowid no work area numbers is none of its records)
+  unless a work area wrote it, which changes the table's column `XB_W` as it writes and keeps the keys of the orders
+  it has open (another program, a `Table`'s `Insert()`, `Update()` or `Delete()`, leaves `XB_W` as it was; a bag no
+  area has open misses an area's writes, as an order file not open does, until `REINDEX`). Each read of such an order
+  (a move, a seek, a count) asks in the same statement whether records of the order are marked, so it sees what the
+  database holds then, the area's own connection's open transaction included; when there are some the work area
+  gives each its key again, as a change of the record does (the record read and its key computed, the area put back
+  where it was, its relations' children left alone; a read-only area uses the order as it is), the mark going with
+  it, and reads again. The question is one lookup in an index per read (some 1,300 instructions a move, 0.6% of a
+  program that appends 20,000 records and moves through them all, measured). *(Planned)*: a `FOR` the provider
+  translates exactly as the index's `WHERE`, with the translator of the queries;
 - the cursor is SQL in the index's order, equal keys by record number: a move is one statement (`WHERE key >= ? AND
   (key > ? OR rowid > ?) ORDER BY key, rowid LIMIT 1`, a range the engine's index serves, as it does not a row value
   over an expression), made once per order and shape and kept prepared; a seek of the key's first bytes compares the
   whole key with the bytes or with their successor (the first text after all that start with them), so the index serves
-  it too. A descending order is the index walked backwards. A unique order's entries are the first row of each key
-  whatever changed since it was made (`GROUP BY key` with `min(rowid)`), where a `DBF` order keeps the entries it was
-  given until `REINDEX`;
-- the orders' definitions (bag, tag, key and `FOR` texts, unique, descending, the key's SQL, length and decimals,
-  stale) are rows of the database's table `XB_ORDERS`, by table and bag: `SET INDEX TO` opens a bag's, and the table's
-  own bag, named as the table, opens with it as a production file does. A definition's number `<n>` names its key column
-  `XB_K_<n>` and its index `XB_I_<n>`, never another order's (no number is given twice); a stale order built again
-  keeps its number, so its place among the bag's, as `REINDEX` keeps it (an `INDEX ON` of a tag the bag has puts it
-  last, as `DBFCDX` does). Names that start with `XB_` are xbase's, left out of the tables and fields the engine lists.
-  Making a table again (`dbCreate()`, `Create()`) or dropping it forgets its orders. Custom orders are none;
+  it too. A descending order is the index walked backwards. A unique order keeps the entries it has as a `DBF` order
+  does: its key column holds a key for the first record of each key as it was made, a record whose new key another
+  record has gets none, and none takes the place of an entry that went, until `REINDEX`;
+- the orders' definitions (bag, tag, key and `FOR` texts, unique, descending, the key's SQL, length and decimals) are
+  rows of the database's table `XB_ORDERS`, by table and bag, in the order they were made: `SET INDEX TO` opens a
+  bag's, and the table's own bag, named as the table, opens with it as a production file does. A definition's number
+  `<n>` names its key column `XB_K_<n>`, its index `XB_I_<n>` and its triggers, never another order's (no number is
+  given twice); `REINDEX` keeps the bag's order, an `INDEX ON` of a tag the bag has puts it last, as `DBFCDX` does.
+  `PACK` numbers the marks again with their rows, `ZAP` removes them; a key column's order of a catalog without its
+  triggers gets them as its bag opens, every record marked. Names that start with `XB_` are xbase's, left out of the
+  tables and fields the engine lists. Making a table again (`dbCreate()`, `Create()`) or dropping it forgets its
+  orders. Custom orders are none;
 - a work area sees what another area of its database made of its orders since it last used one (the database counts
   the changes of its orders' definitions): an order made again with the same definition is used as it is now (its new
-  key column), and one removed, or defined anew under its name, is `SQLITE/0` `Order changed by another user`. A change
-  through another connection (another program, another `Database():Open()` of the file) is SQLite's error of the key
-  column or index no longer there, never another order's keys.
+  key column), and one removed, or defined anew under its name, is `SQLITE/0` `Order changed by another user`. One
+  made again through another connection (another program, another `Database():Open()` of the file) is found when SQL
+  refuses the key column or index that is no longer there: the catalog read again, the move made once more (the
+  failure is kept, not raised, so a move pays nothing for it), never another order's keys.
 
 Engines in order: SQLite (`libs/sqlite`, the system's `libsqlite3`, [libraries.md](libraries.md#sqlite)), then
 PostgreSQL (`libs/pgsql`, `libpq`; tests against a temporary container). SQLite's, as decided with the owner: `RecNo()`

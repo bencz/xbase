@@ -5,7 +5,7 @@
 // UNIQUE, FOR; SEEK exact, partial, soft and last; SKIP both ways; scopes, key numbers, ordKeyGoto(); REPLACE and
 // APPEND moving the entries of every order; SET DELETED; the production bag opened again with the table, another bag
 // by SET INDEX; REINDEX; a relation; PACK, ZAP, ordDestroy(). Then SQLite's own: the hidden columns and catalog, the
-// engine's indexes, a query on the table, a UNIQUE order's first record of each key whatever changed.
+// engine's indexes, a query on the table, a UNIQUE order keeping the entries it has as records change.
 #include "ord.ch"
 
 #define FILE "sqlite_orders_test.db"
@@ -42,6 +42,8 @@ PROCEDURE Main()
    Shared( oDb )
    Undone( oDb )
    Closing( oDb )
+   Seen( oDb )
+   Upgrades( oDb )
    dbCloseAll()
    SET DATABASE TO
    oDb:Close()
@@ -206,10 +208,22 @@ STATIC PROCEDURE Work( cDriver )
    REPLACE SALDO WITH 1.5, ATIVO WITH .T.
    FOR k := 1 TO ordCount()
       ordSetFocus( k )
-      IF !( ordSetFocus() == "UNI" ) // a DBF order keeps the entries it was given: the table's below, after REINDEX
-         Listed( "after" )
-      ENDIF
+      Listed( "after" )
    NEXT
+   ordSetFocus( "uni" )
+   GO 6
+   REPLACE NOME WITH "Maria" // a key the order has: no entry
+   Listed( "unique dup" )
+   GO 1
+   REPLACE NOME WITH "Mario" // the key's entry goes; record 6 gets none
+   Listed( "unique moved" )
+   GO 6
+   REPLACE NOME WITH "Ana"   // a key no record has: its entry
+   Listed( "unique new" )
+   FOR k := 1 TO 30
+      REINDEX
+   NEXT
+   Listed( "reindexed 30" )
    REINDEX
    ordSetFocus( "uni" )
    Listed( "reindexed" )
@@ -297,6 +311,7 @@ STATIC PROCEDURE Own( oDb )
    USE
    oCli:Insert( { "ID" => 40, "NOME" => "Aaron" } )
    ? "updated", oCli:Where( {| c | c:NOME = "Outro" } ):Update( { "NOME" => "Bia" } )
+   ? "marked", Marks( oDb, "up" ) > 0, Marks( oDb, "mix" ) > 0
    USE cli NEW
    ordSetFocus( "nome" )
    ? "outside", ordKeyCount(), Lines()
@@ -304,7 +319,21 @@ STATIC PROCEDURE Own( oDb )
    ? "outside", ordKeyCount(), Lines()
    ordSetFocus( "mix" )
    ? "outside", ordKeyCount(), Lines()
-   ? "stale", oDb:Query( "SELECT count(*) AS n FROM XB_ORDERS WHERE STALE = 1" ):ToArray()[ 1 ]:n
+   ? "marked", Marks( oDb, "up" ), Marks( oDb, "mix" )
+   // another program's SQL while the area is open: seen from the next move on
+   oDb:Execute( "UPDATE cli SET NOME = 'Abel' WHERE ID = 40" )
+   oDb:Execute( "INSERT INTO cli (ID, NOME) VALUES (41, 'Zilda')" )
+   ordSetFocus( "up" )
+   GO TOP
+   ? "plain sql", ordKeyCount(), Lines()
+   SEEK "ZILDA"
+   ? "plain sql", Found(), FIELD->ID, Marks( oDb, "up" )
+   ? "own write", Marks( oDb, "mix" ) // rows 3 and 4: mix not read since
+   GO 2
+   REPLACE NOME WITH "Nova" // the area's own write: no mark (its keys kept by the area)
+   ? "own write", Marks( oDb, "up" ), Marks( oDb, "mix" ), Lines()
+   ordSetFocus( "mix" )
+   ? "own write", Lines(), Marks( oDb, "mix" )
    USE
    dbCreate( "cli", { { "ID", "N", 5, 0 } } )
    USE cli NEW
@@ -313,6 +342,11 @@ STATIC PROCEDURE Own( oDb )
    ? "own names", Refused( {|| dbCreate( "other", { { "XB_CODE", "C", 3, 0 } } ) } ), ;
      Refused( {|| dbCreate( "xb_table", { { "CODE", "C", 3, 0 } } ) } ), oDb:Exists( "other" )
 RETURN
+
+// The records of table cli marked for its order cTag (their keys to be made again).
+STATIC FUNCTION Marks( oDb, cTag )
+RETURN oDb:Query( "SELECT count(*) AS n FROM XB_DIRTY WHERE ORD = (SELECT ID FROM XB_ORDERS WHERE TBL = 'cli' " + ;
+                  "AND TAG = '" + Upper( cTag ) + "')" ):ToArray()[ 1 ]:n
 
 // The error a block raises: its subsystem/code, "none".
 STATIC FUNCTION Refused( bWork )
@@ -377,7 +411,8 @@ STATIC FUNCTION Sought( cKey )
    NEXT
 RETURN IIF( lAll, "found", "not found" )
 
-// The keys of an order opened earlier stay alive while a stale order of its bag is built again (a collection then).
+// The keys of an order opened earlier stay alive while another order of its bag computes its key as it opens (a
+// collection then), and while records another write marked get their keys.
 STATIC PROCEDURE Collected( oDb )
    LOCAL n
    dbCreate( "gcx", { { "ID", "N", 5, 0 }, { "NOME", "C", 8, 0 } } )
@@ -438,8 +473,8 @@ STATIC FUNCTION Counted( oDb )
 RETURN "[" + c + "]"
 
 // Two areas of one table: what one makes again of an order (the same definition) the other uses as it is now, its
-// tags in their places; an order the other removed or defined anew is an error there, not another order's keys. So is
-// one made again through another connection (SQLite's error of a key column no longer there).
+// tags in their places; an order the other removed or defined anew is an error there, not another order's keys. One
+// made again through another connection is found when SQL refuses its old key column, and used as it is now.
 STATIC PROCEDURE Shared( oDb )
    LOCAL n, xErr, oOther
    dbCreate( "sh", { { "ID", "N", 5, 0 }, { "NOME", "C", 8, 0 } } )
@@ -461,7 +496,7 @@ STATIC PROCEDURE Shared( oDb )
    oDb:Table( "sh" ):Insert( { "ID" => 4, "NOME" => "dora" } )
    SELECT s2
    USE sh SHARED ALIAS s2
-   ? "shared stale", ordName( 1 ), ordName( 2 ), ordName( 3 ), ordName( 4 )
+   ? "shared marked", ordName( 1 ), ordName( 2 ), ordName( 3 ), ordName( 4 )
    SELECT s1
    ordSetFocus( "id" )
    GO TOP
@@ -496,7 +531,7 @@ STATIC PROCEDURE Shared( oDb )
    RECOVER USING xErr
    END SEQUENCE
    ? "shared other", IIF( xErr == NIL, "none", xErr:subSystem + "/" + LTrim( Str( xErr:subCode ) ) + " " + ;
-     xErr:description )
+     xErr:description ), RecNo(), dbSeek( 4 ), RecNo(), ordKeyCount()
    CLOSE s1
    CLOSE s2
    USE sh NEW
@@ -504,14 +539,14 @@ STATIC PROCEDURE Shared( oDb )
    USE
 RETURN
 
-// An insert whose orders could not be marked stale is undone: no row, record number 0.
+// An insert whose key columns' marks could not be written fails whole: no row, record number 0.
 STATIC PROCEDURE Undone( oDb )
    LOCAL bOld, nRowid
    dbCreate( "un", { { "ID", "N", 5, 0 } } )
    USE un NEW
    INDEX ON Str( ID ) TAG s
    USE
-   oDb:Execute( "CREATE TRIGGER xb_test_no BEFORE UPDATE ON XB_ORDERS BEGIN SELECT RAISE(ABORT, 'no'); END" )
+   oDb:Execute( "CREATE TRIGGER xb_test_no BEFORE INSERT ON XB_DIRTY BEGIN SELECT RAISE(ABORT, 'no'); END" )
    bOld := ErrorBlock( {| e | QOut( "undone error", e:subSystem, e:description ), .F. } )
    nRowid := oDb:Table( "un" ):Insert( { "ID" => 1 } )
    ErrorBlock( bOld )
@@ -537,4 +572,102 @@ STATIC PROCEDURE Closing( oDb )
    ? "closing", Used(), Select( "cl" )
    oDb:Execute( "DROP TABLE cl2" )
 RETURN
+
+// Rows written outside the work areas, seen by the next read of an order: another connection's insert by the very
+// next SEEK; the area's own connection's writes inside a transaction before COMMIT; a row another program's insert
+// gives a rowid no work area numbers (no mark, the order still read); a deleted mark set through the Table (an order
+// FOR ! Deleted() loses the record). Giving keys to marked records leaves a relation's child where it is. PACK numbers
+// again the marks of a bag no area has open.
+STATIC PROCEDURE Seen( oDb )
+   LOCAL oOther, n
+   dbCreate( "sn", { { "ID", "N", 5, 0 }, { "NOME", "C", 8, 0 } } )
+   dbCreate( "sk", { { "ID", "N", 5, 0 } } )
+   USE sk NEW
+   FOR n := 1 TO 3
+      APPEND BLANK
+      REPLACE ID WITH n
+   NEXT
+   USE sn NEW
+   FOR n := 1 TO 3
+      APPEND BLANK
+      REPLACE ID WITH n, NOME WITH { "carla", "ana", "bia" }[ n ]
+   NEXT
+   INDEX ON Upper( NOME ) TAG up
+   INDEX ON NOME TAG live TO other FOR ! Deleted()
+   SET INDEX TO sn
+   ordSetFocus( "up" )
+   oOther := Database():Open( "SQLITE", FILE )
+   oOther:Execute( "INSERT INTO sn (ID, NOME) VALUES (4, 'adam')" )
+   ? "seen other", dbSeek( "ADAM" ), RecNo(), ordKeyCount()
+   oDb:Execute( "BEGIN" )
+   oDb:Execute( "UPDATE sn SET NOME = 'zeca' WHERE ID = 1" )
+   oDb:Execute( "INSERT INTO sn (ID, NOME) VALUES (5, 'beto')" )
+   GO TOP
+   ? "seen begin", ordKeyCount(), Lines(), dbSeek( "BETO" ), RecNo()
+   oDb:Execute( "COMMIT" )
+   oOther:Execute( "INSERT INTO sn (rowid, ID, NOME) VALUES (0, 0, 'zero')" )
+   GO TOP
+   ? "seen rowid 0", ordKeyCount(), Lines()
+   oOther:Close()
+   SET RELATION TO ID INTO sk
+   GO 2
+   sk->( dbSkip() )
+   oDb:Execute( "UPDATE sn SET NOME = 'clara' WHERE ID = 3" )
+   ? "seen relation", sk->( RecNo() ), ordKeyCount(), sk->( RecNo() ), RecNo()
+   SET RELATION TO
+   SET INDEX TO other
+   ordSetFocus( "live" )
+   ? "seen deleted", ordKeyCount(), oDb:Table( "sn" ):Where( {| r | r:ID == 2 } ):Delete(), ordKeyCount(), Lines()
+   SET INDEX TO sn
+   oDb:Execute( "UPDATE sn SET NOME = 'otto' WHERE ID = 5" )
+   ? "seen pack", Marks2( oDb, "sn", "LIVE" )
+   PACK
+   ? "seen pack", Marks2( oDb, "sn", "LIVE" ), oDb:Query( "SELECT RID FROM XB_DIRTY WHERE ORD = " + ;
+     "(SELECT ID FROM XB_ORDERS WHERE TAG = 'LIVE')" ):ToArray()[ 1 ]:RID
+   SET INDEX TO other
+   ordSetFocus( "live" )
+   ? "seen pack", ordKeyCount(), Lines(), Marks2( oDb, "sn", "LIVE" )
+   CLOSE sn
+   CLOSE sk
+RETURN
+
+// The records of table cTable marked for its order cTag.
+STATIC FUNCTION Marks2( oDb, cTable, cTag )
+RETURN oDb:Query( "SELECT count(*) AS n FROM XB_DIRTY WHERE ORD = (SELECT ID FROM XB_ORDERS WHERE TBL = '" + ;
+                  cTable + "' AND TAG = '" + cTag + "')" ):ToArray()[ 1 ]:n
+
+// Orders of an older catalog: a key column's without triggers, a unique one on an index of the engine's (what the
+// catalog's first version made); each made as this version makes it as its bag opens, the unique one keeping the first
+// record of each key.
+STATIC PROCEDURE Upgrades( oDb )
+   LOCAL n, nId
+   dbCreate( "up", { { "ID", "N", 5, 0 }, { "NOME", "C", 8, 0 } } )
+   USE up NEW
+   FOR n := 1 TO 5
+      APPEND BLANK
+      REPLACE ID WITH n, NOME WITH { "ana", "bia", "ana", "caio", "bia" }[ n ]
+   NEXT
+   INDEX ON Upper( NOME ) TAG col
+   INDEX ON NOME TAG uni UNIQUE
+   USE
+   AEval( oDb:Query( "SELECT ID FROM XB_ORDERS WHERE TBL = 'up'" ):ToArray(), {| r | ;
+          oDb:Execute( "DROP TRIGGER XB_TI_" + Num( r:ID ) + "; DROP TRIGGER XB_TU_" + Num( r:ID ) ) } )
+   nId := oDb:Query( "SELECT ID FROM XB_ORDERS WHERE TBL = 'up' AND TAG = 'UNI'" ):ToArray()[ 1 ]:ID
+   oDb:Execute( "DROP INDEX XB_I_" + Num( nId ) + "; ALTER TABLE up DROP COLUMN XB_K_" + Num( nId ) + ;
+                "; CREATE INDEX XB_I_" + Num( nId ) + " ON up (hex(CAST(NOME AS TEXT)))" + ;
+                "; UPDATE XB_ORDERS SET KEYCOL = 0, KEYSQL = 'hex(CAST(NOME AS TEXT))' WHERE ID = " + Num( nId ) )
+   oDb:Execute( "UPDATE up SET NOME = 'zeca' WHERE ID = 4" )
+   USE up NEW
+   ordSetFocus( "col" )
+   ? "upgraded", ordKeyCount(), Lines()
+   ordSetFocus( "uni" )
+   ? "upgraded", ordKeyCount(), Lines()
+   ? "upgraded", oDb:Query( "SELECT count(*) AS n FROM sqlite_master WHERE type = 'trigger' AND " + ;
+                            "tbl_name = 'up'" ):ToArray()[ 1 ]:n
+   USE
+RETURN
+
+// A number's digits.
+STATIC FUNCTION Num( n )
+RETURN LTrim( Str( n ) )
 

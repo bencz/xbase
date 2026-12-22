@@ -83,7 +83,7 @@ static int record_key(xb_ctx *ctx, xb_area *a, xb_order *o, unsigned char *out, 
 }
 
 static void order_error(xb_ctx *ctx, xb_area *a, const xb_order *o, int32_t gencode, int32_t subcode, int32_t err) {
-  if (a->closed || xb_pending(ctx)) return; /* a driver written in xBase raised its own (closed: `o` may be gone) */
+  if (a->closed || xb_pending(ctx) || err == XB_INDEX_RAISED) return; /* closed: `o` may be gone */
   xb_error_of(ctx, a->rdd->name, gencode, subcode, "", o->bag->path, err, 0, 0, NULL, 0, NULL);
 }
 
@@ -540,15 +540,6 @@ xb_order *xb_order_create(xb_ctx *ctx, xb_area *a, const char *path, const char 
   return o;
 }
 
-/* An order just opened whose keys are no longer the rows' (its format says so) built again from all the records (its
- * blocks rooted by the caller); a read-only area's used as it is. 0 after an error (raised). */
-static int stale_rebuilt(xb_ctx *ctx, xb_area *a, xb_order *o) {
-  if (!o->format->stale || a->readonly || !o->format->stale(o->tag)) return 1;
-  xb_order_conditions all;
-  xb_order_conditions_clear(&all);
-  return build(ctx, a, o, &all, 0);
-}
-
 /* xb_order_open(); `quiet`: a bag of no files that is missing is no error (none opens). */
 static uint32_t order_open(xb_ctx *ctx, xb_area *a, const char *path, int quiet, xb_order ***out) {
   const xb_index_format *format = a->rdd->index;
@@ -557,7 +548,8 @@ static uint32_t order_open(xb_ctx *ctx, xb_area *a, const char *path, int quiet,
   for (uint16_t tries = 1;; ++tries) {
     int32_t err = 0;
     if (format->open(ctx, a, path, a->readonly, !a->shared, scheme_locks(a, &locks), &file, &err)) break;
-    if (a->closed || (quiet && format->noFiles && err == XB_FERR_NOT_FOUND) ||
+    if (a->closed || xb_pending(ctx) || err == XB_INDEX_RAISED ||
+        (quiet && format->noFiles && err == XB_FERR_NOT_FOUND) ||
         xb_error_of(ctx, a->rdd->name, EG_OPEN, 1003, "", path, err, XB_ERR_RETRY | XB_ERR_DEFAULT, 0, NULL, tries,
                     NULL) != 2)
       return 0;
@@ -583,7 +575,7 @@ static uint32_t order_open(xb_ctx *ctx, xb_area *a, const char *path, int quiet,
     list[made++] = o;
     xb_gc_root_push(ctx, &o->key); /* in no area's list yet, while the others' keys and builds run code */
     xb_gc_root_push(ctx, &o->cond);
-    ok = order_ready(ctx, a, o) && stale_rebuilt(ctx, a, o);
+    ok = order_ready(ctx, a, o);
   }
   xb_gc_root_pop(ctx, 2 * made);
   if (!ok || a->closed) { /* the last order freed closes the file; none made (the area closed meanwhile: an error
@@ -910,6 +902,46 @@ int xb_order_set_scope(xb_ctx *ctx, xb_area *a, xb_order *o, int bound, const xb
   }
   if (!sc->set && v->type != XB_T_BLOCK) xb_set_nil(&sc->value); /* not a value of the key's type: no bound */
   return 1;
+}
+
+/* A format of no files' records whose entries others changed (format->marked): their entries made again from the
+ * records as a change of each makes them, the area back where it was (its relations' children left alone), batch
+ * after batch while there are any, at most XB_MARK_ROUNDS of them (others may mark records again meanwhile: the order
+ * is then read as it stands). 1 when it did, 0 when there was nothing to do (a read-only area uses the order as it
+ * is), -1 after an error (raised). */
+static int marked_keys(xb_ctx *ctx, xb_area *a, xb_order *o) {
+  if (!o->format->marked || a->readonly) return 0;
+  for (int round = 0; round < XB_MARK_ROUNDS; ++round) {
+    int32_t err = 0;
+    uint32_t *recnos, n;
+    if (!o->format->marked(ctx, o->tag, &recnos, &n, &err)) return -1; /* raised by the format */
+    if (!n) break;
+    uint32_t at = a->recno;
+    int bof = a->bof, eof = a->eof, found = a->found, endHidden = a->endHidden, ok = 1;
+    for (uint32_t i = 0; ok && i < n; ++i) {
+      unsigned char key[XB_INDEX_KEY_MAX];
+      int in = 0;
+      ok = xb_area_visit(ctx, a, recnos[i]) && !a->closed && record_key(ctx, a, o, key, &in) && !a->closed;
+      if (ok && !o->format->replace(ctx, o->tag, NULL, in && !a->eof ? key : NULL, recnos[i], &err)) {
+        order_error(ctx, a, o, EG_WRITE, 1011, err);
+        ok = 0;
+      }
+    }
+    free(recnos);
+    if (a->closed || !xb_area_visit(ctx, a, at) || a->closed) return -1;
+    a->bof = bof;
+    a->eof = eof;
+    a->found = found;
+    a->endHidden = endHidden;
+    if (!ok) return -1;
+  }
+  return 1;
+}
+
+int xb_order_settle_marks(xb_ctx *ctx, xb_area *a, const xb_tag *t) {
+  for (uint32_t i = 0; i < a->norders; ++i)
+    if (a->orders[i]->tag == t) return marked_keys(ctx, a, a->orders[i]);
+  return 0;
 }
 
 /* Bounds given as codeblocks are evaluated again before each navigation. 0 after an error (raised). */

@@ -1,0 +1,13 @@
+
+.T.
+good NIL          1 BYTEXT TEXT
+top NIL       1 first
+count          2
+notarray ORDS/1012 Corruption detected notarray          1
+shortentry ORDS/1012 Corruption detected shortentry          1
+badlen ORDS/1012 Corruption detected badlen          1
+nothex ORDS/1012 Corruption detected good       1 .F.
+shortkey ORDS/1012 Corruption detected good       1 .F.
+recnozero ORDS/1012 Corruption detected good       1 .F.
+notentry ORDS/1012 Corruption detected good       1 .F.
+badcount ORDS/1012 Corruption detected good

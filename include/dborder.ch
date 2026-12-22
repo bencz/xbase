@@ -17,8 +17,20 @@
 #define ORDER_DESCEND      6 /* whether it is descending */
 #define ORDER_KEYLEN       7 /* its key's length in bytes, as it was made */
 #define ORDER_KEYDEC       8 /* its key's decimals, as it was made */
-#define ORDER_STALE        9 /* whether its keys are no longer the rows' (the work area builds it again) */
-#define ORDER_SIZE         9
+#define ORDER_SIZE         8
+
+/* A cursor message's answer (DriverTable:OrderMove(), :OrderSeek(), :OrderFind(), :OrderSelect()): NIL for no entry,
+ * else its elements. With ORDER_ENTRY_MARKED .T. records of the order are marked (:OrderMarked()): the work area gives
+ * them their keys and sends the message again; the entry is then the one the order has as it stands (NIL elements:
+ * none). */
+#define ORDER_ENTRY_RECNO  1
+#define ORDER_ENTRY_KEY    2 /* its key's bytes in hexadecimal */
+#define ORDER_ENTRY_MARKED 3 /* optional */
+
+/* A count's answer (DriverTable:OrderCount(), :OrderCountBefore()): the number, or with records of the order marked,
+ * these elements (the count as the order stands) */
+#define ORDER_COUNT_VALUE  1
+#define ORDER_COUNT_MARKED 2
 
 /* A move (DriverTable:OrderMove()) */
 #define ORDER_MOVE_FIRST   1 /* the first entry */

@@ -245,6 +245,9 @@ xb_order *xb_area_order(xb_area *a);
 /* Navigation as the language sees it: deleted records skipped under SET DELETED, records the filter rejects skipped;
  * Found() false; 0 after an error (raised), or when the filter closed the area. */
 int xb_area_goto(xb_ctx *ctx, xb_area *a, uint32_t recno);
+/* Record `recno` read as the current one, raw, the relations' child areas left where they are: a look at a record
+ * (an order's key computed) that puts the area back where it was afterwards (the flags its caller keeps). */
+int xb_area_visit(xb_ctx *ctx, xb_area *a, uint32_t recno);
 int xb_area_top(xb_ctx *ctx, xb_area *a);
 int xb_area_bottom(xb_ctx *ctx, xb_area *a);
 int xb_area_skip(xb_ctx *ctx, xb_area *a, int64_t n);

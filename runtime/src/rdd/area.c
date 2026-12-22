@@ -600,8 +600,8 @@ void xb_area_left(xb_area *a) {
 }
 
 /* Makes `recno` the current record, raw: the blank record after the last outside 1 .. lastrec. A record that cannot
- * be read leaves the area there too. */
-static int go_raw(xb_ctx *ctx, xb_area *a, uint32_t recno) {
+ * be read leaves the area there too. `children`: the relations' child areas follow it. */
+static int go_to(xb_ctx *ctx, xb_area *a, uint32_t recno, int children) {
   int32_t err = 0;
   if (!xb_area_cold(ctx, a) || a->closed) return 0;
   uint32_t last = a->rdd->lastrec(ctx, a, recno ? recno : XB_LASTREC_FRESH);
@@ -615,10 +615,14 @@ static int go_raw(xb_ctx *ctx, xb_area *a, uint32_t recno) {
   a->recno = ok ? recno : last + 1;
   a->eof = a->recno > last;
   xb_area_left(a);
-  if (a->nrelations) xb_area_sync_children(ctx, a);
+  if (children && a->nrelations) xb_area_sync_children(ctx, a);
   if (!ok) xb_area_error(ctx, a, EG_READ, 1010, "", err);
   return ok;
 }
+
+static int go_raw(xb_ctx *ctx, xb_area *a, uint32_t recno) { return go_to(ctx, a, recno, 1); }
+
+int xb_area_visit(xb_ctx *ctx, xb_area *a, uint32_t recno) { return go_to(ctx, a, recno, 0); }
 
 int xb_area_visible(xb_ctx *ctx, xb_area *a) {
   if (ctx->env->settings->set_deleted && (!xb_area_load(ctx, a) || a->closed)) return -1;

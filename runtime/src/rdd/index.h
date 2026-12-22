@@ -12,6 +12,11 @@
 
 #define XB_INDEX_KEY_MAX 256  /* bytes of a key, and of the key and condition expressions' text */
 #define XB_INDEX_NAME_MAX 10  /* characters of an order's name, as NTX and CDX keep them */
+/* The `err` of a format's failure whose error is raised already (a format of no files: the driver's own), so that the
+ * work area raises no second one. */
+#define XB_INDEX_RAISED (-1)
+/* The batches of marked records (marked()) a work area takes before it reads an order as it stands. */
+#define XB_MARK_ROUNDS 16
 
 typedef struct xb_bag xb_bag;
 typedef struct xb_tag xb_tag;
@@ -133,9 +138,11 @@ typedef struct xb_index_format {
    * cursor is then on none. Adding an entry a unique order has the key of is nothing. */
   int (*replace)(xb_ctx *ctx, xb_tag *t, const unsigned char *old, const unsigned char *key, uint32_t recno,
                  int32_t *err);
-  /* Whether an order just opened has keys the table's rows no longer give (others than the work areas changed them):
-   * the work area builds it again before it is used. NULL: never. */
-  int (*stale)(const xb_tag *t);
+  /* A format of no files: records whose entries are no longer their keys (rows another program wrote, which keeps no
+   * order), a batch of them in `*recnos` (malloc'ed; `*n` 0: none, nothing allocated); the work area makes their
+   * entries again (replace()), then asks again (xb_order_settle_marks(), which the format calls when a cursor's answer
+   * says there are some). NULL: never. 0 after an error. */
+  int (*marked)(xb_ctx *ctx, xb_tag *t, uint32_t **recnos, uint32_t *n, int32_t *err);
 } xb_index_format;
 
 extern const xb_index_format xb_index_ntx;

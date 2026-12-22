@@ -119,9 +119,10 @@ one SQL statement stay prepared (the 64 used last, per database) to run again, a
 each change is SQLite's own transaction, so a copy of many records runs much faster between `Begin()` and `Commit()`.
 Its tables keep orders (`INDEX ON`, `SET INDEX`, `SEEK`, scopes, relations, `REINDEX`, `ordDestroy()`) as indexes of
 SQLite's, on the key's expression when SQLite computes its bytes as xBase does (character fields, in a database of
-UTF-8 text), else on a key column xBase fills, their definitions in the table `XB_ORDERS`
-([data.md](data.md#sql-engines)); a database's changes that span several statements (an order made or removed, `PACK`,
-`Create()`, `Drop()`, a table's `Insert()` and `Change()`) run in one savepoint with the connection held
+UTF-8 text, not unique), else on a key column xBase fills (the rows other programs write marked by triggers, and
+given their keys by the work areas), their definitions in the table `XB_ORDERS` ([data.md](data.md#sql-engines)); a
+database's changes that span several statements (an order made or removed, `PACK`, `ZAP`, `Create()`, `Drop()`, a
+table's `Insert()` and `Change()`) run in one savepoint with the connection held
 (`Atomic( bWork )`: kept, or undone when the work gives `.F.` or ends in an error or a `BREAK`, which goes on to the
 caller). Names that start with `XB_` are xbase's: no table or field of the program's has one. It needs SQLite 3.35 or
 later (`UPDATE ... FROM`, `ALTER TABLE ... DROP COLUMN`). *(Planned)*: `dbExists()`, `dbDrop()` and `dbRename()` of its

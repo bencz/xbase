@@ -60,7 +60,9 @@ ABSTRACT CLASS DriverTable
                        lWhole ) INLINE __DataUnsupported( ::ClassName(), "ORDERCREATE" )
    METHOD OrderRemove( nHandle ) INLINE __DataUnsupported( ::ClassName(), "ORDERREMOVE" ), .F.
    // The cursor works in the order's own order (a descending one's first entry its greatest key), equal keys by record
-   // number; a move gives { nRecno, cKey }, NIL for none. nHow is ORDER_MOVE_*: the first, the last, the one after the
+   // number; a move gives { nRecno, cKey }, NIL for none, or with records of the order marked { nRecno, cKey, .T. }
+   // (dborder.ch's ORDER_ENTRY_*; a count then { nCount, .T. }: ORDER_COUNT_*), the work area then giving them their
+   // keys (OrderMarked(), OrderKey()) and asking again. nHow is ORDER_MOVE_*: the first, the last, the one after the
    // entry (cKey, nRecno), the one before it.
    METHOD OrderMove( nHandle, nHow, cKey, nRecno ) INLINE __DataUnsupported( ::ClassName(), "ORDERMOVE" )
    // The first entry whose key's first nLen bytes come at or after cKey's (lLast: the last at or before them).
@@ -76,5 +78,8 @@ ABSTRACT CLASS DriverTable
    // Record nRecord's entry changed (before the order is read again): its new key cKey (NIL: none, a record its FOR
    // leaves out); whether it was kept (.F.: after an error it raised).
    METHOD OrderKey( nHandle, nRecord, cKey ) INLINE __DataUnsupported( ::ClassName(), "ORDERKEY" ), .F.
+   // Records whose entries are no longer their keys (rows another program wrote): { nRecno, ... } of some of them, NIL
+   // for none. When an answer says there are some, the work area gives each its key (OrderKey()), then asks again.
+   METHOD OrderMarked( nHandle ) INLINE NIL
    METHOD Close() INLINE NIL
 ENDCLASS

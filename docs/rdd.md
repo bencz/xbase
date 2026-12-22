@@ -529,7 +529,7 @@ nRecord, lOn )`, `Pack()`, `Zap()`, `LastUpdate()`, `Close()`; what a table does
   `include/dborder.ch` (which the C side includes too). A key travels as its bytes in hexadecimal, whatever its type:
   their order is the key's (the bytes of the `CDX` format, compared as bytes), so the driver needs no rule of the
   key's type. `OrderBag( cBag )` gives a bag's orders (`ORDER_*`: a handle, the tag, the key and `FOR` texts, the
-  flags, the key's length and decimals as made, whether its keys are stale) or NIL, as a missing file; the table's own
+  flags, the key's length and decimals as made) or NIL, as a missing file; the table's own
   bag, named as the table, opens with it as a production file does. `OrderCreate()` gets the order's definition, the
   keys of the records it holds as the work area computed them, with their record numbers, and whether every record was
   offered (no scope, `WHILE`, `NEXT` or `EVAL` stopped the build), and gives the order's handle; the driver keeps
@@ -537,10 +537,15 @@ nRecord, lOn )`, `Pack()`, `Zap()`, `LastUpdate()`, `Close()`; what a table does
   cursor's messages (`OrderMove()`, `OrderSeek()`, `OrderFind()`, `OrderCount()`, `OrderCountBefore()`,
   `OrderSelect()`) work in the order's own order, equal keys by record number; `OrderKey()` gives whether it kept the
   key (`.F.` after an error it raised). An answer that is none of the protocol's is `<driver>/1012` `Corruption
-  detected`. An order a bag reports stale is built again as it opens (`xb_index_format.stale`; a read-only area's is
-  used as it is). The messages run the driver's code, so an error handler may close the area while one runs: the format
-  then fails touching neither the tag nor the bag, and the work area, which keeps the area pinned (as for its blocks),
-  touches no order once it is closed. Custom orders are none.
+  detected`; an error the driver raised is raised alone (`XB_INDEX_RAISED`, `index.h`). A cursor's or a count's answer
+  may say that records of the order are marked (`dborder.ch`'s `ORDER_ENTRY_MARKED`, `ORDER_COUNT_MARKED`: rows another
+  program wrote): the work area then asks `OrderMarked()` for them and gives each its key again, as a change of the
+  record does (`xb_order_settle_marks()`: the record read with `xb_area_visit()`, which leaves the relations' children
+  where they are, and the area put back where it was; a read-only area's order used as it is), batch after batch,
+  and sends the message again, at most `XB_MARK_ROUNDS` times before it takes the answer as it stands; a driver that
+  keeps no marks never says so. The messages run the driver's code, so an error handler may close the area while one
+  runs: the format then fails touching neither the tag nor the bag, and the work area, which keeps the area pinned (as
+  for its blocks), touches no order once it is closed. Custom orders are none.
 
 The objects stay for the run (roots of the collector), shared between threads. The `DbfDatabase` engine
 ([data.md](data.md)) takes `RddSetDefault()` only when it is a driver of `.dbf` tables, `DBFNTX` otherwise.

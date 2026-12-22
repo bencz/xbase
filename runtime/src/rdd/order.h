@@ -56,6 +56,9 @@ xb_order *xb_order_create(xb_ctx *ctx, xb_area *a, const char *path, const char 
 /* Whether the area's pending ordCondSet() settings are ones its format's orders take (NDX takes no FOR, WHILE,
  * NEXT, RECORD, REST or DESCENDING): else 0, the driver's Operation not supported raised. */
 int xb_order_conditions_taken(xb_ctx *ctx, const xb_area *a);
+/* The area's order of tag `t` given its marked records' keys (index.h, marked()): 1 when it was, 0 when there was
+ * nothing to do (none of the area's orders, a read-only area), -1 after an error (raised). */
+int xb_order_settle_marks(xb_ctx *ctx, xb_area *a, const xb_tag *t);
 /* Opens an order file: its orders in `*out` (malloc'ed), their count returned; 0 after the error (raised). */
 uint32_t xb_order_open(xb_ctx *ctx, xb_area *a, const char *path, xb_order ***out);
 /* Builds every order's file of the area again from all the records, as each describes itself, with an EVAL block

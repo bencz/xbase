@@ -1963,11 +1963,25 @@ static xb_tag *find_tag(const xb_bag *b, const char *name) {
   return NULL;
 }
 
+/* The memory of a new tag `name`: a retired one of the name again (an order that still names it finds the new tag;
+ * the retired ones stay as many as the names the bag had), else new. */
+static xb_tag *tag_memory(xb_bag *b, const char *name) {
+  for (uint32_t i = 0; i < b->ndead; ++i)
+    if (strcmp(b->dead[i]->name, name) == 0) {
+      xb_tag *t = b->dead[i];
+      b->dead[i] = b->dead[--b->ndead];
+      memset(t, 0, sizeof *t);
+      return t;
+    }
+  xb_tag *t = calloc(1, sizeof *t);
+  if (!t) xb_gc_fatal("out of memory");
+  return t;
+}
+
 /* Adds tag `name` from the sorted entries: its header at the end of the file, its pages, then its directory entry. */
 static int add_tag(xb_bag *b, const char *name, const xb_index_info *info, const unsigned char *keys,
                    const uint32_t *recnos, uint32_t count, uint32_t records, xb_tag **out, int32_t *err) {
-  xb_tag *t = calloc(1, sizeof *t);
-  if (!t) xb_gc_fatal("out of memory");
+  xb_tag *t = tag_memory(b, name);
   t->bag = b;
   strcpy(t->name, name);
   t->keyLen = info->keyLen;
@@ -1981,7 +1995,7 @@ static int add_tag(xb_bag *b, const char *name, const xb_index_info *info, const
   int ok = new_header(b, &t->header, err) && build_tree(b, t, keys, recnos, count, records, err) &&
            tree_add(b, &b->directory, k, t->header, err) && write_header(b, t, err);
   if (!ok) {
-    free(t);
+    retire(b, t); /* an order may name it (tag_memory()) */
     return 0;
   }
   xb_tag **grown = realloc(b->tags, (b->ntags + 1) * sizeof *grown);
