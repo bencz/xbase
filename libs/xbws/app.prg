@@ -80,7 +80,8 @@ CLASS WebApplication
    METHOD Run( xUrls ) INLINE ( ::RunAsync( xUrls ) ):Result
    // Stops: no new connection, idle ones closed, the requests under way given nTimeout ms (ShutdownTimeout) to end,
    // then the others aborted. A task of .T. when all ended in time (or the server was not running), .F. when some
-   // were aborted or a Start() on another flow is under way; Stop() waits for it.
+   // were aborted or a Start() on another flow is under way; a stop while another runs waits for it and gives its
+   // result. Stop() waits for the task.
    ASYNC METHOD StopAsync( nTimeout )
    METHOD Stop( nTimeout ) INLINE ( ::StopAsync( nTimeout ) ):Result
    // The addresses listened on: { { cScheme, cHost, nPort }, ... }; Port() the first one's port.

@@ -10,3 +10,8 @@ a handler's token, twice: live live handshakes:          1 the server's connecti
 another name: HTTP          1 handshakes:          2 kept by the client: failed
 the server's connections after it:          0
 stop .T. .T.
+start h2 .T.
+h2 without a protocol: HTTP          5
+  reported:          0 HTTP/3 ALPN chose h2, which no AddProtocol() serves
+stop h2 .T.
+a silent server: HTTP          2 the hook's token: .T. within 3 s: .T.

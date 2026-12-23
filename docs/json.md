@@ -76,6 +76,12 @@ variables a message names. The names are spelled as declared (`MEMBER_DECLARED` 
 [runtime.md](runtime.md#reflection); `ObjVars()` gives them in upper case, as messages). An object of a C `STRUCTURE`
 or `UNION` ([ffi.md](ffi.md#structures)) is an error.
 
+`__JsonPlain( xValue )` gives `.T.` when `JsonEncode` would meet no object in the value (at any depth of its arrays and
+hashes), no value that contains itself and no nesting past its limit; it walks the value as `JsonEncode` does (the same
+code, which writes nothing), so that a program writes a plain value by `JsonEncode` and any other by `JsonSerializer`
+with the same text (the web server's choice, [libraries.md](libraries.md#xbws)). A value that `JsonEncode` refuses
+for another reason (a codeblock) is plain: the writing gives that error.
+
 ## JsonDecode
 
 `JsonDecode( cJson )` returns the value of the text: an object as a hash (its keys strings, in the order of the text,
@@ -263,4 +269,5 @@ Measured on x86-64 (Release build): 200,000 hashes of five entries (an integer, 
 digits, a logical, an array of two strings), 18 MB of text, are written in about 80 ms and read back in about 140 ms.
 Writing goes into a growing buffer of the C heap (`xb_buffer`, its bytes copied in place while they fit), made a string
 once at the end. An array of a million numbers is written in 16 ms as integers, 31 ms as doubles of up to 15 digits
-(the fast path) and 117 ms as doubles of 16 or 17 digits.
+(the fast path) and 117 ms as doubles of 16 or 17 digits. `__JsonPlain()` walks those 200,000 hashes in about 20 ms,
+and `JsonSerializer():Serialize()` writes them, the same text, in about 450 ms.

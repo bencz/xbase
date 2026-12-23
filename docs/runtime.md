@@ -2059,21 +2059,31 @@ variables](#memory-variables)) use this layer too.
   writes to, the alternate, printer or a `TO FILE` file, is the sharing violation 32, where Clipper writes over it under
   the console), both with the path and retried while the block returns `.T.`; names that are not strings are
   `BASE/2010`.
-- `FOpenRegular( cFile, [cRoot] )`, an xbase function (`rtl/files.c`, `xb_platform_file_open_regular`), opens a
+- `FOpenRegular( cFile, [cRoot], [lLinked] )`, an xbase function (`rtl/files.c`, `xb_platform_file_open_regular`),
+  opens a
   regular file for reading, others free to read and write it (`FO_READ + FO_SHARED`), through the registry of shared
   files as `FOpen()` does, and checks what it opened through the handle (`fstat`; `GetFileType` and the file's
   attributes), so that nothing is swapped in between a check and the opening: a directory, a pipe, a device or a
   socket is 5, and a pipe without a writer or a terminal is opened without waiting for one (`O_NONBLOCK`, cleared
   once the file is known to be regular). Without `cRoot` (or with NIL) `cFile` is a name as `FOpen()` takes it (the
   file name SETs, a link followed, found apart from letter case). With `cRoot`, a folder (a link in its own path
-  followed), `cFile` is a path beneath it taken as spelled: names between `/`, none empty, `.` or `..` (nor holding `\`
-  or `:` on Windows): 5 otherwise; each name is reached from the folder before it without following a symbolic link
-  (POSIX: `openat` with `O_NOFOLLOW`, one name at a time; Windows: the path the system reached for the file,
-  `GetFinalPathNameByHandleW`, must be the root's own followed by those names apart from letter case, so a link, a
-  junction or a short 8.3 name on the way is refused, and the file must not be a reparse point itself): 5 for a link
-  whether it leads out of the folder or stays inside, 3 for a missing root or a folder on the way that is missing or
-  is a file, 2 for a missing file. A name that is not a string, or a root that is neither a string nor NIL, is
-  `BASE/2021`. The web server's `FileIn()` is built on it ([libraries.md](libraries.md#xbws)).
+  followed) that is itself found through the file name SETs, `cFile` is a path beneath it taken as spelled, the SETs
+  not applied to it: names between `/`, none empty, `.` or `..` (one rule for every system, `platform/blocking.c`),
+  nor holding `\` or `:` on Windows: 5 otherwise; each name is reached from the folder before it without following a
+  symbolic link (POSIX: `openat` with `O_NOFOLLOW`, one name at a time, the folders opened only to be searched,
+  `O_PATH` or `O_SEARCH` where the system has one, so a folder of mode `0711` serves its files; Windows: the path the
+  system reached for the file, `GetFinalPathNameByHandleW`, must be the root's own followed by those names apart from
+  letter case, so a link, a junction or a short 8.3 name on the way is refused, and the file must not be a name
+  surrogate itself, a symbolic link or a junction by `FileAttributeTagInfo`, while other reparse points such as a
+  deduplicated or cloud file are served): 5 for a link whether it leads out of the folder or stays inside, 3 for a
+  missing root or a folder on the way that is missing or is a file, 2 for a missing file. With `cRoot` a file of more
+  than one name (a hard link, which may give a file outside the folder a name inside it) is 5 too unless `lLinked` is
+  `.T.`; without `cRoot` any file is opened. A name that is not a string, a root that is neither a string nor NIL, or
+  an `lLinked` that is neither logical nor NIL is `BASE/2021`. While the file is open elsewhere in the program (a
+  table, a `FOpen()`), a handle the registry keeps for it (closed by the program but kept for the locks, which POSIX
+  ties to the process) is reused: its identity is read first (`fstatat` beneath the root, no file opened), so that
+  opening a table's file again and again holds one descriptor. The web server's `FileIn()` is built on it
+  ([libraries.md](libraries.md#xbws)).
 - `rtl/files.prg`: `Directory( [cSpec], [cAttributes] )` lists the files without the attributes D, H and S, and those
   whose such attributes `cAttributes` all names (`V`, the volume label, gives none); `ADir` fills its arrays from it
   (directories, hidden and system files too when the attributes' array is given; 0 without `cSpec`); `File()` is whether

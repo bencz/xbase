@@ -206,7 +206,8 @@ extension of Harbour's: [rdd.md](rdd.md#a-tables-files)), **dbExists** (an exten
 
 Functions of xbase's own runtime, beyond Clipper's: **ElapsedMs** (milliseconds since the program started, from a
 monotonic clock, for timing), **UnixTime** (the seconds since 1970-01-01 00:00:00 UTC, the system's clock),
-**FOpenRegular** (a regular file opened for reading, optionally beneath a folder without a symbolic link: see
+**FOpenRegular** (a regular file opened for reading, optionally beneath a folder without a symbolic link and of one
+name unless allowed: see
 [runtime.md](runtime.md#files)), the bit functions **BitAnd**, **BitOr**, **BitXor**, **BitNor**, **BitNot**,
 **BitShl**, **BitShr** (see [runtime.md](runtime.md#functions)), the unsigned integers' **UInt64** and **Int64**
 ([runtime.md](runtime.md#unsigned-integers)), **Throw** (`Break()` for `TRY`), the character functions
@@ -222,7 +223,7 @@ Math, from the CA-Tools library ([runtime.md](runtime.md#functions)): **ACos**, 
 
 JSON ([json.md](json.md)): **JsonEncode**, **JsonDecode** (values, and objects through their classes' reflection);
 **JsonSerializer** and **JsonSerializerOptions** (xbase's, after .NET's: objects by their declarations and attributes;
-the constants of `json.ch`), `__JsonDate()`, `__JsonNumber()`, `__JsonRead()`.
+the constants of `json.ch`), `__JsonDate()`, `__JsonNumber()`, `__JsonPlain()`, `__JsonRead()`.
 
 Hashes ([runtime.md](runtime.md#hashes)): **Hash**, **HAllocate**, **HCaseMatch**, **HClear**, **HClone**, **HCopy**,
 **HDel**, **HDelAt**, **HEval**, **HFill**, **HGet**, **HGetDef**, **HHasKey**, **HKeyAt**, **HKeys**, **HMerge**,

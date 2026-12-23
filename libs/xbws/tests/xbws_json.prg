@@ -1,9 +1,10 @@
-// JSON through HttpJson (docs/libraries.md#xbws), the one place xbws chooses its serializer: an object a handler
-// returns, and an array or a hash with an object among its own elements, written by JsonSerializer (JsonName,
-// JsonIgnore, an ACCESS property, the declared names); a plain hash, and an object deeper inside one, by JsonEncode
-// (its EXPORTED variables); a request's Json() of a class's name, of a type's form and into an object, a JsonRequired
-// member missing (400), JSON of another type than the target's (400), text that is no JSON (400); the client's Json()
-// of a target, and its error.
+// JSON through HttpJson (docs/libraries.md#xbws), the one place xbws chooses its serializer: a value with an object
+// anywhere inside (the object itself, an array or a hash of them, one deep in hashes and arrays) written by
+// JsonSerializer (JsonName, JsonIgnore, an ACCESS property, the declared names), a plain value by JsonEncode with the
+// same text (__JsonPlain()); a request's Json() of a class's name, of a type's form and into an object, the client's
+// errors (400: a JsonRequired member missing, JSON of another type than the target's, text that is no JSON) and the
+// program's (500, reported: a class that does not exist, a bad attribute, a converter's own error, a Break() value);
+// the client's Json() of a target, and its error.
 #include "json.ch"
 
 CLASS Pet
@@ -24,8 +25,29 @@ METHOD Init( cName, nAge ) CLASS Pet
    ENDIF
 RETURN Self
 
+// A member whose JSON name is no name: the program's error.
+CLASS BadName
+   EXPORTED:
+   ATTRIBUTE JsonName( 1 )
+   VAR Name
+ENDCLASS
+
+// A converter that fails with an error of its own, or with a Break() value.
+CLASS Failing
+   EXPORTED:
+   METHOD Write( x, oOptions ) INLINE x
+   METHOD Read( x, cType, oOptions ) INLINE IIF( x == "break", Break( "no" ), 1 + "x" )
+ENDCLASS
+
+CLASS Converted
+   EXPORTED:
+   ATTRIBUTE JsonConverter( "Failing" )
+   VAR Value
+ENDCLASS
+
 PROCEDURE Main()
-   LOCAL oApp := WebApplication():New(), oClient := HttpClient():New(), cBase, oResp, oPet, oErr
+   LOCAL oApp := WebApplication():New(), oClient := HttpClient():New(), cBase, oResp, oPet, oErr, aReports := {}
+   oApp:OnError( {| xError | AAdd( aReports, Reported( xError ) ) } )
    oApp:Get( "/pet", {|| Pet():New( "Rex", 3 ) } )
    oApp:Get( "/pets", {|| { Pet():New( "Rex", 3 ), Pet():New( "Tom", 5 ) } } )
    oApp:Get( "/keyed", {|| { "top" => Pet():New( "Rex", 3 ), "n" => 1 } } )
@@ -36,6 +58,7 @@ PROCEDURE Main()
    oApp:Post( "/into", {| oCtx | Described( oCtx:Request():Json( oPet := Pet():New( "Old", 9 ) ) ) + ;
                                  IIF( oPet:Name == "Fido", " filled", " other" ) } )
    oApp:Post( "/raw", {| oCtx | Described( oCtx:Request():Json() ) } )
+   oApp:Post( "/as", {| oCtx | Described( oCtx:Request():Json( oCtx:Request():Query( "t" ) ) ) } )
    ? "start", oApp:Start( "http://127.0.0.1:0" )
    cBase := "http://127.0.0.1:" + LTrim( Str( oApp:Port() ) )
 
@@ -56,6 +79,14 @@ PROCEDURE Main()
    ? Posted( oClient, cBase + "/pet", '{"name":"Fido","Age":"four"}' )
    ? Posted( oClient, cBase + "/pets", '{"name":"A"}' )
    ? Posted( oClient, cBase + "/pet", '{"name":' )
+   ? Posted( oClient, cBase + "/pet", '[1e999]' )
+
+   ? "-- the program's errors: 500, reported"
+   ? Posted( oClient, cBase + "/as?t=NoSuchClass", '{}' )
+   ? Posted( oClient, cBase + "/as?t=BadName", '{"Name":"x"}' )
+   ? Posted( oClient, cBase + "/as?t=Converted", '{"Value":"error"}' )
+   ? Posted( oClient, cBase + "/as?t=Converted", '{"Value":"break"}' )
+   AEval( aReports, {| c | QOut( "  reported:", c ) } )
 
    ? "-- read by the client"
    oPet := oClient:Get( cBase + "/pet" ):Json( "Pet" )
@@ -70,6 +101,13 @@ PROCEDURE Main()
    END
    ? "stop", oApp:Stop( 3000 )
 RETURN
+
+// A report: the error's subsystem, code and description, or the Break() value's type.
+STATIC FUNCTION Reported( xError )
+   IF ValType( xError ) == "O" .AND. xError:ClassName() == "ERROR"
+      RETURN xError:subSystem + "/" + LTrim( Str( xError:subCode ) ) + " " + xError:description
+   ENDIF
+RETURN "a Break() value of type " + ValType( xError )
 
 // What the handler got: its type and, for objects, their class and fields.
 STATIC FUNCTION Described( xValue )

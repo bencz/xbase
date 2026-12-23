@@ -517,7 +517,9 @@ int xb_os_file_open(const char *path, int32_t mode, xb_file *f, int32_t *err) {
 #endif
 
 /* Whether a file's status is a regular file's, of one name unless `linked`. */
-static int is_regular(const struct stat *st, int linked) { return S_ISREG(st->st_mode) && (linked || st->st_nlink == 1); }
+static int is_regular(const struct stat *st, int linked) {
+  return S_ISREG(st->st_mode) && (linked || st->st_nlink == 1);
+}
 
 /* A descriptor opened O_NONBLOCK (a FIFO without a writer, a terminal do not hold the open) kept when it is a regular
  * file (is_regular), made blocking again; closed otherwise. */

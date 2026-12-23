@@ -4,7 +4,7 @@ start .T.
 200 application/json; charset=utf-8 {"name":"Rex","Age":3,"Label":"Rex/3"}
 [{"name":"Rex","Age":3,"Label":"Rex/3"},{"name":"Tom","Age":5,"Label":"Tom/5"}]
 {"top":{"name":"Rex","Age":3,"Label":"Rex/3"},"n":1}
-{"n":1,"pets":[{"Name":"Rex","Age":3,"Secret":"s3"}]}
+{"n":1,"pets":[{"name":"Rex","Age":3,"Label":"Rex/3"}]}
 {"a":[1,2.5,"x"],"b":true,"c":null}
 -- read by the server
 200 O PET Fido 4 s3
@@ -15,6 +15,16 @@ start .T.
 400 the body is no JSON: Expected INTEGER, found a string at $.Age
 400 the body is no JSON: Expected ARRAY OF CLASS Pet, found an object at $
 400 the body is no JSON: Expected a value at byte 9 (line 1, column 9)
+400 the body is no JSON: Number out of range at byte 2 (line 1, column 2)
+-- the program's errors: 500, reported
+500 Internal Server Error
+500 Internal Server Error
+500 Internal Server Error
+500 Internal Server Error
+  reported: BASE/9066 No class NoSuchClass makes objects to read a JSON value into at $
+  reported: BASE/9066 JsonName of BADNAME:Name takes a name at $
+  reported: BASE/1081 Argument error
+  reported: a Break() value of type C
 -- read by the client
 PET Rex          3 s3
          2 PET Tom          5

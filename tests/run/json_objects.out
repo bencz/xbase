@@ -33,6 +33,8 @@ Inherited Chief         60 O H Top          1.5
         12 from json          2 U
          3 _ID 1ST NAME {"_ID":1,"1ST":2,"NAME":"x"}
 destructors     200000     200000
+plain: .T. .T. .T. .T. .T. .T. .T. .T. .T. .T. .T.
+not plain: .F. .F. .F. .F. .F. .F. .F.
 error:         33       9064 An object takes a JSON object JSONDECODE
 error:         33       9064 An object takes a JSON object JSONDECODE
 error:         33       9064 A date variable takes a date as YYYY-MM-DD PERSON:BORN

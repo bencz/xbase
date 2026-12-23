@@ -6,7 +6,9 @@
 // keys left alone), a variable holding an object from a JSON object into that object, a date variable from
 // "YYYY-MM-DD", "" or null; and the errors: a JSON value that is no object, a date variable given other text, a value
 // a runtime class's variable refuses, a C structure written or filled, a target that is no object. A query row's
-// columns of any names; a hash written while destructors that change it are due (each key once).
+// columns of any names; a hash written while destructors that change it are due (each key once). __JsonPlain():
+// .T. for values without an object, .F. for an object at any depth, a value that contains itself and nesting past
+// 512 levels; a codeblock is plain (JsonEncode refuses it itself); its argument left out is NIL.
 STATIC s_hBig // the hash written while the destructors of Garbage objects change it
 
 PROCEDURE Main()
@@ -42,6 +44,7 @@ PROCEDURE Main()
    ? e:subCode, e:description, Len( e:cargo ), ValType( e:args )
    Rows()
    Destructors()
+   Plain()
 
    ErrorBlock( {| x | QOut( "error:", x:genCode, x:subCode, x:description, x:operation ), Break( x ) } )
    FOR EACH c IN { {|| JsonDecode( "[1]", Person():New() ) }, {|| JsonDecode( "1", Person():New() ) }, ;
@@ -53,6 +56,29 @@ PROCEDURE Main()
          ? "result:", JsonEncode( Eval( c ) )
       END SEQUENCE
    NEXT
+RETURN
+
+// Which values JsonEncode writes as JsonSerializer would: those without an object, cycle or excess nesting.
+STATIC PROCEDURE Plain()
+   LOCAL aSelf := { 1 }, hSelf := { "a" => 1 }, aDeep := {}, aNear := {}, a, n, aTwice := { 1 }
+   AAdd( aSelf, aSelf )
+   hSelf[ "me" ] := { hSelf }
+   a := aDeep
+   FOR n := 1 TO 600
+      AAdd( a, {} )
+      a := a[ 1 ]
+   NEXT
+   a := aNear
+   FOR n := 1 TO 500
+      AAdd( a, {} )
+      a := a[ 1 ]
+   NEXT
+   ? "plain:", __JsonPlain( NIL ), __JsonPlain( 1 ), __JsonPlain( "x" ), __JsonPlain( Date() ), __JsonPlain(), ;
+     __JsonPlain( {} ), __JsonPlain( { => } ), __JsonPlain( { "a" => { 1, { "b" => .T. } }, "c" => "d" } ), ;
+     __JsonPlain( { aTwice, aTwice } ), __JsonPlain( aNear ), __JsonPlain( {|| 1 } )
+   ? "not plain:", __JsonPlain( Blank():New() ), __JsonPlain( { 1, Blank():New() } ), ;
+     __JsonPlain( { "a" => { "b" => { 1, 2, { "c" => Blank():New() } } } } ), __JsonPlain( ErrorNew() ), ;
+     __JsonPlain( aSelf ), __JsonPlain( hSelf ), __JsonPlain( aDeep )
 RETURN
 
 // A query's row: its columns, whatever names they have, are its variables (ObjVars()) and its JSON object's names.

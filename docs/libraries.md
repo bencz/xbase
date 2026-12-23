@@ -168,7 +168,7 @@ serves its `SendAsync()` calls in the order they came, and its `ReceiveAsync()` 
 | `New( oStream )` | TLS over oStream, a connected stream of the contract |
 | `AuthenticateAsClientAsync( cHost, [oContext], [oToken] )`, `AuthenticateAsClient( cHost, [oContext], [nTimeout] )` | the client's handshake with the host cHost (what the certificate must be for: an address, IPv6's in brackets or not, or a host name, which SNI sends), with the context oContext (without it, one of the system's trust, made once for the program): `.T.`, or `.F.` with the error kept |
 | `AuthenticateAsServerAsync( oContext, [oToken] )`, `AuthenticateAsServer( oContext, [nTimeout] )` | the server's handshake, with its `TlsServerContext` |
-| `TlsServerContext:WrapAsync( oStream, [oToken] )`, `TlsClientContext:WrapAsync( oStream, cHost, [oToken] )` | a task of a new `TlsStream` over oStream once its handshake with the context succeeded (as a server; as the client of cHost), of NIL when it failed (the `TlsStream` closed, oStream with it): the hooks of a web server and an HTTP client ([HTTPS](#https)) |
+| `TlsServerContext:WrapAsync( oStream, [oToken] )`, `TlsClientContext:WrapAsync( oStream, cHost, [oToken] )` | a task of a new `TlsStream` over oStream once its handshake with the context succeeded (as a server; as the client of cHost), of NIL when it failed or raised an error (the `TlsStream` closed, oStream with it): the hooks of a web server and an HTTP client ([HTTPS](#https)) |
 | the contract's methods | over the protected connection, once authenticated |
 | `NegotiatedProtocol()` | the ALPN protocol the handshake chose (`"h2"`, `"http/1.1"`), on both sides; `""` when none |
 | `UpdateKeys( [lPeerToo] )` | a TLS 1.3 key update: new keys for what this side sends, and with `.T.` for what the other side sends too; `.T.` once it went to the stream, `.F.` with `TLS_ESTATE` under TLS 1.2 |
@@ -441,7 +441,7 @@ aborts), `Exchange()`, `App()`.
 `+` is a blank; a parameter with a wrong escape is left out), `Header( cName )` (the first value, any letter case; NIL),
 `Headers()` (`{ cName, cValue }` in order), `ContentType()`, `ContentLength()`, `Body()` (its bytes),
 `Json( [xTarget] )` (the body's value, of xTarget's type when it is given, below; a body that is no JSON, or does
-not fit xTarget, is 400), `Form()` and
+not fit xTarget, is 400; the program's own errors are not, below), `Form()` and
 `FormValue( cName, [xDefault] )` (the fields of an `application/x-www-form-urlencoded` body), `Cookies()` and
 `Cookie( cName, [xDefault] )`, `RemoteAddress()` (`{ cAddress, nPort }`). The body is read whole before the middleware
 runs (`MaxBodySize`).
@@ -449,12 +449,17 @@ runs (`MaxBodySize`).
 What a handler returns is the response: `NIL` leaves it as the handler made it through `oCtx:Response()`, a string is
 text (`text/plain; charset=utf-8`), an object with `ExecuteAsync( oCtx )` (a result) writes itself, and any other value
 (a hash, an array, a number, an object) is JSON. `HttpJson` in `util.prg` is the one place the serializer is chosen
-([json.md](json.md)): an object, and an array or a hash with an object among its own elements, is written by
-`JsonSerializer` (its class's declarations and attributes: `JsonName`, `JsonIgnore`, its `ACCESS` properties, as .NET's
-web APIs write objects); any other value by `JsonEncode`, which writes plain hashes and arrays five times faster (an
-object deeper inside one of those is then written as `JsonEncode` writes objects: its EXPORTED variables). A body is
-read by `JsonDecode`, or, given a target (`Json( xTarget )`: an object to fill, a class's name, a type's form such as
-`"ARRAY OF CLASS Person"`), by `JsonSerializer:Deserialize()`, which makes the objects its `AS` types name.
+([json.md](json.md)): a value with an object anywhere inside it (the object itself, or one at any depth of hashes
+and arrays) is written by `JsonSerializer` (its class's declarations and attributes: `JsonName`, `JsonIgnore`, its
+`ACCESS` properties, as .NET's web APIs write objects), so that no member a class hides is ever sent; a plain value
+(`__JsonPlain()`: no object, no cycle, within the depth limit) by `JsonEncode`, which gives the same text faster. A
+body is read by `JsonDecode`, or, given a target (`Json( xTarget )`: an object to fill, a class's name, a type's form
+such as `"ARRAY OF CLASS Person"`), by `JsonSerializer:Deserialize()`, which makes the objects its `AS` types name.
+Only the errors of the client's text are 400: `JsonDecode`'s (text that is no JSON, a number out of range, nesting
+past the limit) and the data errors of `Deserialize()` (`EG_DATATYPE`, `EG_LIMIT`: a value of another type than the
+target's, a `JsonRequired` member missing). Any other failure is the program's (a class that does not exist, a bad
+attribute, a converter's own error, a `Break()` value) and goes on as the handler's error: a 500, reported, its text
+sent only with `Development`.
 
 | `Results():` | Response |
 |---|---|
@@ -466,7 +471,7 @@ read by `JsonDecode`, or, given a target (`Json( xTarget )`: an object to fill, 
 | `Status( nStatus, [xBody] )` | any status (an error's without a body: its reason as text) |
 | `Redirect( cUrl, [lPermanent], [lPreserveMethod] )` | 302 or 301; 307 or 308 with `lPreserveMethod` |
 | `File( cPath, [cContentType], [cDownloadName] )` | a file's bytes, its media type by its extension; `Content-Disposition: attachment` with a name; 404 when it is no regular file or does not open |
-| `FileIn( cRoot, cRelative, [cContentType], [cDownloadName], [lHidden] )` | `File()` of `cRelative` beneath the folder `cRoot`, never outside it (below); dot files and hidden or system entries only with `lHidden` `.T.` |
+| `FileIn( cRoot, cRelative, [cContentType], [cDownloadName], [hOptions] )` | `File()` of `cRelative` beneath the folder `cRoot`, never outside it (below); `hOptions`: `"Hidden"` `.T.` serves dot files and hidden or system entries, `"HardLinks"` `.T.` a file of several names |
 | `Stream( xSource, [cContentType] )` | a body sent as the strings of an enumerable come (an array, a generator, an asynchronous generator, a `Channel`): chunked to HTTP/1.1 |
 
 `File()` uses its path as it is (a symbolic link followed): a path that comes from the request (a route's catch-all,
@@ -474,22 +479,23 @@ a query) goes through `FileIn()`. Both open the file with `FOpenRegular()` ([run
 the handle they opened, so nothing can be swapped in between a check and the opening: a folder, a device, a pipe (not
 waited on) or a socket is 404, and so is a path with NUL (which would cut the name the system sees).
 
-What `FileIn()` serves is exactly this: a regular file reached from `cRoot` (a non-empty string; a link in its own
-path is followed) through the segments of `cRelative`, between `/` or `\` (empty and `.` ones skipped), each one a
-name in the folder before it and none a symbolic link (nor on Windows a junction, another reparse point or a short
-8.3 name: the path the system opened must be the root's followed by those names), so a link inside the root is never
+What `FileIn()` serves is exactly this: a regular file reached from `cRoot` (a non-empty string; a link in its own path
+is followed) through the segments of `cRelative`, between `/` or `\` (empty and `.` ones skipped), each one a name in
+the folder before it and none a symbolic link (nor on Windows a junction or a short 8.3 name: the path the system opened
+must be the root's followed by those names, and the file is no name surrogate), so a link inside the root is never
 followed, whether it leads out of it or stays inside. Anything else is 404: a path that starts with `/` or `\`, a
-segment that is `..`, holds a control character (NUL too) or one of `:*?"<>|` (a drive, a Windows stream, a mask),
-ends with `.` or a blank (which Windows drops, reaching another name), or is a Windows device name (`CON`, `PRN`,
-`AUX`, `NUL`, `COM0` to `COM9` and `LPT0` to `LPT9`, with the superscript digits 1 to 3 too, `CONIN$`, `CONOUT$`, in
-any letter case and with any extension: `nul.txt`, `COM1 .log`), on every system so that a site behaves the same
-wherever it is served. By default, as ASP.NET Core's static files do, a segment that starts with `.` (`.env`,
-`.git/config`) is refused, and so is a segment whose entry `Directory()` marks hidden or system (`H`, `S`: on Windows
-the file system's attributes, on POSIX systems a name starting with a dot); `lHidden` `.T.` serves them. A name is
-taken as spelled beneath the root (no search apart from letter case: on Windows the file system's own rules). A
-download name goes into `Content-Disposition` as RFC 6266 writes it: `filename="..."` with each control character, byte
-past 126, `"` and `\` as `_` (for clients that read no other), then `filename*=UTF-8''` and the name's bytes
-percent-encoded.
+segment that is `..`, holds a control character (NUL too) or one of `:*?"<>|` (a drive, a Windows stream, a mask), ends
+with `.` or a blank (which Windows drops, reaching another name), or is a Windows device name (`CON`, `PRN`, `AUX`,
+`NUL`, `COM0` to `COM9` and `LPT0` to `LPT9`, with the superscript digits 1 to 3 too, `CONIN$`, `CONOUT$`, in any letter
+case and with any extension: `nul.txt`, `COM1 .log`), on every system so that a site behaves the same wherever it is
+served. By default, as ASP.NET Core's static files do, a segment that starts with `.` (`.env`, `.git/config`) is
+refused, and so is a segment whose entry `Directory()` marks hidden or system (`H`, `S`: on Windows the file system's
+attributes, on POSIX systems a name starting with a dot); `"Hidden"` `.T.` serves them. A file with more than one name
+(a hard link, which may give another place's file a name inside the root) is 404 too unless `"HardLinks"` is `.T.`;
+`File()` serves it. Other keys are ignored, and a value other than `.T.` is `.F.`. A name is taken as spelled beneath
+the root (no search apart from letter case: on Windows the file system's own rules). A download name goes into
+`Content-Disposition` as RFC 6266 writes it: `filename="..."` with each control character, byte past 126, `"` and `\` as
+`_` (for clients that read no other), then `filename*=UTF-8''` and the name's bytes percent-encoded.
 
 A result's `WithHeader( cName, cValue )` adds a field. `HttpResponse`: the variable `StatusCode`, `SetHeader`,
 `AddHeader`, `Header`, `RemoveHeader`, `Headers`, `ContentType( [cType] )`, `SetCookie( cName, cValue, [hOptions] )`
@@ -566,7 +572,8 @@ at once. The task's result is `.T.` when all ended in time. A stopped applicatio
 ended: `Start()` while it runs is `.F.` (`the server is stopping`); the stop works on the listeners, tokens and task
 it took when it began. The application's state (stopped, starting, running, stopping) changes under its lock alone:
 `Start()` and `StopAsync()` each claim it first, so two starts, or a start and a stop on different flows, never mix (a
-stop while a start runs elsewhere does nothing: `.F.`).
+stop while a start runs elsewhere does nothing: `.F.`). A stop while another stop runs waits for that one and gives its
+result: its own `nTimeout` is not used.
 
 ### The stream contract
 
@@ -581,11 +588,13 @@ HTTP (a TLS stream, a test's wrapper); `Socket` has them all:
 | `NegotiatedProtocol()` | optional: the protocol TLS's ALPN chose (`"h2"`), `""` when none |
 
 `oApp:UseHttps( bWrap )` makes the stream of each connection accepted on an `https://` URL: `bWrap` is evaluated with
-`( oSocket, oApp )` and gives the stream, a task of it (a TLS handshake), or NIL (the connection is closed). After it
-the server calls no method that only `Socket` has. The making of the stream counts among `Connections()` and has
-`HandshakeTimeout`: past it, or when the server stops, the socket is closed (which ends a handshake waiting on it) and
-the connection with it. `HttpClient`'s `UseHttps( bWrap )` does the same for `https://`
-URLs, with `( oSocket, cHost )` (the name a certificate is checked against).
+`( oSocket, oApp, oToken )` and gives the stream, a task of it (a TLS handshake), or NIL (the connection is closed).
+After it the server calls no method that only `Socket` has. The making of the stream counts among `Connections()` and
+has `HandshakeTimeout`: past it, or when the server stops, `oToken` is canceled and the socket is closed (which ends a
+handshake waiting on it) and the connection with it. `HttpClient`'s `UseHttps( bWrap )` does the same for `https://`
+URLs, with `( oSocket, cHost, oToken )` (the name a certificate is checked against; the request's token, canceled
+with the caller's or at `Timeout`, when the socket is closed too), so a server that never answers the handshake ends
+the request at its `Timeout`.
 
 ### HTTPS
 
@@ -595,22 +604,23 @@ handshake succeeded, NIL when it failed):
 
 ```
 #include "tls.ch"
-oServerCtx := TlsServerContext():New( "server.pem", "server.key", { "ALPN" => { "h2", "http/1.1" } } )
-oApp:UseHttps( {| oSocket | oServerCtx:WrapAsync( oSocket ) } )
+oServerCtx := TlsServerContext():New( "server.pem", "server.key", { "ALPN" => { "http/1.1" } } )
+oApp:UseHttps( {| oSocket, oServer, oToken | oServerCtx:WrapAsync( oSocket, oToken ) } )
 oApp:Start( "https://127.0.0.1:8443" )
 
 oClientCtx := TlsClientContext():New( { "CAFILE" => "ca.pem", "ALPN" => { "http/1.1" } } )   // without CAFILE:
-oClient:UseHttps( {| oSocket, cHost | oClientCtx:WrapAsync( oSocket, cHost ) } )             // the system's trust
+oClient:UseHttps( {| oSocket, cHost, oToken | oClientCtx:WrapAsync( oSocket, cHost, oToken ) } )   // system trust
 ? oClient:Get( "https://127.0.0.1:8443/" ):Body()
 ```
 
 A project names both libraries (`libs = xbws tls`, [projects.md](projects.md)). ALPN decides the protocol of a TLS
 connection: the server picks the first of its protocols the client offers; one the application serves through
-`AddProtocol()` (`"h2"`) goes to it, any other (`"http/1.1"`, or none) is HTTP/1.x. A client whose certificate check
-fails (a server whose certificate is for another name) gets `HTTP_ECONNECT` (`no secure stream`). A kept connection
-over TLS is reused as over a socket: its idle check's canceled receive fails the `TlsStream`'s `ASYNC` task instead of
-canceling it, and the client and the server's watch for a client gone (`Token()`) both take that for a connection
-that still waits.
+`AddProtocol()` (`"h2"`) goes to it, `"http/1.1"`, `"http/1.0"` or none is HTTP/1.x. A server's context lists `"h2"`
+only together with `oApp:AddProtocol( "h2", ... )`: a protocol ALPN chose that nothing serves is refused, the connection
+closed and the error reported (`HTTP_EPROTOCOL`), never answered in HTTP/1.x. A client whose certificate check fails (a
+server whose certificate is for another name) gets `HTTP_ECONNECT` (`no secure stream`). A kept connection over TLS is
+reused as over a socket: its idle check's canceled receive fails the `TlsStream`'s `ASYNC` task instead of canceling it,
+and the client and the server's watch for a client gone (`Token()`) both take that for a connection that still waits.
 
 ### Exchanges
 
@@ -636,7 +646,8 @@ Every transport follows these rules of the contract:
 - A user of the exchange (`HandleAsync()`, another protocol's code) that ends without writing a final head gets `500`
   from the transport (`Internal Server Error` as text, with the application's `Date` and `Server`), when nothing but
   interim responses went out; the connection then goes on as the request's framing allows (an HTTP/1.x connection is
-  kept, but after a body left unread, which closes it as any response does).
+  kept, but after a body left unread, which closes it as any response does). A stream taken from the connection
+  (`TakeStreamAsync()`) is another protocol's: nothing is written on it, not even that 500.
 - `WriteAsync()` and `EndAsync()` before the head are refused (-1, `.F.`) and send nothing: the head always comes
   first.
 - An interim response carries none of the fields that frame a message or speak of the connection: `Content-Length`,
