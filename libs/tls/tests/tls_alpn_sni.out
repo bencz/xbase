@@ -10,6 +10,7 @@ alpn:
   none in common: .F. .F. [] [] []        107        107
   long lists: .T. .T. .T. .T. .T.        208
   long offer, h2 first: .T. .T. [h2] [h2] [localhost]          0          0 via localhost
+  longest offer: .T. .T. [h2] [h2] [localhost]          0          0 via localhost
 sni:
 added .T. .T. .T. .T. .T. .T. .T.
   other.test: .T. .T. [http/1.1] [http/1.1] [other.test]          0          0 via other.test
@@ -20,3 +21,9 @@ added .T. .T. .T. .T. .T. .T. .T.
 after 200 .T.
   other.test: .T. .T. [] [] [other.test]          0          0 via other.test
   localhost: .T. .T. [] [] [localhost]          0          0 via localhost
+lifetimes:
+  made: .T. .T. .T. .T. .T. .T.
+  hosts of their own and of each other, let go:          5
+  chosen: .T. .T. [http/1.1] other.test
+  replaced while its connection is open:          0 still [http/1.1]
+  then closed:          1

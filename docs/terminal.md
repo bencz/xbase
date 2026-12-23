@@ -665,10 +665,10 @@ checked byte for byte against CA-Clipper 5.3 (`tests/run/printer`):
   goes back to it). `SET PRINTER TO` and a device name of DOS's printer (`PRN`, `LPT1` to `LPT9`, any letter case)
   leave the default printer: the system's, through its spooler (`xb_platform_spool_*`), as written (no filter): on
   POSIX systems the job's bytes kept in a temporary file, then handed to `lp -o raw` when it ends; on Windows the
-  default printer, RAW data, through the spooler's functions loaded when first used. Its job opens at its first byte
-  and ends at the next `SET PRINTER TO` or the program's end, after which nothing prints; a job that cannot open loses
-  what is printed until then. `IsPrinter()` tells whether the system has a default printer (`lpstat -d` names one; on
-  Windows, its default printer). The tests print to files only.
+  default printer, RAW data, through the spooler's functions loaded when first used (from `System32` alone). Its job
+  opens at its first byte and ends at the next `SET PRINTER TO` or the program's end, after which nothing prints; a job
+  that cannot open loses what is printed until then. `IsPrinter()` tells whether the system has a default printer
+  (`lpstat -d` names one; on Windows, its default printer). The tests print to files only.
 - `SET PRINTER ON` (`Set( _SET_PRINTER )`): the console's output (`?`, `??`, the commands that show text) goes to the
   printer too. A new line is CR LF whatever the system (a printer's), then `SET MARGIN TO <n>`'s blanks (`Set(
   _SET_MARGIN )`, 0 at the start).

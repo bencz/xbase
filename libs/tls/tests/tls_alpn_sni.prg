@@ -3,11 +3,15 @@
 // none offered, none spoken, none in common (the no_application_protocol alert, TLS_EALPN on both sides); lists of
 // thousands of bytes, a long name chosen; the server's context chosen by the name the client asks for (a name, a
 // wildcard's, one not added: the default's certificate, which is not for it), HostName() on both sides; an address
-// asked for, which SNI does not send; hosts added to 200 contexts that went, then to another (no limit).
+// asked for, which SNI does not send; hosts added to 200 contexts that went, then to another (no limit); the longest
+// list a client offers; the contexts' lifetimes: the one a handshake chose stays while its connection lives, though
+// AddHost() replaced it, and contexts that refer to themselves or to each other go once nothing else refers to them.
 #include "socket.ch"
 #include "tls.ch"
+#include "tlstest.ch"
 
 STATIC s_cDir
+STATIC s_nGone := 0 // CountedServer's destructors run
 
 PROCEDURE Main( cDir )
    LOCAL oSrv, oPlain, oOther, oCa, aLong, oLong, aPair, i, o
@@ -16,6 +20,7 @@ PROCEDURE Main( cDir )
    oCa := { "CAFILE" => s_cDir + "ca.pem" }
    oSrv := TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", { "ALPN" => { "h2", "http/1.1" } } )
    oPlain := TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key" )
+   SKIP_WITHOUT_OPENSSL( oSrv )
    ? "contexts", oSrv:IsValid(), oPlain:IsValid()
 
    ? "alpn:"
@@ -42,6 +47,11 @@ PROCEDURE Main( cDir )
                                     { "ALPN" => { "h2", ATail( aLong ) } } )
    AAdd( aLong, "h2" )
    Show( "long offer, h2 first", Pair( oLong, "localhost", Client( oCa, aLong ) ) )
+   // The longest list a client offers, 49152 bytes: 191 names of 255 bytes, one of 252, then h2.
+   aLong := AFill( Array( 191 ), Replicate( "z", 255 ) )
+   AAdd( aLong, Replicate( "w", 252 ) )
+   AAdd( aLong, "h2" )
+   Show( "longest offer", Pair( oSrv, "localhost", Client( oCa, aLong ) ) )
 
    ? "sni:"
    oOther := TlsServerContext():New( s_cDir + "other.pem", s_cDir + "other.key", { "ALPN" => { "http/1.1" } } )
@@ -65,6 +75,68 @@ PROCEDURE Main( cDir )
    ? "after 200", o:AddHost( "other.test", oOther )
    Show( "other.test", Pair( o, "other.test", Client( oCa, NIL ) ) )
    Show( "localhost", Pair( o, "localhost", Client( oCa, NIL ) ) )
+   Lifetimes( oCa )
+RETURN
+
+// A context with a destructor that counts: when the program no longer refers to it.
+CLASS CountedServer INHERIT TlsServerContext
+   DESTRUCTOR Gone()
+ENDCLASS
+
+METHOD Gone() CLASS CountedServer
+   s_nGone++
+RETURN NIL
+
+STATIC PROCEDURE Lifetimes( oCa )
+   LOCAL oMain, aPair, nBefore
+   ? "lifetimes:"
+   Cycles()
+   Collect()
+   ? "  hosts of their own and of each other, let go:", s_nGone
+   oMain := TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", { "ALPN" => { "h2" } } )
+   aPair := Chosen( oMain, oCa )
+   nBefore := s_nGone
+   Collect()
+   aPair[ 2 ]:Send( "still" )
+   ? "  replaced while its connection is open:", s_nGone - nBefore, aPair[ 1 ]:Receive(), ;
+     "[" + aPair[ 1 ]:NegotiatedProtocol() + "]"
+   aPair[ 1 ]:Close()
+   aPair[ 2 ]:Close()
+   aPair := NIL
+   Collect()
+   ? "  then closed:", s_nGone - nBefore
+RETURN
+
+// Contexts made and let go: one that serves a name itself, two that serve one another's, one with a host of its own.
+STATIC PROCEDURE Cycles()
+   LOCAL oA, oB, oC, oD
+   oA := CountedServer():New( s_cDir + "server.pem", s_cDir + "server.key" )
+   oA:AddHost( "self.test", oA )
+   oB := CountedServer():New( s_cDir + "server.pem", s_cDir + "server.key" )
+   oC := CountedServer():New( s_cDir + "other.pem", s_cDir + "other.key" )
+   oB:AddHost( "other.test", oC )
+   oC:AddHost( "localhost", oB )
+   oD := CountedServer():New( s_cDir + "server.pem", s_cDir + "server.key" )
+   oD:AddHost( "other.test", CountedServer():New( s_cDir + "other.pem", s_cDir + "other.key" ) )
+   ? "  made:", oA:IsValid(), oB:IsValid(), oC:IsValid(), oD:IsValid(), oA:ForHost( "self.test" ) == oA, ;
+     oC:ForHost( "localhost" ) == oB
+RETURN
+
+// A connection to other.test, whose context (ALPN http/1.1) oMain's AddHost() replaces with another once the handshake
+// chose it: { server, client }.
+STATIC FUNCTION Chosen( oMain, oCa )
+   LOCAL aPair
+   oMain:AddHost( "other.test", CountedServer():New( s_cDir + "other.pem", s_cDir + "other.key", ;
+                                                     { "ALPN" => { "http/1.1" } } ) )
+   aPair := Pair( oMain, "other.test", Client( oCa, { "h2", "http/1.1" } ) )
+   ? "  chosen:", aPair[ 3 ], aPair[ 4 ], "[" + aPair[ 1 ]:NegotiatedProtocol() + "]", aPair[ 1 ]:HostName()
+   oMain:AddHost( "other.test", TlsServerContext():New( s_cDir + "other.pem", s_cDir + "other.key" ) )
+RETURN { aPair[ 1 ], aPair[ 2 ] }
+
+// Full collections: their destructors run.
+STATIC PROCEDURE Collect()
+   __GcCollect()
+   __GcCollect()
 RETURN
 
 STATIC FUNCTION Client( hOptions, aAlpn )

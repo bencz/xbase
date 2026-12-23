@@ -8,7 +8,7 @@ partial name: .F.        105 certificate verify failed: hostname mism | server .
 IPv6 address: .T.          0  | server .T.          0
 IPv6 in brackets: .T.          0  | server .T.          0
 other IPv6 address: .F.        105 certificate verify failed: ip address mi | server .F.        103
-three numbers: .F.        105 certificate verify failed: hostname mism | server .F.        103
+three numbers: .F.        105 neither a host name nor an address | server .F.        103
 with a port: .F.        105 neither a host name nor an address | server .F.        103
 address with a port: .F.        105 neither a host name nor an address | server .F.        103
 with a zone: .F.        105 neither a host name nor an address | server .F.        103
@@ -18,6 +18,11 @@ wildcard: .F.        105 neither a host name nor an address | server .F.        
 with a space: .F.        105 neither a host name nor an address | server .F.        103
 empty label: .F.        105 neither a host name nor an address | server .F.        103
 long label: .F.        105 neither a host name nor an address | server .F.        103
+absolute name: .T.          0  | server .T.          0
+two dots after: .F.        105 neither a host name nor an address | server .F.        103
+a dot alone: .F.        105 neither a host name nor an address | server .F.        103
+address and a dot: .F.        105 neither a host name nor an address | server .F.        103
+numeric last label: .F.        105 neither a host name nor an address | server .F.        103
 system's authorities: .F.        104 certificate verify failed: unable to get | server .F.        103
 default context: .F.        104 certificate verify failed: unable to get | server .F.        103
 both: .T.          0  | server .T.          0
@@ -52,12 +57,15 @@ contexts:
   .F.        102 cannot load the authorities of missing.pem
   .F.        102 CAFILE and CADIR are names of a file and a folder
   .F.        102 MINVERSION and MAXVERSION are TLS_VERSION_12 or TLS_VERSION_13
-  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, 65535 bytes with a byte each at most
-  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, 65535 bytes with a byte each at most
-  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, 65535 bytes with a byte each at most
+  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, at most 49152 bytes with a byte each
+  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, at most 49152 bytes with a byte each
+  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, at most 49152 bytes with a byte each
   .T.          0 
-  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, 65535 bytes with a byte each at most
-  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, 65535 bytes with a byte each at most
-  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, 65535 bytes with a byte each at most
+  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, at most 65535 bytes with a byte each
+  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, at most 65535 bytes with a byte each
+  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, at most 49152 bytes with a byte each
+  .T.          0 
+  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, at most 49152 bytes with a byte each
+  .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, at most 49152 bytes with a byte each
   .T.          0 
 AddHost .F. .F. .F. .F.

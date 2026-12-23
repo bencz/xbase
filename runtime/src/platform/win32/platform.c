@@ -1283,7 +1283,9 @@ static BOOL CALLBACK load_spooler(PINIT_ONCE once, PVOID param, PVOID *context) 
   (void)once;
   (void)param;
   (void)context;
-  HMODULE lib = LoadLibraryW(L"winspool.drv");
+  /* A system library: from System32 alone (Windows 8 has the flag), never a file of that name the program's folder or
+   * PATH holds. */
+  HMODULE lib = LoadLibraryExW(L"winspool.drv", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
   spooler.getDefault = (get_default_printer)(void (*)(void))spooler_function(lib, "GetDefaultPrinterW");
   spooler.open = (open_printer)(void (*)(void))spooler_function(lib, "OpenPrinterW");
   spooler.startDoc = (start_doc_printer)(void (*)(void))spooler_function(lib, "StartDocPrinterW");

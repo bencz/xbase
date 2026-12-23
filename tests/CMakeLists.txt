@@ -481,17 +481,17 @@ if(NOT MSVC)
 
 # The libraries' own tests (libs/<library>/tests/<name>.prg, expecting <name>.out), as programs xbc compiles and links
 # with their library (--lib), at -O0 and -O2, run with the tests' folder as their argument (the files they read). The
-# sqlite library's need the system's SQLite library (libsqlite3), the tls library's OpenSSL 3's libssl: without it they
-# are left out.
+# sqlite library's need the system's SQLite library (libsqlite3): without it they are left out. The tls library's need
+# OpenSSL's libssl as the FFI loads it (a find here could see one in a folder the system's loader does not search): a
+# test that cannot load it says "TLS tests skipped" (tlstest.ch), and is counted skipped.
 find_library(XB_SQLITE3_LIBRARY NAMES sqlite3)
-find_library(XB_OPENSSL3_LIBRARY NAMES libssl.so.3 libssl.so.4 libssl.so.35 libssl.so.30 libssl.3.dylib libssl.4.dylib)
 file(GLOB XB_LIBRARY_TESTS ${PROJECT_SOURCE_DIR}/libs/*/tests/*.prg)
 foreach(src ${XB_LIBRARY_TESTS})
   get_filename_component(name ${src} NAME_WE)
   get_filename_component(dir ${src} DIRECTORY)
   get_filename_component(library ${dir} DIRECTORY)
   get_filename_component(library ${library} NAME)
-  if((library STREQUAL "sqlite" AND NOT XB_SQLITE3_LIBRARY) OR (library STREQUAL "tls" AND NOT XB_OPENSSL3_LIBRARY))
+  if(library STREQUAL "sqlite" AND NOT XB_SQLITE3_LIBRARY)
     continue()
   endif()
   foreach(level 0 2)
@@ -506,6 +506,9 @@ foreach(src ${XB_LIBRARY_TESTS})
       COMMAND ${CMAKE_COMMAND} "-DEXE=${exe};${dir}" -DEXPECTED=${dir}/${name}.out -DEXPECTED_RC=0
               -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
       WORKING_DIRECTORY ${workdir})
+    if(library STREQUAL "tls")
+      set_tests_properties(lib${level}.${library}.${name} PROPERTIES SKIP_REGULAR_EXPRESSION "TLS tests skipped")
+    endif()
   endforeach()
 endforeach()
 

@@ -39,6 +39,7 @@ then .T. .T. .T. .T. ssl/tls alert bad record mac
 after it         -1 .T. NIL .T.
 send canceled .T.         -1 .T. a canceled send left a record incomplete
 shutdown after it .T.         -1 .T. a canceled send left a record incomplete
+after a broken send .T. data NIL .T.          0
 TLS 1.2 .T. .T. TLSv1.2 TLSv1.2 [h2][h2]
 TLS 1.2 data          6 twelve          4 back
 TLS 1.2 key update .F. .T. a key update needs TLS 1.3          5 still

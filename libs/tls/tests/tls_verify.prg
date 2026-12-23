@@ -1,12 +1,14 @@
 // TlsStream's checks of the peer (docs/libraries.md#tls), with the test certificates of certs/ (the tests' folder is
 // the program's argument): a certificate for another name, for the address asked for and for another one (IPv4 and
 // IPv6), of an authority not trusted (the system's alone), expired; hosts that are neither a name nor an address,
-// refused before the handshake (a port, a zone, a NUL, a wildcard, a space); the check turned off
+// refused before the handshake (a port, a zone, a NUL, a wildcard, a space, a last label of digits); an absolute name
+// (one dot after it); a client's ALPN list at its limit and past it; the check turned off
 // (UNSAFE_NO_VERIFICATION), and a failure then that is no certificate's (ALPN); what the server sees of a client that
 // refused it (the alert); the contexts' errors: files missing, a key that is not the certificate's, an encrypted key
 // with its password, a wrong one and none, options unknown (a known one's start too) or of a wrong type.
 #include "socket.ch"
 #include "tls.ch"
+#include "tlstest.ch"
 
 STATIC s_cDir
 
@@ -17,6 +19,7 @@ PROCEDURE Main( cDir )
    oSrv := TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key" )
    oCli := TlsClientContext():New( { "CAFILE" => s_cDir + "ca.pem" } )
    oExpired := TlsServerContext():New( s_cDir + "expired.pem", s_cDir + "expired.key" )
+   SKIP_WITHOUT_OPENSSL( oSrv )
 
    Show( "trusted", Pair( oSrv, "localhost", oCli ) )
    Show( "LOCALHOST", Pair( oSrv, "LOCALHOST", oCli ) )
@@ -37,6 +40,11 @@ PROCEDURE Main( cDir )
    Show( "with a space", Pair( oSrv, "local host", oCli ) )
    Show( "empty label", Pair( oSrv, "localhost..x", oCli ) )
    Show( "long label", Pair( oSrv, Replicate( "a", 64 ) + ".test", oCli ) )
+   Show( "absolute name", Pair( oSrv, "localhost.", oCli ) )
+   Show( "two dots after", Pair( oSrv, "localhost..", oCli ) )
+   Show( "a dot alone", Pair( oSrv, ".", oCli ) )
+   Show( "address and a dot", Pair( oSrv, "127.0.0.1.", oCli ) )
+   Show( "numeric last label", Pair( oSrv, "localhost.123", oCli ) )
    Show( "system's authorities", Pair( oSrv, "localhost", TlsClientContext():New() ) )
    Show( "default context", Pair( oSrv, "localhost", NIL ) )
    Show( "both", Pair( oSrv, "localhost", TlsClientContext():New( { "CAFILE" => s_cDir + "ca.pem", ;
@@ -87,6 +95,10 @@ PROCEDURE Main( cDir )
    Context( TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key", ;
                                     { "ALPN" => AFill( Array( 257 ), Replicate( "x", 255 ) ) } ) )
    Context( TlsClientContext():New( { "ALPN" => AFill( Array( 257 ), Replicate( "x", 255 ) ) } ) )
+   // A client's list: 49152 bytes at most (192 names of 255 bytes), then 2 bytes more (one name of 1 byte).
+   Context( TlsClientContext():New( { "ALPN" => AFill( Array( 192 ), Replicate( "x", 255 ) ) } ) )
+   Context( TlsClientContext():New( { "ALPN" => AFill( AFill( Array( 193 ), Replicate( "x", 255 ) ), "a", 193 ) } ) )
+   Context( TlsClientContext():New( { "ALPN" => AFill( Array( 200 ), Replicate( "x", 255 ) ) } ) )
    Context( TlsClientContext():New( { "ALPN" => { Replicate( "x", 255 ) }, "MINVERSION" => TLS_VERSION_13 } ) )
    ? "AddHost", oSrv:AddHost( "", oSrv ), oSrv:AddHost( "x.test", oCli ), oSrv:AddHost( "x.test", "no" ), ;
      oSrv:AddHost( "x.test", TlsServerContext():New( "missing.pem", "missing.key" ) )

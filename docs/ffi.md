@@ -253,7 +253,9 @@ A file with a folder is loaded from there; a name alone is looked for as the sys
   its path (`@executable_path/...` is the program's folder).
 - Windows: the program's folder, the system folders (`System32`, `System`, the Windows folder), then `PATH`, never the
   current folder: the runtime removes it from the search at its start (`SetDllDirectoryW( L"" )`, which programs the
-  process starts inherit). A name without an extension gets `.dll`.
+  process starts inherit). A name without an extension gets `.dll`. A system DLL that is one of Windows' known DLLs
+  (`crypt32.dll`, `kernel32.dll`, `ws2_32.dll`, ...) is mapped from `System32` whatever the order; the runtime's own
+  system libraries (the spooler's `winspool.drv`) are loaded from `System32` alone (`LOAD_LIBRARY_SEARCH_SYSTEM32`).
 
 ## Errors
 

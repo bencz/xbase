@@ -184,21 +184,23 @@ the context):
 | `"CAFILE"`, `"CADIR"` | client | a PEM file of the authorities to trust, a folder of them as OpenSSL reads one (named by their hashes) |
 | `"SYSTEMCA"` | client | a logical: whether the system's authorities are trusted (by default when neither `CAFILE` nor `CADIR` is given) |
 | `"UNSAFE_NO_VERIFICATION"` | client | a logical, `.T.`: neither the peer's certificate nor its name is checked. For tests only: anyone between the two sides reads and changes everything |
-| `"ALPN"` | both | the protocols' names (1 to 255 bytes each): a client's offered in its order, a server's in its order of preference (65535 bytes with a byte each at most, as the extension's length allows) |
+| `"ALPN"` | both | the protocols' names (1 to 255 bytes each, a byte each before them in the list): a client's offered in its order, 49152 bytes at most (its ClientHello's extensions share 65535 bytes, the 16-bit length: the list leaves 16 KB to the others, the key shares, a post-quantum one above 1 KB, the host name, a retry's cookie); a server's in its order of preference, 65535 bytes at most (the list is never sent whole) |
 | `"MINVERSION"`, `"MAXVERSION"` | both | `TLS_VERSION_12` (the oldest, by default) or `TLS_VERSION_13`; without `MAXVERSION`, the newest OpenSSL speaks |
 | `"PASSWORD"` | server | the password of an encrypted key (without it such a key does not load: never a prompt) |
 
 - A client checks the server's certificate chain against its trust, and the certificate's names against cHost. cHost
   is an address when OpenSSL reads it as one (`X509_VERIFY_PARAM_set1_ip_asc`; IPv6's brackets taken off), checked
   against the certificate's addresses, and SNI names none; else it must be a host name as DNS writes it (labels of 1
-  to 63 ASCII letters, digits, `-` or `_` between dots, 253 bytes at most), checked against the certificate's names
-  (`X509_VERIFY_PARAM_set1_host`, without partial wildcards) and sent by SNI. Anything else (a port, an IPv6 zone, a
-  wildcard, a space, a NUL) is `TLS_ENAME` before the handshake starts: a check without an identity would take any
-  trusted certificate; an empty cHost, or no string, is `SOCKET_EINVALID`. The stream stays unauthenticated: another
-  handshake may follow.
+  to 63 ASCII letters, digits, `-` or `_` between dots, 253 bytes at most, the last label not of digits alone),
+  checked against the certificate's names (`X509_VERIFY_PARAM_set1_host`, without partial wildcards) and sent by SNI;
+  one dot after it (an absolute name, `example.com.`) is taken off first. Anything else (a port, an IPv6 zone, a
+  wildcard, a space, a NUL, `1.2.3`) is `TLS_ENAME` before the handshake starts: a check without an identity would
+  take any trusted certificate; an empty cHost, or no string, is `SOCKET_EINVALID`. The stream stays unauthenticated:
+  another handshake may follow.
 - The system's trust is OpenSSL's default places (`SSL_CTX_set_default_verify_paths`: its installation's `cert.pem`
   and `certs/`, which a Linux distribution points at its bundle and Homebrew and MacPorts fill with theirs); on Windows
-  it is the certificates of the system store `ROOT` alone (through `crypt32.dll`): OpenSSL does not read the store, and
+  it is the certificates of the system store `ROOT` alone (through `crypt32.dll`, one of the system's known DLLs,
+  which Windows maps from `System32` whatever the search order): OpenSSL does not read the store, and
   its default places there are folders under the `OPENSSLDIR` its build named, which the system does not keep and
   whoever may write there could add an authority to, so the library does not ask for them (`CAFILE` and `CADIR` name
   other authorities).
@@ -206,16 +208,21 @@ the context):
   `cKeyFile` its private key (PEM, encrypted or not), checked against the certificate. `AddHost( cName, oContext )`
   serves the clients that ask for cName (SNI: a name in any letter case, or `*.domain` for the names one label longer)
   with oContext's certificate and protocols; `ForHost( cName )` gives the context a name gets (this one for any other).
-  The choice runs in OpenSSL's server name callback (`EXTERN C CALLBACK`), one for every context: its argument is a
-  number of the context's, which a table of the library's (under a `Mutex`) maps to the context's hosts, the
-  context's destructor taking it out; any number of contexts may have hosts.
+  The choice runs in OpenSSL's server name callback (`EXTERN C CALLBACK`), one for every context, set at `New()`
+  before the context can serve a handshake (`AddHost()` changes only the context's hosts, under a `Mutex`): it finds
+  the stream whose handshake runs by a number in the SSL object's ex_data, which a table of the library's maps to the
+  stream's context while `SSL_do_handshake` runs, and keeps the context it chose in the stream for the connection's
+  life (its ALPN list is in that context's memory), though `AddHost()` replaces it meanwhile. The contexts refer to
+  each other as any objects do (one that serves a name itself, two that serve each other's): no table keeps them, and
+  one that nothing else refers to goes; any number of contexts may have hosts.
 - ALPN: the server picks the first of its protocols the client offers (`SSL_select_next_proto`); none in common ends
   the handshake with the `no_application_protocol` alert, `TLS_EALPN` on both sides. Without the server's protocols, or
   the client's, no protocol is chosen (`""`).
 - Renegotiation is refused; TLS 1.3's messages after the handshake (session tickets, key updates) are read by the
   receives as they come, and an answer OpenSSL makes to one goes out in its place among the records, the receive not
   waiting for it to go (it may wait behind a writer's send): a failure to send it fails the connection, which the next
-  operation gives.
+  operation gives. Once nothing may be sent (a canceled send cut a record short, this side's close_notify went), what
+  OpenSSL makes for the other side (such an answer, the alert of an error) is dropped, never sent after it.
 
 **Errors.** An operation that fails gives NIL, `.F.` or -1 and keeps why, as a socket does: `Error()` is a code of
 `tls.ch` (from 101), or the code of the stream underneath when that failed (`socket.ch`'s `SOCKET_*`, which a closed
@@ -277,8 +284,9 @@ On Windows libcrypto's functions come from its DLL, its list in libssl's order; 
 (`dlsym` finds the symbols of the libraries a library needs), so both come from one installation. A system without them
 gets `TLS_ELIBRARY` from every context.
 
-Its tests are `libs/tls/tests/` (the library tests of [testing.md](testing.md)), left out of a build that finds none of
-these libraries: a server and a client in one program over loopback sockets, with the certificates
+Its tests are `libs/tls/tests/` (the library tests of [testing.md](testing.md)), skipped where the FFI loads none of
+these libraries (a test that gets `TLS_ELIBRARY` says "TLS tests skipped" and ends, which ctest counts skipped): a
+server and a client in one program over loopback sockets, with the certificates
 of `libs/tls/tests/certs/`, made for the tests only (their keys are public: never trust `ca.pem` anywhere else). These
 `openssl` commands (OpenSSL 3.4 or later), run in that folder with `$T` a scratch folder, make them again with new
 keys:

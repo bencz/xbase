@@ -6,9 +6,11 @@
 // closes its socket without one (truncation); Shutdown() of the sending side, then receives that go on; Close() while
 // a receive waits; operations before the handshake, a second handshake, wrong arguments; a TlsStream over another
 // TlsStream; a key update the peer asks for answered while a large send waits (a read never waits for a write); a
-// record that does not decrypt (TLS_EPROTOCOL); a send canceled while its records went, then Shutdown(); TLS 1.2.
+// record that does not decrypt (TLS_EPROTOCOL); a send canceled while its records went, then Shutdown(), then a
+// record that does not decrypt, whose alert is not sent behind the record cut short; TLS 1.2.
 #include "socket.ch"
 #include "tls.ch"
+#include "tlstest.ch"
 
 #define BIG ( 1024 * 1024 )
 #define SMALL_SENDS 300
@@ -22,6 +24,7 @@ PROCEDURE Main( cDir )
    s_cDir := IIF( cDir == NIL, "", cDir + "/" ) + "certs/"
    oSrv := TlsServerContext():New( s_cDir + "server.pem", s_cDir + "server.key" )
    oCli := TlsClientContext():New( { "CAFILE" => s_cDir + "ca.pem" } )
+   SKIP_WITHOUT_OPENSSL( oSrv )
    ? "contexts", oSrv:IsValid(), oCli:IsValid(), oSrv:Error(), oCli:Error()
 
    // The handshake: the server asynchronous, the client blocking.
@@ -123,6 +126,7 @@ PROCEDURE Main( cDir )
    KeyUpdate( oSrv, oCli )
    BadRecord( oSrv, oCli )
    CanceledSend( oSrv, oCli )
+   NothingAfterBroken( oSrv, oCli )
    Tls12()
 
    // The asynchronous handshake of both sides; TLS 1.3 alone.
@@ -213,6 +217,45 @@ STATIC PROCEDURE CanceledSend( oSrv, oCli )
    aPair[ 1 ]:Close()
 RETURN
 
+// After a send canceled while its records went, what OpenSSL makes for the other side (the alert of a record that does
+// not decrypt) is dropped, not sent behind the record cut short: the client's stream (counted) sends nothing more; the
+// data before the bad record is read, the error after it kept.
+STATIC PROCEDURE NothingAfterBroken( oSrv, oCli )
+   LOCAL aPair, cts, oTask, oCount, nSends, c
+   aPair := Pair( oSrv, "localhost", oCli, {| oSock | oCount := CountedStream():New( oSock ) } )
+   cts := CancellationTokenSource()
+   cts:CancelAfter( 300 )
+   oTask := aPair[ 2 ]:SendAsync( Replicate( "c", HUGE ), cts:Token )
+   oTask:Wait()
+   nSends := oCount:nSends
+   aPair[ 1 ]:Send( "data" )
+   c := ReadAll( aPair[ 2 ], 4 ):Result
+   aPair[ 1 ]:InnerStream():Send( Chr( 23 ) + Chr( 3 ) + Chr( 3 ) + Chr( 0 ) + Chr( 32 ) + Replicate( Chr( 7 ), 32 ) )
+   ? "after a broken send", oTask:IsFailed .OR. oTask:IsCanceled, c, aPair[ 2 ]:Receive(), ;
+     aPair[ 2 ]:Error() == TLS_EPROTOCOL, oCount:nSends - nSends
+   aPair[ 2 ]:Close()
+   aPair[ 1 ]:Close()
+RETURN
+
+// A stream of the contract over a Socket, which counts the sends asked of it.
+CLASS CountedStream
+   EXPORTED:
+   VAR nSends INIT 0
+   METHOD New( oSocket ) INLINE ::oSocket := oSocket, Self
+   METHOD SendAsync( cData, oToken ) INLINE ::nSends++, ::oSocket:SendAsync( cData, oToken )
+   METHOD ReceiveAsync( nMax, oToken ) INLINE ::oSocket:ReceiveAsync( nMax, oToken )
+   METHOD Shutdown( nHow ) INLINE ::oSocket:Shutdown( nHow )
+   METHOD Close() INLINE ::oSocket:Close()
+   METHOD IsOpen() INLINE ::oSocket:IsOpen()
+   METHOD Error() INLINE ::oSocket:Error()
+   METHOD SystemError() INLINE ::oSocket:SystemError()
+   METHOD ErrorText() INLINE ::oSocket:ErrorText()
+   METHOD LocalAddress() INLINE ::oSocket:LocalAddress()
+   METHOD RemoteAddress() INLINE ::oSocket:RemoteAddress()
+   HIDDEN:
+   VAR oSocket
+ENDCLASS
+
 // A server of TLS 1.2 at most: TLS 1.2, ALPN with it, no key update; a client of TLS 1.3 alone finds no version.
 STATIC PROCEDURE Tls12()
    LOCAL oSrv12, aPair
@@ -233,14 +276,14 @@ STATIC PROCEDURE Tls12()
    aPair[ 1 ]:Close()
 RETURN
 
-// A connection over loopback, the server's handshake asynchronous, the client's blocking: { server, client, the
-// server's handshake, the client's }.
-STATIC FUNCTION Pair( oSrv, cHost, oCli )
+// A connection over loopback, the server's handshake asynchronous, the client's blocking, its socket in the stream
+// bWrap makes of it when given: { server, client, the server's handshake, the client's }.
+STATIC FUNCTION Pair( oSrv, cHost, oCli, bWrap )
    LOCAL oListener := Socket():New(), oTask, oSock := Socket():New(), oC, lClient, aServer
    oListener:Listen( "127.0.0.1", 0 )
    oTask := Accepted( oListener, oSrv )
    oSock:Connect( "127.0.0.1", oListener:LocalAddress()[ 2 ] )
-   oC := TlsStream():New( oSock )
+   oC := TlsStream():New( IIF( bWrap == NIL, oSock, Eval( bWrap, oSock ) ) )
    lClient := oC:AuthenticateAsClient( cHost, oCli, 10000 )
    IF ! lClient
       oSock:Close() // a client that refused before its first message: the server's handshake ends too

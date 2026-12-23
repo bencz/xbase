@@ -45,11 +45,11 @@
 #define SSL_VERIFY_PEER                    1
 
 #define SSL_CTRL_SET_TLSEXT_SERVERNAME_CB  53
-#define SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG 54
 #define SSL_CTRL_SET_TLSEXT_HOSTNAME       55
 #define SSL_CTRL_SET_MIN_PROTO_VERSION     123
 #define SSL_CTRL_SET_MAX_PROTO_VERSION     124
 #define TLSEXT_NAMETYPE_host_name          0
+#define SSL_APP_DATA                       0   // the ex_data index SSL_set_app_data uses
 
 #define SSL_KEY_UPDATE_NOT_REQUESTED       0
 #define SSL_KEY_UPDATE_REQUESTED           1
@@ -84,15 +84,10 @@ STRUCTURE TlsAlpnList
    pBytes AS POINTER
 ENDSTRUCTURE
 
-// What the server name callback's argument points at: the number of the server context whose hosts it chooses among.
-STRUCTURE TlsServerKey
-   nId AS UINT64
-ENDSTRUCTURE
-
 // SSL_CTX_alpn_select_cb_func, and the server name callback SSL_CTX_set_tlsext_servername_callback sets (tls1.h).
 EXTERN C CALLBACK TlsAlpnSelect( pSsl AS POINTER, pOut AS POINTER, pOutLen AS POINTER, pIn AS POINTER, ;
                                  nIn AS UINT, oList AS POINTER TO TlsAlpnList ) AS INT
-EXTERN C CALLBACK TlsServerName( pSsl AS POINTER, pAlert AS POINTER, oKey AS POINTER TO TlsServerKey ) AS INT
+EXTERN C CALLBACK TlsServerName( pSsl AS POINTER, pAlert AS POINTER, pArg AS POINTER ) AS INT
 
 EXTERN C FUNCTION TLS_client_method() AS POINTER TLS_SSL
 EXTERN C FUNCTION TLS_server_method() AS POINTER TLS_SSL
@@ -135,6 +130,9 @@ EXTERN C FUNCTION SSL_get_servername( pSsl AS POINTER, nType AS INT ) AS CSTRING
 EXTERN C FUNCTION SSL_set_SSL_CTX( pSsl AS POINTER, pCtx AS POINTER ) AS POINTER TLS_SSL
 EXTERN C FUNCTION SSL_get_version( pSsl AS POINTER ) AS CSTRING TLS_SSL
 EXTERN C FUNCTION SSL_key_update( pSsl AS POINTER, nType AS INT ) AS INT TLS_SSL
+// A number in the SSL object's ex_data slot (a void *, pointer-sized as UINTPTR), and back.
+EXTERN C FUNCTION SSL_set_ex_data( pSsl AS POINTER, nIndex AS INT, nData AS UINTPTR ) AS INT TLS_SSL
+EXTERN C FUNCTION SSL_get_ex_data( pSsl AS POINTER, nIndex AS INT ) AS UINTPTR TLS_SSL
 
 EXTERN C FUNCTION BIO_s_mem() AS POINTER TLS_CRYPTO
 EXTERN C FUNCTION BIO_new( pMethod AS POINTER ) AS POINTER TLS_CRYPTO

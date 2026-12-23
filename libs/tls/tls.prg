@@ -25,30 +25,35 @@
 #define WRITE_CHUNK     65536     // the plaintext encrypted and sent at a time: a large send holds no more
 #define CLOSE_WAIT      1000      // milliseconds Close() and Shutdown() give the close_notify to go out
 #define ALPN_NAME_MOST  255       // an ALPN protocol's name: 1 to 255 bytes
-#define ALPN_LIST_MOST  65535     // and the list's bytes, a length byte before each (the extension's 16-bit length)
-#define ALPN_RULE       "ALPN is an array of protocols' names of 1 to 255 bytes, 65535 bytes with a byte each at most"
+#define ALPN_LIST_MOST  65535     // and a server's list's bytes, a length byte before each (a 16-bit length)
+// A client's list, which its ClientHello carries: every extension of it shares 65535 bytes (their 16-bit length), so
+// the list leaves 16 KB to the others, the ALPN extension's 6 bytes of type and lengths, the key shares (OpenSSL's,
+// with a post-quantum one, take about 1.4 KB), the host name, a retry's cookie, the extensions OpenSSL may add.
+#define ALPN_OFFER_MOST 49152
+#define ALPN_RULE       "ALPN is an array of protocols' names of 1 to 255 bytes, at most "
 #define HOST_NAME_MOST  253       // a host name's bytes, as DNS writes it
 #define HOST_LABEL_MOST 63        // and a label's
+#define NAMING_MOST     4294967295 // a server handshake's number, then 1 again: a 32-bit target's UINTPTR
 
 STATIC s_oAlpnSelect   // the servers' ALPN choice (TlsAlpnSelect): one for every context, each passing its list
-STATIC s_oServerName   // the servers' choice by host name (TlsServerName): one for every context, each passing its key
-STATIC s_hServers      // { the key's number => the hosts of the server context it is } (TlsServerContext:AddHost())
-STATIC s_nServers      // the last key's number
-STATIC s_oServersLock  // the Mutex of s_hServers, s_nServers and the contexts' hosts
+STATIC s_oServerName   // the servers' choice by host name (TlsServerName): one for every context, set at New()
+STATIC s_hNaming       // { a server handshake's number => its TlsStream's aNamed } while SSL_do_handshake runs
+STATIC s_nNaming       // the last handshake's number
+STATIC s_oServersLock  // the Mutex of s_hNaming, s_nNaming and the server contexts' hosts
 STATIC s_oDefault      // the client context of a handshake given none (DefaultClient()), and its Mutex
 STATIC s_oDefaultLock
 
 INIT PROCEDURE TlsLibrary()
    s_oDefaultLock := Mutex()
    s_oServersLock := Mutex()
-   s_hServers := { => }
-   s_nServers := 0
+   s_hNaming := { => }
+   s_nNaming := 0
    // The server's preference among what the client offers (SSL_select_next_proto goes through the server's list
    // first); none in common is the no_application_protocol alert.
    s_oAlpnSelect := TlsAlpnSelect():New( {| pSsl, pOut, pOutLen, pIn, nIn, oList | ;
       IIF( SSL_select_next_proto( pOut, pOutLen, oList:pBytes, oList:nLen, pIn, nIn ) == OPENSSL_NPN_NEGOTIATED, ;
            SSL_TLSEXT_ERR_OK, SSL_TLSEXT_ERR_ALERT_FATAL ) } )
-   s_oServerName := TlsServerName():New( {| pSsl, pAlert, oKey | ServerNameChosen( pSsl, oKey:nId ) } )
+   s_oServerName := TlsServerName():New( {| pSsl | ServerNameChosen( pSsl ) } )
 RETURN
 
 // What TlsClientContext and TlsServerContext share: OpenSSL's SSL_CTX, made at New() (NIL when it could not be: its
@@ -166,8 +171,9 @@ METHOD New( hOptions ) CLASS TlsClientContext
    aAlpn := Option( hOptions, "ALPN", NIL )
    IF aAlpn != NIL
       // SSL_CTX_set_alpn_protos gives 0 when it took them.
-      IF ( cWire := AlpnWire( aAlpn ) ) == NIL .OR. SSL_CTX_set_alpn_protos( ::pCtx, cWire, Len( cWire ) ) != 0
-         RETURN ( ::Failed( ALPN_RULE ), Self )
+      IF ( cWire := AlpnWire( aAlpn, ALPN_OFFER_MOST ) ) == NIL .OR. ;
+         SSL_CTX_set_alpn_protos( ::pCtx, cWire, Len( cWire ) ) != 0
+         RETURN ( ::Failed( ALPN_RULE + LTrim( Str( ALPN_OFFER_MOST ) ) + " bytes with a byte each" ), Self )
       ENDIF
    ENDIF
 RETURN Self
@@ -205,16 +211,14 @@ CLASS TlsServerContext INHERIT TlsContext
    METHOD New( cCertFile, cKeyFile, hOptions )
    METHOD IsServer() INLINE .T.
    // oContext serves the clients that ask for cName (a host name, any letter case, or "*.domain": the names one label
-   // longer): .F. when cName or oContext is wrong.
+   // longer), in place of the one it served before: .F. when cName or oContext is wrong. The contexts refer to each
+   // other as any objects do: one that no other object refers to goes, whatever the hosts of each.
    METHOD AddHost( cName, oContext )
    // The context of host name cName: an AddHost()'s, else this one.
    METHOD ForHost( cName )
-   DESTRUCTOR Forget()
    HIDDEN:
    VAR oAlpn           // TlsAlpnList: its protocols, which the ALPN callback reads (C memory: never moved)
-   VAR hHosts          // SNI: { cName => oContext }, which s_hServers has too
-   VAR oKey            // TlsServerKey: the server name callback's argument, made at the first AddHost()
-   VAR nKey            // and its number (the destructor's: the structure may go in the same collection)
+   VAR hHosts          // SNI: { cName => oContext }
 ENDCLASS
 
 METHOD New( cCertFile, cKeyFile, hOptions ) CLASS TlsServerContext
@@ -247,8 +251,8 @@ METHOD New( cCertFile, cKeyFile, hOptions ) CLASS TlsServerContext
    ENDIF
    aAlpn := Option( hOptions, "ALPN", NIL )
    IF aAlpn != NIL
-      IF ( cWire := AlpnWire( aAlpn ) ) == NIL
-         RETURN ( ::Failed( ALPN_RULE ), Self )
+      IF ( cWire := AlpnWire( aAlpn, ALPN_LIST_MOST ) ) == NIL
+         RETURN ( ::Failed( ALPN_RULE + LTrim( Str( ALPN_LIST_MOST ) ) + " bytes with a byte each" ), Self )
       ENDIF
       IF ( pBytes := TlsAlloc( Len( cWire ) ) ) == NIL
          RETURN ( ::Failed( "no memory for the ALPN protocols" ), Self )
@@ -260,6 +264,8 @@ METHOD New( cCertFile, cKeyFile, hOptions ) CLASS TlsServerContext
       SSL_CTX_set_alpn_select_cb( ::pCtx, s_oAlpnSelect, ::oAlpn )
    ENDIF
    ::hHosts := { => }
+   // Set before the context can serve a handshake, and never changed: the hosts AddHost() adds later are xBase's.
+   SSL_CTX_callback_ctrl( ::pCtx, SSL_CTRL_SET_TLSEXT_SERVERNAME_CB, s_oServerName )
 RETURN Self
 
 METHOD AddHost( cName, oContext ) CLASS TlsServerContext
@@ -268,14 +274,6 @@ METHOD AddHost( cName, oContext ) CLASS TlsServerContext
       RETURN .F.
    ENDIF
    SYNCHRONIZED s_oServersLock
-      IF ::oKey == NIL
-         ::nKey := ++s_nServers
-         ::oKey := TlsServerKey():New()
-         ::oKey:nId := ::nKey
-         s_hServers[ ::nKey ] := ::hHosts
-         SSL_CTX_ctrl( ::pCtx, SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG, 0, ::oKey )
-         SSL_CTX_callback_ctrl( ::pCtx, SSL_CTRL_SET_TLSEXT_SERVERNAME_CB, s_oServerName )
-      ENDIF
       ::hHosts[ Lower( cName ) ] := oContext
    END
 RETURN .T.
@@ -288,15 +286,6 @@ METHOD ForHost( cName ) CLASS TlsServerContext
       END
    ENDIF
 RETURN IIF( oContext == NIL, Self, oContext )
-
-// The context gone: its hosts no longer chosen among.
-DESTRUCTOR Forget() CLASS TlsServerContext
-   IF ::nKey != NIL
-      SYNCHRONIZED s_oServersLock
-         HDel( s_hServers, ::nKey )
-      END
-   ENDIF
-RETURN
 
 // TLS over oStream, a stream of the stream contract (a connected Socket): AuthenticateAsClient...() or
 // AuthenticateAsServer...() first, then the contract's methods, over the protected connection.
@@ -349,6 +338,9 @@ CLASS TlsStream
    VAR cProtocol INIT ""
    VAR cVersion INIT ""
    VAR cHost INIT ""
+   VAR nNaming             // a server's: its handshake's number, which the SSL object's ex_data holds
+   VAR aNamed              // and { its context, the context the client's host name chose (NIL: that one) }, which
+                           // stays while the SSL object lives (the ALPN callback reads the chosen one's list)
    ASYNC METHOD Handshake( lServer, cHost, oContext, oToken )
    METHOD Begin( lServer, cHost, oContext )
    METHOD Flush( oToken )
@@ -400,7 +392,9 @@ ASYNC METHOD Handshake( lServer, cHost, oContext, oToken ) CLASS TlsStream
                RETURN ( ::Refused(), .F. )
             ENDIF
             ERR_clear_error()
+            Naming( ::nNaming, ::aNamed )
             nRc := SSL_do_handshake( ::pSsl )
+            Naming( ::nNaming, NIL )
             nErr := IIF( nRc == 1, SSL_ERROR_NONE, SSL_get_error( ::pSsl, nRc ) )
             IF nErr != SSL_ERROR_NONE .AND. nErr != SSL_ERROR_WANT_READ
                ::Fatal( TLS_EHANDSHAKE )
@@ -497,6 +491,12 @@ METHOD Begin( lServer, cHost, oContext ) CLASS TlsStream
       SSL_set_bio( ::pSsl, ::pIn, ::pOut )
       IF lServer
          SSL_set_accept_state( ::pSsl )
+         ::aNamed := { oContext, NIL }
+         SYNCHRONIZED s_oServersLock
+            s_nNaming := IIF( s_nNaming >= NAMING_MOST, 1, s_nNaming + 1 )
+            ::nNaming := s_nNaming
+         END
+         SSL_set_ex_data( ::pSsl, SSL_APP_DATA, ::nNaming )
       ELSE
          SSL_set_connect_state( ::pSsl )
          IF ! Identity( ::pSsl, cHost )
@@ -645,8 +645,8 @@ METHOD Shutdown( nHow ) CLASS TlsStream
          ERR_clear_error()
          SSL_shutdown( ::pSsl )
          ERR_clear_error()
-         ::lSendBroken := .T. // SSL_write writes no more
          aSend := ::Flush()
+         ::lSendBroken := .T. // SSL_write writes no more
       ENDIF
    END
    IF aSend != NIL
@@ -696,6 +696,7 @@ METHOD Close() CLASS TlsStream
          ::pSsl := NIL
          ::pIn := NIL
          ::pOut := NIL
+         ::aNamed := NIL
       ENDIF
       ::nState := ST_CLOSED
    END
@@ -708,7 +709,8 @@ METHOD Close() CLASS TlsStream
 RETURN NIL
 
 // What OpenSSL left for the other side, handed to the stream (holding the lock, so that the records keep their order):
-// { the send's task, the bytes }, NIL when there are none.
+// { the send's task, the bytes }, NIL when there are none. Once nothing may be sent (a record cut short, this side's
+// close_notify), what OpenSSL leaves (a key update's answer, an alert) is dropped: it would follow a broken record.
 METHOD Flush( oToken ) CLASS TlsStream
    LOCAL nPending := BIO_ctrl_pending( ::pOut ), cOut
    IF nPending == 0
@@ -716,6 +718,9 @@ METHOD Flush( oToken ) CLASS TlsStream
    ENDIF
    cOut := Space( nPending )
    BIO_read( ::pOut, @cOut, Len( cOut ) )
+   IF ::lSendBroken
+      RETURN NIL
+   ENDIF
 RETURN { ::oStream:SendAsync( cOut, oToken ), Len( cOut ) }
 
 // Whether the bytes of a Flush() all went (NIL: none to send); else the stream's error kept, the connection failed.
@@ -832,19 +837,38 @@ STATIC FUNCTION HostIn( hHosts, cName )
    ENDIF
 RETURN NIL
 
-// The server name callback, during the handshake of a server context whose key is nId: the context of the name the
-// client asked for, none (or an unknown one) keeping the handshake's.
-STATIC FUNCTION ServerNameChosen( pSsl, nId )
-   LOCAL oContext
+// The server name callback, during a server's SSL_do_handshake (its stream's aNamed in s_hNaming, by the number of the
+// SSL object's ex_data): the context of the host name the client asked for (an AddHost()'s) made the SSL object's and
+// kept in aNamed; none, or an SSL object of no stream's, keeps the handshake's.
+STATIC FUNCTION ServerNameChosen( pSsl )
+   LOCAL nId := SSL_get_ex_data( pSsl, SSL_APP_DATA ), aNamed, oContext
    SYNCHRONIZED s_oServersLock
-      IF nId $ s_hServers
-         oContext := HostIn( s_hServers[ nId ], SSL_get_servername( pSsl, TLSEXT_NAMETYPE_host_name ) )
+      IF nId $ s_hNaming
+         aNamed := s_hNaming[ nId ]
       ENDIF
    END
-   IF oContext != NIL
-      SSL_set_SSL_CTX( pSsl, oContext:Handle() )
+   IF aNamed != NIL
+      oContext := aNamed[ 1 ]:ForHost( SSL_get_servername( pSsl, TLSEXT_NAMETYPE_host_name ) )
+      IF ! oContext == aNamed[ 1 ]
+         aNamed[ 2 ] := oContext
+         SSL_set_SSL_CTX( pSsl, oContext:Handle() )
+      ENDIF
    ENDIF
 RETURN SSL_TLSEXT_ERR_OK
+
+// A server handshake's aNamed where the server name callback finds it by nId, the handshake's number (NIL: no more);
+// nothing for a client's (nId NIL).
+STATIC PROCEDURE Naming( nId, aNamed )
+   IF nId != NIL
+      SYNCHRONIZED s_oServersLock
+         IF aNamed == NIL
+            HDel( s_hNaming, nId )
+         ELSE
+            s_hNaming[ nId ] := aNamed
+         ENDIF
+      END
+   ENDIF
+RETURN
 
 // Whether nVersion is a TLS version a context takes.
 STATIC FUNCTION IsVersion( nVersion )
@@ -854,9 +878,9 @@ RETURN ValType( nVersion ) == "N" .AND. ( nVersion == TLS_VERSION_12 .OR. nVersi
 STATIC FUNCTION Option( hOptions, cKey, xDefault )
 RETURN IIF( ValType( hOptions ) == "H" .AND. cKey $ hOptions, hOptions[ cKey ], xDefault )
 
-// The protocols' names in ALPN's wire format (each after its length's byte), NIL when one is no name of 1 to 255 bytes
-// or the array is empty.
-STATIC FUNCTION AlpnWire( aNames )
+// The protocols' names in ALPN's wire format (each after its length's byte), NIL when one is no name of 1 to 255 bytes,
+// the array is empty, or the list is longer than nMost bytes.
+STATIC FUNCTION AlpnWire( aNames, nMost )
    LOCAL cWire := "", cName
    IF ! ValType( aNames ) == "A" .OR. Empty( aNames )
       RETURN NIL
@@ -867,7 +891,7 @@ STATIC FUNCTION AlpnWire( aNames )
       ENDIF
       cWire += Chr( Len( cName ) ) + cName
    NEXT
-RETURN IIF( Len( cWire ) > ALPN_LIST_MOST, NIL, cWire )
+RETURN IIF( Len( cWire ) > nMost, NIL, cWire )
 
 // ": " and OpenSSL's reason of error nError, "" for none.
 STATIC FUNCTION Reason( nError )
@@ -885,6 +909,9 @@ STATIC FUNCTION Identity( pSsl, cHost )
    IF X509_VERIFY_PARAM_set1_ip_asc( pParam, Unbracketed( cHost ) ) == 1
       RETURN .T.
    ENDIF
+   IF Right( cHost, 1 ) == "." // an absolute name ("example.com."): SNI and the certificate name it without the dot
+      cHost := Left( cHost, Len( cHost ) - 1 )
+   ENDIF
    lDone := IsHostName( cHost ) .AND. ;
             SslSetHostName( pSsl, SSL_CTRL_SET_TLSEXT_HOSTNAME, TLSEXT_NAMETYPE_host_name, cHost ) == 1 .AND. ;
             X509_VERIFY_PARAM_set1_host( pParam, cHost, Len( cHost ) ) == 1
@@ -892,9 +919,10 @@ STATIC FUNCTION Identity( pSsl, cHost )
 RETURN lDone
 
 // Whether cHost is a host name as DNS writes it: labels of 1 to 63 ASCII letters, digits, "-" or "_", between dots,
-// 253 bytes at most (no port, no wildcard, no space).
+// 253 bytes at most (no port, no wildcard, no space), the last label not of digits alone (no top-level domain is: an
+// address OpenSSL does not read, "1.2.3", is none).
 STATIC FUNCTION IsHostName( cHost )
-   LOCAL c, n, nLabel := 0
+   LOCAL c, n, nLabel := 0, lDigits := .T.
    IF Len( cHost ) > HOST_NAME_MOST
       RETURN .F.
    ENDIF
@@ -905,16 +933,18 @@ STATIC FUNCTION IsHostName( cHost )
             RETURN .F.
          ENDIF
          nLabel := 0
+         lDigits := .T.
       ELSEIF ( n >= Asc( "a" ) .AND. n <= Asc( "z" ) ) .OR. ( n >= Asc( "A" ) .AND. n <= Asc( "Z" ) ) .OR. ;
              ( n >= Asc( "0" ) .AND. n <= Asc( "9" ) ) .OR. c == "-" .OR. c == "_"
          IF ++nLabel > HOST_LABEL_MOST
             RETURN .F.
          ENDIF
+         lDigits := lDigits .AND. n >= Asc( "0" ) .AND. n <= Asc( "9" )
       ELSE
          RETURN .F.
       ENDIF
    NEXT
-RETURN nLabel > 0
+RETURN nLabel > 0 .AND. ! lDigits
 
 // An IPv6 address without the brackets a URL puts around it.
 STATIC FUNCTION Unbracketed( cHost )
