@@ -239,7 +239,14 @@ start .T.
   FileIn [inner/b.txt] 404 Not Found
   FileIn [same.txt] 404 Not Found
   FileIn [pipe] 404 Not Found
+  FileIn [hard.txt] 404 Not Found
+  FileIn [hard.txt], HardLinks 200 secret
   File [files/out.txt] 200 secret
+  FileIn [hid.txt] 404 Not Found
+  FileIn [hid.txt], Hidden 200 hidden
+  FileIn [sys.txt] 404 Not Found
+  FileIn [sys.txt], Hidden 200 system
+  a file's response that fails: 500 Internal Server Error descriptors grew past 10: .F. stop: .T.
   File [files/a.txt] 200 alpha
   File [files/a.txt%00.png] 404 Not Found
   File [files/sub] 404 Not Found
@@ -342,8 +349,8 @@ start small .T.
   -> 
     HTTP/1.1 400 Bad Request / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
 -- a drain's limits: 64 KB, 1 s
-  a client that floods: 413 Content Too Large / ended after 64 KB
-  a client that trickles: 413 Content Too Large / ended after 1 s
+  a client that floods: 413 Content Too Large / ended with 64 KB or more sent
+  a client that trickles: 413 Content Too Large / ended before 64 KB were sent: 1 s
 -- Expect of HTTP/1.0
   -> 
     HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 / Connection: close /  / 3 old / 
@@ -355,7 +362,7 @@ start small .T.
     HTTP/1.1 100 Continue /  / HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 3 / Connection: close /  / abc / 
 stop small .T.
 -- the minimum data rate, WriteTimeout
-start .T. .T.
+start .T. .T. .T.
   -> 
     HTTP/1.1 408 Request Timeout / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 15 / Connection: close /  / Request Timeout / 
   -> 
@@ -363,7 +370,7 @@ start .T. .T.
   the default rate: 408 Request Timeout
   rate: cut .T.
   WriteTimeout: cut .T.
-stop .T. .T.
+stop .T. .T. .T.
 -- MaxConnections
 start .T.
   open:          2
@@ -405,4 +412,11 @@ start .T.
   -> 
     HTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 / Connection: close /  / Internal Server Error / 
 stop .T. running: .F. stop again: .T.
+-- a stream another protocol took without a 101: no 500 on it
+start .T.
+  got: RAW
+stop .T.
+-- two stops at once: the second waits for the first, and has its result
+start .T.
+  results: .F. .F. running: .F. the request: closed
 stop .T.          0

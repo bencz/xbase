@@ -144,14 +144,15 @@ int xb_platform_file_open_always(const char *path, int32_t mode, xb_file *f, int
   return a.r;
 }
 
-typedef struct os_file_open_regular {
+typedef struct os_file_regular {
   const char *root;
   const char *rel;
   int linked;
   xb_file *f;
+  xb_file_id *id;
   int32_t *err;
   int r;
-} os_file_open_regular;
+} os_file_regular;
 
 /* Whether `rel` is names between '/', none empty, "." or "..": a path that stays beneath its root. */
 static int names_beneath(const char *rel) {
@@ -164,21 +165,27 @@ static int names_beneath(const char *rel) {
 }
 
 /* A path beneath a root is taken as spelled: its names are the file's own, not ones found apart from letter case. */
-static void run_file_open_regular(void *p) {
-  os_file_open_regular *a = p;
+static void run_file_regular(void *p) {
+  os_file_regular *a = p;
   if (a->root && !names_beneath(a->rel)) {
     *a->err = XB_FERR_ACCESS;
     return;
   }
-  a->r = xb_os_file_open_regular(a->root, a->rel, a->linked, a->f, a->err);
+  a->r = xb_os_file_regular(a->root, a->rel, a->linked, a->f, a->id, a->err);
   char *found = a->r || a->root ? NULL : found_after(a->rel, *a->err);
-  if (found) a->r = xb_os_file_open_regular(NULL, found, 1, a->f, a->err);
+  if (found) a->r = xb_os_file_regular(NULL, found, 1, a->f, a->id, a->err);
   free(found);
 }
 
 int xb_platform_file_open_regular(const char *root, const char *rel, int linked, xb_file *f, int32_t *err) {
-  os_file_open_regular a = {root, rel, linked, f, err, 0};
-  xb_blocking_run(run_file_open_regular, &a);
+  os_file_regular a = {root, rel, linked, f, NULL, err, 0};
+  xb_blocking_run(run_file_regular, &a);
+  return a.r;
+}
+
+int xb_platform_path_id_regular(const char *root, const char *rel, int linked, xb_file_id *id, int32_t *err) {
+  os_file_regular a = {root, rel, linked, NULL, id, err, 0};
+  xb_blocking_run(run_file_regular, &a);
   return a.r;
 }
 

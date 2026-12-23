@@ -299,6 +299,9 @@ static inline int xb_file_id_same(const xb_file_id *a, const xb_file_id *b) {
 int xb_platform_file_id(xb_file f, xb_file_id *id, int32_t *err);
 /* The same for the file a path names, without opening it for reading or writing. */
 int xb_platform_path_id(const char *path, xb_file_id *id, int32_t *err);
+/* The same for the file xb_platform_file_open_regular( root, rel, linked ) would open, under its rules (0 and its
+ * error where it would not open), without opening it where the system can tell (POSIX: only its folders are). */
+int xb_platform_path_id_regular(const char *root, const char *rel, int linked, xb_file_id *id, int32_t *err);
 
 /* Lets other threads and processes run for about `ms` milliseconds (0: gives up the rest of the time slice). */
 void xb_platform_sleep_ms(uint32_t ms);

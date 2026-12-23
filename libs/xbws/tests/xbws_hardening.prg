@@ -2,13 +2,15 @@
 // chunks read in linear time, empty lines before a head bounded, the chunk grammar (sizes, extensions, trailers) and
 // Transfer-Encoding checked strictly (a coding before chunked: 501), a chunk's CRLF split across reads, trailers
 // within MaxHeaderSize, UrlDecode in one pass, IPv6 addresses by their grammar, HTTP dates in range, files served
-// beneath a root only (traversal, NUL, a folder, dot files, Windows device names, links inside the root, a pipe, a
-// download name), the heads a handler gets wrong (Content-Length, statuses, interim responses and their fields, a
+// beneath a root only (traversal, NUL, a folder, dot files, Windows device names, links inside the root, junctions on
+// Windows, a pipe, hard links unless allowed, hidden and system entries, a download name), a file's handle closed when
+// its response fails, the heads a handler gets wrong (Content-Length, statuses, interim responses and their fields, a
 // 101 nobody takes, no head at all: 500), cookies RFC 6265 allows, Host and the absolute form's authority, a refused
-// request's response read whole (its connection drained, at most 64 KB or 1 s), Expect of HTTP/1.0 ignored and a
-// handler's own 100, the minimum data rate both ways (the default rate too), WriteTimeout, MaxConnections,
-// UseHttps()'s handshake time limit and stop, Start() refused while a stop runs, an OnError() block that fails, the
-// report of a Break() value that is no Error.
+// request's response read whole (its connection drained, at most 64 KB or 1 s, told apart by the bytes sent), Expect
+// of HTTP/1.0 ignored and a handler's own 100, the minimum data rate both ways (the default rate too, its grace
+// shortened), WriteTimeout, MaxConnections, UseHttps()'s handshake time limit and stop, Start() refused while a stop
+// runs, two stops at once, an OnError() block that fails, the report of a Break() value that is no Error, a stream
+// another protocol took without a 101 (no 500 written on it).
 #include "socket.ch"
 
 #define CR_LF ( Chr( 13 ) + Chr( 10 ) )
@@ -25,7 +27,10 @@ PROCEDURE Main()
    oApp:Post( "/len", {| oCtx | LTrim( Str( Len( oCtx:Request():Body() ) ) ) + " " + ;
                                 Right( oCtx:Request():Body(), 3 ) } )
    oApp:Get( "/fq", {| oCtx | Results():FileIn( "files", oCtx:Request():Query( "p", "" ) ) } )
-   oApp:Get( "/fh", {| oCtx | Results():FileIn( "files", oCtx:Request():Query( "p", "" ), NIL, NIL, .T. ) } )
+   oApp:Get( "/fh", {| oCtx | Results():FileIn( "files", oCtx:Request():Query( "p", "" ), NIL, NIL, ;
+                                                { "Hidden" => .T. } ) } )
+   oApp:Get( "/fl", {| oCtx | Results():FileIn( "files", oCtx:Request():Query( "p", "" ), NIL, NIL, ;
+                                                { "HardLinks" => .T. } ) } )
    oApp:Get( "/plain", {| oCtx | Results():File( oCtx:Request():Query( "p", "" ) ) } )
    oApp:Get( "/dl", {| oCtx | Results():FileIn( "files", "a.txt", NIL, oCtx:Request():Query( "n" ) ) } )
    oApp:Get( "/cl-bad", {| oCtx | oCtx:Response():SetHeader( "Content-Length", "abc" ), "x" } )
@@ -215,36 +220,81 @@ RETURN
 // there is no file. Windows makes links only where the account may (and has no pipes among files): without them the
 // lines expected are shown, with nothing to refuse.
 STATIC PROCEDURE Linked( nPort )
-   LOCAL c
+   LOCAL c, lFiles := .T.
 #ifdef __PLATFORM__WINDOWS
+   LOCAL cHere := DiskName() + ":\" + CurDir()
    RUN mklink files\out.txt ..\secret.txt > NUL 2>&1
-   RUN mklink /D files\up .. > NUL 2>&1
-   RUN mklink /D files\inner sub > NUL 2>&1
+   RUN ( "mklink /J files\up " + cHere + " > NUL 2>&1" )
+   RUN ( "mklink /J files\inner " + cHere + "\files\sub > NUL 2>&1" )
    RUN mklink files\same.txt a.txt > NUL 2>&1
-   IF Len( Directory( "files\out.txt", "HSD" ) ) == 0
-      FOR EACH c IN { "out.txt", "up/secret.txt", "inner/b.txt", "same.txt", "pipe" }
-         ? "  FileIn [" + c + "]", "404 Not Found"
-      NEXT
-      ? "  File [files/out.txt]", "200 secret"
-      RETURN
-   ENDIF
+   RUN mklink /H files\hard.txt secret.txt > NUL 2>&1
+   lFiles := Len( Directory( "files\out.txt", "HSD" ) ) > 0 // symbolic links to files need a privilege
 #else
    RUN ln -s ../secret.txt files/out.txt
    RUN ln -s .. files/up
    RUN ln -s sub files/inner
    RUN ln -s a.txt files/same.txt
+   RUN ln secret.txt files/hard.txt
    RUN mkfifo files/pipe
 #endif
-   FOR EACH c IN { "out.txt", "up/secret.txt", "inner/b.txt", "same.txt", "pipe" }
+   FOR EACH c IN { "out.txt", "up/secret.txt", "inner/b.txt", "same.txt", "pipe", "hard.txt" }
       ? "  FileIn [" + c + "]", Status( Talk( nPort, Get( "/fq?p=" + c, "Connection: close" ) ) )
    NEXT
+   ? "  FileIn [hard.txt], HardLinks", Status( Talk( nPort, Get( "/fl?p=hard.txt", "Connection: close" ) ) )
+   IF lFiles
+      ? "  File [files/out.txt]", Status( Talk( nPort, Get( "/plain?p=files/out.txt", "Connection: close" ) ) )
+   ELSE
+      ? "  File [files/out.txt]", "200 secret"
+   ENDIF
 #ifdef __PLATFORM__WINDOWS
-   ? "  File [files/out.txt]", Status( Talk( nPort, Get( "/plain?p=files/out.txt", "Connection: close" ) ) )
    RUN rmdir files\up files\inner > NUL 2>&1
    RUN del files\out.txt files\same.txt > NUL 2>&1
 #else
-   ? "  File [files/out.txt]", Status( Talk( nPort, Get( "/plain?p=files/out.txt", "Connection: close" ) ) )
    RUN rm files/out.txt files/up files/inner files/same.txt files/pipe
+#endif
+   FErase( "files/hard.txt" )
+   Attributes( nPort )
+   Closed()
+RETURN
+
+// A file's response that fails after the file opened (a content type that cannot be written: a 500): its handle is
+// closed all the same, so that such requests do not use up the descriptors (counted on Linux). Its own server, whose
+// reports of the 500s are dropped.
+STATIC PROCEDURE Closed()
+   LOCAL oApp := WebApplication():New(), nBefore, i, cStatus
+   oApp:OnError( {|| NIL } )
+   oApp:Get( "/fbad", {|| Results():File( "files/a.txt", "text/plain" + CR_LF + "X-Evil: 1" ) } )
+   oApp:Start( "http://127.0.0.1:0" )
+   nBefore := Len( Directory( "/proc/self/fd/*", "HSD" ) )
+   FOR i := 1 TO 30
+      cStatus := Status( Talk( oApp:Port(), Get( "/fbad", "Connection: close" ) ) )
+   NEXT
+   ? "  a file's response that fails:", cStatus, "descriptors grew past 10:", ;
+     Len( Directory( "/proc/self/fd/*", "HSD" ) ) > nBefore + 10, "stop:", oApp:Stop( 2000 )
+RETURN
+
+// Windows' hidden and system attributes (attrib +h, +s) refuse a file as a dot does, but with Hidden. POSIX systems
+// have no such attributes (a dot is their hidden mark): the lines expected are shown.
+STATIC PROCEDURE Attributes( nPort )
+   LOCAL c
+#ifdef __PLATFORM__WINDOWS
+   WriteFile( "files/hid.txt", "hidden" )
+   WriteFile( "files/sys.txt", "system" )
+   RUN attrib +h files\hid.txt > NUL 2>&1
+   RUN attrib +s files\sys.txt > NUL 2>&1
+   FOR EACH c IN { "hid.txt", "sys.txt" }
+      ? "  FileIn [" + c + "]", Status( Talk( nPort, Get( "/fq?p=" + c, "Connection: close" ) ) )
+      ? "  FileIn [" + c + "], Hidden", Status( Talk( nPort, Get( "/fh?p=" + c, "Connection: close" ) ) )
+   NEXT
+   RUN attrib -h -s files\hid.txt > NUL 2>&1
+   RUN attrib -h -s files\sys.txt > NUL 2>&1
+   FErase( "files/hid.txt" )
+   FErase( "files/sys.txt" )
+#else
+   FOR EACH c IN { { "hid.txt", "hidden" }, { "sys.txt", "system" } }
+      ? "  FileIn [" + c[ 1 ] + "]", "404 Not Found"
+      ? "  FileIn [" + c[ 1 ] + "], Hidden", "200 " + c[ 2 ]
+   NEXT
 #endif
 RETURN
 
@@ -319,8 +369,11 @@ RETURN
 // The minimum data rate: a body that trickles is refused (408) once the grace passed, where the default rate takes
 // it; a client that reads nothing ends a response, by the rate or by WriteTimeout.
 STATIC PROCEDURE Rates( nPort )
-   LOCAL oRate := WebApplication():New(), oWrite := WebApplication():New(), aSlow := {}, i
+   LOCAL oRate := WebApplication():New(), oWrite := WebApplication():New(), oGrace := WebApplication():New()
+   LOCAL aSlow := {}, i
    ? "-- the minimum data rate, WriteTimeout"
+   oGrace:Options():MinDataRateGrace := 500 // the default rate, its grace shortened
+   oGrace:Post( "/len", {| oCtx | LTrim( Str( Len( oCtx:Request():Body() ) ) ) } )
    oRate:Options():MinDataRate := 50000000
    oRate:Options():MinDataRateGrace := 200
    oRate:Post( "/len", {| oCtx | LTrim( Str( Len( oCtx:Request():Body() ) ) ) } )
@@ -328,7 +381,8 @@ STATIC PROCEDURE Rates( nPort )
    oWrite:Options():MinDataRate := 0
    oWrite:Options():WriteTimeout := 300
    oWrite:Get( "/big", @Big() )
-   ? "start", oRate:Start( "http://127.0.0.1:0" ), oWrite:Start( "http://127.0.0.1:0" )
+   ? "start", oRate:Start( "http://127.0.0.1:0" ), oWrite:Start( "http://127.0.0.1:0" ), ;
+     oGrace:Start( "http://127.0.0.1:0" )
    AAdd( aSlow, "POST /len HTTP/1.1" + CR_LF + "Host: t" + CR_LF + "Content-Length: 20" + CR_LF + ;
                 "Connection: close" + CR_LF + CR_LF )
    FOR i := 1 TO 20
@@ -338,13 +392,13 @@ STATIC PROCEDURE Rates( nPort )
    Show( Talk( nPort, aSlow ) )
    aSlow := { "POST /len HTTP/1.1" + CR_LF + "Host: t" + CR_LF + "Content-Length: 300" + CR_LF + ;
               "Connection: close" + CR_LF + CR_LF }
-   FOR i := 1 TO 250 // 33 bytes a second, under the default 240, for 7.5 s: cut once the 5 s of grace pass
-      AAdd( aSlow, "s" )
+   FOR i := 1 TO 60 // 33 bytes a second at most, under the default 240: cut once the grace passed, a 408 whenever
+      AAdd( aSlow, "s" ) // (the 300 bytes never all come)
    NEXT
-   ? "  the default rate:", Status( Talk( nPort, aSlow ) )
+   ? "  the default rate:", Status( Talk( oGrace:Port(), aSlow ) )
    ? "  rate: cut", Unread( oRate:Port() )
    ? "  WriteTimeout: cut", Unread( oWrite:Port() )
-   ? "stop", oRate:Stop( 2000 ), oWrite:Stop( 2000 )
+   ? "stop", oRate:Stop( 2000 ), oWrite:Stop( 2000 ), oGrace:Stop( 2000 )
 RETURN
 
 // MaxConnections: with two open, a third is closed when accepted; once they closed, a new one is served.
@@ -418,6 +472,7 @@ RETURN
 // report of a Break() value that is no Error (Development's 500 shows it): BREAK and its class or type.
 STATIC PROCEDURE Failing()
    LOCAL oApp := WebApplication():New(), oDev := WebApplication():New(), oBare := NoHeadApp():New()
+   LOCAL oTake := TakeApp():New(), oTwice := WebApplication():New(), aStops, oTalk
    ? "-- an OnError() block that fails"
    oApp:OnError( {| oError | oError:description + 1 } )
    oApp:Get( "/boom", {|| 1 + "x" } )
@@ -444,7 +499,42 @@ STATIC PROCEDURE Failing()
    Show( Talk( oBare:Port(), "HEAD /x HTTP/1.1" + CR_LF + "Host: t" + CR_LF + "Connection: close" + CR_LF + CR_LF ) )
    Show( Talk( oBare:Port(), Post( "/x", "unread" ) ) )
    ? "stop", oBare:Stop( 2000 ), "running:", oBare:IsRunning(), "stop again:", oBare:Stop( 2000 )
+   ? "-- a stream another protocol took without a 101: no 500 on it"
+   ? "start", oTake:Start( "http://127.0.0.1:0" )
+   ? "  got:", Printable( Talk( oTake:Port(), Get( "/x" ) ) )
+   ? "stop", oTake:Stop( 2000 )
+   ? "-- two stops at once: the second waits for the first, and has its result"
+   oTwice:Get( "/slow", @Later() )
+   ? "start", oTwice:Start( "http://127.0.0.1:0" )
+   oTalk := TalkLater( oTwice:Port(), Get( "/slow", "Connection: close" ) )
+   WaitFor( {|| oTwice:Connections() > 0 } )
+   TaskDelay( 50 ):Wait()
+   aStops := { oTwice:StopAsync( 10 ), oTwice:StopAsync( 2000 ) } // the first gives 10 ms: the request is aborted
+   TaskWhenAll( aStops ):Wait()
+   ? "  results:", aStops[ 1 ]:Result, aStops[ 2 ]:Result, "running:", oTwice:IsRunning(), ;
+     "the request:", Status( oTalk:Result )
 RETURN
+
+// A transport's user that takes the connection's stream (a protocol without an Upgrade) and answers on it in its own
+// bytes, later: the exchange writes nothing more on that stream.
+CLASS TakeApp INHERIT WebApplication
+   EXPORTED:
+   ASYNC METHOD HandleAsync( oExchange )
+ENDCLASS
+
+ASYNC METHOD HandleAsync( oExchange ) CLASS TakeApp
+   LOCAL aTaken := AWAIT oExchange:TakeStreamAsync(), oStream := aTaken[ 1 ]
+   TaskRun( {|| TaskDelay( 300 ):Wait(), oStream:Send( "RAW" ), oStream:Close() } )
+RETURN NIL
+
+// A request sent on a flow of its own: a task of what came back.
+STATIC FUNCTION TalkLater( nPort, cSend )
+RETURN TaskRun( {|| Talk( nPort, cSend ) } )
+
+// A handler that answers in 2 s without holding a worker.
+STATIC ASYNC FUNCTION Later()
+   AWAIT TaskDelay( 2000 )
+RETURN "late"
 
 // A transport's user that answers nothing: the exchange writes the 500 itself.
 CLASS NoHeadApp INHERIT WebApplication
@@ -558,11 +648,13 @@ STATIC FUNCTION Unread( nPort )
 RETURN lCut
 
 // A request refused at once (413, its Content-Length past MaxBodySize) whose client keeps sending, nPiece bytes each
-// nPause ms, reading what comes (the response, then the end of the server's sending side): when the server's drain
-// ends the connection (the 64 KB it reads at most, or its 1 s), which then fails a send or resets: "64 KB" before
-// 700 ms, "1 s" from 700 ms to 3 s.
+// nPause ms, reading what comes (the response, then the end of the server's sending side), until the server's drain
+// ends the connection, which then fails a send or resets. Which limit ended it is told by the bytes sent, whatever
+// the machine's load: at least the 64 KB the drain reads at most (it read them), or fewer (its 1 s ended it first: a
+// client that sends 20 KB a second at most cannot send 64 KB in it); within the 5 s the client tries at most.
 STATIC FUNCTION Flood( nPort, nPiece, nPause )
    LOCAL oSock := Socket():New(), cPiece := Replicate( "f", nPiece ), cGot := "", c, nStart, nEnd, nSent
+   LOCAL nTotal := 0
    oSock:Connect( "127.0.0.1", nPort, 5000 )
    oSock:Send( "POST /len HTTP/1.1" + CR_LF + "Host: t" + CR_LF + "Content-Length: 100000000" + CR_LF + CR_LF )
    nStart := ElapsedMs()
@@ -576,13 +668,15 @@ STATIC FUNCTION Flood( nPort, nPiece, nPause )
       IF ( nSent := oSock:Send( cPiece, 1000 ) ) == NIL .OR. nSent != Len( cPiece )
          EXIT
       ENDIF
+      nTotal += nSent
       IF nPause > 0
          TaskDelay( nPause ):Wait()
       ENDIF
    ENDDO
    nEnd := ElapsedMs() - nStart
    oSock:Close()
-RETURN Status( cGot ) + " / ended after " + IIF( nEnd < 700, "64 KB", IIF( nEnd < 3000, "1 s", "too long" ) )
+RETURN Status( cGot ) + " / ended " + IIF( nEnd >= 5000, "too late", IIF( nTotal >= 65536, "with 64 KB or more sent", ;
+                                                                             "before 64 KB were sent: 1 s" ) )
 
 STATIC PROCEDURE WriteFile( cName, cText )
    LOCAL nHandle := FCreate( cName )

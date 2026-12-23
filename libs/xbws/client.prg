@@ -258,7 +258,7 @@ RETURN HttpResponseMessage():New( cVersion, nStatus, SubStr( aLines[ 1 ], Len( c
 
 // A new connection; its socket is closed when connecting fails or is canceled.
 ASYNC METHOD ConnectAsync( aUrl, oToken ) CLASS HttpClient
-   LOCAL oSocket := Socket():New(), oStream, lConnected, oErr
+   LOCAL oSocket := Socket():New(), oStream, lConnected, oErr, oLimit, lLate := .F.
    IF aUrl[ U_SCHEME ] == "https" .AND. ::bHttps == NIL
       RETURN s_oUtil:Fail( HTTP_ESCHEME, "https needs UseHttps()", "HTTPCLIENT:SEND" )
    ENDIF
@@ -267,14 +267,27 @@ ASYNC METHOD ConnectAsync( aUrl, oToken ) CLASS HttpClient
       IF lConnected
          oSocket:SetOption( SOCKET_NODELAY, .T. )
          oStream := oSocket
-         IF aUrl[ U_SCHEME ] == "https"
-            oStream := AWAIT Eval( ::bHttps, oSocket, aUrl[ U_HOST ] )
+         IF aUrl[ U_SCHEME ] == "https" // the request's token (its Timeout) ends the hook: the socket closed
+            oLimit := CancellationTokenSource( oToken )
+            oLimit:Token:Register( {|| oSocket:Close() } )
+            oStream := AWAIT Eval( ::bHttps, oSocket, aUrl[ U_HOST ], oLimit:Token )
+            lLate := oLimit:IsCancellationRequested
+            oLimit:Dispose()
          ENDIF
       ENDIF
    CATCH oErr
       oSocket:Close()
+      IF oLimit != NIL
+         oLimit:Dispose()
+      ENDIF
       RETURN s_oUtil:Raise( oErr )
    END
+   IF lLate
+      IF oStream != NIL
+         oStream:Close()
+      ENDIF
+      oToken:ThrowIfCancellationRequested()
+   ENDIF
    IF ! lConnected
       oSocket:Close()
       RETURN s_oUtil:Fail( HTTP_ECONNECT, "cannot connect to " + aUrl[ U_AUTHORITY ] + ": " + oSocket:ErrorText(), ;

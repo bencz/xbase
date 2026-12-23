@@ -62,11 +62,13 @@ CLASS Results
    // too) or one of :*?"<>| , ends with "." or a blank, or is a Windows device name (CON, PRN, AUX, NUL, COM0 to
    // COM9, LPT0 to LPT9, the superscript digits too, CONIN$, CONOUT$, with any extension), on every system; empty
    // and "." segments are skipped. A segment starting with "." (.env, .git) and a hidden or system entry on the way
-   // are refused too unless lHidden is .T. Each segment is reached from the one before without a symbolic link
-   // (FOpenRegular() with cRoot): a link inside cRoot is not followed, whether it leads out or stays inside.
-   METHOD FileIn( cRoot, cRelative, cContentType, cDownloadName, lHidden ) INLINE ;
-      FileResult():New( FileBeneath( cRoot, cRelative, lHidden == .T. ), cContentType, cDownloadName, cRoot, ;
-                        lHidden == .T. )
+   // are refused too unless hOptions[ "Hidden" ] is .T. Each segment is reached from the one before without a
+   // symbolic link (FOpenRegular() with cRoot): a link inside cRoot is not followed, whether it leads out or stays
+   // inside; a file with other names (hard links, which may be outside cRoot) is refused unless hOptions[
+   // "HardLinks" ] is .T.
+   METHOD FileIn( cRoot, cRelative, cContentType, cDownloadName, hOptions ) INLINE ;
+      FileResult():New( FileBeneath( cRoot, cRelative, Allowed( hOptions, "Hidden" ) ), cContentType, ;
+                        cDownloadName, cRoot, Allowed( hOptions, "Hidden" ), Allowed( hOptions, "HardLinks" ) )
    // A body written as it is made: each string an enumerable gives (an array, a generator, an asynchronous generator,
    // a Channel), sent as it comes.
    METHOD Stream( xSource, cContentType ) INLINE StreamResult():New( xSource, cContentType )
@@ -115,7 +117,7 @@ RETURN NIL
 // A file sent in blocks of FILE_BLOCK bytes with its Content-Length (none for a HEAD request).
 CLASS FileResult
    EXPORTED:
-   METHOD New( cPath, cContentType, cDownloadName, cRoot, lHidden )
+   METHOD New( cPath, cContentType, cDownloadName, cRoot, lHidden, lHardLinks )
    ASYNC METHOD ExecuteAsync( oCtx )
    HIDDEN:
    VAR cPath
@@ -123,14 +125,16 @@ CLASS FileResult
    VAR cDownloadName
    VAR cRoot          // FileIn()'s folder, cPath beneath it; NIL for File()
    VAR lHidden INIT .F.
+   VAR lHardLinks INIT .F.
 ENDCLASS
 
-METHOD New( cPath, cContentType, cDownloadName, cRoot, lHidden ) CLASS FileResult
+METHOD New( cPath, cContentType, cDownloadName, cRoot, lHidden, lHardLinks ) CLASS FileResult
    ::cPath := cPath
    ::cContentType := cContentType
    ::cDownloadName := cDownloadName
    ::cRoot := cRoot
    ::lHidden := lHidden == .T.
+   ::lHardLinks := lHardLinks == .T.
 RETURN Self
 
 ASYNC METHOD ExecuteAsync( oCtx ) CLASS FileResult
@@ -139,39 +143,36 @@ ASYNC METHOD ExecuteAsync( oCtx ) CLASS FileResult
       s_oUtil:Fail( 0, "a download name that is no string", "FILERESULT:EXECUTEASYNC" )
    ENDIF
    IF ValType( ::cPath ) != "C" .OR. ::cRoot != NIL .AND. ! ::lHidden .AND. ! IsShown( ::cRoot, ::cPath ) .OR. ;
-      ( nHandle := FOpenRegular( ::cPath, ::cRoot ) ) < 0
+      ( nHandle := FOpenRegular( ::cPath, ::cRoot, ::lHardLinks ) ) < 0
       oResp:StatusCode := 404
       oResp:ContentType( TEXT_TYPE )
       oResp:Write( s_oUtil:Reason( 404 ) )
       RETURN NIL
    ENDIF
-   nSize := FSeek( nHandle, 0, FS_END )
-   FSeek( nHandle, 0, FS_SET )
-   oResp:StatusCode := 200
-   oResp:ContentType( IIF( ::cContentType == NIL, s_oUtil:MediaType( ::cPath ), ::cContentType ) )
-   IF ::cDownloadName != NIL
-      oResp:SetHeader( "Content-Disposition", Disposition( ::cDownloadName ) )
-   ENDIF
-   oResp:SetHeader( "Content-Length", LTrim( Str( nSize ) ) )
-   IF oCtx:Request():Method() == "HEAD" .OR. nSize == 0
-      FClose( nHandle )
-      RETURN NIL
-   ENDIF
-   IF ! ( AWAIT oResp:StartAsync() )
-      FClose( nHandle )
-      RETURN NIL
-   ENDIF
-   DO WHILE nSize > 0
-      cBlock := Space( Min( nSize, FILE_BLOCK ) )
-      IF ( nRead := FRead( nHandle, @cBlock, Len( cBlock ) ) ) <= 0
-         EXIT // the file shrank: the response ends short, and the transport closes the connection
+   TRY // the handle is closed whatever ends the response (a field that cannot be written, a send's error)
+      nSize := FSeek( nHandle, 0, FS_END )
+      FSeek( nHandle, 0, FS_SET )
+      oResp:StatusCode := 200
+      oResp:ContentType( IIF( ::cContentType == NIL, s_oUtil:MediaType( ::cPath ), ::cContentType ) )
+      IF ::cDownloadName != NIL
+         oResp:SetHeader( "Content-Disposition", Disposition( ::cDownloadName ) )
       ENDIF
-      nSize -= nRead
-      IF ( AWAIT oResp:WriteAsync( Left( cBlock, nRead ) ) ) < 0
-         EXIT
+      oResp:SetHeader( "Content-Length", LTrim( Str( nSize ) ) )
+      IF ! ( oCtx:Request():Method() == "HEAD" .OR. nSize == 0 ) .AND. ( AWAIT oResp:StartAsync() )
+         DO WHILE nSize > 0
+            cBlock := Space( Min( nSize, FILE_BLOCK ) )
+            IF ( nRead := FRead( nHandle, @cBlock, Len( cBlock ) ) ) <= 0
+               EXIT // the file shrank: the response ends short, and the transport closes the connection
+            ENDIF
+            nSize -= nRead
+            IF ( AWAIT oResp:WriteAsync( Left( cBlock, nRead ) ) ) < 0
+               EXIT
+            ENDIF
+         ENDDO
       ENDIF
-   ENDDO
-   FClose( nHandle )
+   FINALLY
+      FClose( nHandle )
+   END
 RETURN NIL
 
 // A body streamed: the head goes out at once, then each string as the source gives it.
@@ -260,3 +261,7 @@ STATIC FUNCTION Disposition( cName )
       cAscii += IIF( n < 32 .OR. n > 126 .OR. n == 34 .OR. n == 92, "_", Chr( n ) )
    NEXT
 RETURN 'attachment; filename="' + cAscii + '"; filename*=UTF-8' + "''" + s_oUtil:UrlEncode( cName )
+
+// Whether FileIn()'s option cName is .T. (an option missing, or hOptions NIL, is not).
+STATIC FUNCTION Allowed( hOptions, cName )
+RETURN ValType( hOptions ) == "H" .AND. HGetDef( hOptions, cName, .F. ) == .T.

@@ -531,16 +531,21 @@ int xb_shared_plain_open(const char *path, int32_t mode, xb_file *f, int32_t *er
   return ok;
 }
 
-/* The file is known by the handle only (its path is checked as it opens): when the program keeps a handle of it, that
- * one is used and the new one kept in its place, so that the handles kept do not grow with the openings. */
+/* As xb_shared_plain_open: the file the path reaches under its rules, when it has users, takes a handle the program
+ * kept again (so that the handles kept do not grow with the openings); else it is opened, its entry then known by
+ * the handle (the path may reach another file by now). */
 int xb_shared_plain_open_regular(const char *root, const char *rel, int linked, xb_file *f, int32_t *err) {
   registry_lock();
-  int ok = xb_platform_file_open_regular(root, rel, linked, f, err);
-  entry *e = ok && !xb_platform_locks_per_handle() ? in_use(NULL, *f) : NULL;
-  xb_file kept;
-  if (e && reuse_plain(e, FO_READ, &kept)) {
-    park(e, *f, KEPT_PLAIN + FO_READ);
-    *f = kept;
+  entry *e = NULL;
+  xb_file_id id;
+  int32_t ignored;
+  if (registry.files && !xb_platform_locks_per_handle() &&
+      xb_platform_path_id_regular(root, rel, linked, &id, &ignored))
+    e = find(&id);
+  int ok = e && reuse_plain(e, FO_READ, f);
+  if (!ok) {
+    ok = xb_platform_file_open_regular(root, rel, linked, f, err);
+    e = ok && !xb_platform_locks_per_handle() ? in_use(NULL, *f) : NULL;
   }
   if (e) remember(e, *f, FO_READ);
   xb_mutex_unlock(&registry.lock);

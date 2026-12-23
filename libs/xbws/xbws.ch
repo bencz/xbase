@@ -9,11 +9,15 @@
 
 #include "http.ch"
 
-/* HTTP/2's (RFC 9113): its name in ALPN and in AddProtocol(), its connection preface, and the preface's first line,
- * which an HTTP/1.x reader sees as a request's head. */
+/* HTTP/2's (RFC 9113): its name in ALPN and in AddProtocol(), the first line of its connection preface, which an
+ * HTTP/1.x reader sees as a request's head, and the whole preface. */
 #define H2_PROTOCOL      "h2"
-#define H2_PREFACE       ( "PRI * HTTP/2.0" + CRLF2 + "SM" + CRLF2 )
 #define H2_PREFACE_HEAD  "PRI * HTTP/2.0"
+#define H2_PREFACE       ( H2_PREFACE_HEAD + CRLF2 + "SM" + CRLF2 )
+
+/* HTTP/1.x's names in ALPN (the IANA registry's): a TLS stream that chose one, or none, is served here. */
+#define HTTP11_PROTOCOL  "http/1.1"
+#define HTTP10_PROTOCOL  "http/1.0"
 
 #define NUMBER_DIGITS_MOST 15        /* a length's decimal or hexadecimal digits at most: an integer holds the value */
 #define UNIX_TIME_MOST   253402300799 /* 9999-12-31 23:59:59 UTC: the last second an HTTP date can write */

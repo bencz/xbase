@@ -1,5 +1,6 @@
-/* json.ch - the JSON serializer's options and error codes (JsonSerializer, rtl/jsonserializer.prg;
- * docs/json.md#jsonserializer). Only #define lines and C comments. */
+/* json.ch - the JSON serializer's options and the JSON functions' error codes (JsonSerializer,
+ * rtl/jsonserializer.prg; JsonEncode, JsonDecode, rtl/json.c; docs/json.md). Only #define lines and C comments: the
+ * runtime's C includes it too. */
 
 #ifndef XB_JSON_CH
 #define XB_JSON_CH
@@ -29,7 +30,9 @@
 #define JSON_UNMAPPED_SKIP         0  /* left alone */
 #define JSON_UNMAPPED_DISALLOW     1  /* an error */
 
-/* The subcodes (subsystem BASE) of the serializer's errors. */
+/* The subcodes (subsystem BASE) of JsonEncode's and JsonDecode's errors (rtl/json.c), and of the serializer's. */
+#define JSON_ERROR_ENCODE          9063
+#define JSON_ERROR_DECODE          9064
 #define JSON_ERROR_SERIALIZE       9065
 #define JSON_ERROR_DESERIALIZE     9066
 

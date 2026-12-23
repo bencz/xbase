@@ -58,6 +58,7 @@ CLASS HttpConnection
    METHOD Closing() INLINE ::lClose
    // The connection is handed over (an Upgrade): it ends without closing its stream.
    METHOD Detach() INLINE ::lDetached := .T., NIL
+   METHOD IsDetached() INLINE ::lDetached
    HIDDEN:
    VAR oApp
    VAR nId
@@ -102,11 +103,15 @@ RETURN ::oIo:Token
 ASYNC METHOD RunAsync() CLASS HttpConnection
    LOCAL cProtocol, bServe, oErr
    TRY
-      // A TLS stream's protocol chosen by ALPN ("h2") goes to its handler; HTTP/1.x stays here.
-      IF ObjHasMethod( ::oStream, "NEGOTIATEDPROTOCOL" ) .AND. ;
-         ! Empty( cProtocol := ::oStream:NegotiatedProtocol() ) .AND. ;
-         ( bServe := ::oApp:Protocol( cProtocol ) ) != NIL
+      // A TLS stream's protocol chosen by ALPN ("h2") goes to its handler; HTTP/1.x (or none chosen) stays here;
+      // another the application does not serve (its context offers it without AddProtocol()) ends the connection,
+      // reported.
+      cProtocol := IIF( ObjHasMethod( ::oStream, "NEGOTIATEDPROTOCOL" ), ::oStream:NegotiatedProtocol(), "" )
+      IF ( bServe := ::oApp:Protocol( cProtocol ) ) != NIL
          AWAIT ::HandOffAsync( bServe, "" )
+      ELSEIF ! ( Empty( cProtocol ) .OR. cProtocol == HTTP11_PROTOCOL .OR. cProtocol == HTTP10_PROTOCOL )
+         s_oUtil:Fail( HTTP_EPROTOCOL, "ALPN chose " + cProtocol + ", which no AddProtocol() serves", ;
+                       "HTTPCONNECTION:RUN" )
       ELSE
          AWAIT ::ServeAsync()
          IF ::lDrain .AND. ! ::lDetached
@@ -617,7 +622,7 @@ RETURN ::oSource:Token
 // head went out) is left cut short: the connection ends, so the client cannot take it for a whole one.
 ASYNC METHOD FinishAsync() CLASS Http1Exchange
    LOCAL cText := s_oUtil:Reason( 500 ), aFields
-   IF ! ::lHead
+   IF ! ::lHead .AND. ! ::oConn:IsDetached() // a stream another protocol took (TakeStreamAsync()) carries no 500
       aFields := ::oConn:App():StandardHeaders() // a new array
       AAdd( aFields, { "Content-Type", TEXT_TYPE } )
       AAdd( aFields, { "Content-Length", LTrim( Str( Len( cText ) ) ) } )
@@ -626,7 +631,8 @@ ASYNC METHOD FinishAsync() CLASS Http1Exchange
          AWAIT ::EndAsync()
       ENDIF
    ENDIF
-   IF ! ::lHead .OR. ! ::lEnded .OR. ::nStatus == 101 // a 101 whose stream nobody took: no HTTP/1.x after it
+   // Not ended, or a 101 whose stream nobody took: no HTTP/1.x after it.
+   IF ( ! ::lHead .OR. ! ::lEnded .OR. ::nStatus == 101 ) .AND. ! ::oConn:IsDetached()
       ::oConn:CloseAfter()
    ENDIF
    AWAIT ::SettleWatchAsync()

@@ -106,11 +106,8 @@ static inline size_t xb_size_sat(uint64_t n) { return n > SIZE_MAX ? SIZE_MAX : 
 #define XB_CODE_CSTRUCT_UNCOUNTED 9061
 /* A CALLBACK whose slots are all taken (rtl/callback.c, EG_ARG). */
 #define XB_CODE_CALLBACK_SLOTS    9062
-/* JsonEncode() and JsonDecode() (rtl/json.c, docs/json.md): their arguments, a value JSON has no form for, text that
- * is not JSON. */
-#define XB_CODE_JSON_ENCODE 9063
-#define XB_CODE_JSON_DECODE 9064
-/* 9065 and 9066 are the JSON serializer's (rtl/jsonserializer.prg): JSON_ERROR_* in include/json.ch. */
+/* 9063 to 9066 are JsonEncode()'s and JsonDecode()'s (rtl/json.c: their arguments, a value JSON has no form for, text
+ * that is not JSON) and the JSON serializer's (rtl/jsonserializer.prg): JSON_ERROR_* in include/json.ch. */
 
 /* The 0-based index of the 1-based position `n` in `a`, or -1 outside it. */
 static inline int64_t xb_array_index(const xb_array *a, int64_t n) {

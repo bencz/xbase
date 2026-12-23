@@ -315,7 +315,7 @@ ASYNC METHOD HandshakeAsync( oSocket ) CLASS WebApplication
    TRY
       oLimit:CancelAfter( ::oOptions:HandshakeTimeout )
       oLimit:Token:Register( {|| oSocket:Close() } )
-      oStream := AWAIT Eval( ::bHttps, oSocket, Self )
+      oStream := AWAIT Eval( ::bHttps, oSocket, Self, oLimit:Token )
    FINALLY
       oLimit:Dispose()
       ::oCount:Add( -1 )
@@ -352,20 +352,23 @@ METHOD Unregister( oConn ) CLASS WebApplication
 RETURN NIL
 
 // The stop claims the state under the lock, then takes what it ends (the listeners, the sources, the task of the
-// end); Start() refuses until it ended, so a new start never mixes with it.
+// end, whose result is the stop's); Start() refuses until it ended, so a new start never mixes with it, and a stop
+// meanwhile waits for it.
 ASYNC METHOD StopAsync( nTimeout ) CLASS WebApplication
    LOCAL a, oConn, aConns, nEnd, lInTime := .F., oStopping, oAbort, oDone, aListeners, aAccepting, nWas
    SYNCHRONIZED ::oLock
       IF ( nWas := ::nState ) == SERVER_RUNNING
          ::nState := SERVER_STOPPING
       ENDIF
+      oDone := ::oDone
    END
-   IF nWas != SERVER_RUNNING
+   IF nWas == SERVER_STOPPING // another stop runs: its end, and its result
+      RETURN AWAIT oDone:Task
+   ELSEIF nWas != SERVER_RUNNING
       RETURN nWas != SERVER_STARTING
    ENDIF
    oStopping := ::oStopping
    oAbort := ::oAbort
-   oDone := ::oDone
    aListeners := ::aListeners
    aAccepting := ::aAccepting
    IF ValType( nTimeout ) != "N"
@@ -401,7 +404,7 @@ ASYNC METHOD StopAsync( nTimeout ) CLASS WebApplication
       SYNCHRONIZED ::oLock
          ::nState := SERVER_STOPPED
       END
-      oDone:TrySetResult( .T. )
+      oDone:TrySetResult( lInTime )
    END
 RETURN lInTime
 

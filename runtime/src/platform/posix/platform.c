@@ -516,13 +516,16 @@ int xb_os_file_open(const char *path, int32_t mode, xb_file *f, int32_t *err) {
 #define DIR_SEARCH O_RDONLY
 #endif
 
+/* Whether a file's status is a regular file's, of one name unless `linked`. */
+static int is_regular(const struct stat *st, int linked) { return S_ISREG(st->st_mode) && (linked || st->st_nlink == 1); }
+
 /* A descriptor opened O_NONBLOCK (a FIFO without a writer, a terminal do not hold the open) kept when it is a regular
- * file, with one name unless `linked`, made blocking again; closed otherwise. */
+ * file (is_regular), made blocking again; closed otherwise. */
 static int regular_fd(int fd, int linked, xb_file *f, int32_t *err) {
   struct stat st;
   int flags = -1;
-  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || (!linked && st.st_nlink > 1) ||
-      (flags = fcntl(fd, F_GETFL)) == -1 || fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == -1) {
+  if (fstat(fd, &st) != 0 || !is_regular(&st, linked) || (flags = fcntl(fd, F_GETFL)) == -1 ||
+      fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == -1) {
     close(fd);
     *err = XB_FERR_ACCESS;
     return 0;
@@ -548,32 +551,65 @@ static int32_t beneath_error(int dir, const char *name, int e, int folder) {
   return folder && e == ENOENT ? XB_FERR_PATH : dos_error(e);
 }
 
-/* Beneath a root, one name at a time from the directory before it (the names' rule is checked by the caller). */
-int xb_os_file_open_regular(const char *root, const char *rel, int linked, xb_file *f, int32_t *err) {
-  if (!root) return open_as(rel, O_RDONLY | O_NONBLOCK | O_NOCTTY, 0, f, err) && regular_fd((int)*f, 1, f, err);
-  size_t len = strlen(rel);
-  char *names = malloc(len + 1);
-  if (!names) {
-    *err = XB_FERR_MEMORY;
-    return 0;
-  }
-  memcpy(names, rel, len + 1);
-  int dir, fd = -1;
+/* The directory holding the last name of `names` (a path beneath `root`, cut at each '/' here), reached from `root`
+ * one name at a time without a link, and that name in `*last`; -1 with the error when it is not reached (the names'
+ * rule is the caller's: platform/blocking.c). */
+static int last_folder(const char *root, char *names, char **last, int32_t *err) {
+  int dir;
   do {
     dir = open(root, DIR_SEARCH | O_DIRECTORY | O_CLOEXEC);
   } while (dir < 0 && errno == EINTR);
   if (dir < 0) *err = errno == ENOENT ? XB_FERR_PATH : dos_error(errno);
-  for (char *name = names, *slash; dir >= 0; name = slash + 1) {
-    slash = strchr(name, '/');
-    if (slash) *slash = '\0';
-    fd = open_beneath(dir, name, slash ? DIR_SEARCH | O_DIRECTORY : O_RDONLY | O_NONBLOCK);
-    if (fd < 0) *err = beneath_error(dir, name, errno, slash != NULL);
+  char *slash;
+  while (dir >= 0 && (slash = strchr(names, '/')) != NULL) {
+    *slash = '\0';
+    int fd = open_beneath(dir, names, DIR_SEARCH | O_DIRECTORY);
+    if (fd < 0) *err = beneath_error(dir, names, errno, 1);
     close(dir);
-    dir = fd >= 0 && slash ? fd : -1;
-    if (!slash) break;
+    dir = fd;
+    names = slash + 1;
   }
-  free(names);
-  return fd >= 0 && regular_fd(fd, linked, f, err); /* the last name's */
+  *last = names;
+  return dir;
+}
+
+/* With `f`, the file opened; else its identity in `*id` from its status, its folders alone opened. */
+int xb_os_file_regular(const char *root, const char *rel, int linked, xb_file *f, xb_file_id *id, int32_t *err) {
+  struct stat st;
+  if (!root) {
+    if (f) return open_as(rel, O_RDONLY | O_NONBLOCK | O_NOCTTY, 0, f, err) && regular_fd((int)*f, 1, f, err);
+    if (stat(rel, &st) != 0) {
+      *err = path_error(rel, errno);
+      return 0;
+    }
+  } else {
+    size_t len = strlen(rel);
+    char *names = malloc(len + 1), *last;
+    if (!names) {
+      *err = XB_FERR_MEMORY;
+      return 0;
+    }
+    memcpy(names, rel, len + 1);
+    int dir = last_folder(root, names, &last, err), fd = -1, found = 0;
+    if (dir >= 0 && f) {
+      fd = open_beneath(dir, last, O_RDONLY | O_NONBLOCK);
+      if (fd < 0) *err = beneath_error(dir, last, errno, 0);
+    } else if (dir >= 0) {
+      found = fstatat(dir, last, &st, AT_SYMLINK_NOFOLLOW) == 0;
+      if (!found) *err = dos_error(errno);
+    }
+    if (dir >= 0) close(dir);
+    free(names);
+    if (f) return fd >= 0 && regular_fd(fd, linked, f, err);
+    if (!found) return 0;
+  }
+  if (!is_regular(&st, linked || !root)) {
+    *err = XB_FERR_ACCESS;
+    return 0;
+  }
+  id->volume = (uint64_t)st.st_dev;
+  id->index = (uint64_t)st.st_ino;
+  return 1;
 }
 
 int xb_os_file_open_always(const char *path, int32_t mode, xb_file *f, int32_t *err) {

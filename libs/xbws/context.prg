@@ -126,17 +126,20 @@ METHOD QueryAll() CLASS HttpRequest
    ENDIF
 RETURN ::hQuery
 
+// The text's errors are the client's (400); the others, and a value Break() gave, go on as the program's (a 500).
 METHOD Json( xTarget ) CLASS HttpRequest
-   LOCAL xValue, oErr, lBad := .F.
+   LOCAL xValue, xErr, lFailed := .F.
    TRY
       xValue := s_oJson:Decode( ::cBody, xTarget )
-   CATCH oErr
-      lBad := .T.
+   CATCH xErr
+      lFailed := .T.
    END
-   IF lBad
-      RETURN s_oUtil:Fail( 400, "the body is no JSON: " + oErr:Description, "HTTPREQUEST:JSON" )
+   IF ! lFailed
+      RETURN xValue
+   ELSEIF s_oJson:IsTextError( xErr )
+      RETURN s_oUtil:Fail( 400, "the body is no JSON: " + xErr:Description, "HTTPREQUEST:JSON" )
    ENDIF
-RETURN xValue
+RETURN s_oUtil:Raise( xErr )
 
 METHOD Form() CLASS HttpRequest
    LOCAL hPairs, cName

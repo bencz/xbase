@@ -12,6 +12,7 @@
 
 #include "core/codepage.h"
 #include "core/text.h"
+#include "json.ch"
 
 #include <stdlib.h>
 #include <string.h>
@@ -360,7 +361,7 @@ static int enc_walk(encoder *e, uint32_t argc, const xb_item *argv, int *stopped
  * BASE/9063, whose handler's value is the result. */
 void xbf_JSONENCODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   if (argc > 1 && argv[1].type != XB_T_NIL && argv[1].type != XB_T_LOGICAL) {
-    xb_fn_arg_error(ctx, ret, XB_CODE_JSON_ENCODE, "JSONENCODE", argc, argv);
+    xb_fn_arg_error(ctx, ret, JSON_ERROR_ENCODE, "JSONENCODE", argc, argv);
     return;
   }
   char inPlace[XB_TEXT_IN_PLACE];
@@ -380,7 +381,7 @@ void xbf_JSONENCODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   }
   if (!ok) {
     xb_buffer_free(&e.out);
-    xb_error_in_described(ctx, "JSONENCODE", ret, e.gencode, XB_CODE_JSON_ENCODE, e.failure, "JSONENCODE", NULL,
+    xb_error_in_described(ctx, "JSONENCODE", ret, e.gencode, JSON_ERROR_ENCODE, e.failure, "JSONENCODE", NULL,
                           XB_ERR_SUBSTITUTE, argc, argv);
     return;
   }
@@ -759,7 +760,7 @@ static void dec_error(xb_ctx *ctx, xb_item *ret, const decoder *d, uint32_t argc
     xb_buffer_put(&text, digits, xb_num_round_trip_text(&number, digits));
   }
   xb_buffer_put(&text, ")", 2); /* with the NUL */
-  xb_error_in_described(ctx, "JSONDECODE", ret, d->gencode, XB_CODE_JSON_DECODE, text.p, "JSONDECODE", NULL,
+  xb_error_in_described(ctx, "JSONDECODE", ret, d->gencode, JSON_ERROR_DECODE, text.p, "JSONDECODE", NULL,
                         XB_ERR_SUBSTITUTE, argc, argv);
   xb_buffer_free(&text);
 }
@@ -811,7 +812,7 @@ static int fill(xb_ctx *ctx, xb_item *ret, xb_item *object, xb_item *from, uint3
           !iso_date_read(xb_str_data(args[1].v.s), args[1].v.s->len, &jd)) {
         char text[XB_MESSAGE_TEXT_SIZE];
         const char *cls = ((const xb_object *)object->v.p)->cls->name;
-        xb_error_in_described(ctx, "JSONDECODE", ret, EG_DATATYPE, XB_CODE_JSON_DECODE,
+        xb_error_in_described(ctx, "JSONDECODE", ret, EG_DATATYPE, JSON_ERROR_DECODE,
                               "A date variable takes a date as YYYY-MM-DD", xb_message_text(text, cls, name), NULL,
                               XB_ERR_SUBSTITUTE, argc, argv);
         ok = 0;
@@ -848,7 +849,7 @@ static int fill(xb_ctx *ctx, xb_item *ret, xb_item *object, xb_item *from, uint3
 static void decode_text(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int exact) {
   if (!argc || argv[0].type != XB_T_STRING || (argc > 1 && argv[1].type != XB_T_NIL && argv[1].type != XB_T_OBJECT) ||
       (argc > 1 && argv[1].type == XB_T_OBJECT && ((const xb_object *)argv[1].v.p)->cls->ctype)) {
-    xb_fn_arg_error(ctx, ret, XB_CODE_JSON_DECODE, "JSONDECODE", argc, argv);
+    xb_fn_arg_error(ctx, ret, JSON_ERROR_DECODE, "JSONDECODE", argc, argv);
     return;
   }
   /* The text's bytes stay where they are: the argument keeps them alive, the address here pins them. */
@@ -870,7 +871,7 @@ static void decode_text(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv,
   }
   if (v.type != XB_T_HASH) {
     xb_gc_root_pop(ctx, 1);
-    xb_error_in_described(ctx, "JSONDECODE", ret, EG_DATATYPE, XB_CODE_JSON_DECODE,
+    xb_error_in_described(ctx, "JSONDECODE", ret, EG_DATATYPE, JSON_ERROR_DECODE,
                           "An object takes a JSON object", "JSONDECODE", NULL, XB_ERR_SUBSTITUTE, argc, argv);
     return;
   }

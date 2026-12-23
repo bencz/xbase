@@ -2,6 +2,7 @@
 // HTTP dates, the reasons of the statuses, media types by file name, and HttpJson, the one place JSON is written and
 // read (the server's results, a request's Json(), the client's bodies).
 #include "error.ch"
+#include "json.ch"
 #include "xbws.ch"
 
 STATIC s_hReasons
@@ -463,27 +464,24 @@ RETURN cAll
 CLASS HttpJson
    EXPORTED:
    // The text of xValue: JsonSerializer's (its classes' declarations and attributes, as .NET's web APIs write
-   // objects) for an object, or an array or a hash with an object among its own elements; JsonEncode's for any other
-   // value, five times faster on plain hashes and arrays.
-   METHOD Encode( xValue ) INLINE IIF( HasObject( xValue ), JsonSerializer():Serialize( xValue ), JsonEncode( xValue ) )
+   // objects) for a value with an object anywhere inside; JsonEncode's, the same text without the serializer's walk,
+   // for any other (__JsonPlain()).
+   METHOD Encode( xValue ) INLINE IIF( __JsonPlain( xValue ), JsonEncode( xValue ), ;
+                                       JsonSerializer():Serialize( xValue ) )
    // The value of cText; given xTarget (an object to fill, a class's name, a type's form: "ARRAY OF CLASS Person"),
    // JsonSerializer's value of that type, else JsonDecode's. An error for text that is no JSON or does not fit.
    METHOD Decode( cText, xTarget ) INLINE IIF( xTarget == NIL, JsonDecode( cText ), ;
                                                JsonSerializer():Deserialize( cText, xTarget ) )
+   // Whether an error of Decode() is the text's: no JSON (JsonDecode's syntax, a number out of range, nesting too
+   // deep) or JSON that does not fit the target (the serializer's data errors), not the program's (an argument, a
+   // class or an attribute that is wrong, a converter's own error).
+   METHOD IsTextError( xError )
 ENDCLASS
 
-// Whether a value is an object, or an array or a hash that holds one among its own elements.
-STATIC FUNCTION HasObject( xValue )
-   LOCAL x
-   SWITCH ValType( xValue )
-   CASE "O"
-      RETURN .T.
-   CASE "A"
-   CASE "H"
-      FOR EACH x IN xValue
-         IF ValType( x ) == "O"
-            RETURN .T.
-         ENDIF
-      NEXT
-   ENDSWITCH
-RETURN .F.
+METHOD IsTextError( xError ) CLASS HttpJson
+   IF ! ( ValType( xError ) == "O" .AND. xError:ClassName() == "ERROR" .AND. xError:subSystem == "BASE" )
+      RETURN .F.
+   ELSEIF xError:subCode == JSON_ERROR_DECODE
+      RETURN AScan( { EG_SYNTAX, EG_NUMOVERFLOW, EG_LIMIT, EG_DATATYPE }, xError:genCode ) > 0
+   ENDIF
+RETURN xError:subCode == JSON_ERROR_DESERIALIZE .AND. ( xError:genCode == EG_DATATYPE .OR. xError:genCode == EG_LIMIT )

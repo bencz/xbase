@@ -499,7 +499,7 @@ static wchar_t *final_path(HANDLE h, int32_t *err) {
 /* Beneath a root, the file opened (a link at its last name followed, as at every other) must be the one its names
  * spell from the root's own path: a link or a junction on the way, or a short name, reaches another. Its names hold
  * no '\\' or ':' (a separator, a drive, a stream); the rest of their rule is the caller's. */
-int xb_os_file_open_regular(const char *root, const char *rel, int linked, xb_file *f, int32_t *err) {
+static int open_regular(const char *root, const char *rel, int linked, xb_file *f, int32_t *err) {
   if (!root)
     return open_as(rel, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, f,
                    err) &&
@@ -553,6 +553,17 @@ int xb_os_file_open_regular(const char *root, const char *rel, int linked, xb_fi
   free(rootFinal);
   free(fileFinal);
   free(whole);
+  return ok;
+}
+
+/* The identity of a file is taken from its handle: the registry asks for it only where locks belong to the process,
+ * not on Windows (xb_platform_locks_per_handle). */
+int xb_os_file_regular(const char *root, const char *rel, int linked, xb_file *f, xb_file_id *id, int32_t *err) {
+  xb_file h;
+  if (f) return open_regular(root, rel, linked, f, err);
+  if (!open_regular(root, rel, linked, &h, err)) return 0;
+  int ok = xb_os_file_id(h, id, err);
+  CloseHandle((HANDLE)h);
   return ok;
 }
 
