@@ -440,15 +440,21 @@ aborts), `Exchange()`, `App()`.
 `QueryString()`, `Query( cName, [xDefault] )` (the first value), `QueryValues( cName )`, `QueryAll()` (a hash of arrays;
 `+` is a blank; a parameter with a wrong escape is left out), `Header( cName )` (the first value, any letter case; NIL),
 `Headers()` (`{ cName, cValue }` in order), `ContentType()`, `ContentLength()`, `Body()` (its bytes),
-`Json( [oObject] )` (`JsonDecode()`'s value; a body that is no JSON is 400), `Form()` and
+`Json( [xTarget] )` (the body's value, of xTarget's type when it is given, below; a body that is no JSON, or does
+not fit xTarget, is 400), `Form()` and
 `FormValue( cName, [xDefault] )` (the fields of an `application/x-www-form-urlencoded` body), `Cookies()` and
 `Cookie( cName, [xDefault] )`, `RemoteAddress()` (`{ cAddress, nPort }`). The body is read whole before the middleware
 runs (`MaxBodySize`).
 
 What a handler returns is the response: `NIL` leaves it as the handler made it through `oCtx:Response()`, a string is
 text (`text/plain; charset=utf-8`), an object with `ExecuteAsync( oCtx )` (a result) writes itself, and any other value
-(a hash, an array, a number, an object) is JSON: `HttpJson` in `util.prg` is the one place the serializer is chosen
-(`JsonEncode`, `JsonDecode`: [json.md](json.md)).
+(a hash, an array, a number, an object) is JSON. `HttpJson` in `util.prg` is the one place the serializer is chosen
+([json.md](json.md)): an object, and an array or a hash with an object among its own elements, is written by
+`JsonSerializer` (its class's declarations and attributes: `JsonName`, `JsonIgnore`, its `ACCESS` properties, as .NET's
+web APIs write objects); any other value by `JsonEncode`, which writes plain hashes and arrays five times faster (an
+object deeper inside one of those is then written as `JsonEncode` writes objects: its EXPORTED variables). A body is
+read by `JsonDecode`, or, given a target (`Json( xTarget )`: an object to fill, a class's name, a type's form such as
+`"ARRAY OF CLASS Person"`), by `JsonSerializer:Deserialize()`, which makes the objects its `AS` types name.
 
 | `Results():` | Response |
 |---|---|
@@ -691,7 +697,7 @@ request of another method than those idempotent ones is never sent again, as .NE
 `HttpResponseMessage`: `StatusCode()`,
 `Reason()`, `Version()`,
 `IsSuccess()`, `Headers()`, `Header( cName )`, `Cookies()` (the `Set-Cookie` values), `Body()`, `Text()`,
-`Json( [oObject] )`, `Url()` (the last one, after redirects).
+`Json( [xTarget] )` (as a request's, an error instead of 400), `Url()` (the last one, after redirects).
 
 A request that fails raises an error of the subsystem `HTTP`; the caller's token canceled raises `BASE/9028`
 (`ThrowIfCancellationRequested()`'s). The codes are `include/http.ch`'s (`HTTP_SUBSYSTEM`, `HTTP_ECONNECT` 1 ...

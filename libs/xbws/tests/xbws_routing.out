@@ -160,7 +160,7 @@ start .T. .T.          1 http
   GET /r/number -> 200 OK | Content-Type: application/json; charset=utf-8 | Content-Length: 2 | X-Inner: done
     [42]
   GET /r/object -> 200 OK | Content-Type: application/json; charset=utf-8 | Content-Length: 18 | X-Inner: done
-    [{"WORD":"as json"}]
+    [{"Word":"as json"}]
   GET /r/accepted -> 202 Accepted | Content-Type: application/json; charset=utf-8 | Content-Length: 15 | X-Inner: done
     [{"queued":true}]
   GET /r/forbidden -> 403 Forbidden | Content-Length: 0 | X-Inner: done

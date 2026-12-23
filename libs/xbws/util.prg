@@ -462,8 +462,28 @@ RETURN cAll
 // and a response's Json() (Decode).
 CLASS HttpJson
    EXPORTED:
-   METHOD Encode( xValue ) INLINE JsonEncode( xValue )
-   // The value of cText, filling oObject's variables when it is given (JsonDecode's rules); an error for text that
-   // is no JSON.
-   METHOD Decode( cText, oObject ) INLINE IIF( oObject == NIL, JsonDecode( cText ), JsonDecode( cText, oObject ) )
+   // The text of xValue: JsonSerializer's (its classes' declarations and attributes, as .NET's web APIs write
+   // objects) for an object, or an array or a hash with an object among its own elements; JsonEncode's for any other
+   // value, five times faster on plain hashes and arrays.
+   METHOD Encode( xValue ) INLINE IIF( HasObject( xValue ), JsonSerializer():Serialize( xValue ), JsonEncode( xValue ) )
+   // The value of cText; given xTarget (an object to fill, a class's name, a type's form: "ARRAY OF CLASS Person"),
+   // JsonSerializer's value of that type, else JsonDecode's. An error for text that is no JSON or does not fit.
+   METHOD Decode( cText, xTarget ) INLINE IIF( xTarget == NIL, JsonDecode( cText ), ;
+                                               JsonSerializer():Deserialize( cText, xTarget ) )
 ENDCLASS
+
+// Whether a value is an object, or an array or a hash that holds one among its own elements.
+STATIC FUNCTION HasObject( xValue )
+   LOCAL x
+   SWITCH ValType( xValue )
+   CASE "O"
+      RETURN .T.
+   CASE "A"
+   CASE "H"
+      FOR EACH x IN xValue
+         IF ValType( x ) == "O"
+            RETURN .T.
+         ENDIF
+      NEXT
+   ENDSWITCH
+RETURN .F.

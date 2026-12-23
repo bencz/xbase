@@ -488,10 +488,11 @@ CLASS HttpResponseMessage
    METHOD Header( cName ) INLINE HGetDef( ::hFirst, cName, NIL )
    // The Set-Cookie fields' values.
    METHOD Cookies()
-   // The body: its bytes, the same as text, its JSON's value (an error for text that is no JSON).
+   // The body: its bytes, the same as text, its JSON's value (of xTarget's type when it is given, HttpJson:Decode();
+   // an error for text that is no JSON or does not fit).
    METHOD Body() INLINE ::cBody
    METHOD Text() INLINE ::cBody
-   METHOD Json( oObject ) INLINE s_oJson:Decode( ::cBody, oObject )
+   METHOD Json( xTarget ) INLINE s_oJson:Decode( ::cBody, xTarget )
    // The URL that answered (the last one, after redirects).
    METHOD Url() INLINE ::cUrl
    METHOD SetUrl( cUrl ) INLINE ::cUrl := cUrl, Self

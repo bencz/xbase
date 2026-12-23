@@ -77,10 +77,11 @@ CLASS HttpRequest
    METHOD Headers() INLINE ::oExchange:Headers()
    METHOD ContentType() INLINE ::oExchange:Header( "Content-Type" )
    METHOD ContentLength() INLINE Len( ::cBody )
-   // The body: its bytes; its JSON's value (an object filled when oObject is given; text that is no JSON is the HTTP
-   // error 400); a form's (application/x-www-form-urlencoded) fields, each name's first value, and one of them.
+   // The body: its bytes; its JSON's value (of xTarget's type when it is given, HttpJson:Decode(); text that is no
+   // JSON, or JSON that does not fit xTarget, is the HTTP error 400); a form's (application/x-www-form-urlencoded)
+   // fields, each name's first value, and one of them.
    METHOD Body() INLINE ::cBody
-   METHOD Json( oObject )
+   METHOD Json( xTarget )
    METHOD Form()
    METHOD FormValue( cName, xDefault ) INLINE HGetDef( ::Form(), cName, xDefault )
    // The cookies the request carries (Cookie: a=1; b=2), and one of them.
@@ -125,10 +126,10 @@ METHOD QueryAll() CLASS HttpRequest
    ENDIF
 RETURN ::hQuery
 
-METHOD Json( oObject ) CLASS HttpRequest
+METHOD Json( xTarget ) CLASS HttpRequest
    LOCAL xValue, oErr, lBad := .F.
    TRY
-      xValue := s_oJson:Decode( ::cBody, oObject )
+      xValue := s_oJson:Decode( ::cBody, xTarget )
    CATCH oErr
       lBad := .T.
    END
