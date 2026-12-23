@@ -78,6 +78,7 @@ typedef struct cls {
   xb_class_make make;       /* published in def->make when compiled code may make its objects itself (xbrt.h) */
   uint32_t initsBefore;     /* C_LINE: the INIT evaluations in progress when it began */
   uint32_t number;          /* its identity among the classes prepared (xb_class_number), from 1 */
+  uint8_t *slotRules;       /* what __ObjGetSlot and __ObjSetSlot reach of each slot, once made (xb_class_slot_rules) */
 } cls;
 
 /* The classes prepared so far (under `preparing`): the last one's number. */
@@ -976,14 +977,42 @@ uint32_t xb_class_number(const xb_object *o) {
   return o->cls->compiled ? o->cls->compiled->number : 0;
 }
 
-xb_class_def *xb_class_member_type(const xb_object *o, const char *message, const char *name) {
+const xb_class_var_def *xb_class_slot_var(const xb_object *o, uint32_t slot, const xb_class_def **owner) {
   const cls *c = o->cls->compiled;
-  uint32_t id;
-  if (!c || !xb_names_find(&c->messages, message, strlen(message), &id)) return NULL;
-  const member *m = &c->members[id];
+  for (uint32_t k = 0; c && k < c->nline; ++k)
+    if (slot >= c->area[k] && slot - c->area[k] < c->line[k]->nvars) {
+      if (owner) *owner = c->line[k];
+      return &c->line[k]->vars[slot - c->area[k]];
+    }
+  return NULL;
+}
+
+const uint8_t *xb_class_slot_rules(const xb_object *o) {
+  cls *c = o->cls->compiled;
+  return c ? xb_atomic_loadptr((void *const *)&c->slotRules, XB_ACQUIRE) : NULL;
+}
+
+const uint8_t *xb_class_slot_rules_publish(const xb_object *o, uint8_t *rules) {
+  cls *c = o->cls->compiled;
+  void *expected = NULL;
+  if (xb_atomic_casptr((void **)&c->slotRules, &expected, rules, XB_ACQ_REL)) return rules;
+  free(rules); /* another thread published them first: equal ones */
+  return expected;
+}
+
+xb_class_def *xb_class_member_type(const xb_object *o, const char *message, uint32_t slot, const char *name) {
+  const cls *c = o->cls->compiled;
   xb_class_def *const *classes;
   uint32_t n;
-  if (m->kind == XB_MK_METHOD) {
+  uint32_t id;
+  const xb_class_var_def *var = message ? NULL : xb_class_slot_var(o, slot, NULL);
+  const member *m = NULL;
+  if (var) {
+    classes = var->typeClasses;
+    n = var->ntypeClasses;
+  } else if (!c || !message || !xb_names_find(&c->messages, message, strlen(message), &id)) {
+    return NULL;
+  } else if ((m = &c->members[id])->kind == XB_MK_METHOD) {
     classes = m->owner->methods[m->index].typeClasses;
     n = m->owner->methods[m->index].ntypeClasses;
   } else if (m->kind == XB_MK_GET || m->kind == XB_MK_SET) {

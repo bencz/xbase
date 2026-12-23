@@ -164,7 +164,7 @@ FUNCTION NewHolder()
 RETURN o
 
 PROCEDURE Main()
-   LOCAL oS := JsonSerializer(), o, c, p, oOpt, l, a, h, n
+   LOCAL oS := JsonSerializer(), o, c, p, oOpt, l, a, h, n, e
 
    ? "scalars:", oS:Serialize( NIL ), oS:Serialize( .T. ), oS:Serialize( 12 ), oS:Serialize( -0.5 ), ;
       oS:Serialize( 1.0 ), oS:Serialize( "a" + Chr( 34 ) + "b" ), oS:Serialize( SToD( "20240229" ) ), ;
@@ -205,18 +205,22 @@ PROCEDURE Main()
    oOpt := JsonSerializerOptions()
    FOR EACH n IN { JSON_NAMING_DECLARED, JSON_NAMING_CAMEL, JSON_NAMING_PASCAL, JSON_NAMING_SNAKE, JSON_NAMING_KEBAB, ;
                    JSON_NAMING_LOWER, JSON_NAMING_UPPER, {| cName | "_" + cName } }
+      oOpt := JsonSerializerOptions() // options change no more once used: new ones for each policy
       oOpt:PropertyNamingPolicy := n
       c := oS:Serialize( Names(), oOpt )
       ? c, oS:Serialize( oS:Deserialize( c, "Names", oOpt ), oOpt ) == c
    NEXT
+   oOpt := JsonSerializerOptions()
    oOpt:PropertyNamingPolicy := JSON_NAMING_SNAKE
    ? oS:Serialize( o, oOpt ) // JsonName stays as written
 
    ? "ignore:"
    oOpt := JsonSerializerOptions()
    ? oS:Serialize( Defaults(), oOpt )
+   oOpt := JsonSerializerOptions()
    oOpt:DefaultIgnoreCondition := JSON_IGNORE_WHEN_NULL
    ? oS:Serialize( Defaults(), oOpt )
+   oOpt := JsonSerializerOptions()
    oOpt:DefaultIgnoreCondition := JSON_IGNORE_WHEN_DEFAULT
    ? oS:Serialize( Defaults(), oOpt )
    ? oS:Serialize( Person(), oOpt ) // Always is written whatever the default says
@@ -230,6 +234,7 @@ PROCEDURE Main()
    oOpt := JsonSerializerOptions()
    p := oS:Deserialize( '{"id":3,"ID":4,"firstname":"Q","FirstName":"Exact"}', "Person", oOpt )
    ? p:nId, p:FirstName
+   oOpt := JsonSerializerOptions()
    oOpt:PropertyNameCaseInsensitive := .T.
    p := oS:Deserialize( '{"ID":4,"firstname":"Q"}', "Person", oOpt )
    ? p:nId, p:FirstName
@@ -240,14 +245,21 @@ PROCEDURE Main()
    oOpt := JsonSerializerOptions()
    oOpt:NumberHandling := JSON_NUMBERS_WRITE_STRING
    ? oS:Serialize( { 1, 2.5, -3, 10 ^ 20, "7" }, oOpt )
+   oOpt := JsonSerializerOptions()
    oOpt:NumberHandling := JSON_NUMBERS_READ_STRING
    p := oS:Deserialize( '{"id":"12","Ratio":"0.5","Count":"9","Either":"3","Lines":[{"Qty":"2","Price":"-1.25"}]}', ;
                         "Person", oOpt )
    ? p:nId, p:Ratio, p:Count, p:Either, p:Lines[ 1 ]:Qty, p:Lines[ 1 ]:Price
    p := oS:Deserialize( '{"id":1,"FirstName":"12"}', "Person", oOpt )
    ? p:FirstName, ValType( p:FirstName )
-   p := oS:Deserialize( '{"id":2.0,"Ratio":1,"Count":4.0}', "Person" )
+   p := oS:Deserialize( '{"id":2,"Ratio":1,"Count":4}', "Person" )
    ? p:nId, p:Ratio, p:Count
+   // INTEGER members take numbers written as integers only, as .NET's Int32 and Int64 do: 2.0 is a mismatch
+   TRY
+      oS:Deserialize( '{"id":2.0,"Ratio":1,"Count":4.0}', "Person" )
+   CATCH e
+      ? e:subCode, e:description
+   END
 
    ? "depth:"
    oOpt := JsonSerializerOptions()
@@ -285,8 +297,13 @@ PROCEDURE Main()
    ? Len( a ), a[ 1 ]:Qty, a[ 2 ]:Qty, a[ 2 ]:Product, a[ 3 ]
    a := oS:Deserialize( '[{"v":1}]', "ARRAY OF Numer" ) // a class's name alone, part of a type's name
    ? a[ 1 ]:ClassName(), a[ 1 ]:v, oS:Deserialize( '{"v":2}', "numer" ):v
-   a := oS:Deserialize( '[1,2.0,null]', "ARRAY OF INTEGER|CHARACTER" ) // (ARRAY OF INTEGER)|CHARACTER, as declared
+   a := oS:Deserialize( '[1,2,null]', "ARRAY OF INTEGER|CHARACTER" ) // (ARRAY OF INTEGER)|CHARACTER, as declared
    ? a[ 1 ], a[ 2 ], a[ 3 ], oS:Deserialize( '"x"', "ARRAY OF INTEGER|CHARACTER" )
+   TRY
+      oS:Deserialize( '[1,2.0,null]', "ARRAY OF INTEGER|CHARACTER" )
+   CATCH e
+      ? e:subCode, e:description
+   END
    a := oS:Deserialize( '[1,"x",null,{"k":[1]}]', "ARRAY OF ANY" )
    ? a[ 1 ], a[ 2 ], a[ 3 ], a[ 4 ][ "k" ][ 1 ]
    ? oS:Deserialize( '"2024-03-01"', "DATE" ), oS:Deserialize( 'null', "DATE" ), oS:Deserialize( '""', "DATE" ), ;

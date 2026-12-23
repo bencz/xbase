@@ -21,9 +21,9 @@ file(GLOB_RECURSE modules ${RUNTIME_SRC}/*.prg)
 foreach(src ${modules})
   file(READ ${src} text)
   string(REGEX MATCHALL "\n[ \t]*${kw}[ \t]+[A-Za-z_][A-Za-z0-9_]*" found "\n${text}")
-  # CLASS name (also CREATE CLASS name) starting a line: its class function; not STATIC or SCALAR ones.
-  string(REGEX MATCHALL "\n[ \t]*([Cc][Rr][Ee][Aa][Tt][Ee][ \t]+)?[Cc][Ll][Aa][Ss][Ss][ \t]+[A-Za-z_][A-Za-z0-9_]*"
-         classes "\n${text}")
+  # CLASS name (also after CREATE or FINAL) starting a line: its class function; not STATIC, SCALAR or ABSTRACT ones.
+  set(before "(([Cc][Rr][Ee][Aa][Tt][Ee]|[Ff][Ii][Nn][Aa][Ll])[ \t]+)*")
+  string(REGEX MATCHALL "\n[ \t]*${before}[Cc][Ll][Aa][Ss][Ss][ \t]+[A-Za-z_][A-Za-z0-9_]*" classes "\n${text}")
   list(APPEND found ${classes})
   foreach(f ${found})
     string(REGEX REPLACE ".*[ \t]([A-Za-z_][A-Za-z0-9_]*)$" "\\1" n "${f}")

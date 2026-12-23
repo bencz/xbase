@@ -28,8 +28,7 @@ void xbf___TYPELETTERS(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) 
   }
   char buf[32];
   char *name = xb_name_upper("", xb_str_data(argv[0].v.s), argv[0].v.s->len, buf, sizeof buf);
-  const xb_type_name *t = NULL;
-  for (size_t k = 0; (t = xb_type_name_at(k)) != NULL && strcmp(t->name, name) != 0; ++k) continue;
+  const xb_type_name *t = xb_type_name_find(name);
   xb_name_upper_free(name, buf);
   if (!t) {
     xb_set_nil(ret);

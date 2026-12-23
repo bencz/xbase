@@ -132,49 +132,59 @@ two functions'.
   runtime's own classes: an error, a thread, a C structure's object, unless a converter writes it) is an error, as is
   a value that contains itself (an array, a hash or an object inside itself; the same value twice side by side is
   written twice).
-- `JsonSerializer():Deserialize( cJson, xTarget, [oOptions] )` reads the text with `JsonDecode` and returns the value
+- `JsonSerializer():Deserialize( cJson, xTarget, [oOptions] )` reads the text as `JsonDecode` does (`__JsonRead`:
+  the same reader, its errors `JsonDecode`'s, but `-0` is the double `-0.0`, as .NET reads it) and returns the value
   `xTarget` asks for: a class's name (`"Person"`) or a type's form as reflection gives it (`"ARRAY OF CLASS Person"`,
   `"DATE"`, `"NUMERIC|CHARACTER"`): a value of that type; an object: that object, its members filled (or what its
   class's converter reads, below); a function reference: the object its call returns, filled; `NIL`: the value as
-  `JsonDecode` gives it. In a type form a name that is no type's is a class's (`"ARRAY OF Person"` is `ARRAY OF CLASS
-  Person`).
+  read (as `JsonDecode` gives it, but a `-0` is `-0.0`). In a type form a name that is no type's is a class's
+  (`"ARRAY OF Person"` is `ARRAY OF CLASS Person`).
 
 A class's contract is, as .NET's public fields and properties, its instance variables that are EXPORTED or marked
 `JsonInclude()` (HIDDEN and PROTECTED ones are otherwise left out, and so are class variables), in the order of their
 slots (the class's own variables first, then the inherited ones), then its properties: its EXPORTED `ACCESS` methods
-without parameters, in the order `ObjMethods()` gives them; less those marked `JsonIgnore()`. A property is written
-with the value its `ACCESS` returns, and read through the `ASSIGN` of its name when the class has an EXPORTED one (or
-an EXPORTED variable of its name that is not READONLY: what `o:Name := x` reaches from outside); without one it is
-read only, as a get-only property, and left alone. A property hides an instance variable of its name (an `ACCESS`
-declared over an inherited `VAR`): the member is the property's. The attributes of a property are its `ACCESS`'s; the
-`ASSIGN`'s are not read. Each member's JSON name is its `JsonName( cName )`, else its name as declared transformed by
-the naming policy; two members of one name are an error. A member is read by its type: `CLASS name` makes an object of
-the class (`ObjFromClass( cName, oObject, cMember )`: the class of the name the member's module has, a `STATIC CLASS`
-too, else the class registered under the name; a type `Deserialize` is given names registered classes only) and fills
-it from a JSON object; `ARRAY OF type` reads each element as the type; `DATE` takes `"YYYY-MM-DD"` (the empty date
-`""` or `null`); `INTEGER` and `UNSIGNED` a number without a fraction, an `INTEGER` one within 64 bits signed, an
-`UNSIGNED` one not negative (up to 2^64 - 1), with no digit lost: `JsonDecode` reads a number written without a point
-or an exponent exactly over 64 bits, and a double (`2.0`, `1e2`, or past 64 bits) above 2^53 in magnitude, whose
-digits may be lost, is neither; `DOUBLE` any number as a double (`-0.0` kept), `NUMERIC` any number; `CHARACTER`,
-`LOGICAL`, `HASH` and `OBJECT` (a JSON object, kept a hash)
-their kind; `ANY` anything; alternatives (`A|B`) the first whose kind matches (what JSON value a type reads follows
-from the values it holds, `__TypeLetters`). `null` is `NIL` for any type, but the empty date for a `DATE`. A member
-without a type takes the value as read, but one that holds an object takes the JSON value into that object (through
-its class's converter, the options' or its `JsonConverter`, when it has one; else a JSON object fills it), and one
-that holds a date takes a date, as `JsonDecode( cJson, oObject )` does. An EXPORTED member is assigned through its
+without parameters, in the order `ObjMethods()` gives them; less those marked `JsonIgnore()`. A property is written with
+the value its `ACCESS` returns, and read through the `ASSIGN` of its name when the class has an EXPORTED one (or an
+EXPORTED variable of its name that is not READONLY: what `o:Name := x` reaches from outside); without one it is read
+only, as a get-only property, and left alone. A property hides an instance variable of its name (an `ACCESS` declared
+over an inherited `VAR`): the member is the property's. The attributes of a property are its `ACCESS`'s; the `ASSIGN`'s
+are not read. Each member's JSON name is its `JsonName( cName )`, else its name as declared transformed by the naming
+policy; two members of one name are an error. A member is read by its type: `CLASS name` makes an object of the class
+(`ObjFromClass( cName, oObject, xMember )`, a variable by its slot, a property by its name: the class of the name the
+member's module has, a `STATIC CLASS` too, else the class registered under the name; a type `Deserialize` is given names
+registered classes only) and fills it from a JSON object; `ARRAY OF type` reads each element as the type; `DATE` takes
+`"YYYY-MM-DD"` (the empty date `""` or `null`); `INTEGER` and `UNSIGNED`, as .NET's integer types, a number written as
+an integer (no point, no exponent: `2.0` and `1e2` are none; `-0` is 0), which the reader reads exactly over 64 bits, an
+`INTEGER` one within 64 bits signed, an `UNSIGNED` one not negative (up to 2^64 - 1); `DOUBLE` any number as a double
+(`-0` and `-0.0` keep their sign); `NUMERIC` any number as read (`__JsonNumber`); `CHARACTER`, `LOGICAL`, `HASH` and
+`OBJECT` (a JSON object, kept a hash) their kind; `ANY` anything; alternatives (`A|B`) the first that takes the value:
+of its kind, and a number its numeric type takes (`"INTEGER|DOUBLE"` reads `2.0` as a double; what JSON value a type
+reads follows from the values it holds, `__TypeLetters`). `null` is `NIL` for any type, but the empty date for a `DATE`.
+A member without a type takes the value as read, but one that holds an object takes the JSON value into that object
+(through its class's converter, the options' or its `JsonConverter`, when it has one; else a JSON object fills it), and
+one that holds a date takes a date, as `JsonDecode( cJson, oObject )` does. An EXPORTED member is assigned through its
 message (its class's `ASSIGN` runs); a READONLY one is left alone; one marked `JsonInclude()` is assigned in its slot
-(`__ObjSetSlot`), whatever its scope and READONLY. Keys that name no member are left alone, `JsonRequired()` members
-the text lacks are an error.
+(`__ObjSetSlot`), whatever its scope and READONLY. A variable that a subclass's member of its name hides is no member
+(as .NET leaves out a property a `new` one hides); `ObjFromClass( cName, oObject, nSlot )` reaches it. Keys that name no
+member are left alone, `JsonRequired()` members the text lacks are an error.
+
+Options, as .NET's, are set until a call first uses them: from then on they change no more (an assignment or
+`AddConverter` is an error, `Converters` gives a copy), so every call, thread and converter that shares them sees the
+same options (a converter is given them, and cannot change them). The first use checks them: options that hold a
+value of another kind are the call's error and stay unused, to be set right. A call given none uses one set of
+default options, made once, which change no more either. What a call reads of its options (`JsonUse`, a `STATIC
+CLASS`) is taken at their first use under a lock (one, which every options object shares, held only then and while a
+contract is kept), and only the serializer's module reaches it: `Use()` takes a key that only that module holds, and
+a call's options must be of the class `JsonSerializerOptions` itself (`ObjClassNumber()`; a `FINAL CLASS`), not of
+another class of its name.
 
 Contracts are made once per class and options object: the options keep them, by class (`ObjClassNumber()`: two
-classes of one name, `STATIC CLASS`es of two modules, have two), for every later call given the same options (a call
-given none uses one set of default options, made once). A contract is complete before it is kept and never changed
-after, and the options' table of them is a hash, which threads that share the options read and write under its own
-lock ([concurrency.md](concurrency.md#shared-objects)), so calls on several threads may share one options object; two
-that make one contract at once keep equal ones. Another `PropertyNamingPolicy` (a different number, or another
-codeblock) drops the contracts made with the one before. The converter objects of `JsonConverter` attributes belong to
-the contracts: one object per class or member, shared by the calls (and threads) that use the options, as .NET's
-converters are.
+classes of one name, `STATIC CLASS`es of two modules, have two), for every later call given the same options. A
+contract is complete before it is kept and never changed after; it is kept under the options' lock, and when another
+call kept one for the class first (two threads, or tasks, that make it at once), that one is used: the converter
+objects of `JsonConverter` attributes belong to the contracts, one object per class or member, shared by the calls
+(and threads) that use the options, as .NET's converters are. The table of contracts is a hash, which threads read
+under its own lock ([concurrency.md](concurrency.md#shared-objects)).
 
 The attributes ([compiler.md](compiler.md#grammar)), names in any letter case:
 
@@ -197,9 +207,10 @@ options' converter of the member's type (a class's name for `CLASS name`, else t
 ...), or, for a member without a type that holds an object, and for `Deserialize`'s object target, the options'
 converter of that object's class; then the class's `JsonConverter`.
 
-`JsonSerializerOptions()` holds the options, each a variable (`AddConverter( cClass, oConverter )` returns the options):
+`JsonSerializerOptions()` holds the options, each a property (`AddConverter( cClass, oConverter )` returns the
+options), set until the options are first used:
 
-| Variable | Default | Meaning |
+| Property | Default | Meaning |
 |---|---|---|
 | `PropertyNamingPolicy` | `JSON_NAMING_DECLARED` | the JSON names of members without `JsonName`: as declared; `JSON_NAMING_CAMEL` (`firstName`; `URLPath` `urlPath`, `ID` `id`, as .NET); `JSON_NAMING_PASCAL` (`FirstName`); `JSON_NAMING_SNAKE` (`first_name`; `URLPath` `url_path`: a word starts at an upper-case letter after a lower-case letter or a digit, or before a lower-case letter after another upper-case one; `_` and `-` separate words); `JSON_NAMING_KEBAB` (`first-name`); `JSON_NAMING_LOWER`; `JSON_NAMING_UPPER`; or a codeblock given the declared name that returns the JSON name |
 | `DefaultIgnoreCondition` | `JSON_IGNORE_NEVER` | members not written: `JSON_IGNORE_WHEN_NULL` those holding `NIL`, `JSON_IGNORE_WHEN_DEFAULT` those holding `NIL`, `.F.`, `0`, `""` or the empty date |
@@ -208,7 +219,7 @@ converter of that object's class; then the class's `JsonConverter`.
 | `NumberHandling` | `JSON_NUMBERS_STRICT` | flags: `JSON_NUMBERS_WRITE_STRING` writes numbers as strings of their JSON text (`"2.5"`); `JSON_NUMBERS_READ_STRING` lets a numeric member (`NUMERIC`, `INTEGER`, `DOUBLE`, `UNSIGNED`) take such a string |
 | `UnmappedMemberHandling` | `JSON_UNMAPPED_SKIP` | `JSON_UNMAPPED_DISALLOW`: a key that names no member is an error |
 | `MaxDepth` | 64 | values nested deeper are an error: when writing, arrays, hashes and objects; when reading, the JSON objects read into objects and the arrays read by an `ARRAY OF` type (`JsonEncode` and `JsonDecode` stop at 512 levels themselves) |
-| `Converters` | `{ => }` | converters by class name in upper case (`AddConverter`) |
+| `Converters` | `{ => }` | converters by class name in upper case (`AddConverter`); once the options are used, a copy |
 
 The serializer's errors are raised as the runtime's ([Errors](#errors)): subsystem `BASE`, subcode
 `JSON_ERROR_SERIALIZE` (9065) or `JSON_ERROR_DESERIALIZE` (9066), the operation `JSONSERIALIZER:SERIALIZE` or
@@ -216,7 +227,8 @@ The serializer's errors are raised as the runtime's ([Errors](#errors)): subsyst
 value at hand (`$` the whole value, `.name` a member or a key whose name is a word, letters, digits and `_` not first
 a digit, `["name"]` another name as a JSON string, `[n]` an element from 0: `$.Lines[0].Qty`, `$["a.b"]`). The handler
 may substitute: its value is then the method's result. Errors of `JsonEncode` and `JsonDecode` (a text that is not
-JSON) are theirs, and errors of a converter's methods or a class's `ASSIGN` are their own.
+JSON) are theirs, and errors of a converter's methods, a class's `ACCESS` or `ASSIGN` are their own (as .NET lets a
+getter's or a setter's exception through).
 
 ## Errors
 
@@ -239,6 +251,8 @@ which the handler may substitute: its value is then the function's result.
 | `JsonSerializer:Deserialize` | 9066 | `EG_LIMIT` (31) | `Nesting deeper than N levels (MaxDepth)` |
 | `JsonSerializer:Deserialize` | 9066 | `EG_ARG` (1) | `Argument error: ...` (a text that is no string, a target of another type, a function reference that gives no object, options that are no `JsonSerializerOptions` or hold a value of another kind), `No class NAME makes objects to read a JSON value into`, `JSON has no form for an object of the runtime's class CLASS` (an object target or member of one), `JsonConverter of CLASS:MEMBER names no class that makes objects`, `JsonName of CLASS:MEMBER takes a name`, `JsonIgnore of CLASS:MEMBER takes a JSON_IGNORE_* condition`, `Two members of class CLASS have the JSON name NAME`, `PropertyNamingPolicy gave no name for NAME`, `PropertyNamingPolicy is no JSON_NAMING_* nor a codeblock` |
 | `JsonSerializerOptions:AddConverter` | 0 | `EG_ARG` (1) | `Argument error`: a class name that is no string, or a converter that is no object |
+| `JsonSerializerOptions:_NAME`, `JsonSerializerOptions:ADDCONVERTER` | 0 | `EG_READONLY` (39) | `The options were used: they change no more` (an assignment of an option, or `AddConverter`, after a call used the options; nothing changes) |
+| `JsonSerializerOptions:USE` | 0 | `EG_ARG` (1) | `Argument error`: called without the serializer's key |
 
 A text no memory holds (a value met many times over is written each time) is `BASE/9032` (`Memory low`), and one
 longer than the longest string `BASE/1234` (`String overflow`): the program may handle both.

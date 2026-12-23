@@ -35,8 +35,19 @@ PART PART
 NIL NIL named
 named p
          1
+PART NAMED NAMED NIL NIL
+slots of a compiled class:
+Pub pub set set
+Fixed fixed BASE/0 __OBJSETSLOT fixed
+Pinned pinned set set
+nKept BASE/0 __OBJGETSLOT BASE/0 __OBJSETSLOT BASE/0 __OBJGETSLOT
+pHandle BASE/0 __OBJGETSLOT BASE/0 __OBJSETSLOT BASE/0 __OBJGETSLOT
+cShown shown set set
+set fixed set
 error: BASE          0 OBJCLASSNUMBER Argument error
 error: BASE          0 OBJCLASSNUMBER Argument error
+error: BASE          0 OBJFROMCLASS Argument error
+error: BASE          0 OBJFROMCLASS Argument error
 error: BASE          0 OBJFROMCLASS Argument error
 error: BASE          0 OBJFROMCLASS Argument error
 error: BASE          0 OBJFROMCLASS Argument error

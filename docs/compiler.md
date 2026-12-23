@@ -204,9 +204,10 @@ Statements:
   `EXPORTED`, `VISIBLE`, `PROTECTED` or `HIDDEN`); `CLASSVAR`, `CLASSDATA`, `CLASS VAR` or `CLASS DATA`, as `VAR`
   with `SHARED` too, declare class variables; `FRIEND CLASS name, ...` and `FRIEND FUNCTION name, ...`;
   `DESTRUCTOR name[()]` (one per class, implemented as a procedure: `METHOD PROCEDURE name CLASS ...` or `DESTRUCTOR
-  name CLASS ...`; a method implementation may also be written `METHOD FUNCTION name`); `METHOD name[( params )] [AS type] [OPERATOR "op"] [CONSTRUCTOR] [ABSTRACT | FINAL] [INLINE expr, ...]
-  [scope]` (with `OPERATOR`, the method answers the operator; an `ABSTRACT` method has no body and makes its class an
-  `ABSTRACT CLASS`, a `FINAL` one no subclass declares again); `OPERATOR "op" [UNARY] [ARG | ARGS name, ...] INLINE
+  name CLASS ...`; a method implementation may also be written `METHOD FUNCTION name`); `METHOD name[( params )] [AS
+  type] [OPERATOR "op"] [CONSTRUCTOR] [ABSTRACT | FINAL] [INLINE expr, ...] [scope]` (with `OPERATOR`, the method
+  answers the operator; an `ABSTRACT` method has no body and makes its class an `ABSTRACT CLASS`, a `FINAL` one no
+  subclass declares again); `OPERATOR "op" [UNARY] [ARG | ARGS name, ...] INLINE
   expr, ... [scope]` (`"-" UNARY` is unary minus; the operators a class may overload are listed in
   [runtime.md](runtime.md#classes), `Parser::operatorMessage`); `ACCESS name [INLINE expr, ...]` and `ASSIGN name( param
   ) [INLINE expr, ...]` (an `INLINE` list is evaluated in order and returns its last value). A method is implemented

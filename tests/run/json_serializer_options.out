@@ -1,0 +1,56 @@
+
+fixed after use:
+{"Id":1,"Tag":"t1"}
+BASE 0 39 JSONSERIALIZEROPTIONS:_PROPERTYNAMINGPOLICY | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:_DEFAULTIGNORECONDITION | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:_WRITEINDENTED | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:_PROPERTYNAMECASEINSENSITIVE | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:_NUMBERHANDLING | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:_UNMAPPEDMEMBERHANDLING | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:_MAXDEPTH | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:_CONVERTERS | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:ADDCONVERTER | The options were used: they change no more
+         0 .F.         64          1 NIL O
+{"Id":1,"Tag":"t1"} [0]
+a converter given the options:
+BASE 0 39 JSONSERIALIZEROPTIONS:_MAXDEPTH | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:ADDCONVERTER | The options were used: they change no more
+{"d":"2024-01-02"}
+BASE 0 39 JSONSERIALIZEROPTIONS:_MAXDEPTH | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:ADDCONVERTER | The options were used: they change no more
+{"Id":1,"Tag":"t2"}         64
+[{"Id":1,"Tag":"t3"}]
+BASE 0 39 JSONSERIALIZEROPTIONS:_MAXDEPTH | The options were used: they change no more
+BASE 0 39 JSONSERIALIZEROPTIONS:ADDCONVERTER | The options were used: they change no more
+{"v":5} [[[1]]]
+no error: N
+no error: O
+{"w":1}
+wrong options stay unused:
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: MaxDepth is no number above 0 at $
+[1]
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | PropertyNamingPolicy is no JSON_NAMING_* nor a codeblock at $
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | PropertyNamingPolicy is no JSON_NAMING_* nor a codeblock at $
+{"ID":1,"TAG":"t4"}
+only the class itself:
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | Argument error: the options are no JsonSerializerOptions at $
+BASE 0 1 JSONSERIALIZEROPTIONS:USE | Argument error
+BASE 0 1 JSONSERIALIZEROPTIONS:USE | Argument error
+shared by threads and tasks:
+.T.
+.T.
+.T.
+.T.
+.T.
+.T.
+.T.
+.T.
+{"Id":1,"Tag":"t1"}[2,{"Id":1,"Tag":"t1"}]{"Id":7,"Tag":"x1"}          1
+.T.
+.T.
+.T.
+.T.
+{"Id":1,"Tag":"t3"}[2,{"Id":1,"Tag":"t3"}]{"Id":7,"Tag":"x3"}          1
+properties that fail:
+BASE 9065 1 JSONSERIALIZER:SERIALIZE | A value contains itself: JSON has no form for it at $.Me
+BASE 1084 1 / | Argument error

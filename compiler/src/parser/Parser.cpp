@@ -821,10 +821,7 @@ std::string Parser::operatorMessage() {
 std::optional<ValueType> Parser::parseValueType(bool ranges, std::string &error, bool alternatives,
                                                 std::string *form) {
   auto named = [&]() -> const xb_type_name * { // the type the current token names (xbrt.h's table), or null
-    const xb_type_name *found = nullptr;
-    for (size_t k = 0; at(Tok::Ident) && !found && xb_type_name_at(k); ++k)
-      if (cur().upper == xb_type_name_at(k)->name) found = xb_type_name_at(k);
-    return found;
+    return at(Tok::Ident) ? xb_type_name_find(cur().upper.c_str()) : nullptr;
   };
   auto integer = [&](int64_t &out) {
     bool minus = accept(Tok::Minus);

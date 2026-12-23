@@ -1,10 +1,12 @@
-// Reflection across classes: __ObjGetSlot()/__ObjSetSlot() refuse objects of the runtime's own classes (a generator,
-// an Error, a mutex, a thread, a C structure's object), whose slots hold what only the runtime reads and writes, and
-// leave them unchanged; a runtime class's methods have slot 0 and kind MEMBER_METHOD; MEMBER_KIND of each kind of
-// member and MEMBER_READONLY of an ACCESS (no EXPORTED ASSIGN, a HIDDEN one, an EXPORTED one, a variable's
-// assignment); ObjClassNumber() (one per class, the same for two objects of a class, 0 for the runtime's classes);
-// ObjFromClass() by name and through a member's AS type, which reaches a STATIC CLASS of the member's module (in
-// ARRAY OF and among alternatives too); and the argument errors.
+// Reflection across classes: __ObjGetSlot()/__ObjSetSlot() refuse objects of the runtime's own classes (a generator, an
+// Error, a mutex, a thread, a C structure's object), whose slots hold what only the runtime reads and writes, and leave
+// them unchanged; of a compiled class they reach a variable EXPORTED (assigned when not READONLY) or marked JsonInclude
+// (any scope, READONLY too), not another HIDDEN or PROTECTED one; a runtime class's methods have slot 0 and kind
+// MEMBER_METHOD; MEMBER_KIND of each kind of member and MEMBER_READONLY of an ACCESS (no EXPORTED ASSIGN, a HIDDEN one,
+// an EXPORTED one, a variable's assignment); ObjClassNumber() (one per class, the same for two objects of a class, 0
+// for the runtime's classes); ObjFromClass() by name and through a member's AS type, which reaches a STATIC CLASS of
+// the member's module (in ARRAY OF and among alternatives too), the member named by message or, a variable, by slot
+// (one a subclass's variable of its name hides); and the argument errors.
 #include "reflect.ch"
 
 CLASS Account
@@ -44,6 +46,25 @@ ENDCLASS
 CLASS Named
    EXPORTED:
    VAR cName INIT "named"
+ENDCLASS
+
+CLASS Shadow INHERIT Account // its own oPart (slot 1) hides Account's (slot 3: Account's variables follow its own)
+   HIDDEN:
+   VAR oPart AS CLASS Named
+ENDCLASS
+
+CLASS Vault
+   EXPORTED:
+   VAR Pub INIT "pub"
+   VAR Fixed INIT "fixed" READONLY
+   ATTRIBUTE JsonInclude()
+   VAR Pinned INIT "pinned" READONLY
+   PROTECTED:
+   VAR nKept INIT 1
+   HIDDEN:
+   VAR pHandle INIT "handle"
+   ATTRIBUTE jsoninclude()
+   VAR cShown INIT "shown"
 ENDCLASS
 
 STRUCTURE RPoint
@@ -98,9 +119,22 @@ PROCEDURE Main()
      ObjFromClass( "Named", o, "oPart" ):cName
    ? ObjFromClass( "Named", o, "oNamed" ):cName, ObjFromClass( "Part", oSavings, "oPart" ):cCode
    ? ObjFromClass( "Account", NIL, NIL ):nId
+   x := Shadow()
+   ? ObjFromClass( "Part", x, 3 ):ClassName(), ObjFromClass( "Named", x, 1 ):ClassName(), ;
+     ObjFromClass( "Named", x, "oPart" ):ClassName(), ObjFromClass( "Part", x, "oPart" ), ObjFromClass( "Part", x, 1 )
+
+   ? "slots of a compiled class:"
+   x := Vault()
+   FOR EACH a IN ObjVars( x, .T., .T. )
+      ? a[ MEMBER_DECLARED ], SlotValue( {|| __ObjGetSlot( x, a[ MEMBER_SLOT ] ) } ), ;
+        SlotValue( {|| __ObjSetSlot( x, a[ MEMBER_SLOT ], "set" ) } ), ;
+        SlotValue( {|| __ObjGetSlot( x, a[ MEMBER_SLOT ] ) } )
+   NEXT
+   ? x:Pub, x:Fixed, x:Pinned
 
    FOR EACH a IN { {|| ObjClassNumber( 1 ) }, {|| ObjClassNumber() }, {|| ObjFromClass( "Part", o ) }, ;
-                   {|| ObjFromClass( "Part", 1, "oPart" ) }, {|| ObjFromClass( "Part", o, 1 ) }, ;
+                   {|| ObjFromClass( "Part", 1, "oPart" ) }, {|| ObjFromClass( "Part", o, 0 ) }, ;
+                   {|| ObjFromClass( "Part", o, 99 ) }, {|| ObjFromClass( "Part", e, 1 ) }, ;
                    {|| ObjFromClass( "Part", o, NIL ) } }
       TRY
          Eval( a )
@@ -125,3 +159,8 @@ STATIC FUNCTION SlotError( bCall )
       RETURN oError:subSystem + "/" + LTrim( Str( oError:subCode ) ) + " " + oError:operation
    END
 RETURN "no error"
+
+// What a slot function returns, or its error as SlotError() gives it.
+STATIC FUNCTION SlotValue( bCall )
+   LOCAL xValue, cError := SlotError( {|| xValue := Eval( bCall ) } )
+RETURN IIF( cError == "no error", xValue, cError )

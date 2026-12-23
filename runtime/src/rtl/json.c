@@ -400,6 +400,7 @@ typedef struct decoder {
   size_t len, pos;
   const xb_codepage *cp;
   int utf8;
+  int exact;           /* the serializer's reading (__JsonRead): "-0" a double, its sign kept */
   int32_t gencode;     /* the failure's generic code, 0 while there is none */
   const char *failure; /* its description */
   size_t at;           /* the byte it concerns */
@@ -529,7 +530,9 @@ static int dec_string(decoder *d, xb_item *v) {
 
 /* The number at d->pos into `v`: an integer when it has no fraction nor exponent and fits 64 bits (signed, else
  * unsigned), else a double, the nearest one, with as many decimals as it shows (its fraction's digits less its
- * exponent). */
+ * exponent). Read exactly (d->exact), "-0" is the double -0.0 with no decimals, and a negative zero written with a
+ * point or an exponent has one decimal at least: __JsonNumber tells the first, a number written as an integer, from
+ * the others. */
 static int dec_number(decoder *d, xb_item *v) {
   const char *s = d->s;
   size_t n = d->len, start = d->pos, i = start;
@@ -570,6 +573,10 @@ static int dec_number(decoder *d, xb_item *v) {
       else xb_set_uint(v, whole);
       return 1;
     }
+    if (whole == 0 && d->exact) {
+      xb_set_double(v, -0.0, 0);
+      return 1;
+    }
     if (whole <= (uint64_t)INT64_MAX) {
       xb_set_int(v, -(int64_t)whole);
       return 1;
@@ -582,6 +589,7 @@ static int dec_number(decoder *d, xb_item *v) {
   double value = xb_num_decimal(mantissa, significant, exponent - fraction, s + start + neg, i - start - (size_t)neg);
   if (!xb_dbl_finite(value)) return dec_fail(d, start, EG_NUMOVERFLOW, "Number out of range");
   int64_t dec = fraction - exponent;
+  if (d->exact && neg && value == 0 && dec < 1) dec = 1;
   xb_set_double(v, neg ? -value : value, (uint16_t)(dec < 0 ? 0 : dec > UINT16_MAX ? UINT16_MAX : dec));
   return 1;
 }
@@ -811,15 +819,15 @@ static int fill(xb_ctx *ctx, xb_item *ret, xb_item *object, xb_item *from, uint3
  * arrays as arrays, numbers, strings, logicals and NIL; with oObject, a JSON object fills its variables and the object
  * is the result. Text that is not JSON (each byte checked: strict RFC 8259 in UTF-8), nesting deeper than 512 levels,
  * a duplicate key and a number past the doubles are BASE/9064, the byte, line and column in the description, whose
- * handler's value is the result. */
-void xbf_JSONDECODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+ * handler's value is the result. `exact`: __JsonRead's numbers (dec_number). */
+static void decode_text(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int exact) {
   if (!argc || argv[0].type != XB_T_STRING || (argc > 1 && argv[1].type != XB_T_NIL && argv[1].type != XB_T_OBJECT) ||
       (argc > 1 && argv[1].type == XB_T_OBJECT && ((const xb_object *)argv[1].v.p)->cls->ctype)) {
     xb_fn_arg_error(ctx, ret, XB_CODE_JSON_DECODE, "JSONDECODE", argc, argv);
     return;
   }
   /* The text's bytes stay where they are: the argument keeps them alive, the address here pins them. */
-  decoder d = {xb_str_data(argv[0].v.s), argv[0].v.s->len, 0, xb_codepage_of(ctx), 0, 0, NULL, 0};
+  decoder d = {xb_str_data(argv[0].v.s), argv[0].v.s->len, 0, xb_codepage_of(ctx), 0, exact, 0, NULL, 0};
   d.utf8 = d.cp == xb_codepage_utf8();
   if (d.len >= 3 && !memcmp(d.s, "\xEF\xBB\xBF", 3)) d.pos = 3; /* a byte order mark: RFC 8259 lets a reader skip it */
   xb_item v;
@@ -843,6 +851,50 @@ void xbf_JSONDECODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   }
   if (fill(ctx, ret, &argv[1], &v, argc, argv)) *ret = argv[1];
   xb_gc_root_pop(ctx, 1);
+}
+
+void xbf_JSONDECODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  decode_text(ctx, ret, argc, argv, 0);
+}
+
+/* __JsonRead( cJson ): JsonDecode( cJson ) for the serializer (rtl/jsonserializer.prg), which reads numbers as .NET
+ * does: "-0" is the double -0.0 (dec_number), so that a DOUBLE keeps the sign and __JsonNumber still knows it was
+ * written as an integer. Its errors are JsonDecode's. */
+void xbf___JSONREAD(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  decode_text(ctx, ret, argc ? 1 : 0, argv, 1);
+}
+
+/* __JsonNumber( nJson, cType ): the number __JsonRead read (nJson) as a value of the numeric type cType (INTEGER,
+ * UNSIGNED, DOUBLE, NUMERIC; any letter case), NIL when the type does not take it. INTEGER and UNSIGNED take only a
+ * number written as an integer, as .NET reads one (no point, no exponent: an integer item, or "-0"), within their
+ * range: 2.0 or 1e2 is neither. DOUBLE takes any number, as a double (one decimal for an integer's, as `n + 0.0`
+ * gives); NUMERIC any number as read. Anything else, nJson no number or cType no numeric type, is NIL. */
+void xbf___JSONNUMBER(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  XB_UNUSED(ctx);
+  xb_set_nil(ret);
+  if (argc < 2 || argv[1].type != XB_T_STRING) return;
+  char buf[32];
+  char *name = xb_name_upper("", xb_str_data(argv[1].v.s), argv[1].v.s->len, buf, sizeof buf);
+  const xb_type_name *t = xb_type_name_find(name);
+  xb_name_upper_free(name, buf);
+  const xb_item *n = &argv[0];
+  if (!t || (n->type != XB_T_INT && n->type != XB_T_UINT && n->type != XB_T_DOUBLE)) return;
+  const uint32_t ints = 1u << XB_T_INT, uints = 1u << XB_T_UINT, doubles = 1u << XB_T_DOUBLE;
+  /* "-0", which only __JsonRead gives as a double without decimals */
+  int negativeZero = n->type == XB_T_DOUBLE && n->v.d == 0 && copysign(1.0, n->v.d) < 0 && n->dec == 0;
+  if (t->tags == (ints | doubles)) {
+    *ret = *n;
+  } else if (t->tags == doubles) {
+    if (n->type == XB_T_DOUBLE) *ret = *n;
+    else xb_set_double(ret, n->type == XB_T_INT ? (double)n->v.i : (double)n->v.u, 1);
+  } else if (t->tags == ints) {
+    if (n->type == XB_T_INT) *ret = *n;
+    else if (negativeZero) xb_set_int(ret, 0);
+  } else if (t->tags == uints) {
+    if (n->type == XB_T_UINT) *ret = *n;
+    else if (n->type == XB_T_INT && n->v.i >= 0) xb_set_uint(ret, (uint64_t)n->v.i);
+    else if (negativeZero) xb_set_uint(ret, 0);
+  }
 }
 
 /* __JsonDate( cText ): the date of an ISO 8601 "YYYY-MM-DD" of years 0 to 9999, the empty date of "", NIL for anything

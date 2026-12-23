@@ -1,11 +1,12 @@
 // JsonSerializer's contracts: properties (an EXPORTED ACCESS written by its value, read through its ASSIGN, read only
 // without one, attributes on the ACCESS, a property over an inherited variable, order: variables by slot, then
-// properties); a STATIC CLASS a member's type names made when reading (in ARRAY OF and alternatives too); converters
-// of an object held by an untyped member and of Deserialize's object target, which write a non-hash (the round trip
-// keeps the object); contracts kept by the options across calls (the same converter object each time, a new
-// PropertyNamingPolicy drops them); JSONPath of keys that are no words; objects of the runtime's own classes (a C
-// structure's, an Error) with no JSON form; INTEGER and UNSIGNED members at their limits and beyond 2^53 without a
-// digit lost, beyond them a mismatch; negative zero; an attribute's codeblock that reads a file STATIC.
+// properties); a STATIC CLASS a member's type names made when reading (in ARRAY OF and alternatives too); converters of
+// an object held by an untyped member and of Deserialize's object target, which write a non-hash (the round trip keeps
+// the object); contracts kept by the options across calls (the same converter object each time; the options change no
+// more once used, so a new policy takes new options); JSONPath of keys that are no words; objects of the runtime's own
+// classes (a C structure's, an Error) with no JSON form; INTEGER and UNSIGNED members at their limits and beyond 2^53
+// without a digit lost, only from numbers written as integers ("-0" too, not 2.0 nor 1e2), beyond them a mismatch;
+// negative zero, kept by a DOUBLE from "-0"; an attribute's codeblock that reads a file STATIC.
 #include "json.ch"
 #include "reflect.ch"
 
@@ -177,10 +178,15 @@ PROCEDURE Main()
    ? "contracts kept by the options:"
    oOpt := JsonSerializerOptions()
    ? oS:Serialize( Pair(), oOpt ), oS:Serialize( Pair(), oOpt ), oS:Serialize( Account(), oOpt )
+   Try( {|| oOpt:PropertyNamingPolicy := JSON_NAMING_UPPER } ) // used: they change no more
+   ? oS:Serialize( Account(), oOpt )
+   oOpt := JsonSerializerOptions()
    oOpt:PropertyNamingPolicy := JSON_NAMING_UPPER
    ? oS:Serialize( Account(), oOpt )
+   oOpt := JsonSerializerOptions()
    oOpt:PropertyNamingPolicy := {| c | "_" + c }
    ? oS:Serialize( Point(), oOpt )
+   oOpt := JsonSerializerOptions()
    oOpt:PropertyNamingPolicy := {| c | "-" + c }
    ? oS:Serialize( Point(), oOpt )
    ? oS:Serialize( Pair(), oOpt ), oS:Serialize( { Pair(), Pair() }, oOpt )
@@ -216,10 +222,25 @@ PROCEDURE Main()
    FOR EACH x IN { '{"Signed":9223372036854775808}', '{"Signed":-9223372036854775809}', ;
                    '{"Signed":1e19}', '{"Signed":9007199254740992.0}', '{"Signed":9007199254740994.0}', ;
                    '{"Signed":-9007199254740994.0}', '{"Signed":2.5}', '{"Plain":18446744073709551616}', ;
-                   '{"Plain":-1}', '{"Plain":3.0}', '{"Plain":1e16}' }
+                   '{"Plain":-1}', '{"Plain":3.0}', '{"Plain":1e16}', '{"Signed":9007199254740993.0}', ;
+                   '{"Signed":2.0000000000000001}', '{"Signed":4503599627370496.5}', '{"Signed":2.0}', ;
+                   '{"Signed":1e2}', '{"Signed":-0.0}', '{"Signed":-0e0}', '{"Plain":-0.0}', '{"Plain":0e0}' }
       Try( {|| QOut( oS:Serialize( oS:Deserialize( x, "Numbers" ) ) ) } )
    NEXT
    ? oS:Serialize( -0.0 ), oS:Serialize( { -0.0, 0.0, -0 } ), oS:Serialize( oS:Deserialize( "-0.0", "DOUBLE" ) )
+   ? "-0 read:", oS:Serialize( { oS:Deserialize( "-0", "DOUBLE" ), oS:Deserialize( "-0", "NUMERIC" ), ;
+     oS:Deserialize( "-0", "INTEGER" ), oS:Deserialize( "-0", "UNSIGNED" ), oS:Deserialize( "[-0]", NIL ), ;
+     oS:Deserialize( "0", "DOUBLE" ), oS:Deserialize( "-0e0", "DOUBLE" ) } ), JsonEncode( JsonDecode( "[-0]" ) )
+   ? "alternatives:", oS:Serialize( { oS:Deserialize( "2.0", "INTEGER|DOUBLE" ), ;
+     oS:Deserialize( "2", "INTEGER|DOUBLE" ), ;
+     oS:Deserialize( "-0", "INTEGER|DOUBLE" ), oS:Deserialize( "2.5", "UNSIGNED|CHARACTER|DOUBLE" ) } )
+   Try( {|| oS:Deserialize( "2.0", "INTEGER|CHARACTER" ) } )
+   oOpt := JsonSerializerOptions()
+   oOpt:NumberHandling := JSON_NUMBERS_READ_STRING
+   ? "strings:", oS:Serialize( { oS:Deserialize( '"-0"', "INTEGER", oOpt ), oS:Deserialize( '"-0"', "DOUBLE", oOpt ), ;
+     oS:Deserialize( '"12"', "UNSIGNED", oOpt ), oS:Deserialize( '"2.0"', "DOUBLE", oOpt ) } )
+   Try( {|| oS:Deserialize( '"2.0"', "INTEGER", oOpt ) } )
+   Try( {|| oS:Deserialize( '"1e2"', "UNSIGNED", oOpt ) } )
 
    ? "an attribute's codeblock:"
    x := ObjAttributes( Checked(), "Value" )[ 1 ]

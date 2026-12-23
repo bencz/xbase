@@ -4,7 +4,8 @@
 // parameters, the kind), lAll for every scope; the type forms (each name in upper case, synonyms as CHARACTER, BLOCK
 // and ANY, CLASS name as written, ARRAY OF type nested, alternatives, TYPE name); inherited members; class variables; a
 // runtime class (Error); ObjFromClass() (any letter case; NIL for an unknown class, an interface, a STATIC CLASS);
-// __ObjGetSlot()/__ObjSetSlot() of any scope and READONLY; and the argument errors.
+// __ObjGetSlot()/__ObjSetSlot() (an EXPORTED variable read, assigned when not READONLY; a HIDDEN one, or a READONLY
+// one assigned, refused without JsonInclude, reflection_classes.prg); and the argument errors.
 #include "reflect.ch"
 
 INTERFACE IShape
@@ -57,7 +58,7 @@ CLASS Person
 ENDCLASS
 
 PROCEDURE Main()
-   LOCAL o := Polygon(), a, e, oNew
+   LOCAL o := Polygon(), a, e, oNew, nSecret, nSides
    o:cname := "tri"
    o:CNAME += "angle"
    ? o:cName, o:CNAME, o:cname, ObjHasVar( o, "cname" ), ObjHasVar( o, "CName" )
@@ -89,15 +90,17 @@ PROCEDURE Main()
    ? ObjFromClass( "NoSuchClass" ), ObjFromClass( "IShape" ), ObjFromClass( "Local" ), ObjFromClass( "" )
 
    a := ObjVars( o, .T., .T. )
-   AEval( a, {| m | IIF( m[ MEMBER_NAME ] == "MYSECRET", e := m[ MEMBER_SLOT ], NIL ) } )
-   ? "secret slot:", __ObjGetSlot( o, e ), __ObjSetSlot( o, e, "new" ), __ObjGetSlot( o, e )
-   AEval( a, {| m | IIF( m[ MEMBER_NAME ] == "NSIDES", e := m[ MEMBER_SLOT ], NIL ) } )
-   ? "readonly slot:", __ObjSetSlot( o, e, 3 ), o:nSides
+   AEval( a, {| m | IIF( m[ MEMBER_NAME ] == "MYSECRET", nSecret := m[ MEMBER_SLOT ], NIL ) } )
+   AEval( a, {| m | IIF( m[ MEMBER_NAME ] == "NSIDES", nSides := m[ MEMBER_SLOT ], NIL ) } )
+   AEval( a, {| m | IIF( m[ MEMBER_NAME ] == "CNAME", e := m[ MEMBER_SLOT ], NIL ) } )
+   ? "readonly slot:", __ObjGetSlot( o, nSides ), o:nSides
+   ? "exported slot:", __ObjGetSlot( o, e ), __ObjSetSlot( o, e, "new" ), o:cName
 
    FOR EACH a IN { {|| ObjVars( 1 ) }, {|| ObjVars( o, "x" ) }, {|| ObjMethods( o, .T., 1 ) }, ;
                    {|| ObjFromClass( 1 ) }, {|| ObjFromClass() }, {|| __ObjGetSlot( o, 0 ) }, ;
                    {|| __ObjGetSlot( o, 99 ) }, {|| __ObjGetSlot( "x", 1 ) }, {|| __ObjSetSlot( o, 1 ) }, ;
-                   {|| __ObjGetSlot( o, "1" ) } }
+                   {|| __ObjGetSlot( o, "1" ) }, {|| __ObjGetSlot( o, nSecret ) }, ;
+                   {|| __ObjSetSlot( o, nSecret, "new" ) }, {|| __ObjSetSlot( o, nSides, 3 ) } }
       TRY
          Eval( a )
          ? "no error"

@@ -44,6 +44,7 @@ numbers:
         12          0.5          9 3          2         -1.25
 12 C
          2          1.0          4
+      9066 Expected INTEGER, found a number (2.0) at $.id
 depth:
 {"Next":[[1]]}          1
 converters:
@@ -59,6 +60,7 @@ targets:
          3          2          1 B NIL
 NUMER          1          2
          1          2 NIL x
+      9066 Expected INTEGER, found a number (2.0) at $[1]
          1 x NIL          1
 03/01/24   /  /     /  /   D          5          1
 .T. ADDRESS Porto 02/03/01 H

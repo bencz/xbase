@@ -1011,6 +1011,12 @@ static inline const xb_type_name *xb_type_name_at(size_t k) {
   };
   return k < sizeof names / sizeof names[0] ? &names[k] : NULL;
 }
+/* The type of a name in upper case, or NULL when it is no type's. */
+static inline const xb_type_name *xb_type_name_find(const char *name) {
+  const xb_type_name *t = NULL;
+  for (size_t k = 0; (t = xb_type_name_at(k)) != NULL && strcmp(t->name, name) != 0; ++k) continue;
+  return t;
+}
 /* Reflection (rtl/objects.c) reads a member's name as declared (`spelled`; NULL when it is the message itself), its
  * AS type's form (`type`: the type's names in upper case, CLASS followed by the class's name as written, ARRAY OF
  * type, alternatives joined by `|`; NULL without one), the classes of its module that the form names (`typeClasses`:

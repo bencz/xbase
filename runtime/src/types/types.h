@@ -469,10 +469,20 @@ xb_class_def *xb_class_registered(const char *name);
 uint32_t xb_class_line(const xb_object *o, const xb_class_def *const **line);
 /* The identity of an object's compiled class (two classes of one name differ), from 1; 0 for a runtime class. */
 uint32_t xb_class_number(const xb_object *o);
-/* The class `name` (upper case) names as the AS type of the member of an object's compiled class that answers
- * `message` (upper case): the class of the name its declaring module has (a STATIC CLASS too), as the compiler found
- * it; NULL when the type names no class of its module so (the caller looks the name up as registered). */
-xb_class_def *xb_class_member_type(const xb_object *o, const char *message, const char *name);
+/* The class `name` (upper case) names as the AS type of a member of an object's compiled class: the member that
+ * answers `message` (upper case), or with a NULL message the instance variable in `slot` (from 0: the one its class
+ * declares there, which a subclass's variable of the same name does not hide); the class of the name the member's
+ * declaring module has (a STATIC CLASS too), as the compiler found it; NULL when the type names no class of its module
+ * so (the caller looks the name up as registered). */
+xb_class_def *xb_class_member_type(const xb_object *o, const char *message, uint32_t slot, const char *name);
+/* The declaration of the instance variable in `slot` (from 0) of an object of a compiled class, and the class that
+ * declares it into *owner (when not NULL); NULL for a runtime class's object or a slot past its variables. */
+const xb_class_var_def *xb_class_slot_var(const xb_object *o, uint32_t slot, const xb_class_def **owner);
+/* What rtl/objects.c's slot functions reach of each slot of an object's compiled class (a byte per slot, its own
+ * flags), NULL until published, and their publication: the first published wins, `rules` (malloc'ed) is freed when
+ * another was, and the published ones are returned. Classes never change once ready, so the bytes never do. */
+const uint8_t *xb_class_slot_rules(const xb_object *o);
+const uint8_t *xb_class_slot_rules_publish(const xb_object *o, uint8_t *rules);
 /* The instance variables of any object that a message from outside its class reads (`assign` 0) or assigns (1): of a
  * compiled class the EXPORTED ones (to assign, not READONLY), in the order of its table; of a runtime class those a
  * message names (to assign, not XB_VAR_READ). Their names (upper case, without the "_" of an assignment) into `out`,

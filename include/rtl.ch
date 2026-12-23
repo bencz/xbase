@@ -75,6 +75,8 @@ EXTERN FUNCTION Hash( ... ) NATIVE
 EXTERN FUNCTION JsonDecode( cJson, [oObject] ) NATIVE
 EXTERN FUNCTION JsonEncode( xValue, [lPretty] ) NATIVE RESULT STRING
 EXTERN FUNCTION __JsonDate( cText ) NATIVE
+EXTERN FUNCTION __JsonNumber( nJson, cType ) NATIVE
+EXTERN FUNCTION __JsonRead( cJson ) NATIVE
 // The serializer (rtl/jsonserializer.prg, constants in json.ch)
 EXTERN FUNCTION JsonSerializer() NATIVE
 EXTERN FUNCTION JsonSerializerOptions() NATIVE
@@ -155,7 +157,7 @@ EXTERN FUNCTION __RddRegister( oDriver, cName, lDefault, lKeep ) NATIVE
 EXTERN FUNCTION ClassAssociate( oObject, cType ) NATIVE
 EXTERN FUNCTION ObjAttributes( oObject, [cMember], [lInherited] ) NATIVE
 EXTERN FUNCTION ObjClassNumber( oObject ) NATIVE
-EXTERN FUNCTION ObjFromClass( cClass, [oObject], [cMember] ) NATIVE
+EXTERN FUNCTION ObjFromClass( cClass, [oObject], [xMember] ) NATIVE
 EXTERN FUNCTION ObjHasMethod( oObject, cName ) NATIVE
 EXTERN FUNCTION ObjHasVar( oObject, cName ) NATIVE
 EXTERN FUNCTION ObjImplements( oObject, cInterface ) NATIVE RESULT LOGICAL TOTAL

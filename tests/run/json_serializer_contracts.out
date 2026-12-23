@@ -18,6 +18,8 @@ PAIR          7          8
 C 9,9
 contracts kept by the options:
 [0,0,1] [0,0,2] {"Id":1,"Tail":"t","who":"ana","Balance":12.5,"Code":7}
+BASE 0 39 JSONSERIALIZEROPTIONS:_PROPERTYNAMINGPOLICY | The options were used: they change no more
+{"Id":1,"Tail":"t","who":"ana","Balance":12.5,"Code":7}
 {"ID":1,"TAIL":"t","who":"ana","BALANCE":12.5,"CODE":7}
 {"_x":0,"_y":0}
 {"-x":0,"-y":0}
@@ -44,17 +46,30 @@ numbers:
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (9223372036854775808) at $.Signed
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (-9223372036854776000.0) at $.Signed
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (10000000000000000000.0) at $.Signed
-{"Signed":9007199254740992,"Plain":null,"Real":null,"Any":null}
-no error: U
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (9007199254740992.0) at $.Signed
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (9007199254740994.0) at $.Signed
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (-9007199254740994.0) at $.Signed
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (2.5) at $.Signed
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (18446744073709552000.0) at $.Plain
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (-1) at $.Plain
-{"Signed":null,"Plain":3,"Real":null,"Any":null}
-no error: U
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (3.0) at $.Plain
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (10000000000000000.0) at $.Plain
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (9007199254740992.0) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (2.0) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (4503599627370496.0) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (2.0) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (100.0) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (-0.0) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (-0.0) at $.Signed
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (-0.0) at $.Plain
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (0.0) at $.Plain
 -0.0 [-0.0,0.0,0] -0.0
+-0 read: [-0.0,-0.0,0,0,[-0.0],0.0,-0.0] [0]
+alternatives: [2.0,2,0,2.5]
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER|CHARACTER, found a number (2.0) at $
+strings: [0,-0.0,12,2.0]
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected INTEGER, found a number (2.0) at $
+BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected UNSIGNED, found a number (100.0) at $
 an attribute's codeblock:
 Check .T. .F.
 .T. {"Value":2}

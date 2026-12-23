@@ -31,8 +31,8 @@ CANDEFAULT CANDEFAULT [NIL] attrs 0 scope 0 of ERROR slot 2 kind 1
          0
 POLYGON shape          0 .F. Ana
 NIL NIL NIL NIL
-secret slot: s new new
-readonly slot:          3          3
+readonly slot:          0          0
+exported slot: triangle new new
 error: BASE          0 OBJVARS Argument error
 error: BASE          0 OBJVARS Argument error
 error: BASE          0 OBJMETHODS Argument error
@@ -43,3 +43,6 @@ error: BASE          0 __OBJGETSLOT Argument error
 error: BASE          0 __OBJGETSLOT Argument error
 error: BASE          0 __OBJSETSLOT Argument error
 error: BASE          0 __OBJGETSLOT Argument error
+error: BASE          0 __OBJGETSLOT Argument error
+error: BASE          0 __OBJSETSLOT Argument error
+error: BASE          0 __OBJSETSLOT Argument error

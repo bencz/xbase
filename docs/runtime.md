@@ -966,8 +966,9 @@ that `ObjFromClass` can make one for the member), a method's parameters as its d
 ([compiler.md](compiler.md#grammar)): `attributes` is 1 + the position of its list in the array the class's
 `attributes` function returns (0: none), each list an array of `{ cName, aArgs }`, the class's own list
 `classAttributes`. The function makes new arrays at each call, so reflection calls it once per class a call needs.
-The type names, their synonyms and the value tags each holds are one table, `xb_type_name_at` in `xbrt.h`, which the
-compiler's parser reads too. An ACCESS method has `XB_MEMBER_ACCESS` among its flags. The functions (`rtl/objects.c`;
+The type names, their synonyms and the value tags each holds are one table, `xb_type_name_at` in `xbrt.h` (a name
+looked up with `xb_type_name_find`), which the compiler's parser and the JSON serializer's `__JsonNumber` read too. An
+ACCESS method has `XB_MEMBER_ACCESS` among its flags. The functions (`rtl/objects.c`;
 names in any letter case; constants in `include/reflect.ch`, which `objects.c` and `types/class.c` include too):
 
 - `ObjIsKindOf( o, cClass )` (the class or one it inherits from), `ObjHasVar( o, cName )` and `ObjHasMethod( o,
@@ -993,18 +994,25 @@ names in any letter case; constants in `include/reflect.ch`, which `objects.c` a
 - `ObjClassNumber( o )`: the identity of the object's class, a number from 1 that no other class has during the run,
   given as the class is first prepared (two classes of one name differ: `STATIC CLASS`es of two modules, a program's
   class named like a runtime's); 0 for an object of the runtime's own classes. Anything but an object is `BASE/0`.
-- `ObjFromClass( cClass, [oObject, cMember] )`: a new object of the class, as its class function makes it
-  (`xb_class_instance`: `New` is not sent): the class registered under the name; with `oObject` and `cMember`, the
-  class the `AS` type of the object's member `cMember` (any scope) names so, as its declaring module knows it (its
-  own class of the name, a `STATIC CLASS` too: the member's `typeClasses`), else the registered one. `NIL` when no
-  such class makes objects (none, an interface, a `SCALAR CLASS`, or a `STATIC CLASS` named alone, which only its
-  module knows). A `cClass` that is no string, an `oObject` that is no object or a `cMember` that is no string with
-  it, is `BASE/0`; a class that makes no objects gives its class function's error.
+- `ObjFromClass( cClass, [oObject, xMember] )`: a new object of the class, as its class function makes it
+  (`xb_class_instance`: `New` is not sent): the class registered under the name; with `oObject` and `xMember`, the
+  class the `AS` type of the object's member names so, as its declaring module knows it (its own class of the name, a
+  `STATIC CLASS` too: the member's `typeClasses`), else the registered one. `xMember` is a member's name (a
+  variable's or a method's, any scope: the member the object answers) or an instance variable's `MEMBER_SLOT` (the
+  variable declared there, also one that a subclass's variable of its name hides, whose module may differ). `NIL`
+  when no such class makes objects (none, an interface, a `SCALAR CLASS`, or a `STATIC CLASS` named alone, which only
+  its module knows). A `cClass` that is no string, an `oObject` that is no object, or an `xMember` neither a string nor
+  a slot of an object of a compiled class, is `BASE/0`; a class that makes no objects gives its class function's
+  error.
 - `__ObjGetSlot( o, nSlot )` and `__ObjSetSlot( o, nSlot, xValue )` (returns `xValue`): an instance variable of an
-  object of a compiled class by its `MEMBER_SLOT`, whatever its scope and READONLY (what the JSON serializer's
-  `JsonInclude` reaches); `nSlot` an integer from 1 to the object's number of variables, else `BASE/0`. An object of
-  the runtime's own classes (an error, a generator, a thread, a mutex, an FFI or a C structure's object) is `BASE/0`:
-  its slots hold what only the runtime reads and writes.
+  object of a compiled class by its `MEMBER_SLOT`, what the JSON serializer reads and assigns by slot: read, a
+  variable EXPORTED or marked `JsonInclude` (an attribute of that name, any letter case); assigned, one marked
+  `JsonInclude` (any scope, READONLY too) or EXPORTED and not READONLY. Any other variable is `BASE/0`: a HIDDEN or
+  PROTECTED one belongs to its class, which may keep there what its C code trusts (a library's handle), and so may a
+  READONLY one. The rule of each slot is made once per class, the first time a slot function needs it (the attribute
+  lists read then), and kept with the class (`xb_class_slot_rules`). `nSlot` is an integer from 1 to the object's
+  number of variables, else `BASE/0`. An object of the runtime's own classes (an error, a generator, a thread, a
+  mutex, an FFI or a C structure's object) is `BASE/0`: its slots hold what only the runtime reads and writes.
 - `__TypeLetters( cName )` (`rtl/lang.c`): the `ValType()` letters of the values a type name holds (`xb_type_name_at`;
   `"N"` for `NUMERIC`, `INTEGER` or `UNSIGNED`, `"O"` for `CLASS`), each once; `""` for `ANY`; `NIL` for a name that
   is no type's (a class's). What the JSON serializer reads a member's type with.
@@ -1012,7 +1020,9 @@ names in any letter case; constants in `include/reflect.ch`, which `objects.c` a
 
 `types/class.c` gives them `xb_class_members` (the members `ObjVars` and `ObjMethods` list, `xb_member_info` each),
 `xb_class_member` (the member a message reaches), `xb_class_registered`, `xb_class_line`, `xb_class_number` and
-`xb_class_member_type` (the class of a member's `typeClasses`); `xb_object_fields` lists the instance variables a
+`xb_class_member_type` (the class of a member's `typeClasses`, the member by message or by slot), `xb_class_slot_var`
+(the variable declared in a slot) and `xb_class_slot_rules` with its publication (each slot's rule for the slot
+functions, the first published kept); `xb_object_fields` lists the instance variables a
 message from outside reads or assigns, with their names as declared and their slots: what `JsonEncode` writes and
 `JsonDecode` fills ([json.md](json.md#objects)).
 
