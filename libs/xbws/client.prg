@@ -537,16 +537,19 @@ CLASS HttpClientConnection
    VAR oReader
 ENDCLASS
 
-// A receive that can end at once ends in the call (the stream contract's): one that would wait is canceled.
+// A receive that can end at once ends in the call (the stream contract's): one that would wait is canceled, which
+// cancels a native receive's task (a Socket's) and fails an ASYNC method's that awaited it (a TlsStream's, which
+// read the records it had first: TLS 1.3's tickets). Either is a connection that still waits.
 ASYNC METHOD IsStaleAsync() CLASS HttpClientConnection
-   LOCAL oStop := CancellationTokenSource(), oTask
+   LOCAL oStop := CancellationTokenSource(), oTask, lCanceled := .F.
    oTask := ::oStream:ReceiveAsync( 1, oStop:Token )
    IF ! oTask:IsCompleted
       oStop:Cancel()
+      lCanceled := .T.
    ENDIF
    AWAIT TaskWhenAny( { oTask } )
    oStop:Dispose()
-RETURN ! oTask:IsCanceled
+RETURN ! ( oTask:IsCanceled .OR. lCanceled .AND. oTask:IsFailed )
 
 // A URL's scheme (RFC 3986 3.1): a letter, then letters, digits, "+", "-" and ".".
 STATIC FUNCTION IsScheme( cText )

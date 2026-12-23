@@ -483,10 +483,11 @@ set_tests_properties(package.program PROPERTIES FIXTURES_REQUIRED package)
 if(NOT MSVC)
 
 # The libraries' own tests (libs/<library>/tests/<name>.prg, expecting <name>.out), as programs xbc compiles and links
-# with their library (--lib), at -O0 and -O2, run with the tests' folder as their argument (the files they read). The
-# sqlite library's need the system's SQLite library (libsqlite3): without it they are left out. The tls library's need
-# OpenSSL's libssl as the FFI loads it (a find here could see one in a folder the system's loader does not search): a
-# test that cannot load it says "TLS tests skipped" (tlstest.ch), and is counted skipped.
+# with their library (--lib) and the other libraries an optional <name>.libs names (one a line), at -O0 and -O2, run
+# with the tests' folder as their argument (the files they read). Those of the sqlite library need the system's
+# SQLite library (libsqlite3): without it they are left out. Those that use the tls library need OpenSSL's libssl as
+# the FFI loads it (a find here could see one in a folder the system's loader does not search): a test that cannot
+# load it says "TLS tests skipped" (tlstest.ch), and is counted skipped.
 find_library(XB_SQLITE3_LIBRARY NAMES sqlite3)
 file(GLOB XB_LIBRARY_TESTS ${PROJECT_SOURCE_DIR}/libs/*/tests/*.prg)
 foreach(src ${XB_LIBRARY_TESTS})
@@ -494,13 +495,24 @@ foreach(src ${XB_LIBRARY_TESTS})
   get_filename_component(dir ${src} DIRECTORY)
   get_filename_component(library ${dir} DIRECTORY)
   get_filename_component(library ${library} NAME)
-  if(library STREQUAL "sqlite" AND NOT XB_SQLITE3_LIBRARY)
+  set(uses ${library})
+  if(EXISTS ${dir}/${name}.libs)
+    file(STRINGS ${dir}/${name}.libs more)
+    list(APPEND uses ${more})
+  endif()
+  if("sqlite" IN_LIST uses AND NOT XB_SQLITE3_LIBRARY)
     continue()
   endif()
+  set(libargs "")
+  set(libtargets "")
+  foreach(used ${uses})
+    list(APPEND libargs --lib=${used})
+    list(APPEND libtargets xblib_${used})
+  endforeach()
   foreach(level 0 2)
     set(exe ${CMAKE_CURRENT_BINARY_DIR}/libs/${library}/${name}_O${level}${CMAKE_EXECUTABLE_SUFFIX})
-    xb_build_project(OUTPUTS ${exe} DEPENDS xblib_${library}
-                     ARGS ${src} --lib=${library} -O${level} -o ${exe} COMMENT "xbc ${name}.prg")
+    xb_build_project(OUTPUTS ${exe} DEPENDS ${libtargets}
+                     ARGS ${src} ${libargs} -O${level} -o ${exe} COMMENT "xbc ${name}.prg")
     add_custom_target(t_lib_${library}_${name}_O${level} ALL DEPENDS ${exe})
     # Each level in a directory of its own: a test's files never meet the other level's.
     set(workdir ${CMAKE_CURRENT_BINARY_DIR}/libs/${library}/work${level}/${name})
@@ -509,7 +521,7 @@ foreach(src ${XB_LIBRARY_TESTS})
       COMMAND ${CMAKE_COMMAND} "-DEXE=${exe};${dir}" -DEXPECTED=${dir}/${name}.out -DEXPECTED_RC=0
               -P ${CMAKE_CURRENT_SOURCE_DIR}/run_test.cmake
       WORKING_DIRECTORY ${workdir})
-    if(library STREQUAL "tls")
+    if("tls" IN_LIST uses)
       set_tests_properties(lib${level}.${library}.${name} PROPERTIES SKIP_REGULAR_EXPRESSION "TLS tests skipped")
     endif()
   endforeach()

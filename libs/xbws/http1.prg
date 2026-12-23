@@ -595,24 +595,26 @@ ASYNC METHOD SendAsync( cData, oToken, lNow ) CLASS Http1Exchange
 RETURN .T.
 
 // Canceled when the connection ends; while the handler runs with the request read whole and nothing more received,
-// a receive watches for the client going away (its bytes, a pipelined request's, are kept for the reader).
+// a receive watches for the client going away (its bytes, a pipelined request's, are kept for the reader). The watch
+// ends by itself with the stream's end, an error, or bytes; stopped, its task is canceled (a Socket's) or failed (an
+// ASYNC stream's that awaited the canceled receive: a TlsStream's).
 METHOD Token() CLASS Http1Exchange
-   LOCAL oSource
+   LOCAL oSource, oStop
    IF ::oSource == NIL
       ::oSource := oSource := CancellationTokenSource( ::oConn:LifeToken() )
       IF ::oBody:IsDone() .AND. ::oConn:Reader():Pending() == 0 .AND. ! ::oConn:Closing()
-         ::oWatchStop := CancellationTokenSource()
-         ::oWatch := ::oConn:Stream():ReceiveAsync( RECEIVE_CHUNK, ::oWatchStop:Token )
-         ::oWatch:ContinueWith( {| t | IIF( ! t:IsCanceled .AND. ( t:Result == NIL .OR. t:Result == "" ), ;
+         ::oWatchStop := oStop := CancellationTokenSource()
+         ::oWatch := ::oConn:Stream():ReceiveAsync( RECEIVE_CHUNK, oStop:Token )
+         ::oWatch:ContinueWith( {| t | IIF( ! oStop:IsCancellationRequested .AND. ( t:IsFailed .OR. ;
+                                           ! t:IsCanceled .AND. ( t:Result == NIL .OR. t:Result == "" ) ), ;
                                            oSource:Cancel(), NIL ) } )
       ENDIF
    ENDIF
 RETURN ::oSource:Token
 
-// A response not ended (its handler failed after the head went out) is left cut short: the connection ends, so the
-// client cannot take it for a whole one.
 // A serve that wrote no head gets 500 now (nothing went out but interim responses), as every transport answers it;
-// the connection then goes on as the request's framing allows.
+// the connection then goes on as the request's framing allows. A response not ended (its handler failed after the
+// head went out) is left cut short: the connection ends, so the client cannot take it for a whole one.
 ASYNC METHOD FinishAsync() CLASS Http1Exchange
    LOCAL cText := s_oUtil:Reason( 500 ), aFields
    IF ! ::lHead
@@ -636,13 +638,18 @@ RETURN NIL
 // The receive that watches for the client going away ends: the bytes it got go back to the reader (a pipelined
 // request's, or a new protocol's); the stream's end closes the connection.
 ASYNC METHOD SettleWatchAsync() CLASS Http1Exchange
-   LOCAL cData
+   LOCAL cData, lEnded
    IF ::oWatch == NIL
       RETURN NIL
    ENDIF
+   lEnded := ::oWatch:IsCompleted // by itself, before the stop
    ::oWatchStop:Cancel()
    AWAIT TaskWhenAny( { ::oWatch } )
-   IF ! ::oWatch:IsCanceled
+   IF ::oWatch:IsFailed
+      IF lEnded
+         ::oConn:CloseAfter()
+      ENDIF
+   ELSEIF ! ::oWatch:IsCanceled
       cData := ::oWatch:Result
       IF cData == NIL .OR. cData == ""
          ::oConn:CloseAfter()

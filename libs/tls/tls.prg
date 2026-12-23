@@ -136,9 +136,21 @@ RETURN .F.
 CLASS TlsClientContext INHERIT TlsContext
    EXPORTED:
    METHOD New( hOptions )
+   // A TlsStream over oStream once its handshake as the client of cHost with this context succeeded: a task of it, or
+   // of NIL when the handshake failed (the TlsStream closed, oStream with it). The hook of a client's https URLs:
+   // oClient:UseHttps( {| oSocket, cHost | oContext:WrapAsync( oSocket, cHost ) } ).
+   ASYNC METHOD WrapAsync( oStream, cHost, oToken )
    HIDDEN:
    METHOD SystemTrust()
 ENDCLASS
+
+ASYNC METHOD WrapAsync( oStream, cHost, oToken ) CLASS TlsClientContext
+   LOCAL oTls := TlsStream():New( oStream )
+   IF AWAIT oTls:AuthenticateAsClientAsync( cHost, Self, oToken )
+      RETURN oTls
+   ENDIF
+   oTls:Close()
+RETURN NIL
 
 METHOD New( hOptions ) CLASS TlsClientContext
    LOCAL cFile, cDir, aAlpn, cWire, lUnsafe, lSystem
@@ -216,10 +228,22 @@ CLASS TlsServerContext INHERIT TlsContext
    METHOD AddHost( cName, oContext )
    // The context of host name cName: an AddHost()'s, else this one.
    METHOD ForHost( cName )
+   // A TlsStream over oStream once its handshake as a server with this context succeeded: a task of it, or of NIL when
+   // the handshake failed (the TlsStream closed, oStream with it). The hook of a server's https URLs:
+   // oApp:UseHttps( {| oSocket | oContext:WrapAsync( oSocket ) } ).
+   ASYNC METHOD WrapAsync( oStream, oToken )
    HIDDEN:
    VAR oAlpn           // TlsAlpnList: its protocols, which the ALPN callback reads (C memory: never moved)
    VAR hHosts          // SNI: { cName => oContext }
 ENDCLASS
+
+ASYNC METHOD WrapAsync( oStream, oToken ) CLASS TlsServerContext
+   LOCAL oTls := TlsStream():New( oStream )
+   IF AWAIT oTls:AuthenticateAsServerAsync( Self, oToken )
+      RETURN oTls
+   ENDIF
+   oTls:Close()
+RETURN NIL
 
 METHOD New( cCertFile, cKeyFile, hOptions ) CLASS TlsServerContext
    LOCAL oBio, pKey, cPassword, aAlpn, cWire, pBytes, i

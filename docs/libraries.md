@@ -168,6 +168,7 @@ serves its `SendAsync()` calls in the order they came, and its `ReceiveAsync()` 
 | `New( oStream )` | TLS over oStream, a connected stream of the contract |
 | `AuthenticateAsClientAsync( cHost, [oContext], [oToken] )`, `AuthenticateAsClient( cHost, [oContext], [nTimeout] )` | the client's handshake with the host cHost (what the certificate must be for: an address, IPv6's in brackets or not, or a host name, which SNI sends), with the context oContext (without it, one of the system's trust, made once for the program): `.T.`, or `.F.` with the error kept |
 | `AuthenticateAsServerAsync( oContext, [oToken] )`, `AuthenticateAsServer( oContext, [nTimeout] )` | the server's handshake, with its `TlsServerContext` |
+| `TlsServerContext:WrapAsync( oStream, [oToken] )`, `TlsClientContext:WrapAsync( oStream, cHost, [oToken] )` | a task of a new `TlsStream` over oStream once its handshake with the context succeeded (as a server; as the client of cHost), of NIL when it failed (the `TlsStream` closed, oStream with it): the hooks of a web server and an HTTP client ([HTTPS](#https)) |
 | the contract's methods | over the protected connection, once authenticated |
 | `NegotiatedProtocol()` | the ALPN protocol the handshake chose (`"h2"`, `"http/1.1"`), on both sides; `""` when none |
 | `UpdateKeys( [lPeerToo] )` | a TLS 1.3 key update: new keys for what this side sends, and with `.T.` for what the other side sends too; `.T.` once it went to the stream, `.F.` with `TLS_ESTATE` under TLS 1.2 |
@@ -352,7 +353,7 @@ tasks.
 | `OnError( bReport )` | the report of an error no handler took (a 500): `bReport` with `( oError, oCtx )`; by default a line `xbws: ...` on the standard error (also when `bReport` fails itself, with that failure's line before it) |
 | `Start( xUrls )` | listens on the URLs (a string or an array; default `http://127.0.0.1:8080`) and accepts in the background; `.F.` when one cannot be listened on (`ErrorText()`: a bad URL, a port in use, `https` without `UseHttps()`) or while a stop runs. The middleware chains are built here: routes and middleware are added before it |
 | `RunAsync( xUrls )`, `Run( xUrls )` | `Start()` (unless started), then a task that ends when the server has stopped; `Run()` waits for it |
-| `StopAsync( [nTimeout] )`, `Stop( [nTimeout] )` | stops ([Stopping](#stopping)): a task of `.T.` when every connection ended in time |
+| `StopAsync( [nTimeout] )`, `Stop( [nTimeout] )` | stops ([Stopping](#stopping)): a task of `.T.` when every connection ended in time or the server was not running, `.F.` when some were aborted or a `Start()` runs on another flow |
 | `Addresses()`, `Port()` | `{ { cScheme, cHost, nPort }, ... }` listened on; the first one's port (port 0 in a URL: one the system picks) |
 | `IsRunning()`, `Connections()`, `ErrorText()` | whether it runs, the connections open (those whose `UseHttps()` stream is being made too; not those handed to an `Upgrade`), why `Start()` failed |
 | `StoppingToken()`, `AbortToken()` | canceled when a stop begins, and when it aborts |
@@ -362,8 +363,11 @@ A URL is `scheme://host[:port][/]`: the scheme `http` or `https`; the host an IP
 `+`, `0.0.0.0` or nothing for any IPv4 address, `[::]` for any IPv6 one; the port 80 or 443 by default. The host and
 the port follow the one rule of an authority the server's `Host` and the client's URLs follow too
 (`HttpUtility():ParseAuthority( cAuthority )`: `{ cHost, nPort }`, NIL for none): a name of letters, digits,
-`-._~!$&'()*+,;=` and `%XX` escapes, an IPv4 address or a bracketed IPv6 one, then `:` and at most 5 digits, 65535 at
-most (`:` alone: the scheme's port).
+`-._~!$&'()*+,;=` and `%XX` escapes, an IPv4 address or a bracketed IPv6 one (RFC 3986's `IPv6address`, checked by its
+grammar, `HttpUtility():IsIPv6()`: eight groups of 1 to 4 hexadecimal digits, one `::` for one or more groups of
+zeros, the last two groups possibly an IPv4 address of four numbers 0 to 255 without leading zeros, `IsIPv4()`; no
+zone, no `IPvFuture`), then `:` and at most 5 digits, 65535 at most (`:` alone: the scheme's port). The host may be
+empty there; each caller says whether that is allowed.
 
 `WebServerOptions` (exported variables; times in milliseconds):
 
@@ -456,24 +460,39 @@ text (`text/plain; charset=utf-8`), an object with `ExecuteAsync( oCtx )` (a res
 | `Status( nStatus, [xBody] )` | any status (an error's without a body: its reason as text) |
 | `Redirect( cUrl, [lPermanent], [lPreserveMethod] )` | 302 or 301; 307 or 308 with `lPreserveMethod` |
 | `File( cPath, [cContentType], [cDownloadName] )` | a file's bytes, its media type by its extension; `Content-Disposition: attachment` with a name; 404 when it is no regular file or does not open |
-| `FileIn( cRoot, cRelative, [cContentType], [cDownloadName] )` | `File()` of `cRelative` under the folder `cRoot`, never outside it (below) |
+| `FileIn( cRoot, cRelative, [cContentType], [cDownloadName], [lHidden] )` | `File()` of `cRelative` beneath the folder `cRoot`, never outside it (below); dot files and hidden or system entries only with `lHidden` `.T.` |
 | `Stream( xSource, [cContentType] )` | a body sent as the strings of an enumerable come (an array, a generator, an asynchronous generator, a `Channel`): chunked to HTTP/1.1 |
 
-`File()` uses its path as it is: a path that comes from the request (a route's catch-all, a query) goes through
-`FileIn()`, which joins the segments of `cRelative` (between `/` or `\`; empty and `.` ones skipped) under `cRoot`
-and answers 404 for a path with a `..` segment, a `:` (a drive, a Windows stream), NUL or another control character,
-or one that starts with `/` or `\`. Both serve regular files only: a path with NUL (which would cut the name the
-system sees), a folder, a device, a pipe or a socket is 404 (on POSIX systems a file `Directory()` marks `A`, a
-regular one; on Windows a device's name lists no file). A download name goes into `Content-Disposition` as RFC 6266
-writes it: `filename="..."` with each control character, byte past 126, `"` and `\` as `_` (for clients that read no
-other), then `filename*=UTF-8''` and the name's bytes percent-encoded.
+`File()` uses its path as it is (a symbolic link followed): a path that comes from the request (a route's catch-all,
+a query) goes through `FileIn()`. Both open the file with `FOpenRegular()` ([runtime.md](runtime.md#files)) and check
+the handle they opened, so nothing can be swapped in between a check and the opening: a folder, a device, a pipe (not
+waited on) or a socket is 404, and so is a path with NUL (which would cut the name the system sees).
+
+What `FileIn()` serves is exactly this: a regular file reached from `cRoot` (a non-empty string; a link in its own
+path is followed) through the segments of `cRelative`, between `/` or `\` (empty and `.` ones skipped), each one a
+name in the folder before it and none a symbolic link (nor on Windows a junction, another reparse point or a short
+8.3 name: the path the system opened must be the root's followed by those names), so a link inside the root is never
+followed, whether it leads out of it or stays inside. Anything else is 404: a path that starts with `/` or `\`, a
+segment that is `..`, holds a control character (NUL too) or one of `:*?"<>|` (a drive, a Windows stream, a mask),
+ends with `.` or a blank (which Windows drops, reaching another name), or is a Windows device name (`CON`, `PRN`,
+`AUX`, `NUL`, `COM0` to `COM9` and `LPT0` to `LPT9`, with the superscript digits 1 to 3 too, `CONIN$`, `CONOUT$`, in
+any letter case and with any extension: `nul.txt`, `COM1 .log`), on every system so that a site behaves the same
+wherever it is served. By default, as ASP.NET Core's static files do, a segment that starts with `.` (`.env`,
+`.git/config`) is refused, and so is a segment whose entry `Directory()` marks hidden or system (`H`, `S`: on Windows
+the file system's attributes, on POSIX systems a name starting with a dot); `lHidden` `.T.` serves them. A name is
+taken as spelled beneath the root (no search apart from letter case: on Windows the file system's own rules). A
+download name goes into `Content-Disposition` as RFC 6266 writes it: `filename="..."` with each control character, byte
+past 126, `"` and `\` as `_` (for clients that read no other), then `filename*=UTF-8''` and the name's bytes
+percent-encoded.
 
 A result's `WithHeader( cName, cValue )` adds a field. `HttpResponse`: the variable `StatusCode`, `SetHeader`,
 `AddHeader`, `Header`, `RemoveHeader`, `Headers`, `ContentType( [cType] )`, `SetCookie( cName, cValue, [hOptions] )`
 (`Path`, `/` by default, `Domain`, `MaxAge`, `Expires` in Unix seconds, `Secure`, `HttpOnly`, `SameSite`: `Strict`,
 `Lax` or `None` in any letter case; a cookie RFC 6265 does not allow is the error `HTTP/0`: a name that is no token,
 a value with a blank, `"` (but a pair around it), `,`, `;`, `\`, a control character or a byte past 126, a `Path`
-with `;` or a control character, a `Domain` that is no host name, a `MaxAge` or `Expires` that is no number),
+with `;` or a control character, a `Domain` that is no host name, a `MaxAge` or `Expires` that is no integer of 0 to
+253402300799, 9999-12-31 23:59:59 UTC, `HttpUtility():IsSeconds()`: the range `HttpDate()` writes, NIL for any other
+time),
 `DeleteCookie( cName, [hOptions] )`, `Write( cText )` and `Body()` (a body kept, sent with its length),
 `Redirect( cUrl, [lPermanent] )`, `Clear()`; for a body sent as it is made `StartAsync()`, `WriteAsync( cData )` (a
 task of the bytes, -1 when the client is gone), `CompleteAsync()`, `HasStarted()`. A field whose name is no token or
@@ -491,27 +510,31 @@ out already, the connection ends instead.
 ### HTTP/1.x
 
 The requests of a connection are answered in their order, pipelined ones too: each response is sent before the next
-request's handler runs. A response's body is framed by `Content-Length` when its head has one (a result's always
-does), else chunked to an HTTP/1.1 client and delimited by the connection's end to an HTTP/1.0 one. A request's body
-comes by `Content-Length` (decimal digits alone) or chunked: a chunk's size line is hexadecimal digits from its first
-byte, then extensions as RFC 9112 writes them (`;`, a token, optionally `=` and a token or a quoted string; blanks only
-around `;` and `=`; no control character, no bare CR or LF); the trailer fields follow the rules of a head's fields,
-`MaxHeaderSize` bytes and `MaxHeaderCount` fields at most, and are dropped. `Transfer-Encoding` with chunked twice, or
-anywhere but last, is refused. Up to 8 empty lines before a request line are skipped. The buffer of a connection is
-read through an offset, compacted when the bytes taken pass those left, so a body of many tiny chunks costs what it is.
-`Expect: 100-continue` of a 1.1 request sends `100 Continue` when the body is first read (not when a `Content-Length`
-past `MaxBodySize` refuses it first); a 1.0 request's `Expect` is ignored (RFC 9110 10.1.1). An
-HTTP/1.1 connection stays open unless `Connection: close`; an HTTP/1.0 one only with `Connection: keep-alive`, which
-the response repeats. `Host` is required of 1.1 (exactly one) and optional in 1.0; its value is an authority
-(`ParseAuthority()`, empty allowed), and so is an absolute URL's (not empty, without user information). The status
-line says `HTTP/1.1` to both. A target is a path, an absolute URL (whose authority is `Host()`), or `*` for `OPTIONS`
-(no route: after the middleware, 200 without a body). A body written past its head's `Content-Length` is cut there.
-After a body not read to its end, a response shorter or longer than its `Content-Length`, a response its handler left
-unended (it failed after the head went out: a chunked body then lacks its last chunk), a 101 whose stream nobody took
-(`TakeStreamAsync()`), or a failed write, the connection ends. When it ends after a refused request (400, 413, 414,
-431, or a response sent before the body was read) its sending side is shut down and the bytes still coming are read
-and dropped first, 64 KB and one second at most, so that the client reads the response instead of losing it to a
-reset.
+request's handler runs. A response's body is framed by `Content-Length` when its head has one (a result's always does),
+else chunked to an HTTP/1.1 client and delimited by the connection's end to an HTTP/1.0 one. A request's body comes by
+`Content-Length` (decimal digits alone) or chunked: a chunk's size line is hexadecimal digits from its first byte, then
+extensions as RFC 9112 writes them (`;`, a token, optionally `=` and a token or a quoted string; blanks only around `;`
+and `=`; no control character, no bare CR or LF); the trailer fields follow the rules of a head's fields,
+`MaxHeaderSize` bytes and `MaxHeaderCount` fields at most (each line read within the bytes left of it), and are dropped.
+`Transfer-Encoding` with chunked twice, or anywhere but last, is refused (400); a request's coding before its chunked
+(`gzip, chunked`), which the server does not undo, is 501 (RFC 9112 6.1). Up to 8 empty lines before a request line are
+skipped. The buffer of a connection is read through an offset, compacted when the bytes taken pass those left, so a body
+of many tiny chunks costs what it is. `Expect: 100-continue` of a 1.1 request sends `100 Continue` when the body is
+first read (not when a `Content-Length` past `MaxBodySize` refuses it first); a 1.0 request's `Expect` is ignored (RFC
+9110 10.1.1). An HTTP/1.1 connection stays open unless `Connection: close`; an HTTP/1.0 one only with `Connection:
+keep-alive`, which the response repeats. `Host` is required of 1.1 (exactly one) and optional in 1.0; its value is an
+authority (`ParseAuthority()`, empty allowed), and so is an absolute URL's (not empty, without user information). The
+status line says `HTTP/1.1` to both. A target is a path, an absolute URL (whose authority is `Host()`), or `*` for
+`OPTIONS` (no route: after the middleware, 200 without a body). A body written past its head's `Content-Length` is cut
+there. After a body not read to its end, a response shorter or longer than its `Content-Length`, a response its handler
+left unended (it failed after the head went out: a chunked body then lacks its last chunk), a 101 whose stream nobody
+took (`TakeStreamAsync()`), or a failed write, the connection ends. When it ends after a request refused early its
+sending side is shut down and the bytes still coming are read and dropped first, 64 KB (`DRAIN_BYTES`) and one second
+(`DRAIN_TIME`) at most, so that the client reads the response instead of losing it to a reset. The early refusals are: a
+head the reader refuses (400 for the empty lines before it, 414, 431); a head the exchange refuses (400, 417, 431 past
+`MaxHeaderCount`, 501, 505); and any response whose head goes out before the request's body was read to its end (413 for
+a `Content-Length` past `MaxBodySize`, the 400 or 408 of a body that failed, a handler's that left the body unread). A
+head that did not come in time (408) is answered without the drain: nothing more is coming.
 
 | Status | When |
 |---|---|
@@ -520,11 +543,12 @@ reset.
 | 408 | the head or a body's bytes did not come in time, or slower than `MinDataRate` |
 | 413, 414, 431 | `MaxBodySize`; `MaxRequestLineSize`; `MaxHeaderSize` or `MaxHeaderCount` |
 | 417 | an `Expect` other than `100-continue` (of a 1.1 request) |
-| 500 | an error no handler took |
+| 500 | an error no handler took; a transport's user that wrote no head ([Exchanges](#exchanges)) |
+| 501 | a request's `Transfer-Encoding` with a coding before chunked |
 | 505 | a version `HTTP/x.y` other than 1.0 and 1.1 |
 
-The statuses of the protocol (400, 408, 413, 414, 417, 431, 505) are answered without running the middleware, and but
-for a request read whole (a wrong escape in its path) with `Connection: close`.
+The statuses of the protocol (400, 408, 413, 414, 417, 431, 501, 505) are answered without running the middleware, and
+but for a request read whole (a wrong escape in its path) with `Connection: close`.
 
 ### Stopping
 
@@ -534,7 +558,9 @@ requests under way (each answered with `Connection: close`) `nTimeout` milliseco
 token runs on, its connection no longer counted). The connections whose `UseHttps()` stream is being made are closed
 at once. The task's result is `.T.` when all ended in time. A stopped application may `Start()` again, once the stop
 ended: `Start()` while it runs is `.F.` (`the server is stopping`); the stop works on the listeners, tokens and task
-it took when it began.
+it took when it began. The application's state (stopped, starting, running, stopping) changes under its lock alone:
+`Start()` and `StopAsync()` each claim it first, so two starts, or a start and a stop on different flows, never mix (a
+stop while a start runs elsewhere does nothing: `.F.`).
 
 ### The stream contract
 
@@ -553,8 +579,32 @@ HTTP (a TLS stream, a test's wrapper); `Socket` has them all:
 the server calls no method that only `Socket` has. The making of the stream counts among `Connections()` and has
 `HandshakeTimeout`: past it, or when the server stops, the socket is closed (which ends a handshake waiting on it) and
 the connection with it. `HttpClient`'s `UseHttps( bWrap )` does the same for `https://`
-URLs, with `( oSocket, cHost )` (the name a certificate is checked against). *(Planned)*: the TLS stream itself
-(OpenSSL 3), wired to both hooks.
+URLs, with `( oSocket, cHost )` (the name a certificate is checked against).
+
+### HTTPS
+
+xbws does not depend on the [tls](#tls) library: a program that serves or asks for `https://` URLs links both and
+wires them through the hooks, one line each, with the contexts' `WrapAsync()` (a `TlsStream` over the socket once its
+handshake succeeded, NIL when it failed):
+
+```
+#include "tls.ch"
+oServerCtx := TlsServerContext():New( "server.pem", "server.key", { "ALPN" => { "h2", "http/1.1" } } )
+oApp:UseHttps( {| oSocket | oServerCtx:WrapAsync( oSocket ) } )
+oApp:Start( "https://127.0.0.1:8443" )
+
+oClientCtx := TlsClientContext():New( { "CAFILE" => "ca.pem", "ALPN" => { "http/1.1" } } )   // without CAFILE:
+oClient:UseHttps( {| oSocket, cHost | oClientCtx:WrapAsync( oSocket, cHost ) } )             // the system's trust
+? oClient:Get( "https://127.0.0.1:8443/" ):Body()
+```
+
+A project names both libraries (`libs = xbws tls`, [projects.md](projects.md)). ALPN decides the protocol of a TLS
+connection: the server picks the first of its protocols the client offers; one the application serves through
+`AddProtocol()` (`"h2"`) goes to it, any other (`"http/1.1"`, or none) is HTTP/1.x. A client whose certificate check
+fails (a server whose certificate is for another name) gets `HTTP_ECONNECT` (`no secure stream`). A kept connection
+over TLS is reused as over a socket: its idle check's canceled receive fails the `TlsStream`'s `ASYNC` task instead of
+canceling it, and the client and the server's watch for a client gone (`Token()`) both take that for a connection
+that still waits.
 
 ### Exchanges
 
@@ -569,11 +619,23 @@ streams) makes its own:
 | `Headers()`, `Header( cName )` | `{ cName, cValue }` in arrival order; the first value (any letter case), NIL when missing |
 | `ReadAsync( [nMax], [oToken] )` | a task of the body's next bytes, `""` at its end, NIL on an error (optional `ReadFailure()`: its status, 400 or 408; `HandleAsync()` answers a body past `MaxBodySize` 413 itself) |
 | `WriteHeadAsync( nStatus, aHeaders, [oToken] )` | a task of `.T.`, `.F.` when it cannot (written already, a status that is no integer of 100 to 599, a field that cannot be written, a `Content-Length` that is no length or comes twice); the transport frames the body by the fields. A 1xx status but 101 is an interim response, sent at once, after which the final head is still to come: 103 (Early Hints) and the others; 100 only while the client waits for it; none to an HTTP/1.0 client |
-| `WriteAsync( cData, [oToken] )` | a task of the bytes written, -1 on an error |
-| `EndAsync( [aTrailers], [oToken] )` | a task: the response is ended |
+| `WriteAsync( cData, [oToken] )` | a task of the bytes written, -1 on an error; -1, nothing sent, before the head or after the end |
+| `EndAsync( [aTrailers], [oToken] )` | a task: `.T.`, the response is ended; `.F.` before the head or after the end |
 | `Token()` | canceled when the client goes away |
 | `IsHeadWritten()` | whether the head was written (sent, or queued to go with the body) |
 | `RemoteAddress()` | optional: `{ cAddress, nPort }` |
+
+Every transport follows these rules of the contract:
+
+- A user of the exchange (`HandleAsync()`, another protocol's code) that ends without writing a final head gets `500`
+  from the transport (`Internal Server Error` as text, with the application's `Date` and `Server`), when nothing but
+  interim responses went out; the connection then goes on as the request's framing allows (an HTTP/1.x connection is
+  kept, but after a body left unread, which closes it as any response does).
+- `WriteAsync()` and `EndAsync()` before the head are refused (-1, `.F.`) and send nothing: the head always comes
+  first.
+- An interim response carries none of the fields that frame a message or speak of the connection: `Content-Length`,
+  `Transfer-Encoding`, `Connection`, `Keep-Alive` and `Upgrade` are dropped from it (a final head's `Transfer-Encoding`,
+  `Keep-Alive` and, but for a 101, `Connection` are the transport's own too).
 
 `Http1Exchange` adds `TakeStreamAsync()`: a task of `{ oStream, cAlreadyRead }`, the connection's stream and the bytes
 read past the request (those `Token()`'s watch received too), taken from the connection (what was queued is sent
@@ -648,6 +710,9 @@ A request that fails raises an error of the subsystem `HTTP`; the caller's token
 | 9 | a request that cannot be sent: a method that is no token, a field name that is no token, a value with CR, LF or NUL |
 
 Its tests are `libs/xbws/tests/` (the library tests of [testing.md](testing.md)): servers and clients in one program
-on loopback, on ports the system picks. *(Planned)*: controllers, WebSocket (on `TakeStreamAsync()`), HTTP/2
-(`libs/xbws/http2*.prg`, through `AddProtocol( "h2" )` and the exchange), the TLS stream for `https`, multipart forms,
-compression, range requests, a cookie jar and proxies for the client.
+on loopback, on ports the system picks; `xbws_https` links the tls library too (its `xbws_https.libs`) and is
+skipped where OpenSSL cannot be loaded. `libs/xbws/xbws.ch` names what the modules share: the protocol's bytes,
+HTTP/2's name and preface (`H2_PROTOCOL`, `H2_PREFACE`, `H2_PREFACE_HEAD`), the limits' defaults and the drain's.
+*(Planned)*: controllers, WebSocket (on `TakeStreamAsync()`), HTTP/2 (`libs/xbws/http2*.prg`, through
+`AddProtocol( "h2" )` and the exchange), multipart forms, compression, range requests, a cookie jar and proxies for
+the client.
