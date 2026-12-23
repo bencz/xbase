@@ -270,6 +270,6 @@ longer than the longest string `BASE/1234` (`String overflow`): the program may 
 Measured on x86-64 (Release build): 200,000 hashes of five entries (an integer, a short string, a double of 16 or 17
 digits, a logical, an array of two strings), 18 MB of text, are written in about 80 ms and read back in about 140 ms.
 Writing goes into a growing buffer of the C heap (`xb_buffer`, its bytes copied in place while they fit), made a string
-once at the end. An array of a million numbers is written in 16 ms as integers, 31 ms as doubles of up to 15 digits
-(the fast path) and 117 ms as doubles of 16 or 17 digits. `__JsonEncodePlain()` writes those 200,000 hashes as
-`JsonEncode` does, and `JsonSerializer():Serialize()` writes them, the same text, in about 450 ms.
+once at the end. An array of a million numbers is written in 16 ms as integers, 31 ms as doubles of up to 15 digits (the
+fast path) and 117 ms as doubles of 16 or 17 digits. `__JsonEncodePlain()` writes those 200,000 hashes in the time
+`JsonEncode` takes (60 to 90 ms), and `JsonSerializer():Serialize()` writes them, the same text, in 300 to 450 ms.

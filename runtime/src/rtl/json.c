@@ -358,7 +358,6 @@ static int enc_walk(encoder *e, uint32_t argc, const xb_item *argv, int *stopped
  * value JsonEncode would not write (an object, a failure, text that does not fit) leaves `ret` NIL and raises
  * nothing; else such a value is BASE/9063, whose handler's value is the result. */
 static void encode(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int pretty, int plain, uint32_t maxDepth) {
-  const char *op = plain ? "__JSONENCODEPLAIN" : "JSONENCODE";
   char inPlace[XB_TEXT_IN_PLACE];
   enc_level near[JSON_NEAR_LEVELS];
   encoder e = {.ctx = ctx, .out = {inPlace, 0, sizeof inPlace, 0}, .cp = xb_codepage_of(ctx), .near = near};
@@ -373,18 +372,18 @@ static void encode(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int 
   }
   if (e.full) {
     xb_buffer_free(&e.out);
-    xb_error_memory(ctx, ret, op, argc, argv);
+    xb_error_memory(ctx, ret, "JSONENCODE", argc, argv);
     return;
   }
   if (!ok) {
     xb_buffer_free(&e.out);
-    xb_error_in_described(ctx, op, ret, e.gencode, JSON_ERROR_ENCODE, e.failure, op, NULL, XB_ERR_SUBSTITUTE, argc,
-                          argv);
+    xb_error_in_described(ctx, "JSONENCODE", ret, e.gencode, JSON_ERROR_ENCODE, e.failure, "JSONENCODE", NULL,
+                          XB_ERR_SUBSTITUTE, argc, argv);
     return;
   }
   if (e.tooLong) {
     xb_buffer_free(&e.out);
-    xb_error_overflow(ctx, ret, op, argc, argv);
+    xb_error_overflow(ctx, ret, "JSONENCODE", argc, argv);
     return;
   }
   xb_str *text = xb_str_try_alloc(e.out.len);
@@ -392,7 +391,7 @@ static void encode(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int 
     memcpy(xb_str_buffer(text), e.out.p, e.out.len);
     xb_set_str(ret, text);
   } else if (!plain) {
-    xb_error_memory(ctx, ret, op, argc, argv);
+    xb_error_memory(ctx, ret, "JSONENCODE", argc, argv);
   }
   xb_buffer_free(&e.out);
 }

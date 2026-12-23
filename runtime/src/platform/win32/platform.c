@@ -500,8 +500,8 @@ static wchar_t *final_path(HANDLE h, int32_t *err) {
  * again through it. INVALID_HANDLE_VALUE with the error in `*err` otherwise. */
 static HANDLE open_last_name(const wchar_t *whole, int32_t *err) {
   const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE;
-  HANDLE h = CreateFileW(whole, GENERIC_READ, share, NULL, OPEN_EXISTING, READ_ONLY_FLAGS | FILE_FLAG_OPEN_REPARSE_POINT,
-                         NULL);
+  const DWORD lastNameKept = READ_ONLY_FLAGS | FILE_FLAG_OPEN_REPARSE_POINT;
+  HANDLE h = CreateFileW(whole, GENERIC_READ, share, NULL, OPEN_EXISTING, lastNameKept, NULL);
   *err = common_code(GetLastError());
   FILE_ATTRIBUTE_TAG_INFO tag;
   if (h == INVALID_HANDLE_VALUE || !GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof tag) ||

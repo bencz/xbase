@@ -2059,9 +2059,9 @@ variables](#memory-variables)) use this layer too.
   writes to, the alternate, printer or a `TO FILE` file, is the sharing violation 32, where Clipper writes over it under
   the console), both with the path and retried while the block returns `.T.`; names that are not strings are
   `BASE/2010`.
-- `FOpenRegular( cFile, [cRoot], [lLinked] )`, an xbase function (`rtl/files.c`, `xb_platform_file_open_regular`),
-  opens a regular file for reading, others free to read and write it (`FO_READ + FO_SHARED`), through the registry of
-  shared files as `FOpen()` does, and checks what it opened through the handle (`fstat`; `GetFileType` and the file's
+- `FOpenRegular( cFile, [cRoot], [lLinked] )`, an xbase function (`rtl/files.c`, `xb_platform_file_open_regular`), opens
+  a regular file for reading, others free to read and write it (`FO_READ + FO_SHARED`), through the registry of shared
+  files as `FOpen()` does, and checks what it opened through the handle (`fstat`; `GetFileType` and the file's
   attributes), so that nothing is swapped in between a check and the opening: a directory, a pipe, a device or a socket
   is 5, and a pipe without a writer or a terminal is opened without waiting for one (`O_NONBLOCK`, cleared once the file
   is known to be regular). Without `cRoot` (or with NIL) `cFile` is a name as `FOpen()` takes it (the file name SETs, a
@@ -2083,7 +2083,8 @@ variables](#memory-variables)) use this layer too.
   `lLinked` that is neither logical nor NIL is `BASE/2021`. While the file is open elsewhere in the program (a table, a
   `FOpen()`), a handle the registry keeps for it (closed by the program but kept for the locks, which POSIX ties to the
   process) is reused: its identity is read first (`fstatat` beneath the root, no file opened), so that opening a table's
-  file again and again holds one descriptor. The web server's `FileIn()` is built on it
+  file again and again holds one descriptor; only a file its names reach without a link, and of one name unless
+  `lLinked`, takes it (a link or a second name to that file is still 5). The web server's `FileIn()` is built on it
   ([libraries.md](libraries.md#xbws)).
 - `rtl/files.prg`: `Directory( [cSpec], [cAttributes] )` lists the files without the attributes D, H and S, and those
   whose such attributes `cAttributes` all names (`V`, the volume label, gives none); `ADir` fills its arrays from it

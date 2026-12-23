@@ -75,10 +75,10 @@ CLASS TlsContext
    VAR pCtx
    VAR aError INIT { TLS_OK, 0, "" }
    VAR aHandshake INIT { TLS_OK, 0, "" }
-   METHOD Wrapped( oTls, lDone )
    VAR lVerifies INIT .F.
    METHOD Made( lServer, hOptions, aKnown )
    METHOD Failed( cText )
+   METHOD Wrapped( oTls, lDone )
 ENDCLASS
 
 // The SSL_CTX of a client's or a server's, with the options both take (MINVERSION, MAXVERSION; renegotiation refused,
@@ -144,7 +144,8 @@ CLASS TlsClientContext INHERIT TlsContext
    // A TlsStream over oStream once its handshake as the client of cHost with this context succeeded: a task of it, or
    // of NIL when the handshake failed or oToken ended it (the TlsStream closed, oStream with it; HandshakeError()). An
    // error raised meanwhile (a stream without the contract's methods) closes them and is raised again. The hook of a
-   // client's https URLs: oClient:UseHttps( {| oSocket, cHost, oToken | oContext:WrapAsync( oSocket, cHost, oToken ) } ).
+   // client's https URLs: oClient:UseHttps( {| oSocket, cHost, oToken | oContext:WrapAsync( oSocket, cHost, ;
+   // oToken ) } ).
    ASYNC METHOD WrapAsync( oStream, cHost, oToken )
    HIDDEN:
    METHOD SystemTrust()
