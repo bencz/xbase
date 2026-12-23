@@ -31,7 +31,7 @@
 extern "C" {
 #endif
 
-#define XB_ABI_VERSION 81u
+#define XB_ABI_VERSION 82u
 
 /* xbase's version: the project's (the top CMakeLists.txt reads it here), __XBASE__'s and Version()'s. */
 #define XB_VERSION_MAJOR 0
