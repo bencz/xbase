@@ -461,6 +461,98 @@ int xb_os_file_open(const char *path, int32_t mode, xb_file *f, int32_t *err) {
                  f, err);
 }
 
+/* The handle kept when it is a file on a disk that is neither a directory nor a reparse point; closed otherwise. */
+static int regular_handle(HANDLE h, xb_file *f, int32_t *err) {
+  BY_HANDLE_FILE_INFORMATION info;
+  if (GetFileType(h) != FILE_TYPE_DISK || !GetFileInformationByHandle(h, &info) ||
+      (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
+    CloseHandle(h);
+    *err = XB_FERR_ACCESS;
+    return 0;
+  }
+  *f = (xb_file)h;
+  return 1;
+}
+
+/* The path the system reached for a handle, its links, junctions and short names resolved (malloc'ed), or NULL. */
+static wchar_t *final_path(HANDLE h) {
+  DWORD n = GetFinalPathNameByHandleW(h, NULL, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+  wchar_t *w = n ? malloc((size_t)n * sizeof *w) : NULL;
+  if (w && GetFinalPathNameByHandleW(h, w, n, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) >= n) {
+    free(w);
+    w = NULL;
+  }
+  return w;
+}
+
+/* Whether the names of `rel` are plain ones beneath a directory ('/' between them; none empty, "." or "..", none
+ * holding '\\' or ':'). */
+static int plain_names(const char *rel) {
+  const char *name = rel;
+  for (;;) {
+    size_t len = strcspn(name, "/");
+    if (len == 0 || (len == 1 && name[0] == '.') || (len == 2 && name[0] == '.' && name[1] == '.') ||
+        strcspn(name, "\\:") < len)
+      return 0;
+    if (!name[len]) return 1;
+    name += len + 1;
+  }
+}
+
+/* Beneath a root, the file opened (its last name not followed when it is a link) must be the one its names spell
+ * from the root's own path: a link or a junction on the way, or a short name, reaches another. */
+int xb_os_file_open_regular(const char *root, const char *rel, xb_file *f, int32_t *err) {
+  if (!root)
+    return open_as(rel, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, f,
+                   err) &&
+           regular_handle((HANDLE)*f, f, err);
+  if (!plain_names(rel)) {
+    *err = XB_FERR_ACCESS;
+    return 0;
+  }
+  wchar_t *wroot = wide_path(root, err), *wrel = wroot ? wide_path(rel, err) : NULL;
+  wchar_t *rootFinal = NULL, *fileFinal = NULL, *whole = NULL;
+  HANDLE h = INVALID_HANDLE_VALUE;
+  int ok = 0;
+  if (wrel) {
+    HANDLE d = CreateFileW(wroot, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                           OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    DWORD code = GetLastError();
+    *err = code == ERROR_FILE_NOT_FOUND ? ERROR_PATH_NOT_FOUND : common_code(code); /* the root is a folder */
+    if (d != INVALID_HANDLE_VALUE) {
+      rootFinal = final_path(d);
+      CloseHandle(d);
+    }
+  }
+  size_t nroot = rootFinal ? wcslen(rootFinal) : 0, nrel = wrel ? wcslen(wrel) : 0;
+  if (nroot) whole = malloc((nroot + nrel + 2) * sizeof *whole);
+  if (whole) {
+    size_t sep = rootFinal[nroot - 1] == L'\\' ? 0 : 1; /* a drive's root ends with one already */
+    memcpy(whole, rootFinal, nroot * sizeof *whole);
+    whole[nroot] = L'\\';
+    for (size_t i = 0; i <= nrel; ++i) whole[nroot + sep + i] = wrel[i] == L'/' ? L'\\' : wrel[i];
+    h = CreateFileW(whole, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                    FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    *err = common_code(GetLastError());
+  }
+  if (h != INVALID_HANDLE_VALUE) {
+    fileFinal = final_path(h);
+    ok = fileFinal && CompareStringOrdinal(fileFinal, -1, whole, -1, TRUE) == CSTR_EQUAL;
+    if (ok) {
+      ok = regular_handle(h, f, err);
+    } else {
+      CloseHandle(h);
+      *err = XB_FERR_ACCESS;
+    }
+  }
+  free(wroot);
+  free(wrel);
+  free(rootFinal);
+  free(fileFinal);
+  free(whole);
+  return ok;
+}
+
 int xb_os_file_open_always(const char *path, int32_t mode, xb_file *f, int32_t *err) {
   return open_as(path, GENERIC_READ | GENERIC_WRITE, share_of(mode), OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, f, err);
 }

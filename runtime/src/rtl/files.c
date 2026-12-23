@@ -64,6 +64,29 @@ void xbf_FOPEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_int(ret, ok ? (int64_t)f : -1);
 }
 
+/* FOpenRegular( cFile, [cRoot] ): the handle of a regular file opened for reading, shared (FO_READ + FO_SHARED), -1
+ * when it cannot be: anything else (a directory, a pipe, a device) is 5 without waiting on it. With cRoot, cFile is
+ * a path beneath that folder ("/" between its names, none empty, "." or ".."), reached without a symbolic link
+ * (xb_platform_file_open_regular): a server's file named by a request stays under its folder. A name that is not a
+ * string is BASE/2021. */
+void xbf_FOPENREGULAR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  int rooted = argc > 1 && argv[1].type != XB_T_NIL;
+  if (argc < 1 || argv[0].type != XB_T_STRING || (rooted && argv[1].type != XB_T_STRING)) {
+    xb_fn_arg_error(ctx, ret, 2021, "FOPENREGULAR", argc, argv);
+    return;
+  }
+  char *root = rooted ? file_arg(ctx, argc, argv, 1) : NULL;
+  char *path = rooted ? NULL : file_arg(ctx, argc, argv, 0);
+  const char *rel = rooted ? path_arg(argc, argv, 0) : path;
+  xb_file f = 0;
+  int32_t err = 2;
+  int ok = rel && (!rooted || root) && xb_shared_plain_open_regular(root, rel, &f, &err);
+  free(root);
+  free(path);
+  set_error(ctx, ok, err);
+  xb_set_int(ret, ok ? (int64_t)f : -1);
+}
+
 /* FCreate( cFile, [nAttribute] ): the handle of a new (or emptied) file, open for reading and writing, with the
  * attribute (FC_NORMAL by default); -1 when it cannot be made. */
 void xbf_FCREATE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {

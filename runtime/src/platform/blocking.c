@@ -144,6 +144,29 @@ int xb_platform_file_open_always(const char *path, int32_t mode, xb_file *f, int
   return a.r;
 }
 
+typedef struct os_file_open_regular {
+  const char *root;
+  const char *rel;
+  xb_file *f;
+  int32_t *err;
+  int r;
+} os_file_open_regular;
+
+/* A path beneath a root is taken as spelled: its names are the file's own, not ones found apart from letter case. */
+static void run_file_open_regular(void *p) {
+  os_file_open_regular *a = p;
+  a->r = xb_os_file_open_regular(a->root, a->rel, a->f, a->err);
+  char *found = a->r || a->root ? NULL : found_after(a->rel, *a->err);
+  if (found) a->r = xb_os_file_open_regular(NULL, found, a->f, a->err);
+  free(found);
+}
+
+int xb_platform_file_open_regular(const char *root, const char *rel, xb_file *f, int32_t *err) {
+  os_file_open_regular a = {root, rel, f, err, 0};
+  xb_blocking_run(run_file_open_regular, &a);
+  return a.r;
+}
+
 typedef struct os_file_create {
   const char *path;
   int32_t attr;

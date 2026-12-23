@@ -525,6 +525,15 @@ int xb_shared_plain_open(const char *path, int32_t mode, xb_file *f, int32_t *er
   return ok;
 }
 
+int xb_shared_plain_open_regular(const char *root, const char *rel, xb_file *f, int32_t *err) {
+  registry_lock();
+  int ok = xb_platform_file_open_regular(root, rel, f, err);
+  entry *e = ok && !xb_platform_locks_per_handle() ? in_use(NULL, *f) : NULL;
+  if (e) remember(e, *f, FO_READ);
+  xb_mutex_unlock(&registry.lock);
+  return ok;
+}
+
 int xb_shared_plain_create(const char *path, int32_t attr, xb_file *f, int32_t *err) {
   registry_lock();
   int ok = !in_use(path, 0); /* it would empty the users' file */

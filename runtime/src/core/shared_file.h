@@ -50,6 +50,8 @@ void xb_shared_pause(uint32_t ms);
  * gives the handle the program's file functions use: `f`, or one that is not open (-1) for a kept handle, so that it
  * reads and writes nothing more once closed. */
 int xb_shared_plain_open(const char *path, int32_t mode, xb_file *f, int32_t *err);
+/* xb_platform_file_open_regular's opening (FO_READ + FO_SHARED, which keeps no user out) as the program's. */
+int xb_shared_plain_open_regular(const char *root, const char *rel, xb_file *f, int32_t *err);
 int xb_shared_plain_create(const char *path, int32_t attr, xb_file *f, int32_t *err);
 int xb_shared_plain_close(xb_file f, int32_t *err);
 xb_file xb_shared_plain_live(xb_file f);

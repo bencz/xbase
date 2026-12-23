@@ -506,6 +506,81 @@ int xb_os_file_open(const char *path, int32_t mode, xb_file *f, int32_t *err) {
   return 1;
 }
 
+/* A descriptor opened O_NONBLOCK (a FIFO without a writer, a terminal do not hold the open) kept when it is a regular
+ * file, made blocking again; closed otherwise. */
+static int regular_fd(int fd, xb_file *f, int32_t *err) {
+  struct stat st;
+  int flags = -1;
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || (flags = fcntl(fd, F_GETFL)) == -1 ||
+      fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == -1) {
+    close(fd);
+    *err = XB_FERR_ACCESS;
+    return 0;
+  }
+  *f = fd;
+  return 1;
+}
+
+/* A name of directory `dir`, opened without following it when it is a symbolic link. */
+static int open_beneath(int dir, const char *name, int flags) {
+  int fd;
+  do {
+    fd = openat(dir, name, flags | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC);
+  } while (fd < 0 && errno == EINTR);
+  return fd;
+}
+
+/* Why name `name` of directory `dir` did not open (errno `e`; `folder`: as a directory on the way): a symbolic link is
+ * access denied, whatever O_NOFOLLOW made of it (ELOOP, EMLINK, EFTYPE, or ENOTDIR with O_DIRECTORY). */
+static int32_t beneath_error(int dir, const char *name, int e, int folder) {
+  struct stat st;
+  if (fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(st.st_mode)) return XB_FERR_ACCESS;
+  return folder && e == ENOENT ? XB_FERR_PATH : dos_error(e);
+}
+
+int xb_os_file_open_regular(const char *root, const char *rel, xb_file *f, int32_t *err) {
+  int fd;
+  if (!root) {
+    do {
+      fd = open(rel, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) {
+      *err = path_error(rel, errno);
+      return 0;
+    }
+    return regular_fd(fd, f, err);
+  }
+  size_t len = strlen(rel);
+  char *names = malloc(len + 1);
+  if (!names) {
+    *err = 8;
+    return 0;
+  }
+  memcpy(names, rel, len + 1);
+  int dir;
+  do {
+    dir = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  } while (dir < 0 && errno == EINTR);
+  if (dir < 0) *err = errno == ENOENT ? XB_FERR_PATH : dos_error(errno);
+  fd = -1;
+  for (char *name = names, *slash; dir >= 0; name = slash + 1) {
+    fd = -1;
+    slash = strchr(name, '/');
+    if (slash) *slash = '\0';
+    if (!*name || !strcmp(name, ".") || !strcmp(name, "..")) {
+      *err = XB_FERR_ACCESS;
+    } else {
+      fd = open_beneath(dir, name, slash ? O_RDONLY | O_DIRECTORY : O_RDONLY | O_NONBLOCK);
+      if (fd < 0) *err = beneath_error(dir, name, errno, slash != NULL);
+    }
+    close(dir);
+    dir = fd >= 0 && slash ? fd : -1;
+    if (!slash) break;
+  }
+  free(names);
+  return fd >= 0 ? regular_fd(fd, f, err) : 0; /* the last name's */
+}
+
 int xb_os_file_open_always(const char *path, int32_t mode, xb_file *f, int32_t *err) {
   (void)mode; /* the sharing is xb_platform_file_share's on POSIX systems */
   return open_as(path, O_RDWR | O_CREAT, 0666, f, err);

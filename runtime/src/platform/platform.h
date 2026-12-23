@@ -226,6 +226,14 @@ int xb_platform_file_open(const char *path, int32_t mode, xb_file *f, int32_t *e
  * there is none; a file that exists is not emptied. */
 int xb_platform_file_open_always(const char *path, int32_t mode, xb_file *f, int32_t *err);
 
+/* Opens a regular file for reading, others free to read and write it (FOpen()'s FO_READ + FO_SHARED), checked through
+ * its handle: anything else (a directory, a pipe, a device, a socket) is 5, opened without waiting for a writer or a
+ * line. With `root` NULL, `rel` is the file's path as xb_platform_file_open takes it (a link followed). With `root`, a
+ * directory, `rel` is a path beneath it: names between '/', none empty, "." or ".." (nor holding '\\' or ':' on
+ * Windows), and the file is the one those names reach from `root` without a symbolic link (on Windows: a reparse point,
+ * a junction, or a name the system reads otherwise, a short 8.3 one); a name that breaks this is 5. */
+int xb_platform_file_open_regular(const char *root, const char *rel, xb_file *f, int32_t *err);
+
 /* Creates a file, or empties one that exists, open for reading and writing;
  * `attr` may make it read-only, hidden or system (XB_FA_*; POSIX keeps the
  * read-only one only). */

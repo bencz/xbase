@@ -205,8 +205,9 @@ extension of Harbour's: [rdd.md](rdd.md#a-tables-files)), **dbExists** (an exten
 ## xbase functions
 
 Functions of xbase's own runtime, beyond Clipper's: **ElapsedMs** (milliseconds since the program started, from a
-monotonic clock, for timing), **UnixTime** (the seconds since 1970-01-01 00:00:00 UTC, the system's clock), the bit
-functions **BitAnd**, **BitOr**, **BitXor**, **BitNor**, **BitNot**, **BitShl**,
+monotonic clock, for timing), **UnixTime** (the seconds since 1970-01-01 00:00:00 UTC, the system's clock),
+**FOpenRegular** (a regular file opened for reading, optionally beneath a folder without a symbolic link: see
+[runtime.md](runtime.md#files)), the bit functions **BitAnd**, **BitOr**, **BitXor**, **BitNor**, **BitNot**, **BitShl**,
 **BitShr** (see [runtime.md](runtime.md#functions)), the unsigned integers' **UInt64** and **Int64**
 ([runtime.md](runtime.md#unsigned-integers)), **Throw** (`Break()` for `TRY`), the character functions
 **CharAsc**, **CharAt**, **CharChr**, **CharLeft**, **CharLen**, **CharRight**, **CharSubStr** and **CPConvert** (see
