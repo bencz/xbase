@@ -65,10 +65,9 @@ CLASS Results
    // are refused too unless hOptions[ "Hidden" ] is .T. Each segment is reached from the one before without a
    // symbolic link (FOpenRegular() with cRoot): a link inside cRoot is not followed, whether it leads out or stays
    // inside; a file with other names (hard links, which may be outside cRoot) is refused unless hOptions[
-   // "HardLinks" ] is .T.
-   METHOD FileIn( cRoot, cRelative, cContentType, cDownloadName, hOptions ) INLINE ;
-      FileResult():New( FileBeneath( cRoot, cRelative, Allowed( hOptions, "Hidden" ) ), cContentType, ;
-                        cDownloadName, cRoot, Allowed( hOptions, "Hidden" ), Allowed( hOptions, "HardLinks" ) )
+   // "HardLinks" ] is .T. hOptions other than a hash or NIL, a key other than those two (spelled so) or a value
+   // that is not logical is the handler's error (HTTP/0: a 500).
+   METHOD FileIn( cRoot, cRelative, cContentType, cDownloadName, hOptions )
    // A body written as it is made: each string an enumerable gives (an array, a generator, an asynchronous generator,
    // a Channel), sent as it comes.
    METHOD Stream( xSource, cContentType ) INLINE StreamResult():New( xSource, cContentType )
@@ -262,6 +261,26 @@ STATIC FUNCTION Disposition( cName )
    NEXT
 RETURN 'attachment; filename="' + cAscii + '"; filename*=UTF-8' + "''" + s_oUtil:UrlEncode( cName )
 
-// Whether FileIn()'s option cName is .T. (an option missing, or hOptions NIL, is not).
-STATIC FUNCTION Allowed( hOptions, cName )
-RETURN ValType( hOptions ) == "H" .AND. HGetDef( hOptions, cName, .F. ) == .T.
+METHOD FileIn( cRoot, cRelative, cContentType, cDownloadName, hOptions ) CLASS Results
+   LOCAL aSet := FileOptions( hOptions )
+RETURN FileResult():New( FileBeneath( cRoot, cRelative, aSet[ 1 ] ), cContentType, cDownloadName, cRoot, aSet[ 1 ], ;
+                         aSet[ 2 ] )
+
+// FileIn()'s options: { lHidden, lHardLinks }, .F. unless given .T.; anything else than its keys (in their letter
+// case, as the tls library's contexts take theirs) with logical values is an error.
+STATIC FUNCTION FileOptions( hOptions )
+   LOCAL aKnown := { "Hidden", "HardLinks" }, aSet := { .F., .F. }, xKey, xValue, nAt
+   IF hOptions != NIL .AND. ValType( hOptions ) != "H"
+      s_oUtil:Fail( 0, "FileIn()'s options are no hash", "RESULTS:FILEIN" )
+      RETURN aSet
+   ENDIF
+   FOR EACH xKey => xValue IN IIF( hOptions == NIL, { => }, hOptions )
+      nAt := IIF( ValType( xKey ) == "C", AScan( aKnown, {| c | c == xKey } ), 0 )
+      IF nAt > 0 .AND. ValType( xValue ) == "L"
+         aSet[ nAt ] := xValue
+      ELSE
+         s_oUtil:Fail( 0, "FileIn()'s option " + IIF( ValType( xKey ) == "C", xKey, "of type " + ValType( xKey ) ) + ;
+                       IIF( nAt > 0, " takes .T. or .F.", " is unknown (Hidden, HardLinks)" ), "RESULTS:FILEIN" )
+      ENDIF
+   NEXT
+RETURN aSet

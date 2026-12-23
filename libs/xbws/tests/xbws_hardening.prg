@@ -9,8 +9,9 @@
 // request's response read whole (its connection drained, at most 64 KB or 1 s, told apart by the bytes sent), Expect
 // of HTTP/1.0 ignored and a handler's own 100, the minimum data rate both ways (the default rate too, its grace
 // shortened), WriteTimeout, MaxConnections, UseHttps()'s handshake time limit and stop, Start() refused while a stop
-// runs, two stops at once, an OnError() block that fails, the report of a Break() value that is no Error, a stream
-// another protocol took without a 101 (no 500 written on it).
+// runs, two stops at once (the second's shorter time taken, a longer one not), an OnError() block that fails, the
+// report of a Break() value that is no Error, a stream another protocol took without a 101 (no 500 written on it),
+// FileIn()'s options checked (no hash, a key unknown or in another letter case, a value not logical: a 500).
 #include "socket.ch"
 
 #define CR_LF ( Chr( 13 ) + Chr( 10 ) )
@@ -258,19 +259,26 @@ STATIC PROCEDURE Linked( nPort )
 RETURN
 
 // A file's response that fails after the file opened (a content type that cannot be written: a 500): its handle is
-// closed all the same, so that such requests do not use up the descriptors (counted on Linux). Its own server, whose
-// reports of the 500s are dropped.
+// closed all the same, so that such requests do not use up the descriptors (counted on Linux only: elsewhere both
+// counts are 0). Its own server, whose reports of the 500s are kept but for the first route's. FileIn()'s options too.
 STATIC PROCEDURE Closed()
-   LOCAL oApp := WebApplication():New(), nBefore, i, cStatus
-   oApp:OnError( {|| NIL } )
+   LOCAL oApp := WebApplication():New(), nBefore, i, cStatus, aReports := {}, xOptions
+   oApp:OnError( {| oError | IIF( oError:operation == "RESULTS:FILEIN", AAdd( aReports, oError:description ), NIL ) } )
    oApp:Get( "/fbad", {|| Results():File( "files/a.txt", "text/plain" + CR_LF + "X-Evil: 1" ) } )
+   oApp:Get( "/fo", {|| Results():FileIn( "files", "a.txt", NIL, NIL, xOptions ) } )
    oApp:Start( "http://127.0.0.1:0" )
    nBefore := Len( Directory( "/proc/self/fd/*", "HSD" ) )
    FOR i := 1 TO 30
       cStatus := Status( Talk( oApp:Port(), Get( "/fbad", "Connection: close" ) ) )
    NEXT
    ? "  a file's response that fails:", cStatus, "descriptors grew past 10:", ;
-     Len( Directory( "/proc/self/fd/*", "HSD" ) ) > nBefore + 10, "stop:", oApp:Stop( 2000 )
+     Len( Directory( "/proc/self/fd/*", "HSD" ) ) > nBefore + 10
+   FOR EACH xOptions IN { NIL, { => }, { "Hidden" => .T., "HardLinks" => .F. }, "Hidden", { "hidden" => .T. }, ;
+                          { "Hidden" => 1 }, { "Other" => .T. }, { 1 => .T. } }
+      ? "  FileIn() options", JsonEncode( xOptions ), Status( Talk( oApp:Port(), Get( "/fo", "Connection: close" ) ) )
+   NEXT
+   AEval( aReports, {| c | QOut( "    reported:", c ) } )
+   ? "  stop:", oApp:Stop( 2000 )
 RETURN
 
 // Windows' hidden and system attributes (attrib +h, +s) refuse a file as a dot does, but with Hidden. POSIX systems
@@ -472,7 +480,7 @@ RETURN
 // report of a Break() value that is no Error (Development's 500 shows it): BREAK and its class or type.
 STATIC PROCEDURE Failing()
    LOCAL oApp := WebApplication():New(), oDev := WebApplication():New(), oBare := NoHeadApp():New()
-   LOCAL oTake := TakeApp():New(), oTwice := WebApplication():New(), aStops, oTalk
+   LOCAL oTake := TakeApp():New(), oTwice := WebApplication():New(), aStops, oTalk, nStart
    ? "-- an OnError() block that fails"
    oApp:OnError( {| oError | oError:description + 1 } )
    oApp:Get( "/boom", {|| 1 + "x" } )
@@ -513,6 +521,18 @@ STATIC PROCEDURE Failing()
    TaskWhenAll( aStops ):Wait()
    ? "  results:", aStops[ 1 ]:Result, aStops[ 2 ]:Result, "running:", oTwice:IsRunning(), ;
      "the request:", Status( oTalk:Result )
+   ? "-- two stops at once: the second's shorter time ends the wait of the first"
+   ? "start", oTwice:Start( "http://127.0.0.1:0" )
+   oTalk := TalkLater( oTwice:Port(), Get( "/slow", "Connection: close" ) )
+   WaitFor( {|| oTwice:Connections() > 0 } )
+   TaskDelay( 50 ):Wait()
+   nStart := ElapsedMs()
+   aStops := { oTwice:StopAsync( 10000 ) }
+   TaskDelay( 50 ):Wait()
+   AAdd( aStops, oTwice:StopAsync( 10 ) )
+   TaskWhenAll( aStops ):Wait()
+   ? "  results:", aStops[ 1 ]:Result, aStops[ 2 ]:Result, "running:", oTwice:IsRunning(), ;
+     "within 1.5 s:", ElapsedMs() - nStart < 1500, "the request:", Status( oTalk:Result )
 RETURN
 
 // A transport's user that takes the connection's stream (a protocol without an Upgrade) and answers on it in its own

@@ -59,15 +59,18 @@ CLASS WebApplication
    // Routes under a prefix, with middleware of their own: a RouteGroup.
    METHOD Group( cPrefix ) INLINE RouteGroup():New( Self, NIL, cPrefix )
    METHOD Router() INLINE ::oRouter
-   // The stream of an accepted connection of an https:// URL: bWrap evaluated with ( oSocket, oApp ) gives it (or a
-   // task of it; NIL: the connection is closed), a stream that follows the stream contract (a TLS stream):
-   // Self.
+   // The stream of an accepted connection of an https:// URL: bWrap evaluated with ( oSocket, oApp, oToken ) gives it
+   // (or a task of it; NIL: the connection is closed), a stream that follows the stream contract (a TLS stream); oToken
+   // is canceled at HandshakeTimeout or a stop, the socket closed then. Self.
    METHOD UseHttps( bWrap ) INLINE ::bHttps := bWrap, Self
    // Another protocol of the connections: bServe evaluated with ( oStream, cAlreadyRead, oApp ) gives the task of the
    // connection's life. "h2": a TLS stream whose NegotiatedProtocol() is "h2", and a cleartext connection that starts
    // with HTTP/2's preface. Self.
    METHOD AddProtocol( cName, bServe ) INLINE ::hProtocols[ cName ] := bServe, Self
    METHOD Protocol( cName ) INLINE HGetDef( ::hProtocols, cName, NIL )
+   // Whether cName, a protocol ALPN chose that no AddProtocol() serves, is refused for the first time: each of its
+   // connections is closed, the error reported once.
+   METHOD FirstRefusal( cName )
    // The report of an error no handler took (a 500): bReport evaluated with ( oError, oCtx ); by default a line on
    // the standard error. Self.
    METHOD OnError( bReport ) INLINE ::bOnError := bReport, Self
@@ -80,7 +83,8 @@ CLASS WebApplication
    METHOD Run( xUrls ) INLINE ( ::RunAsync( xUrls ) ):Result
    // Stops: no new connection, idle ones closed, the requests under way given nTimeout ms (ShutdownTimeout) to end,
    // then the others aborted. A task of .T. when all ended in time (or the server was not running), .F. when some
-   // were aborted or a Start() on another flow is under way; a stop while another runs waits for it and gives its
+   // were aborted or a Start() on another flow is under way. A stop while another runs brings the end of the wait
+   // forward to its own nTimeout when that is earlier (never later), waits for the server to stop and gives the same
    // result. Stop() waits for the task.
    ASYNC METHOD StopAsync( nTimeout )
    METHOD Stop( nTimeout ) INLINE ( ::StopAsync( nTimeout ) ):Result
@@ -120,11 +124,14 @@ CLASS WebApplication
    VAR oStopping
    VAR oAbort
    VAR oDone            // TaskCompletionSource: the server has stopped
+   VAR nStopEnd         // ElapsedMs() at which a stop under way aborts the connections left (under the lock)
+   VAR hRefused         // the protocols FirstRefusal() was asked about
    VAR hConnections
    VAR oLock
    VAR oCount
    VAR oIds
    METHOD BuildChains()
+   METHOD StopEnd()
    METHOD Listen( cUrl )
    ASYNC METHOD AcceptAsync( oListener, cScheme )
    ASYNC METHOD ConnectionAsync( oSocket, cScheme )
@@ -137,6 +144,7 @@ METHOD New( oOptions ) CLASS WebApplication
    ::oOptions := IIF( oOptions == NIL, WebServerOptions(), oOptions )
    ::hServices := { => }
    ::hProtocols := { => }
+   ::hRefused := { => }
    ::oRouter := Router():New()
    ::hConnections := { => }
    ::oLock := Mutex()
@@ -356,10 +364,17 @@ RETURN NIL
 // end, whose result is the stop's); Start() refuses until it ended, so a new start never mixes with it, and a stop
 // meanwhile waits for it.
 ASYNC METHOD StopAsync( nTimeout ) CLASS WebApplication
-   LOCAL a, oConn, aConns, nEnd, lInTime := .F., oStopping, oAbort, oDone, aListeners, aAccepting, nWas
+   LOCAL a, oConn, aConns, lInTime := .F., oStopping, oAbort, oDone, aListeners, aAccepting, nWas, nEnd
+   IF ValType( nTimeout ) != "N"
+      nTimeout := ::oOptions:ShutdownTimeout
+   ENDIF
+   nEnd := ElapsedMs() + nTimeout
    SYNCHRONIZED ::oLock
       IF ( nWas := ::nState ) == SERVER_RUNNING
          ::nState := SERVER_STOPPING
+         ::nStopEnd := nEnd
+      ELSEIF nWas == SERVER_STOPPING
+         ::nStopEnd := Min( ::nStopEnd, nEnd )
       ENDIF
       oDone := ::oDone
    END
@@ -372,9 +387,6 @@ ASYNC METHOD StopAsync( nTimeout ) CLASS WebApplication
    oAbort := ::oAbort
    aListeners := ::aListeners
    aAccepting := ::aAccepting
-   IF ValType( nTimeout ) != "N"
-      nTimeout := ::oOptions:ShutdownTimeout
-   ENDIF
    TRY
       oStopping:Cancel()
       FOR EACH a IN aListeners
@@ -387,8 +399,7 @@ ASYNC METHOD StopAsync( nTimeout ) CLASS WebApplication
       FOR EACH oConn IN aConns
          oConn:Stop()
       NEXT
-      nEnd := ElapsedMs() + nTimeout
-      DO WHILE ::oCount:Value > 0 .AND. ElapsedMs() < nEnd
+      DO WHILE ::oCount:Value > 0 .AND. ElapsedMs() < ::StopEnd()
          AWAIT TaskDelay( 10 )
       ENDDO
       lInTime := ::oCount:Value == 0
@@ -408,6 +419,22 @@ ASYNC METHOD StopAsync( nTimeout ) CLASS WebApplication
       oDone:TrySetResult( lInTime )
    END
 RETURN lInTime
+
+// The end of the wait of the stop under way, which a later stop may bring forward.
+METHOD StopEnd() CLASS WebApplication
+   LOCAL nEnd
+   SYNCHRONIZED ::oLock
+      nEnd := ::nStopEnd
+   END
+RETURN nEnd
+
+METHOD FirstRefusal( cName ) CLASS WebApplication
+   LOCAL lFirst
+   SYNCHRONIZED ::oLock
+      lFirst := ! cName $ ::hRefused
+      ::hRefused[ cName ] := .T.
+   END
+RETURN lFirst
 
 // The body is read whole first (a Content-Length past MaxBodySize refused before any byte is read); then the route,
 // the middleware chain, the handler; its result is written into the response, which is then completed. An error the

@@ -31,6 +31,7 @@ a link to the root's parent         -1          5
 a link to a folder inside         -1          5
 a link to a file beside it         -1          5
 followed without a root secret          0
+a dangling link         -1          5
 a short name         -1          5
 hard links
 beneath a root         -1          5
@@ -43,6 +44,10 @@ on the way gamma          0
 as the root gamma          0
 a table in use
 openings that failed:          0 descriptors grew past 10: .F.
+  a link to it         -1          5
+  a second name of it         -1          5
+  its first name, now one of two         -1          5
+  a second name, allowed .T.          0
 arguments
 a number: BASE       2021
 a number as the root: BASE       2021

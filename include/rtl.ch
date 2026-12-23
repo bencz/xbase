@@ -75,8 +75,8 @@ EXTERN FUNCTION Hash( ... ) NATIVE
 EXTERN FUNCTION JsonDecode( cJson, [oObject] ) NATIVE
 EXTERN FUNCTION JsonEncode( xValue, [lPretty] ) NATIVE RESULT STRING
 EXTERN FUNCTION __JsonDate( cText ) NATIVE
+EXTERN FUNCTION __JsonEncodePlain( xValue, [nMaxDepth] ) NATIVE
 EXTERN FUNCTION __JsonNumber( nJson, cType ) NATIVE
-EXTERN FUNCTION __JsonPlain( xValue ) NATIVE RESULT LOGICAL
 EXTERN FUNCTION __JsonRead( cJson ) NATIVE
 // The serializer (rtl/jsonserializer.prg, constants in json.ch)
 EXTERN FUNCTION JsonSerializer() NATIVE

@@ -2,9 +2,10 @@
 // directory, a device, a pipe without a writer: -1 and 5, at once); beneath cRoot, a path of plain names reached
 // without a symbolic link (one inside the root or leading out of it alike: 5; on Windows junctions too, and a short
 // 8.3 name), "." and ".." and empty names refused, a file with a second name (a hard link) refused unless lLinked; a
-// folder its user may search but not list (0711) on the way or as the root; the same table file opened many times
-// while it is in USE, its handles not piling up; a name that is not a string, a root or lLinked of another type are
-// BASE/2021.
+// folder its user may search but not list (0711) on the way or as the root (Linux); the same table file opened many
+// times while it is in USE, its handles not piling up, and a link or a second name of that file still refused though
+// a handle of it is kept; a dangling link refused as any link; a name that is not a string, a root or lLinked of
+// another type are BASE/2021.
 #include "fileio.ch"
 
 PROCEDURE Main()
@@ -100,18 +101,21 @@ STATIC PROCEDURE Links()
    RUN ( "mklink /J fr_root\up " + cHere + " > NUL 2>&1" )
    RUN ( "mklink /J fr_root\inner " + cHere + "\fr_root\sub > NUL 2>&1" )
    RUN mklink fr_root\same.txt a.txt > NUL 2>&1
+   RUN mklink fr_root\dangling.txt nothing.txt > NUL 2>&1
    lFiles := Len( Directory( "fr_root\out.txt", "HSD" ) ) > 0
 #else
    RUN ln -s ../fr_out.txt fr_root/out.txt
    RUN ln -s .. fr_root/up
    RUN ln -s sub fr_root/inner
    RUN ln -s a.txt fr_root/same.txt
+   RUN ln -s nothing.txt fr_root/dangling.txt
 #endif
    Linked( lFiles, "a link out of the root to a file", "out.txt", "fr_root", { -1, 5 } )
    Show( "a link to the root's parent", "up/fr_out.txt", "fr_root" )
    Show( "a link to a folder inside", "inner/b.txt", "fr_root" )
    Linked( lFiles, "a link to a file beside it", "same.txt", "fr_root", { -1, 5 } )
    Linked( lFiles, "followed without a root", "fr_root/out.txt", NIL, { "secret", 0 } )
+   Linked( lFiles, "a dangling link", "dangling.txt", "fr_root", { -1, 5 } )
    Make( "fr_root/longername.txt", "long" )
    IF File( "fr_root/LONGER~1.TXT" ) // the volume made a short name: it reaches the file, but is not its name
       Show( "a short name", "LONGER~1.TXT", "fr_root" )
@@ -121,9 +125,9 @@ STATIC PROCEDURE Links()
    FErase( "fr_root/longername.txt" )
 #ifdef __PLATFORM__WINDOWS
    RUN rmdir fr_root\up fr_root\inner > NUL 2>&1
-   RUN del fr_root\out.txt fr_root\same.txt > NUL 2>&1
+   RUN del fr_root\out.txt fr_root\same.txt fr_root\dangling.txt > NUL 2>&1
 #else
-   RUN rm fr_root/out.txt fr_root/up fr_root/inner fr_root/same.txt
+   RUN rm fr_root/out.txt fr_root/up fr_root/inner fr_root/same.txt fr_root/dangling.txt
 #endif
 RETURN
 
@@ -159,7 +163,7 @@ RETURN
 STATIC PROCEDURE Searched()
    MakeDir( "fr_root/locked" )
    Make( "fr_root/locked/c.txt", "gamma" )
-#ifdef __PLATFORM__WINDOWS
+#ifndef __PLATFORM__LINUX
    ? "on the way", "gamma", 0
    ? "as the root", "gamma", 0
 #else
@@ -174,9 +178,11 @@ RETURN
 
 // A table in USE opened by FOpenRegular() again and again (a server sending it): each handle closed is kept while the
 // table is open (POSIX: closing it would drop the table's locks), and the next opening takes it again, so they do not
-// pile up past what the system allows a process. On Linux the descriptors are counted too.
+// pile up past what the system allows a process. The descriptors are counted on Linux only (elsewhere both counts are
+// 0, the line the same). A symbolic link or a second name of that file is refused all the same: the kept handle is
+// taken only for the file the names reach without a link.
 STATIC PROCEDURE InUse()
-   LOCAL i, nHandle, nFailed := 0, nBefore, nAfter
+   LOCAL i, nHandle, nFailed := 0, nBefore, nAfter, lFiles := .T.
    dbCreate( "fr_root/t.dbf", { { "NAME", "C", 10, 0 } } )
    USE fr_root/t.dbf SHARED NEW
    nBefore := Len( Directory( "/proc/self/fd/*", "HSD" ) )
@@ -189,8 +195,29 @@ STATIC PROCEDURE InUse()
    NEXT
    nAfter := Len( Directory( "/proc/self/fd/*", "HSD" ) )
    ? "openings that failed:", nFailed, "descriptors grew past 10:", nAfter > nBefore + 10
+#ifdef __PLATFORM__WINDOWS
+   RUN mklink fr_root\tlink.dbf t.dbf > NUL 2>&1
+   RUN mklink /H fr_root\thard.dbf fr_root\t.dbf > NUL 2>&1
+   lFiles := Len( Directory( "fr_root\tlink.dbf", "HSD" ) ) > 0
+#else
+   RUN ln -s t.dbf fr_root/tlink.dbf
+   RUN ln fr_root/t.dbf fr_root/thard.dbf
+#endif
+   Linked( lFiles, "  a link to it", "tlink.dbf", "fr_root", { -1, 5 } )
+   Show( "  a second name of it", "thard.dbf", "fr_root" )
+   Show( "  its first name, now one of two", "t.dbf", "fr_root" )
+   Kept( "  a second name, allowed", "thard.dbf" )
    CLOSE
+   FErase( "fr_root/tlink.dbf" )
+   FErase( "fr_root/thard.dbf" )
    FErase( "fr_root/t.dbf" )
+RETURN
+
+// An opening of a table's file allowed its second name: it opens (FError() 0), the table's bytes are not shown.
+STATIC PROCEDURE Kept( cLabel, cFile )
+   LOCAL nHandle := FOpenRegular( cFile, "fr_root", .T. )
+   ? cLabel, nHandle >= 0, FError()
+   FClose( nHandle )
 RETURN
 
 // The outcome of an opening: the file's first bytes and FError() when it opened, -1 and FError() when not.

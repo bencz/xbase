@@ -461,17 +461,15 @@ int xb_os_file_open(const char *path, int32_t mode, xb_file *f, int32_t *err) {
                  f, err);
 }
 
-/* The handle kept when it is a file on a disk, neither a directory nor a name surrogate (a reparse point that stands
- * for another name: a symbolic link, a junction; the others, OneDrive's placeholders, deduplicated or WIM files, are
- * the file's own data), with one name unless `linked`; closed otherwise. */
+/* CreateFileW's flags for a file that is only read: a named pipe's server may not act as the program (it learns who
+ * it is, no more). */
+#define READ_ONLY_FLAGS (FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION)
+
+/* The handle kept when it is a file on a disk, not a directory, with one name unless `linked`; closed otherwise. */
 static int regular_handle(HANDLE h, int linked, xb_file *f, int32_t *err) {
   BY_HANDLE_FILE_INFORMATION info;
-  FILE_ATTRIBUTE_TAG_INFO tag;
   int ok = GetFileType(h) == FILE_TYPE_DISK && GetFileInformationByHandle(h, &info) &&
            !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (linked || info.nNumberOfLinks == 1);
-  if (ok && (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
-    ok = GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof tag) &&
-         !IsReparseTagNameSurrogate(tag.ReparseTag);
   if (!ok) {
     CloseHandle(h);
     *err = XB_FERR_ACCESS;
@@ -487,7 +485,7 @@ static wchar_t *final_path(HANDLE h, int32_t *err) {
   DWORD n = GetFinalPathNameByHandleW(h, NULL, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
   wchar_t *w = n ? malloc((size_t)n * sizeof *w) : NULL;
   if (!n) *err = common_code(GetLastError());
-  else if (!w) *err = ERROR_NOT_ENOUGH_MEMORY;
+  else if (!w) *err = XB_FERR_MEMORY;
   else if (GetFinalPathNameByHandleW(h, w, n, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) >= n) {
     *err = XB_FERR_FAILURE;
     free(w);
@@ -496,13 +494,35 @@ static wchar_t *final_path(HANDLE h, int32_t *err) {
   return w;
 }
 
-/* Beneath a root, the file opened (a link at its last name followed, as at every other) must be the one its names
- * spell from the root's own path: a link or a junction on the way, or a short name, reaches another. Its names hold
- * no '\\' or ':' (a separator, a drive, a stream); the rest of their rule is the caller's. */
+/* The file at `whole` opened for reading, its last name not followed when it is a name surrogate (a reparse point
+ * that stands for another name: a symbolic link, a junction, dangling or not), which is refused (5) as POSIX refuses
+ * a link; another reparse point (OneDrive's placeholders, deduplicated or WIM files: the file's own data) is opened
+ * again through it. INVALID_HANDLE_VALUE with the error in `*err` otherwise. */
+static HANDLE open_last_name(const wchar_t *whole, int32_t *err) {
+  const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+  HANDLE h = CreateFileW(whole, GENERIC_READ, share, NULL, OPEN_EXISTING, READ_ONLY_FLAGS | FILE_FLAG_OPEN_REPARSE_POINT,
+                         NULL);
+  *err = common_code(GetLastError());
+  FILE_ATTRIBUTE_TAG_INFO tag;
+  if (h == INVALID_HANDLE_VALUE || !GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof tag) ||
+      !(tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    return h;
+  CloseHandle(h);
+  if (IsReparseTagNameSurrogate(tag.ReparseTag)) {
+    *err = XB_FERR_ACCESS;
+    return INVALID_HANDLE_VALUE;
+  }
+  h = CreateFileW(whole, GENERIC_READ, share, NULL, OPEN_EXISTING, READ_ONLY_FLAGS, NULL);
+  *err = common_code(GetLastError());
+  return h;
+}
+
+/* Beneath a root, the file opened must be the one its names spell from the root's own path: a link or a junction on
+ * the way, or a short name, reaches another; its last name is no name surrogate (open_last_name). Its names hold no
+ * '\\' or ':' (a separator, a drive, a stream); the rest of their rule is the caller's. */
 static int open_regular(const char *root, const char *rel, int linked, xb_file *f, int32_t *err) {
   if (!root)
-    return open_as(rel, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, f,
-                   err) &&
+    return open_as(rel, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, READ_ONLY_FLAGS, f, err) &&
            regular_handle((HANDLE)*f, 1, f, err);
   if (strpbrk(rel, "\\:")) {
     *err = XB_FERR_ACCESS;
@@ -525,7 +545,7 @@ static int open_regular(const char *root, const char *rel, int linked, xb_file *
   size_t nroot = rootFinal ? wcslen(rootFinal) : 0, nrel = wrel ? wcslen(wrel) : 0;
   if (nroot) {
     whole = malloc((nroot + nrel + 2) * sizeof *whole);
-    if (!whole) *err = ERROR_NOT_ENOUGH_MEMORY;
+    if (!whole) *err = XB_FERR_MEMORY;
   } else if (rootFinal) {
     *err = XB_FERR_FAILURE;
   }
@@ -534,9 +554,7 @@ static int open_regular(const char *root, const char *rel, int linked, xb_file *
     memcpy(whole, rootFinal, nroot * sizeof *whole);
     whole[nroot] = L'\\';
     for (size_t i = 0; i <= nrel; ++i) whole[nroot + sep + i] = wrel[i] == L'/' ? L'\\' : wrel[i];
-    h = CreateFileW(whole, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
-                    NULL);
-    *err = common_code(GetLastError());
+    h = open_last_name(whole, err);
   }
   if (h != INVALID_HANDLE_VALUE) {
     fileFinal = final_path(h, err);

@@ -69,3 +69,8 @@ contexts:
   .F.        102 ALPN is an array of protocols' names of 1 to 255 bytes, at most 49152 bytes with a byte each
   .T.          0 
 AddHost .F. .F. .F. .F.
+WrapAsync:          0 .T.
+  example.com: U socket open: .F. kept:        105 certificate verify failed: hos
+  localhost: O socket open: .T. kept:        105 certificate verify failed: hos
+  a number as the stream: U kept:         13
+  an object without the contract's methods: raised BASE         13 No exported method kept:         13

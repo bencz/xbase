@@ -11,6 +11,7 @@
 #include "xbrt_int.h"
 
 #include "core/codepage.h"
+#include "core/numeric.h"
 #include "core/text.h"
 #include "json.ch"
 
@@ -92,8 +93,8 @@ typedef struct encoder {
   uint32_t depth, used;  /* the levels written now; those ever used, whose names and slots are freed at the end */
   int32_t gencode;     /* the failure's generic code (EG_ARG, EG_LIMIT), 0 while there is none */
   const char *failure; /* its description */
-  int probe;           /* the walk only looks for an object (__JsonPlain): no value or key is written */
-  int object;          /* the probe met one, and stopped there */
+  uint32_t maxDepth;   /* the levels allowed: JSON_MAX_DEPTH, or fewer for __JsonEncodePlain */
+  int plain;           /* __JsonEncodePlain: an object stops the writing, as a failure that raises nothing */
 } encoder;
 
 static int enc_fail(encoder *e, int32_t gencode, const char *what) {
@@ -239,10 +240,6 @@ static void enc_fields(enc_level *l, const xb_object *o) {
 /* Writes `v`: a value at once, or the start of an array, a hash or an object, whose level is pushed. 0 on a failure. */
 static int enc_value(encoder *e, const xb_item *v) {
   char text[XB_NUM_ROUND_TRIP_SIZE];
-  if (e->probe && v->type != XB_T_ARRAY && v->type != XB_T_HASH) {
-    e->object = v->type == XB_T_OBJECT;
-    return !e->object;
-  }
   switch (v->type) {
     case XB_T_NIL: put(e, "null", 4); return 1;
     case XB_T_LOGICAL:
@@ -273,12 +270,13 @@ static int enc_value(encoder *e, const xb_item *v) {
     case XB_T_POINTER: return enc_fail(e, EG_ARG, "JSON has no form for a pointer");
     default: return enc_fail(e, EG_ARG, "JSON has no form for the value");
   }
+  if (v->type == XB_T_OBJECT && e->plain) return 0;
   if (v->type == XB_T_OBJECT && ((const xb_object *)v->v.p)->cls->ctype)
     return enc_fail(e, EG_ARG, "JSON has no form for a C structure");
   for (uint32_t k = 0; k < e->depth; ++k)
     if (enc_level_at(e, k)->value.v.p == v->v.p)
       return enc_fail(e, EG_ARG, "A value contains itself: JSON has no form for it");
-  if (e->depth == JSON_MAX_DEPTH) return enc_fail(e, EG_LIMIT, TOO_DEEP);
+  if (e->depth == e->maxDepth) return enc_fail(e, EG_LIMIT, TOO_DEEP);
   enc_level *l = enc_push(e, v);
   if (v->type == XB_T_OBJECT) enc_fields(l, v->v.p);
   put_char(e, v->type == XB_T_ARRAY ? '[' : '{');
@@ -320,7 +318,7 @@ static int enc_next(encoder *e, xb_item *v) {
   }
   if (l->written++) put_char(e, ',');
   if (e->pretty) put_line(e, e->depth);
-  if (keyed && !e->probe) {
+  if (keyed) {
     if (name) put_string(e, name, strlen(name));
     else if (!put_key(e, l, &key)) return -1;
     if (e->pretty) put(e, ": ", 2);
@@ -329,8 +327,8 @@ static int enc_next(encoder *e, xb_item *v) {
   return 1;
 }
 
-/* Walks `first` (argv[0] or NIL) whole, writing it unless the encoder probes: 1 when it went through, 0 when it
- * failed (or the probe met an object). `*stopped`: a pending request (an error, BREAK, QUIT) stopped it. */
+/* Writes `first` (argv[0] or NIL) whole: 1 when it went through, 0 when it failed (or, plain, met an object).
+ * `*stopped`: a pending request (an error, BREAK, QUIT) stopped it. */
 static int enc_walk(encoder *e, uint32_t argc, const xb_item *argv, int *stopped) {
   xb_item v; /* the value written now */
   xb_set_nil(&v);
@@ -356,6 +354,49 @@ static int enc_walk(encoder *e, uint32_t argc, const xb_item *argv, int *stopped
   return ok;
 }
 
+/* The text of argv[0] into `ret`, with `pretty` lines, at most `maxDepth` levels deep. Plain (__JsonEncodePlain), a
+ * value JsonEncode would not write (an object, a failure, text that does not fit) leaves `ret` NIL and raises
+ * nothing; else such a value is BASE/9063, whose handler's value is the result. */
+static void encode(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv, int pretty, int plain, uint32_t maxDepth) {
+  const char *op = plain ? "__JSONENCODEPLAIN" : "JSONENCODE";
+  char inPlace[XB_TEXT_IN_PLACE];
+  enc_level near[JSON_NEAR_LEVELS];
+  encoder e = {.ctx = ctx, .out = {inPlace, 0, sizeof inPlace, 0}, .cp = xb_codepage_of(ctx), .near = near};
+  e.utf8 = e.cp == xb_codepage_utf8();
+  e.pretty = pretty;
+  e.plain = plain;
+  e.maxDepth = maxDepth;
+  int stopped = 0, ok = enc_walk(&e, argc, argv, &stopped);
+  if (stopped || (plain && (!ok || e.full || e.tooLong))) {
+    xb_buffer_free(&e.out);
+    return;
+  }
+  if (e.full) {
+    xb_buffer_free(&e.out);
+    xb_error_memory(ctx, ret, op, argc, argv);
+    return;
+  }
+  if (!ok) {
+    xb_buffer_free(&e.out);
+    xb_error_in_described(ctx, op, ret, e.gencode, JSON_ERROR_ENCODE, e.failure, op, NULL, XB_ERR_SUBSTITUTE, argc,
+                          argv);
+    return;
+  }
+  if (e.tooLong) {
+    xb_buffer_free(&e.out);
+    xb_error_overflow(ctx, ret, op, argc, argv);
+    return;
+  }
+  xb_str *text = xb_str_try_alloc(e.out.len);
+  if (text) {
+    memcpy(xb_str_buffer(text), e.out.p, e.out.len);
+    xb_set_str(ret, text);
+  } else if (!plain) {
+    xb_error_memory(ctx, ret, op, argc, argv);
+  }
+  xb_buffer_free(&e.out);
+}
+
 /* JsonEncode( xValue, [lPretty] ): the JSON text of the value (docs/json.md); with lPretty, one value a line, indented
  * two blanks a level. A value JSON has no form for, a value inside itself and nesting deeper than 512 levels are
  * BASE/9063, whose handler's value is the result. */
@@ -364,52 +405,19 @@ void xbf_JSONENCODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_fn_arg_error(ctx, ret, JSON_ERROR_ENCODE, "JSONENCODE", argc, argv);
     return;
   }
-  char inPlace[XB_TEXT_IN_PLACE];
-  enc_level near[JSON_NEAR_LEVELS];
-  encoder e = {.ctx = ctx, .out = {inPlace, 0, sizeof inPlace, 0}, .cp = xb_codepage_of(ctx), .near = near};
-  e.utf8 = e.cp == xb_codepage_utf8();
-  e.pretty = argc > 1 && argv[1].type == XB_T_LOGICAL && argv[1].v.l;
-  int stopped = 0, ok = enc_walk(&e, argc, argv, &stopped);
-  if (stopped) {
-    xb_buffer_free(&e.out);
-    return;
-  }
-  if (e.full) {
-    xb_buffer_free(&e.out);
-    xb_error_memory(ctx, ret, "JSONENCODE", argc, argv);
-    return;
-  }
-  if (!ok) {
-    xb_buffer_free(&e.out);
-    xb_error_in_described(ctx, "JSONENCODE", ret, e.gencode, JSON_ERROR_ENCODE, e.failure, "JSONENCODE", NULL,
-                          XB_ERR_SUBSTITUTE, argc, argv);
-    return;
-  }
-  if (e.tooLong) {
-    xb_buffer_free(&e.out);
-    xb_error_overflow(ctx, ret, "JSONENCODE", argc, argv);
-    return;
-  }
-  xb_str *text = xb_str_try_alloc(e.out.len);
-  if (text) {
-    memcpy(xb_str_buffer(text), e.out.p, e.out.len);
-    xb_set_str(ret, text);
-  } else {
-    xb_error_memory(ctx, ret, "JSONENCODE", argc, argv);
-  }
-  xb_buffer_free(&e.out);
+  encode(ctx, ret, argc, argv, argc > 1 && argv[1].type == XB_T_LOGICAL && argv[1].v.l, 0, JSON_MAX_DEPTH);
 }
 
-/* __JsonPlain( xValue ): .T. when JsonEncode's walk of the value meets no object (nor the value inside itself, nor
- * more than 512 levels): the values JsonEncode writes as JsonSerializer does, faster (docs/json.md). .F. otherwise:
- * the walk stops at the first object. */
-void xbf___JSONPLAIN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
-  char inPlace[XB_TEXT_IN_PLACE];
-  enc_level near[JSON_NEAR_LEVELS];
-  encoder e = {.ctx = ctx, .out = {inPlace, 0, sizeof inPlace, 0}, .cp = xb_codepage_of(ctx), .near = near, .probe = 1};
-  int stopped = 0, ok = enc_walk(&e, argc, argv, &stopped);
-  xb_buffer_free(&e.out);
-  if (!stopped) xb_set_logical(ret, ok && !e.full && !e.tooLong);
+/* __JsonEncodePlain( xValue, [nMaxDepth] ): JsonEncode( xValue )'s text in one walk when the value holds no object and
+ * nests at most nMaxDepth levels (512 at most, and without it), else NIL with no error: what JsonSerializer writes as
+ * JsonEncode does, given its MaxDepth (docs/json.md). nMaxDepth that is no number from 1 is BASE/9063. */
+void xbf___JSONENCODEPLAIN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  int64_t depth = xb_num_arg(argc, argv, 1, JSON_MAX_DEPTH);
+  if ((argc > 1 && argv[1].type != XB_T_NIL && !xb_is_number(&argv[1])) || depth < 1) {
+    xb_fn_arg_error(ctx, ret, JSON_ERROR_ENCODE, "__JSONENCODEPLAIN", argc, argv);
+    return;
+  }
+  encode(ctx, ret, argc, argv, 0, 1, depth < JSON_MAX_DEPTH ? (uint32_t)depth : JSON_MAX_DEPTH);
 }
 
 /* Reading. */

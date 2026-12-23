@@ -1,12 +1,12 @@
 // HTTPS with the tls library (docs/libraries.md#https): a WebApplication over https://127.0.0.1:0 whose UseHttps() hook
 // makes a TlsStream of each socket (TlsServerContext:WrapAsync(), the certificates of libs/tls/tests/certs/) and an
 // HttpClient whose hook makes the client's (TlsClientContext:WrapAsync(), trusting the tests' authority alone): a GET,
-// a POST with a body, the connection kept for the next request (one handshake, the same client port; a handler's
-// token, whose watch of the connection is stopped after each request, keeps it too), a server whose
-// certificate is for another name refused, ALPN (the server offers http/1.1, the client gets it), a server that offers
-// h2 without AddProtocol( "h2" ) to a client that offers only h2 (the connection ended and reported, no HTTP/1.x
-// spoken on it), and a server that never answers the handshake: the request ends at the client's Timeout, the hook
-// given the request's token. Skipped where OpenSSL cannot be loaded.
+// a POST with a body, the connection kept for the next request (one handshake, the same client port; a handler's token,
+// whose watch of the connection is stopped after each request, keeps it too), a server whose certificate is for another
+// name refused, ALPN (the server offers http/1.1, the client gets it), a server that offers h2 without AddProtocol(
+// "h2" ) to a client that offers only h2 (each connection ended, no HTTP/1.x spoken on it, the mistake reported once),
+// and a server that never answers the handshake: the request ends at the client's Timeout, the hook given the request's
+// token. Skipped where OpenSSL cannot be loaded.
 #include "tls.ch"
 #include "../../tls/tests/tlstest.ch"
 
@@ -55,7 +55,8 @@ PROCEDURE Main( cDir )
       ? "another name: served"
    CATCH oErr
       ? "another name:", oErr:subSystem, oErr:subCode, "handshakes:", Len( s_aHandshakes ), ;
-        "kept by the client:", ATail( s_aHandshakes )[ 2 ]
+        "kept by the client:", ATail( s_aHandshakes )[ 2 ], "the context's error:", ;
+        oClientCtx:HandshakeError()[ 1 ] == TLS_ENAME, ! oClientCtx:HandshakeError()[ 3 ] == ""
    END
    ? "the server's connections after it:", WaitConnections( oOther )
 
@@ -65,10 +66,10 @@ PROCEDURE Main( cDir )
    Silent( oClientCtx )
 RETURN
 
-// ALPN chose h2 (the server offers it first, the client offers nothing else) but the application serves no h2: the
-// connection is closed and reported, the client gets no response.
+// ALPN chose h2 (the server offers it first, the client offers nothing else) but the application serves no h2: each
+// connection is closed, the client gets no response, and the mistake (the context's list) is reported once.
 STATIC PROCEDURE H2WithoutProtocol( cCerts )
-   LOCAL oCtx, oH2Ctx, oApp := WebApplication():New(), oClient := HttpClient():New(), aReports := {}, oErr
+   LOCAL oCtx, oH2Ctx, oApp := WebApplication():New(), oClient := HttpClient():New(), aReports := {}, oErr, i
    oCtx := TlsServerContext():New( cCerts + "server.pem", cCerts + "server.key", { "ALPN" => { "h2", "http/1.1" } } )
    oH2Ctx := TlsClientContext():New( { "CAFILE" => cCerts + "ca.pem", "ALPN" => { "h2" } } )
    oApp:UseHttps( {| oSocket, oServer, oToken | oCtx:WrapAsync( oSocket, oToken ) } )
@@ -77,13 +78,15 @@ STATIC PROCEDURE H2WithoutProtocol( cCerts )
    oApp:Get( "/hello", {|| "HTTP/1.x" } )
    ? "start h2", oApp:Start( "https://127.0.0.1:0" )
    oClient:UseHttps( {| oSocket, cHost, oToken | oH2Ctx:WrapAsync( oSocket, cHost, oToken ) } )
-   TRY
-      ? "h2 without a protocol: served", ;
-        oClient:Get( "https://127.0.0.1:" + LTrim( Str( oApp:Port() ) ) + "/hello" ):Body()
-   CATCH oErr
-      ? "h2 without a protocol:", oErr:subSystem, oErr:subCode
-   END
-   ? "  reported:", WaitConnections( oApp ), IIF( Empty( aReports ), "nothing", aReports[ 1 ] )
+   FOR i := 1 TO 2
+      TRY
+         ? "h2 without a protocol: served", ;
+           oClient:Get( "https://127.0.0.1:" + LTrim( Str( oApp:Port() ) ) + "/hello" ):Body()
+      CATCH oErr
+         ? "h2 without a protocol:", oErr:subSystem, oErr:subCode
+      END
+   NEXT
+   ? "  reported once:", WaitConnections( oApp ), Len( aReports ), IIF( Empty( aReports ), "nothing", aReports[ 1 ] )
    ? "stop h2", oApp:Stop( 2000 )
 RETURN
 

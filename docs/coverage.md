@@ -223,7 +223,7 @@ Math, from the CA-Tools library ([runtime.md](runtime.md#functions)): **ACos**, 
 
 JSON ([json.md](json.md)): **JsonEncode**, **JsonDecode** (values, and objects through their classes' reflection);
 **JsonSerializer** and **JsonSerializerOptions** (xbase's, after .NET's: objects by their declarations and attributes;
-the constants of `json.ch`), `__JsonDate()`, `__JsonNumber()`, `__JsonPlain()`, `__JsonRead()`.
+the constants of `json.ch`), `__JsonDate()`, `__JsonEncodePlain()`, `__JsonNumber()`, `__JsonRead()`.
 
 Hashes ([runtime.md](runtime.md#hashes)): **Hash**, **HAllocate**, **HCaseMatch**, **HClear**, **HClone**, **HCopy**,
 **HDel**, **HDelAt**, **HEval**, **HFill**, **HGet**, **HGetDef**, **HHasKey**, **HKeyAt**, **HKeys**, **HMerge**,

@@ -105,13 +105,15 @@ ASYNC METHOD RunAsync() CLASS HttpConnection
    TRY
       // A TLS stream's protocol chosen by ALPN ("h2") goes to its handler; HTTP/1.x (or none chosen) stays here;
       // another the application does not serve (its context offers it without AddProtocol()) ends the connection,
-      // reported.
+      // reported the first time (the context's list is the mistake, not the client).
       cProtocol := IIF( ObjHasMethod( ::oStream, "NEGOTIATEDPROTOCOL" ), ::oStream:NegotiatedProtocol(), "" )
       IF ( bServe := ::oApp:Protocol( cProtocol ) ) != NIL
          AWAIT ::HandOffAsync( bServe, "" )
       ELSEIF ! ( Empty( cProtocol ) .OR. cProtocol == HTTP11_PROTOCOL .OR. cProtocol == HTTP10_PROTOCOL )
-         s_oUtil:Fail( HTTP_EPROTOCOL, "ALPN chose " + cProtocol + ", which no AddProtocol() serves", ;
-                       "HTTPCONNECTION:RUN" )
+         IF ::oApp:FirstRefusal( cProtocol )
+            s_oUtil:Fail( HTTP_EPROTOCOL, "ALPN chose " + cProtocol + ", which no AddProtocol() serves: " + ;
+                          "the TLS context's ALPN list must match AddProtocol()", "HTTPCONNECTION:RUN" )
+         ENDIF
       ELSE
          AWAIT ::ServeAsync()
          IF ::lDrain .AND. ! ::lDetached

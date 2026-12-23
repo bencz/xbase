@@ -33,8 +33,31 @@ Inherited Chief         60 O H Top          1.5
         12 from json          2 U
          3 _ID 1ST NAME {"_ID":1,"1ST":2,"NAME":"x"}
 destructors     200000     200000
-plain: .T. .T. .T. .T. .T. .T. .T. .T. .T. .T. .T.
-not plain: .F. .F. .F. .F. .F. .F. .F.
+MaxDepth:         64
+  plain: null .T. .T.
+  plain: 1 .T. .T.
+  plain: -2.5 .T. .T.
+  plain: "x\n\"" .T. .T.
+  plain: true .T. .T.
+  plain: "2024-02-29" .T. .T.
+  plain: null .T. .T.
+  plain: [] .T. .T.
+  plain: {} .T. .T.
+  plain: {"1":"one","2.5":"half","2000-01-01":"date","s":[1,{"b":false}]} .T. .T.
+  plain: [[1],[1]] .T. .T.
+  plain: [[[... 128 .T. .T.
+  past the serializer's limit: NIL 9065/31 Nesting deeper than 64 levels 
+  without nMaxDepth:       1024 NIL
+  not plain: NIL {}
+  not plain: NIL [1,{}]
+  not plain: NIL {"a":{"b":[1,{"c":{}}]}}
+  not plain: NIL 9065/1 JSON has no form for an object
+  not plain: NIL 9065/1 A value contains itself: JSON 
+  not plain: NIL 9065/1 JSON has no form for a value o
+  not plain: NIL 9065/1 JSON has no form for a value o
+  nMaxDepth 64 BASE       9063          1 __JSONENCODEPLAIN
+  nMaxDepth          0 BASE       9063          1 __JSONENCODEPLAIN
+  nMaxDepth         -1 BASE       9063          1 __JSONENCODEPLAIN
 error:         33       9064 An object takes a JSON object JSONDECODE
 error:         33       9064 An object takes a JSON object JSONDECODE
 error:         33       9064 A date variable takes a date as YYYY-MM-DD PERSON:BORN

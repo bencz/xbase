@@ -5,7 +5,10 @@
 // (one dot after it); a client's ALPN list at its limit and past it; the check turned off
 // (UNSAFE_NO_VERIFICATION), and a failure then that is no certificate's (ALPN); what the server sees of a client that
 // refused it (the alert); the contexts' errors: files missing, a key that is not the certificate's, an encrypted key
-// with its password, a wrong one and none, options unknown (a known one's start too) or of a wrong type.
+// with its password, a wrong one and none, options unknown (a known one's start too) or of a wrong type. The
+// contexts' WrapAsync(): a handshake that fails gives NIL, its error kept (HandshakeError()), the socket closed; one
+// that succeeds a TlsStream; a number as the stream is refused (NIL); an error raised meanwhile (an object without
+// the contract's methods) is raised again.
 #include "socket.ch"
 #include "tls.ch"
 #include "tlstest.ch"
@@ -102,7 +105,49 @@ PROCEDURE Main( cDir )
    Context( TlsClientContext():New( { "ALPN" => { Replicate( "x", 255 ) }, "MINVERSION" => TLS_VERSION_13 } ) )
    ? "AddHost", oSrv:AddHost( "", oSrv ), oSrv:AddHost( "x.test", oCli ), oSrv:AddHost( "x.test", "no" ), ;
      oSrv:AddHost( "x.test", TlsServerContext():New( "missing.pem", "missing.key" ) )
+   Wraps( oSrv, oCli )
 RETURN
+
+// WrapAsync() of both sides over loopback: for another name (the client refuses), then for the right one.
+STATIC PROCEDURE Wraps( oSrv, oCli )
+   LOCAL cHost, oListener, oTask, oSock, oTls, e
+   ? "WrapAsync:", oCli:HandshakeError()[ 1 ], oCli:HandshakeError()[ 3 ] == ""
+   FOR EACH cHost IN { "example.com", "localhost" }
+      oListener := Socket():New()
+      oListener:Listen( "127.0.0.1", 0 )
+      oTask := Wrapping( oListener, oSrv )
+      oSock := Socket():New()
+      oSock:Connect( "127.0.0.1", oListener:LocalAddress()[ 2 ] )
+      oTls := oCli:WrapAsync( oSock, cHost ):Result
+      ? " ", cHost + ":", ValType( oTls ), "socket open:", oSock:IsOpen(), "kept:", oCli:HandshakeError()[ 1 ], ;
+        Lower( Left( oCli:HandshakeError()[ 3 ], 30 ) )
+      IF oTls != NIL
+         oTls:Close()
+      ENDIF
+      oTask:Wait()
+      oListener:Close()
+   NEXT
+   TRY
+      oTls := oCli:WrapAsync( 42, "localhost" ):Result
+      ? "  a number as the stream:", ValType( oTls ), "kept:", oCli:HandshakeError()[ 1 ]
+   CATCH e
+      ? "  a number as the stream: raised", e:description
+   END
+   TRY
+      oTls := oCli:WrapAsync( ErrorNew(), "localhost" ):Result
+      ? "  an object without the contract's methods:", ValType( oTls )
+   CATCH e
+      ? "  an object without the contract's methods: raised", e:subSystem, e:genCode, e:description, ;
+        "kept:", oCli:HandshakeError()[ 1 ]
+   END
+RETURN
+
+ASYNC FUNCTION Wrapping( oListener, oSrv )
+   LOCAL oTls := AWAIT oSrv:WrapAsync( AWAIT oListener:AcceptAsync() )
+   IF oTls != NIL
+      oTls:Close()
+   ENDIF
+RETURN NIL
 
 // The client's verdict and the server's: its handshake, its error, the text's start.
 STATIC PROCEDURE Show( cCase, aPair )

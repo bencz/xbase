@@ -6,6 +6,9 @@ start .T.
 {"top":{"name":"Rex","Age":3,"Label":"Rex/3"},"n":1}
 {"n":1,"pets":[{"name":"Rex","Age":3,"Label":"Rex/3"}]}
 {"a":[1,2.5,"x"],"b":true,"c":null}
+{"1":"2024-02-29","2.5":null,"2000-01-01":"d"} .T.
+64 levels: 200        128 .T.
+65 levels: 500
 -- read by the server
 200 O PET Fido 4 s3
 200 A [O PET A 1 s3] [O PET B 0 s3]
@@ -21,10 +24,15 @@ start .T.
 500 Internal Server Error
 500 Internal Server Error
 500 Internal Server Error
+500 Internal Server Error
+500 Internal Server Error
+  reported: BASE/9065 Nesting deeper than 64 levels (MaxDepth) at $[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0]
   reported: BASE/9066 No class NoSuchClass makes objects to read a JSON value into at $
   reported: BASE/9066 JsonName of BADNAME:Name takes a name at $
   reported: BASE/1081 Argument error
   reported: a Break() value of type C
+  reported: BASE/9064 Expected a string key at byte 2 (line 1, column 2)
+  reported: BASE/9066 JSON has no value of type BLOCK at $.Rule
 -- read by the client
 PET Rex          3 s3
          2 PET Tom          5

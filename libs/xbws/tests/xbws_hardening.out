@@ -246,7 +246,21 @@ start .T.
   FileIn [hid.txt], Hidden 200 hidden
   FileIn [sys.txt] 404 Not Found
   FileIn [sys.txt], Hidden 200 system
-  a file's response that fails: 500 Internal Server Error descriptors grew past 10: .F. stop: .T.
+  a file's response that fails: 500 Internal Server Error descriptors grew past 10: .F.
+  FileIn() options null 200 alpha
+  FileIn() options {} 200 alpha
+  FileIn() options {"Hidden":true,"HardLinks":false} 200 alpha
+  FileIn() options "Hidden" 500 Internal Server Error
+  FileIn() options {"hidden":true} 500 Internal Server Error
+  FileIn() options {"Hidden":1} 500 Internal Server Error
+  FileIn() options {"Other":true} 500 Internal Server Error
+  FileIn() options {"1":true} 500 Internal Server Error
+    reported: FileIn()'s options are no hash
+    reported: FileIn()'s option hidden is unknown (Hidden, HardLinks)
+    reported: FileIn()'s option Hidden takes .T. or .F.
+    reported: FileIn()'s option Other is unknown (Hidden, HardLinks)
+    reported: FileIn()'s option of type N is unknown (Hidden, HardLinks)
+  stop: .T.
   File [files/a.txt] 200 alpha
   File [files/a.txt%00.png] 404 Not Found
   File [files/sub] 404 Not Found
@@ -419,4 +433,7 @@ stop .T.
 -- two stops at once: the second waits for the first, and has its result
 start .T.
   results: .F. .F. running: .F. the request: closed
+-- two stops at once: the second's shorter time ends the wait of the first
+start .T.
+  results: .F. .F. running: .F. within 1.5 s: .T. the request: closed
 stop .T.          0

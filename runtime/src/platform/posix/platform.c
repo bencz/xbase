@@ -506,12 +506,10 @@ int xb_os_file_open(const char *path, int32_t mode, xb_file *f, int32_t *err) {
   return 1;
 }
 
-/* A directory's descriptor that serves only to reach its names: one its user may search but not read (mode 0711)
- * opens too where the system has a flag for it. */
+/* A directory's descriptor that serves only to reach its names: on Linux (O_PATH) one its user may search but not
+ * read (mode 0711) opens too; elsewhere it is opened for reading, which such a directory refuses. */
 #if defined(O_PATH)
 #define DIR_SEARCH O_PATH
-#elif defined(O_SEARCH)
-#define DIR_SEARCH O_SEARCH
 #else
 #define DIR_SEARCH O_RDONLY
 #endif

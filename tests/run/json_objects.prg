@@ -6,9 +6,10 @@
 // keys left alone), a variable holding an object from a JSON object into that object, a date variable from
 // "YYYY-MM-DD", "" or null; and the errors: a JSON value that is no object, a date variable given other text, a value
 // a runtime class's variable refuses, a C structure written or filled, a target that is no object. A query row's
-// columns of any names; a hash written while destructors that change it are due (each key once). __JsonPlain():
-// .T. for values without an object, .F. for an object at any depth, a value that contains itself and nesting past
-// 512 levels; a codeblock is plain (JsonEncode refuses it itself); its argument left out is NIL.
+// columns of any names; a hash written while destructors that change it are due (each key once).
+// __JsonEncodePlain( x, nMaxDepth ): the text JsonSerializer():Serialize() gives for values without an object (keys
+// that are numbers and dates, dates, nesting at the serializer's MaxDepth), NIL for an object at any depth, nesting
+// past nMaxDepth (or 512), a value that contains itself, a codeblock; nMaxDepth that is not a number from 1.
 STATIC s_hBig // the hash written while the destructors of Garbage objects change it
 
 PROCEDURE Main()
@@ -58,28 +59,54 @@ PROCEDURE Main()
    NEXT
 RETURN
 
-// Which values JsonEncode writes as JsonSerializer would: those without an object, cycle or excess nesting.
+// The values __JsonEncodePlain() writes in one walk, as JsonSerializer does (its default MaxDepth, 64), and those it
+// leaves to the serializer (NIL).
 STATIC PROCEDURE Plain()
-   LOCAL aSelf := { 1 }, hSelf := { "a" => 1 }, aDeep := {}, aNear := {}, a, n, aTwice := { 1 }
+   LOCAL nMax := JsonSerializerOptions():MaxDepth, aSelf := { 1 }, x, e, c
+   LOCAL aPlain := { NIL, 1, -2.5, "x" + Chr( 10 ) + '"', .T., SToD( "20240229" ), SToD( "" ), {}, { => }, ;
+                     { 1 => "one", 2.5 => "half", SToD( "20000101" ) => "date", "s" => { 1, { "b" => .F. } } }, ;
+                     { { 1 }, { 1 } }, Nested( nMax ) }
    AAdd( aSelf, aSelf )
-   hSelf[ "me" ] := { hSelf }
-   a := aDeep
-   FOR n := 1 TO 600
-      AAdd( a, {} )
-      a := a[ 1 ]
+   ? "MaxDepth:", nMax
+   FOR EACH x IN aPlain
+      c := __JsonEncodePlain( x, nMax )
+      ? "  plain:", IIF( Len( c ) > 70, Left( c, 3 ) + "... " + LTrim( Str( Len( c ) ) ), c ), ;
+        c == JsonSerializer():Serialize( x ), c == JsonEncode( x )
    NEXT
-   a := aNear
-   FOR n := 1 TO 500
-      AAdd( a, {} )
-      a := a[ 1 ]
+   ? "  past the serializer's limit:", __JsonEncodePlain( Nested( nMax + 1 ), nMax ), Serialized( Nested( nMax + 1 ) )
+   ? "  without nMaxDepth:", Len( __JsonEncodePlain( Nested( 512 ) ) ), __JsonEncodePlain( Nested( 513 ) )
+   FOR EACH x IN { Blank():New(), { 1, Blank():New() }, { "a" => { "b" => { 1, { "c" => Blank():New() } } } }, ;
+                   ErrorNew(), aSelf, {|| 1 }, { "k" => @Plain() } }
+      ? "  not plain:", __JsonEncodePlain( x, nMax ), Serialized( x )
    NEXT
-   ? "plain:", __JsonPlain( NIL ), __JsonPlain( 1 ), __JsonPlain( "x" ), __JsonPlain( Date() ), __JsonPlain(), ;
-     __JsonPlain( {} ), __JsonPlain( { => } ), __JsonPlain( { "a" => { 1, { "b" => .T. } }, "c" => "d" } ), ;
-     __JsonPlain( { aTwice, aTwice } ), __JsonPlain( aNear ), __JsonPlain( {|| 1 } )
-   ? "not plain:", __JsonPlain( Blank():New() ), __JsonPlain( { 1, Blank():New() } ), ;
-     __JsonPlain( { "a" => { "b" => { 1, 2, { "c" => Blank():New() } } } } ), __JsonPlain( ErrorNew() ), ;
-     __JsonPlain( aSelf ), __JsonPlain( hSelf ), __JsonPlain( aDeep )
+   FOR EACH x IN { "64", 0, -1 }
+      TRY
+         __JsonEncodePlain( 1, x )
+         ? "  nMaxDepth", x, "taken"
+      CATCH e
+         ? "  nMaxDepth", x, e:subSystem, e:subCode, e:genCode, e:operation
+      END
+   NEXT
 RETURN
+
+// Arrays nested n levels deep: { { ... { } ... } }.
+STATIC FUNCTION Nested( n )
+   LOCAL aTop := {}, a := aTop, i
+   FOR i := 2 TO n
+      AAdd( a, {} )
+      a := a[ 1 ]
+   NEXT
+RETURN aTop
+
+// What JsonSerializer():Serialize() gives: its text's start, or its error's code and description's start.
+STATIC FUNCTION Serialized( x )
+   LOCAL c, e
+   TRY
+      c := Left( JsonSerializer():Serialize( x ), 30 )
+   CATCH e
+      c := LTrim( Str( e:subCode ) ) + "/" + LTrim( Str( e:genCode ) ) + " " + Left( e:description, 30 )
+   END
+RETURN c
 
 // A query's row: its columns, whatever names they have, are its variables (ObjVars()) and its JSON object's names.
 STATIC PROCEDURE Rows()

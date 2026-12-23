@@ -76,11 +76,13 @@ variables a message names. The names are spelled as declared (`MEMBER_DECLARED` 
 [runtime.md](runtime.md#reflection); `ObjVars()` gives them in upper case, as messages). An object of a C `STRUCTURE`
 or `UNION` ([ffi.md](ffi.md#structures)) is an error.
 
-`__JsonPlain( xValue )` gives `.T.` when `JsonEncode` would meet no object in the value (at any depth of its arrays and
-hashes), no value that contains itself and no nesting past its limit; it walks the value as `JsonEncode` does (the same
-code, which writes nothing), so that a program writes a plain value by `JsonEncode` and any other by `JsonSerializer`
-with the same text (the web server's choice, [libraries.md](libraries.md#xbws)). A value that `JsonEncode` refuses
-for another reason (a codeblock) is plain: the writing gives that error.
+`__JsonEncodePlain( xValue, [nMaxDepth] )` is `JsonEncode( xValue )` in its one walk for a value that holds no
+object (at any depth of its arrays and hashes) and nests at most `nMaxDepth` levels (from 1; 512 at most, and without
+it); at an object, past those levels, or for any value `JsonEncode` would refuse (a codeblock, a value that contains
+itself, text past the longest string) it stops and gives `NIL`, raising nothing. Given `JsonSerializer`'s `MaxDepth`
+(64 with the default options), the text it gives is the serializer's for that value: a program writes the value by
+it and, at `NIL`, by `JsonSerializer`, which writes the objects or raises its own error (the web server's choice,
+[libraries.md](libraries.md#xbws)). An `nMaxDepth` that is no number from 1 is `BASE/9063` `Argument error`.
 
 ## JsonDecode
 
@@ -253,9 +255,9 @@ which the handler may substitute: its value is then the function's result.
 | `JsonDecode` | 9064 | `EG_ARG` (1) | `Argument error`: a first argument that is no string, a second neither an object nor `NIL`, or a C structure |
 | `JsonSerializer:Serialize` | 9065 | `EG_ARG` (1) | `JSON has no form for a value of class BLOCK` (`SYMBOL`, `POINTER`, ...), `JSON has no form for an object of the runtime's class CLASS` (`ERROR`, a C structure's class, ...), `A value contains itself: JSON has no form for it`; and, as for `Deserialize`, the options' and the attributes' errors |
 | `JsonSerializer:Serialize` | 9065 | `EG_LIMIT` (31) | `Nesting deeper than N levels (MaxDepth)` |
-| `JsonSerializer:Deserialize` | 9066 | `EG_DATATYPE` (33) | `Expected TYPE, found KIND` (`found a number (1.5)`, `found an object`, ...), `A date takes a date as YYYY-MM-DD`, `The JSON object lacks NAME, which class CLASS requires (JsonRequired)`, `Class CLASS has no member for this key` (`JSON_UNMAPPED_DISALLOW`), `JSON has no value of type TYPE` (`BLOCK`, `SYMBOL`, ...) |
+| `JsonSerializer:Deserialize` | 9066 | `EG_DATATYPE` (33) | `Expected TYPE, found KIND` (`found a number (1.5)`, `found an object`, ...), `A date takes a date as YYYY-MM-DD`, `The JSON object lacks NAME, which class CLASS requires (JsonRequired)`, `Class CLASS has no member for this key` (`JSON_UNMAPPED_DISALLOW`) |
 | `JsonSerializer:Deserialize` | 9066 | `EG_LIMIT` (31) | `Nesting deeper than N levels (MaxDepth)` |
-| `JsonSerializer:Deserialize` | 9066 | `EG_ARG` (1) | `Argument error: ...` (a text that is no string, a target of another type, a function reference that gives no object, options that are no `JsonSerializerOptions` or hold a value of another kind), `No class NAME makes objects to read a JSON value into`, `JSON has no form for an object of the runtime's class CLASS` (an object target or member of one), `JsonConverter of CLASS:MEMBER names no class that makes objects`, `JsonName of CLASS:MEMBER takes a name`, `JsonIgnore of CLASS:MEMBER takes a JSON_IGNORE_* condition`, `Two members of class CLASS have the JSON name NAME`, `PropertyNamingPolicy gave no name for NAME`, `PropertyNamingPolicy is no JSON_NAMING_* nor a codeblock` |
+| `JsonSerializer:Deserialize` | 9066 | `EG_ARG` (1) | `Argument error: ...` (a text that is no string, a target of another type, a function reference that gives no object, options that are no `JsonSerializerOptions` or hold a value of another kind), `No class NAME makes objects to read a JSON value into`, `JSON has no value of type TYPE` (a declared `BLOCK`, `SYMBOL`, ...), `JSON has no form for an object of the runtime's class CLASS` (an object target or member of one), `JsonConverter of CLASS:MEMBER names no class that makes objects`, `JsonName of CLASS:MEMBER takes a name`, `JsonIgnore of CLASS:MEMBER takes a JSON_IGNORE_* condition`, `Two members of class CLASS have the JSON name NAME`, `PropertyNamingPolicy gave no name for NAME`, `PropertyNamingPolicy is no JSON_NAMING_* nor a codeblock` |
 | `JsonSerializerOptions:AddConverter` | 0 | `EG_ARG` (1) | `Argument error`: a class name that is no string, or a converter that is no object |
 | `JsonSerializerOptions:_NAME`, `JsonSerializerOptions:ADDCONVERTER` | 0 | `EG_READONLY` (39) | `The options were used: they change no more` (an assignment of an option, or `AddConverter`, after a call used the options; nothing changes) |
 | `JsonSerializerOptions:USE` | 0 | `EG_ARG` (1) | `Argument error`: called without the serializer's key |
@@ -269,5 +271,5 @@ Measured on x86-64 (Release build): 200,000 hashes of five entries (an integer, 
 digits, a logical, an array of two strings), 18 MB of text, are written in about 80 ms and read back in about 140 ms.
 Writing goes into a growing buffer of the C heap (`xb_buffer`, its bytes copied in place while they fit), made a string
 once at the end. An array of a million numbers is written in 16 ms as integers, 31 ms as doubles of up to 15 digits
-(the fast path) and 117 ms as doubles of 16 or 17 digits. `__JsonPlain()` walks those 200,000 hashes in about 20 ms,
-and `JsonSerializer():Serialize()` writes them, the same text, in about 450 ms.
+(the fast path) and 117 ms as doubles of 16 or 17 digits. `__JsonEncodePlain()` writes those 200,000 hashes as
+`JsonEncode` does, and `JsonSerializer():Serialize()` writes them, the same text, in about 450 ms.

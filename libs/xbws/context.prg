@@ -136,7 +136,7 @@ METHOD Json( xTarget ) CLASS HttpRequest
    END
    IF ! lFailed
       RETURN xValue
-   ELSEIF s_oJson:IsTextError( xErr )
+   ELSEIF s_oJson:IsTextError( xErr, ::cBody )
       RETURN s_oUtil:Fail( 400, "the body is no JSON: " + xErr:Description, "HTTPREQUEST:JSON" )
    ENDIF
 RETURN s_oUtil:Raise( xErr )

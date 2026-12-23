@@ -1731,9 +1731,9 @@ Conventions:
   have 9036 to 9053, a C function's call ([ffi.md](ffi.md#errors)) 9054 to 9057 (`XB_CODE_FFI_*`, `types/types.h`),
   `UInt64` 9058 and `Int64` 9059 ([Unsigned integers](#unsigned-integers)), C's structures 9060 and 9061 (a
   STRUCTURE declared otherwise by another module, a pointer's elements of no count: [ffi.md](ffi.md#structures)),
-  a CALLBACK whose slots are all taken 9062 ([ffi.md](ffi.md#callbacks)), `JsonEncode` 9063 and `JsonDecode` 9064
-  (`XB_CODE_JSON_*`), and the JSON serializer's `Serialize` 9065 and `Deserialize` 9066 (`JSON_ERROR_*` in `json.ch`,
-  [json.md](json.md#errors)).
+  a CALLBACK whose slots are all taken 9062 ([ffi.md](ffi.md#callbacks)), `JsonEncode` 9063 and `JsonDecode` 9064,
+  and the JSON serializer's `Serialize` 9065 and `Deserialize` 9066 (all four `JSON_ERROR_*` in `json.ch`, which the
+  runtime's C includes too: [json.md](json.md#errors)).
 - `Seconds()` gives the seconds since midnight, local time, to the millisecond, with SET DECIMALS decimals;
   `Time()` the local time as `"hh:mm:ss"`. `ElapsedMs()`, an xbase function, gives the milliseconds since the
   program started from a monotonic clock (`xb_program_elapsed_ms`), for timing: the difference of two calls.
@@ -2060,29 +2060,30 @@ variables](#memory-variables)) use this layer too.
   the console), both with the path and retried while the block returns `.T.`; names that are not strings are
   `BASE/2010`.
 - `FOpenRegular( cFile, [cRoot], [lLinked] )`, an xbase function (`rtl/files.c`, `xb_platform_file_open_regular`),
-  opens a
-  regular file for reading, others free to read and write it (`FO_READ + FO_SHARED`), through the registry of shared
-  files as `FOpen()` does, and checks what it opened through the handle (`fstat`; `GetFileType` and the file's
-  attributes), so that nothing is swapped in between a check and the opening: a directory, a pipe, a device or a
-  socket is 5, and a pipe without a writer or a terminal is opened without waiting for one (`O_NONBLOCK`, cleared
-  once the file is known to be regular). Without `cRoot` (or with NIL) `cFile` is a name as `FOpen()` takes it (the
-  file name SETs, a link followed, found apart from letter case). With `cRoot`, a folder (a link in its own path
-  followed) that is itself found through the file name SETs, `cFile` is a path beneath it taken as spelled, the SETs
-  not applied to it: names between `/`, none empty, `.` or `..` (one rule for every system, `platform/blocking.c`),
-  nor holding `\` or `:` on Windows: 5 otherwise; each name is reached from the folder before it without following a
-  symbolic link (POSIX: `openat` with `O_NOFOLLOW`, one name at a time, the folders opened only to be searched,
-  `O_PATH` or `O_SEARCH` where the system has one, so a folder of mode `0711` serves its files; Windows: the path the
-  system reached for the file, `GetFinalPathNameByHandleW`, must be the root's own followed by those names apart from
-  letter case, so a link, a junction or a short 8.3 name on the way is refused, and the file must not be a name
-  surrogate itself, a symbolic link or a junction by `FileAttributeTagInfo`, while other reparse points such as a
-  deduplicated or cloud file are served): 5 for a link whether it leads out of the folder or stays inside, 3 for a
-  missing root or a folder on the way that is missing or is a file, 2 for a missing file. With `cRoot` a file of more
-  than one name (a hard link, which may give a file outside the folder a name inside it) is 5 too unless `lLinked` is
-  `.T.`; without `cRoot` any file is opened. A name that is not a string, a root that is neither a string nor NIL, or
-  an `lLinked` that is neither logical nor NIL is `BASE/2021`. While the file is open elsewhere in the program (a
-  table, a `FOpen()`), a handle the registry keeps for it (closed by the program but kept for the locks, which POSIX
-  ties to the process) is reused: its identity is read first (`fstatat` beneath the root, no file opened), so that
-  opening a table's file again and again holds one descriptor. The web server's `FileIn()` is built on it
+  opens a regular file for reading, others free to read and write it (`FO_READ + FO_SHARED`), through the registry of
+  shared files as `FOpen()` does, and checks what it opened through the handle (`fstat`; `GetFileType` and the file's
+  attributes), so that nothing is swapped in between a check and the opening: a directory, a pipe, a device or a socket
+  is 5, and a pipe without a writer or a terminal is opened without waiting for one (`O_NONBLOCK`, cleared once the file
+  is known to be regular). Without `cRoot` (or with NIL) `cFile` is a name as `FOpen()` takes it (the file name SETs, a
+  link followed, found apart from letter case). With `cRoot`, a folder (a link in its own path followed) that is itself
+  found through the file name SETs, `cFile` is a path beneath it taken as spelled, the SETs not applied to it: names
+  between `/`, none empty, `.` or `..` (one rule for every system, `platform/blocking.c`), nor holding `\` or `:` on
+  Windows: 5 otherwise; each name is reached from the folder before it without following a symbolic link (POSIX:
+  `openat` with `O_NOFOLLOW`, one name at a time, the folders opened only to be searched on Linux (`O_PATH`), so a
+  folder of mode `0711` serves its files there, and for reading on the other POSIX systems; Windows: the path the system
+  reached for the file, `GetFinalPathNameByHandleW`, must be the root's own followed by those names apart from letter
+  case, so a link, a junction or a short 8.3 name on the way is refused; the file is opened first without following its
+  last name (`FILE_FLAG_OPEN_REPARSE_POINT`): a name surrogate there, a symbolic link or a junction by
+  `FileAttributeTagInfo`, dangling or not, is 5 as on POSIX, while another reparse point (a deduplicated or cloud file)
+  is opened again through it; every opening asks `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION`, so a named pipe's
+  server cannot act as the program): 5 for a link whether it leads out of the folder or stays inside, 3 for a missing
+  root or a folder on the way that is missing or is a file, 2 for a missing file. With `cRoot` a file of more than one
+  name (a hard link, which may give a file outside the folder a name inside it) is 5 too unless `lLinked` is `.T.`;
+  without `cRoot` any file is opened. A name that is not a string, a root that is neither a string nor NIL, or an
+  `lLinked` that is neither logical nor NIL is `BASE/2021`. While the file is open elsewhere in the program (a table, a
+  `FOpen()`), a handle the registry keeps for it (closed by the program but kept for the locks, which POSIX ties to the
+  process) is reused: its identity is read first (`fstatat` beneath the root, no file opened), so that opening a table's
+  file again and again holds one descriptor. The web server's `FileIn()` is built on it
   ([libraries.md](libraries.md#xbws)).
 - `rtl/files.prg`: `Directory( [cSpec], [cAttributes] )` lists the files without the attributes D, H and S, and those
   whose such attributes `cAttributes` all names (`V`, the volume label, gives none); `ADir` fills its arrays from it

@@ -11,6 +11,7 @@ STATIC s_aDate        // { nUnixSecond, cHttpDate }: the Date header of the seco
 STATIC s_aDays := { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
 STATIC s_aMonths := { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
 STATIC s_cHex := "0123456789ABCDEF"
+STATIC s_nJsonDepth   // the levels JsonSerializer's default options allow (MaxDepth)
 
 INIT PROCEDURE HttpUtilityInit()
    s_hReasons := { 100 => "Continue", 101 => "Switching Protocols", 103 => "Early Hints", 200 => "OK", ;
@@ -39,6 +40,7 @@ INIT PROCEDURE HttpUtilityInit()
                  "mp3" => "audio/mpeg", "mp4" => "video/mp4", "webm" => "video/webm" }
    HCaseMatch( s_hTypes, .F. )
    s_aDate := { -1, "" }
+   s_nJsonDepth := JsonSerializerOptions():MaxDepth
 RETURN
 
 CLASS HttpUtility
@@ -464,22 +466,28 @@ RETURN cAll
 CLASS HttpJson
    EXPORTED:
    // The text of xValue: JsonSerializer's (its classes' declarations and attributes, as .NET's web APIs write
-   // objects) for a value with an object anywhere inside; JsonEncode's, the same text without the serializer's walk,
-   // for any other (__JsonPlain()).
-   METHOD Encode( xValue ) INLINE IIF( __JsonPlain( xValue ), JsonEncode( xValue ), ;
-                                       JsonSerializer():Serialize( xValue ) )
+   // objects), written in one walk by __JsonEncodePlain() when the value holds no object and nests no deeper than
+   // the serializer's MaxDepth (the same text), else by the serializer (which raises its errors).
+   METHOD Encode( xValue )
    // The value of cText; given xTarget (an object to fill, a class's name, a type's form: "ARRAY OF CLASS Person"),
    // JsonSerializer's value of that type, else JsonDecode's. An error for text that is no JSON or does not fit.
    METHOD Decode( cText, xTarget ) INLINE IIF( xTarget == NIL, JsonDecode( cText ), ;
                                                JsonSerializer():Deserialize( cText, xTarget ) )
-   // Whether an error of Decode() is the text's: no JSON (JsonDecode's syntax, a number out of range, nesting too
-   // deep) or JSON that does not fit the target (the serializer's data errors), not the program's (an argument, a
-   // class or an attribute that is wrong, a converter's own error).
-   METHOD IsTextError( xError )
+   // Whether an error of Decode( cText ) is the text's: no JSON (the reading's syntax, a number out of range,
+   // nesting too deep) or JSON that does not fit the target (the serializer's data errors), not the program's (an
+   // argument, a class or an attribute that is wrong, a converter's own error). The reading and the serializer give
+   // the text as their error's first argument: an error about other text (a converter's own JsonDecode()) is not it.
+   METHOD IsTextError( xError, cText )
 ENDCLASS
 
-METHOD IsTextError( xError ) CLASS HttpJson
-   IF ! ( ValType( xError ) == "O" .AND. xError:ClassName() == "ERROR" .AND. xError:subSystem == "BASE" )
+METHOD Encode( xValue ) CLASS HttpJson
+   LOCAL cText := __JsonEncodePlain( xValue, s_nJsonDepth )
+RETURN IIF( cText == NIL, JsonSerializer():Serialize( xValue ), cText )
+
+METHOD IsTextError( xError, cText ) CLASS HttpJson
+   IF ! ( ValType( xError ) == "O" .AND. xError:ClassName() == "ERROR" .AND. xError:subSystem == "BASE" .AND. ;
+          ValType( xError:args ) == "A" .AND. ! Empty( xError:args ) .AND. ValType( xError:args[ 1 ] ) == "C" .AND. ;
+          xError:args[ 1 ] == cText )
       RETURN .F.
    ELSEIF xError:subCode == JSON_ERROR_DECODE
       RETURN AScan( { EG_SYNTAX, EG_NUMOVERFLOW, EG_LIMIT, EG_DATATYPE }, xError:genCode ) > 0

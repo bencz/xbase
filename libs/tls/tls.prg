@@ -68,9 +68,14 @@ CLASS TlsContext
    METHOD IsServer() INLINE .F.
    // Whether the peer's certificate is checked (a client's, unless UNSAFE_NO_VERIFICATION).
    METHOD Verifies() INLINE ::lVerifies
+   // The last handshake of WrapAsync() that failed: { nError, nSystemError, cText } as its TlsStream had them
+   // ({ TLS_OK, 0, "" } before any), for a report; the streams of other connections may fail meanwhile.
+   METHOD HandshakeError() INLINE ::aHandshake
    PROTECTED:
    VAR pCtx
    VAR aError INIT { TLS_OK, 0, "" }
+   VAR aHandshake INIT { TLS_OK, 0, "" }
+   METHOD Wrapped( oTls, lDone )
    VAR lVerifies INIT .F.
    METHOD Made( lServer, hOptions, aKnown )
    METHOD Failed( cText )
@@ -137,22 +142,24 @@ CLASS TlsClientContext INHERIT TlsContext
    EXPORTED:
    METHOD New( hOptions )
    // A TlsStream over oStream once its handshake as the client of cHost with this context succeeded: a task of it, or
-   // of NIL when the handshake failed, raised an error or oToken ended it (the TlsStream closed, oStream with it). The
-   // hook of a client's https URLs: oClient:UseHttps( {| oSocket, cHost, oToken | oContext:WrapAsync( oSocket, cHost,
-   // oToken ) } ).
+   // of NIL when the handshake failed or oToken ended it (the TlsStream closed, oStream with it; HandshakeError()). An
+   // error raised meanwhile (a stream without the contract's methods) closes them and is raised again. The hook of a
+   // client's https URLs: oClient:UseHttps( {| oSocket, cHost, oToken | oContext:WrapAsync( oSocket, cHost, oToken ) } ).
    ASYNC METHOD WrapAsync( oStream, cHost, oToken )
    HIDDEN:
    METHOD SystemTrust()
 ENDCLASS
 
 ASYNC METHOD WrapAsync( oStream, cHost, oToken ) CLASS TlsClientContext
-   LOCAL oTls, lDone
+   LOCAL oTls := TlsStream():New( oStream ), lDone := .F.
    TRY
-      oTls := TlsStream():New( oStream )
       lDone := AWAIT oTls:AuthenticateAsClientAsync( cHost, Self, oToken )
-   CATCH
+   FINALLY
+      IF ! lDone
+         oTls:Close()
+      ENDIF
    END
-RETURN Wrapped( oTls, oStream, lDone )
+RETURN ::Wrapped( oTls, lDone )
 
 METHOD New( hOptions ) CLASS TlsClientContext
    LOCAL cFile, cDir, aAlpn, cWire, lUnsafe, lSystem
@@ -231,8 +238,9 @@ CLASS TlsServerContext INHERIT TlsContext
    // The context of host name cName: an AddHost()'s, else this one.
    METHOD ForHost( cName )
    // A TlsStream over oStream once its handshake as a server with this context succeeded: a task of it, or of NIL when
-   // the handshake failed, raised an error or oToken ended it (the TlsStream closed, oStream with it). The hook of a
-   // server's https URLs: oApp:UseHttps( {| oSocket, oApp, oToken | oContext:WrapAsync( oSocket, oToken ) } ).
+   // the handshake failed or oToken ended it (the TlsStream closed, oStream with it; HandshakeError()). An error raised
+   // meanwhile closes them and is raised again. The hook of a server's https URLs:
+   // oApp:UseHttps( {| oSocket, oApp, oToken | oContext:WrapAsync( oSocket, oToken ) } ).
    ASYNC METHOD WrapAsync( oStream, oToken )
    HIDDEN:
    VAR oAlpn           // TlsAlpnList: its protocols, which the ALPN callback reads (C memory: never moved)
@@ -240,24 +248,23 @@ CLASS TlsServerContext INHERIT TlsContext
 ENDCLASS
 
 ASYNC METHOD WrapAsync( oStream, oToken ) CLASS TlsServerContext
-   LOCAL oTls, lDone
+   LOCAL oTls := TlsStream():New( oStream ), lDone := .F.
    TRY
-      oTls := TlsStream():New( oStream )
       lDone := AWAIT oTls:AuthenticateAsServerAsync( Self, oToken )
-   CATCH
+   FINALLY
+      IF ! lDone
+         oTls:Close()
+      ENDIF
    END
-RETURN Wrapped( oTls, oStream, lDone )
+RETURN ::Wrapped( oTls, lDone )
 
-// What WrapAsync() gives: oTls once its handshake succeeded (lDone), else NIL with oTls closed, which closes oStream,
-// or oStream itself when no TlsStream was made of it.
-STATIC FUNCTION Wrapped( oTls, oStream, lDone )
+// What WrapAsync() gives once the handshake ended without an error: oTls when it succeeded, else NIL, its error kept
+// (HandshakeError()); oTls is closed then (which closes its stream).
+METHOD Wrapped( oTls, lDone ) CLASS TlsContext
    IF lDone == .T.
       RETURN oTls
-   ELSEIF oTls != NIL
-      oTls:Close()
-   ELSEIF ValType( oStream ) == "O"
-      oStream:Close()
    ENDIF
+   ::aHandshake := { oTls:Error(), oTls:SystemError(), oTls:ErrorText() }
 RETURN NIL
 
 METHOD New( cCertFile, cKeyFile, hOptions ) CLASS TlsServerContext

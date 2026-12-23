@@ -579,8 +579,8 @@ METHOD Typed( xJson, cType, oOwner, xMember ) CLASS JsonReader
    DO CASE
    CASE cName == "CLASS"
       RETURN ::Instance( cRest, xJson, oOwner, xMember )
-   CASE cKind == ""
-      ::Fail( EG_DATATYPE, "JSON has no value of type " + cType )
+   CASE cKind == "" // a declaration's mistake, not the text's
+      ::Fail( EG_ARG, "JSON has no value of type " + cType )
    CASE cKind == "N" // a string too, with JSON_NUMBERS_READ_STRING
       RETURN ::Number( xJson, cName, cType )
    CASE cKind != "*" .AND. cKind != ValType( xJson )

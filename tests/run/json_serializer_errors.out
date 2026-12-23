@@ -51,7 +51,7 @@ BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CLASS Item, found a number (1
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CHARACTER, found a logical (false) at $.Kids[1].Kids[0].Name
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected HASH, found an array at $.Map
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected NUMERIC|CHARACTER, found an object at $.Either
-BASE 9066 33 JSONSERIALIZER:DESERIALIZE | JSON has no value of type BLOCK at $.Rule
+BASE 9066 1 JSONSERIALIZER:DESERIALIZE | JSON has no value of type BLOCK at $.Rule
 BASE 9066 1 JSONSERIALIZER:DESERIALIZE | No class NoSuchClass makes objects to read a JSON value into at $.Lost
 BASE 9066 33 JSONSERIALIZER:DESERIALIZE | Expected CLASS Item, found an array at $
 BASE 9066 1 JSONSERIALIZER:DESERIALIZE | No class NoSuchClass makes objects to read a JSON value into at $

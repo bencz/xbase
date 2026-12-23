@@ -7,11 +7,12 @@ POST: 200     100004 got bb
 kept: .T. handshakes:          1 idle:          1
 ALPN: 127.0.0.1 http/1.1
 a handler's token, twice: live live handshakes:          1 the server's connections:          1
-another name: HTTP          1 handshakes:          2 kept by the client: failed
+another name: HTTP          1 handshakes:          2 kept by the client: failed the context's error: .T. .T.
 the server's connections after it:          0
 stop .T. .T.
 start h2 .T.
 h2 without a protocol: HTTP          5
-  reported:          0 HTTP/3 ALPN chose h2, which no AddProtocol() serves
+h2 without a protocol: HTTP          5
+  reported once:          0          1 HTTP/3 ALPN chose h2, which no AddProtocol() serves: the TLS context's ALPN list must match AddProtocol()
 stop h2 .T.
 a silent server: HTTP          2 the hook's token: .T. within 3 s: .T.
