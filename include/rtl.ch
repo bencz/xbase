@@ -76,6 +76,7 @@ EXTERN FUNCTION JsonDecode( cJson, [oObject] ) NATIVE
 EXTERN FUNCTION JsonEncode( xValue, [lPretty] ) NATIVE RESULT STRING
 EXTERN FUNCTION __JsonDate( cText ) NATIVE
 EXTERN FUNCTION __JsonNumber( nJson, cType ) NATIVE
+EXTERN FUNCTION __JsonPlain( xValue ) NATIVE RESULT LOGICAL
 EXTERN FUNCTION __JsonRead( cJson ) NATIVE
 // The serializer (rtl/jsonserializer.prg, constants in json.ch)
 EXTERN FUNCTION JsonSerializer() NATIVE
@@ -702,7 +703,7 @@ EXTERN FUNCTION FErase( cFile ) NATIVE
 EXTERN FUNCTION FError() NATIVE
 EXTERN FUNCTION File( cSpec ) NATIVE
 EXTERN FUNCTION FOpen( cFile, [nMode] ) NATIVE
-EXTERN FUNCTION FOpenRegular( cFile, [cRoot] ) NATIVE
+EXTERN FUNCTION FOpenRegular( cFile, [cRoot], [lLinked] ) NATIVE
 EXTERN FUNCTION FRead( nHandle, @cBuffer, nBytes ) NATIVE
 EXTERN FUNCTION FReadStr( nHandle, nBytes ) NATIVE
 EXTERN FUNCTION FRename( cOld, cNew ) NATIVE

@@ -506,13 +506,23 @@ int xb_os_file_open(const char *path, int32_t mode, xb_file *f, int32_t *err) {
   return 1;
 }
 
+/* A directory's descriptor that serves only to reach its names: one its user may search but not read (mode 0711)
+ * opens too where the system has a flag for it. */
+#if defined(O_PATH)
+#define DIR_SEARCH O_PATH
+#elif defined(O_SEARCH)
+#define DIR_SEARCH O_SEARCH
+#else
+#define DIR_SEARCH O_RDONLY
+#endif
+
 /* A descriptor opened O_NONBLOCK (a FIFO without a writer, a terminal do not hold the open) kept when it is a regular
- * file, made blocking again; closed otherwise. */
-static int regular_fd(int fd, xb_file *f, int32_t *err) {
+ * file, with one name unless `linked`, made blocking again; closed otherwise. */
+static int regular_fd(int fd, int linked, xb_file *f, int32_t *err) {
   struct stat st;
   int flags = -1;
-  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || (flags = fcntl(fd, F_GETFL)) == -1 ||
-      fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == -1) {
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || (!linked && st.st_nlink > 1) ||
+      (flags = fcntl(fd, F_GETFL)) == -1 || fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == -1) {
     close(fd);
     *err = XB_FERR_ACCESS;
     return 0;
@@ -538,47 +548,32 @@ static int32_t beneath_error(int dir, const char *name, int e, int folder) {
   return folder && e == ENOENT ? XB_FERR_PATH : dos_error(e);
 }
 
-int xb_os_file_open_regular(const char *root, const char *rel, xb_file *f, int32_t *err) {
-  int fd;
-  if (!root) {
-    do {
-      fd = open(rel, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
-    } while (fd < 0 && errno == EINTR);
-    if (fd < 0) {
-      *err = path_error(rel, errno);
-      return 0;
-    }
-    return regular_fd(fd, f, err);
-  }
+/* Beneath a root, one name at a time from the directory before it (the names' rule is checked by the caller). */
+int xb_os_file_open_regular(const char *root, const char *rel, int linked, xb_file *f, int32_t *err) {
+  if (!root) return open_as(rel, O_RDONLY | O_NONBLOCK | O_NOCTTY, 0, f, err) && regular_fd((int)*f, 1, f, err);
   size_t len = strlen(rel);
   char *names = malloc(len + 1);
   if (!names) {
-    *err = 8;
+    *err = XB_FERR_MEMORY;
     return 0;
   }
   memcpy(names, rel, len + 1);
-  int dir;
+  int dir, fd = -1;
   do {
-    dir = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    dir = open(root, DIR_SEARCH | O_DIRECTORY | O_CLOEXEC);
   } while (dir < 0 && errno == EINTR);
   if (dir < 0) *err = errno == ENOENT ? XB_FERR_PATH : dos_error(errno);
-  fd = -1;
   for (char *name = names, *slash; dir >= 0; name = slash + 1) {
-    fd = -1;
     slash = strchr(name, '/');
     if (slash) *slash = '\0';
-    if (!*name || !strcmp(name, ".") || !strcmp(name, "..")) {
-      *err = XB_FERR_ACCESS;
-    } else {
-      fd = open_beneath(dir, name, slash ? O_RDONLY | O_DIRECTORY : O_RDONLY | O_NONBLOCK);
-      if (fd < 0) *err = beneath_error(dir, name, errno, slash != NULL);
-    }
+    fd = open_beneath(dir, name, slash ? DIR_SEARCH | O_DIRECTORY : O_RDONLY | O_NONBLOCK);
+    if (fd < 0) *err = beneath_error(dir, name, errno, slash != NULL);
     close(dir);
     dir = fd >= 0 && slash ? fd : -1;
     if (!slash) break;
   }
   free(names);
-  return fd >= 0 ? regular_fd(fd, f, err) : 0; /* the last name's */
+  return fd >= 0 && regular_fd(fd, linked, f, err); /* the last name's */
 }
 
 int xb_os_file_open_always(const char *path, int32_t mode, xb_file *f, int32_t *err) {
@@ -852,7 +847,7 @@ int xb_os_dir_open(const char *path, xb_dir *d, int32_t *err) {
   if (!buf) {
     free(out);
     closedir(dir);
-    *err = 8;
+    *err = XB_FERR_MEMORY;
     return 0;
   }
   memcpy(buf, dirPath, len);

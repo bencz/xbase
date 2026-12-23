@@ -9,7 +9,7 @@
 
 int xb_os_file_open(const char *path, int32_t mode, xb_file *f, int32_t *err);
 int xb_os_file_open_always(const char *path, int32_t mode, xb_file *f, int32_t *err);
-int xb_os_file_open_regular(const char *root, const char *rel, xb_file *f, int32_t *err);
+int xb_os_file_open_regular(const char *root, const char *rel, int linked, xb_file *f, int32_t *err);
 int xb_os_file_create(const char *path, int32_t attr, xb_file *f, int32_t *err);
 int64_t xb_os_file_read(xb_file f, void *buf, size_t n, int32_t *err);
 int xb_os_file_write(xb_file f, const void *buf, size_t n, int32_t *err);

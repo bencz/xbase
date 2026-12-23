@@ -91,6 +91,8 @@ typedef struct encoder {
   uint32_t depth, used;  /* the levels written now; those ever used, whose names and slots are freed at the end */
   int32_t gencode;     /* the failure's generic code (EG_ARG, EG_LIMIT), 0 while there is none */
   const char *failure; /* its description */
+  int probe;           /* the walk only looks for an object (__JsonPlain): no value or key is written */
+  int object;          /* the probe met one, and stopped there */
 } encoder;
 
 static int enc_fail(encoder *e, int32_t gencode, const char *what) {
@@ -236,6 +238,10 @@ static void enc_fields(enc_level *l, const xb_object *o) {
 /* Writes `v`: a value at once, or the start of an array, a hash or an object, whose level is pushed. 0 on a failure. */
 static int enc_value(encoder *e, const xb_item *v) {
   char text[XB_NUM_ROUND_TRIP_SIZE];
+  if (e->probe && v->type != XB_T_ARRAY && v->type != XB_T_HASH) {
+    e->object = v->type == XB_T_OBJECT;
+    return !e->object;
+  }
   switch (v->type) {
     case XB_T_NIL: put(e, "null", 4); return 1;
     case XB_T_LOGICAL:
@@ -313,13 +319,40 @@ static int enc_next(encoder *e, xb_item *v) {
   }
   if (l->written++) put_char(e, ',');
   if (e->pretty) put_line(e, e->depth);
-  if (keyed) {
+  if (keyed && !e->probe) {
     if (name) put_string(e, name, strlen(name));
     else if (!put_key(e, l, &key)) return -1;
     if (e->pretty) put(e, ": ", 2);
     else put_char(e, ':');
   }
   return 1;
+}
+
+/* Walks `first` (argv[0] or NIL) whole, writing it unless the encoder probes: 1 when it went through, 0 when it
+ * failed (or the probe met an object). `*stopped`: a pending request (an error, BREAK, QUIT) stopped it. */
+static int enc_walk(encoder *e, uint32_t argc, const xb_item *argv, int *stopped) {
+  xb_item v; /* the value written now */
+  xb_set_nil(&v);
+  if (argc) v = argv[0];
+  xb_gc_root_push(e->ctx, &v);
+  int ok = enc_value(e, &v);
+  for (uint32_t steps = 1; ok && e->depth && !e->full && !e->tooLong; ++steps) {
+    /* every value is in a root; no destructor runs: it could change a hash being written (a key written twice) */
+    if (steps % JSON_POLL == 0 && xb_pending_get(e->ctx) && xb_pending_safepoint(e->ctx)) {
+      *stopped = 1;
+      break;
+    }
+    int next = enc_next(e, &v);
+    if (next > 0) ok = enc_value(e, &v);
+    else ok = next == 0;
+  }
+  xb_gc_root_pop(e->ctx, 1 + 2 * e->depth);
+  for (uint32_t k = 0; k < e->used; ++k) {
+    free(enc_level_at(e, k)->names);
+    free(enc_level_at(e, k)->slots);
+  }
+  free(e->far);
+  return ok;
 }
 
 /* JsonEncode( xValue, [lPretty] ): the JSON text of the value (docs/json.md); with lPretty, one value a line, indented
@@ -335,27 +368,7 @@ void xbf_JSONENCODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   encoder e = {.ctx = ctx, .out = {inPlace, 0, sizeof inPlace, 0}, .cp = xb_codepage_of(ctx), .near = near};
   e.utf8 = e.cp == xb_codepage_utf8();
   e.pretty = argc > 1 && argv[1].type == XB_T_LOGICAL && argv[1].v.l;
-  xb_item v; /* the value written now */
-  xb_set_nil(&v);
-  if (argc) v = argv[0];
-  xb_gc_root_push(ctx, &v);
-  int ok = enc_value(&e, &v), stopped = 0;
-  for (uint32_t steps = 1; ok && e.depth && !e.full && !e.tooLong; ++steps) {
-    /* every value is in a root; no destructor runs: it could change a hash being written (a key written twice) */
-    if (steps % JSON_POLL == 0 && xb_pending_get(ctx) && xb_pending_safepoint(ctx)) {
-      stopped = 1;
-      break;
-    }
-    int next = enc_next(&e, &v);
-    if (next > 0) ok = enc_value(&e, &v);
-    else ok = next == 0;
-  }
-  xb_gc_root_pop(ctx, 1 + 2 * e.depth);
-  for (uint32_t k = 0; k < e.used; ++k) {
-    free(enc_level_at(&e, k)->names);
-    free(enc_level_at(&e, k)->slots);
-  }
-  free(e.far);
+  int stopped = 0, ok = enc_walk(&e, argc, argv, &stopped);
   if (stopped) {
     xb_buffer_free(&e.out);
     return;
@@ -384,6 +397,18 @@ void xbf_JSONENCODE(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
     xb_error_memory(ctx, ret, "JSONENCODE", argc, argv);
   }
   xb_buffer_free(&e.out);
+}
+
+/* __JsonPlain( xValue ): .T. when JsonEncode's walk of the value meets no object (nor the value inside itself, nor
+ * more than 512 levels): the values JsonEncode writes as JsonSerializer does, faster (docs/json.md). .F. otherwise:
+ * the walk stops at the first object. */
+void xbf___JSONPLAIN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
+  char inPlace[XB_TEXT_IN_PLACE];
+  enc_level near[JSON_NEAR_LEVELS];
+  encoder e = {.ctx = ctx, .out = {inPlace, 0, sizeof inPlace, 0}, .cp = xb_codepage_of(ctx), .near = near, .probe = 1};
+  int stopped = 0, ok = enc_walk(&e, argc, argv, &stopped);
+  xb_buffer_free(&e.out);
+  if (!stopped) xb_set_logical(ret, ok && !e.full && !e.tooLong);
 }
 
 /* Reading. */

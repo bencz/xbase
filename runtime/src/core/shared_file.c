@@ -505,6 +505,16 @@ static void remember(entry *e, xb_file f, int access) {
   e->plain[e->nplain++].access = access;
 }
 
+/* A kept handle of the program's that an opening outside the registry with `access` takes again, from the file's start
+ * (one that cannot be moved there stays kept, for no one); 0 for none. */
+static int reuse_plain(entry *e, int access, xb_file *f) {
+  if (!unpark(e, KEPT_PLAIN + access, f)) return 0;
+  int32_t ignored;
+  if (xb_platform_file_seek(*f, 0, FS_SET, &ignored) == 0) return 1;
+  park(e, *f, KEPT_NONE);
+  return 0;
+}
+
 int xb_shared_plain_open(const char *path, int32_t mode, xb_file *f, int32_t *err) {
   registry_lock();
   entry *e = in_use(path, 0);
@@ -514,21 +524,24 @@ int xb_shared_plain_open(const char *path, int32_t mode, xb_file *f, int32_t *er
     xb_mutex_unlock(&registry.lock);
     return 0;
   }
-  if (e && !xb_platform_locks_per_handle() && unpark(e, KEPT_PLAIN + access, f)) { /* again from its start */
-    int32_t ignored;
-    ok = xb_platform_file_seek(*f, 0, FS_SET, &ignored) == 0;
-    if (!ok) park(e, *f, KEPT_NONE);
-  }
+  if (e && !xb_platform_locks_per_handle()) ok = reuse_plain(e, access, f);
   if (!ok) ok = xb_platform_file_open(path, mode, f, err);
   if (ok && e && !xb_platform_locks_per_handle()) remember(e, *f, access);
   xb_mutex_unlock(&registry.lock);
   return ok;
 }
 
-int xb_shared_plain_open_regular(const char *root, const char *rel, xb_file *f, int32_t *err) {
+/* The file is known by the handle only (its path is checked as it opens): when the program keeps a handle of it, that
+ * one is used and the new one kept in its place, so that the handles kept do not grow with the openings. */
+int xb_shared_plain_open_regular(const char *root, const char *rel, int linked, xb_file *f, int32_t *err) {
   registry_lock();
-  int ok = xb_platform_file_open_regular(root, rel, f, err);
+  int ok = xb_platform_file_open_regular(root, rel, linked, f, err);
   entry *e = ok && !xb_platform_locks_per_handle() ? in_use(NULL, *f) : NULL;
+  xb_file kept;
+  if (e && reuse_plain(e, FO_READ, &kept)) {
+    park(e, *f, KEPT_PLAIN + FO_READ);
+    *f = kept;
+  }
   if (e) remember(e, *f, FO_READ);
   xb_mutex_unlock(&registry.lock);
   return ok;

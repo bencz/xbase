@@ -64,14 +64,17 @@ void xbf_FOPEN(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   xb_set_int(ret, ok ? (int64_t)f : -1);
 }
 
-/* FOpenRegular( cFile, [cRoot] ): the handle of a regular file opened for reading, shared (FO_READ + FO_SHARED), -1
- * when it cannot be: anything else (a directory, a pipe, a device) is 5 without waiting on it. With cRoot, cFile is
- * a path beneath that folder ("/" between its names, none empty, "." or ".."), reached without a symbolic link
+/* FOpenRegular( cFile, [cRoot], [lLinked] ): the handle of a regular file opened for reading, shared (FO_READ +
+ * FO_SHARED), -1 when it cannot be: anything else (a directory, a pipe, a device) is 5 without waiting on it. With
+ * cRoot (a name as FOpen() takes it), cFile is a path beneath that folder, as spelled ("/" between its names, none
+ * empty, "." or ".."), reached without a symbolic link, and a file of one name unless lLinked is .T.
  * (xb_platform_file_open_regular): a server's file named by a request stays under its folder. A name that is not a
- * string is BASE/2021. */
+ * string, a root neither NIL nor a string, lLinked neither NIL nor logical are BASE/2021. */
 void xbf_FOPENREGULAR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   int rooted = argc > 1 && argv[1].type != XB_T_NIL;
-  if (argc < 1 || argv[0].type != XB_T_STRING || (rooted && argv[1].type != XB_T_STRING)) {
+  int linked = argc > 2 && argv[2].type == XB_T_LOGICAL && argv[2].v.l;
+  if (argc < 1 || argv[0].type != XB_T_STRING || (rooted && argv[1].type != XB_T_STRING) ||
+      (argc > 2 && argv[2].type != XB_T_NIL && argv[2].type != XB_T_LOGICAL)) {
     xb_fn_arg_error(ctx, ret, 2021, "FOPENREGULAR", argc, argv);
     return;
   }
@@ -80,7 +83,7 @@ void xbf_FOPENREGULAR(xb_ctx *ctx, xb_item *ret, uint32_t argc, xb_item *argv) {
   const char *rel = rooted ? path_arg(argc, argv, 0) : path;
   xb_file f = 0;
   int32_t err = 2;
-  int ok = rel && (!rooted || root) && xb_shared_plain_open_regular(root, rel, &f, &err);
+  int ok = rel && (!rooted || root) && xb_shared_plain_open_regular(root, rel, linked, &f, &err);
   free(root);
   free(path);
   set_error(ctx, ok, err);
