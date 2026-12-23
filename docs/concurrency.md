@@ -278,15 +278,17 @@ Done (`core/sched.c`, [runtime.md](runtime.md#threads-and-synchronization)), but
   steal from as from one another (the ring serves another thread once its thread ends); the half a full ring sheds goes
   to the pool's queue, which a worker looks at first once every 61 tasks, taking its share of what waits. A worker that
   finds nothing steals half of another's ring (that worker's next task when its ring is empty and it has seen that
-  worker run the same task 5 µs (its count of tasks unchanged): a task that ends soon runs the task it made ready
-  itself, without a thread switch), searches 50 µs more while another worker runs (one searcher at a time), then parks;
-  a submission wakes a parked worker, or starts one, while fewer are active than the target and none searches; a
-  continuation a completion readies into the worker's empty next slot wakes none, only the monitor when it is idle
-  (`XB_SUBMIT_CONTINUE`: the completer usually ends or suspends at once and the worker runs it, where a woken worker
-  would only search, which kept one spinning, three times the processor time of `async`; one that goes on hands it over
-  once it runs long). A `TaskRun()` from a task wakes as any submission: its parent goes on. The counters every worker
-  changes (active, searching, queued and ended tasks) each sit on a cache line of their own (`XB_CACHE_LINE`,
-  `core/sync.h`), so that changing one does not slow the readers of another.
+  worker run the same task, or serve the poller, 5 µs (its count of tasks unchanged): a task that ends soon runs the
+  task it made ready itself, without a thread switch, and a continuation the poller's events made ready waits no
+  longer for a worker a collection stopped while it served them), searches 50 µs more while another worker runs (one
+  searcher at a time), then parks (a collection that waits is served first, between tasks); a submission wakes a
+  parked worker, or starts one, while fewer are active than the target and none searches; a continuation a completion
+  readies into the worker's empty next slot wakes none, only the monitor when it is idle (`XB_SUBMIT_CONTINUE`: the
+  completer usually ends or suspends at once and the worker runs it, where a woken worker would only search, which
+  kept one spinning, three times the processor time of `async`; one that goes on hands it over once it runs long). A
+  `TaskRun()` from a task wakes as any submission: its parent goes on. The counters every worker changes (active,
+  searching, queued and ended tasks) each sit on a cache line of their own (`XB_CACHE_LINE`, `core/sync.h`), so that
+  changing one does not slow the readers of another.
 - **Blocking handoff**: every operation that may block the thread runs through the runtime: one that waits (`Mutex`
   waits, `Wait()`, a lock's pause between tries, a command run) through `xb_sleeping_run`, one that usually returns at
   once (a file's I/O, a file lock tried, console output) through `xb_blocking_run`. While a worker running a task waits

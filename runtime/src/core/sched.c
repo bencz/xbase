@@ -21,8 +21,8 @@
  * neither parked nor away: BLOCKED or LONG) and none searches (the searcher finds the task; one that finds work wakes
  * another for what is left, one that gives up looks at the count before it parks; a worker woken from its park wakes
  * none: more wakes cost more than the work they find, and the monitor puts a worker beside one that runs long). A thief
- * takes another worker's next task only once it has seen that worker run the same task for STEAL_NEXT_NS (its count of
- * tasks unchanged since it first looked): a task that ends soon runs the
+ * takes another worker's next task only once it has seen that worker run the same task, or serve the poller, for
+ * STEAL_NEXT_NS (its count of tasks unchanged since it first looked): a task that ends soon runs the
  * task it made ready itself (a continuation, a value handed over), without a thread switch. A worker running a task
  * that waits (XB_BLOCK_WAITS: a park, a pause) counts as inactive meanwhile: when work waits, another worker takes its
  * place (blocking handoff): one started at once while fewer than twice the target are alive, past that one at a time,
@@ -298,13 +298,13 @@ static void *runq_get(worker *w) {
   }
 }
 
-/* Whether thief `w` may take `v`'s next task: `v` is away (BLOCKED, LONG), or `w` has seen it run one task (a CALL is
- * part of its run) for STEAL_NEXT_NS, its count of tasks the same as when `w` first looked (`w->eye`). An idle `v`
- * takes it in a moment. */
+/* Whether thief `w` may take `v`'s next task: `v` is away (BLOCKED, LONG), or `w` has seen it stay in one task (a CALL
+ * is part of its run) or between two (IDLE: serving the poller, whose completions fill its next slot, where a
+ * collection may stop it) for STEAL_NEXT_NS, its count of tasks the same as when `w` first looked (`w->eye`). A parked
+ * worker's next slot is empty. */
 static int next_stealable(worker *w, const worker *v) {
   uint32_t run = xb_atomic_load32(&v->run, XB_ACQUIRE);
   if (run == RUN_BLOCKED || run == RUN_LONG) return 1;
-  if (run != RUN_RUNNING && run != RUN_CALL) return 0;
   uint32_t runs = xb_atomic_load32(&v->runs, XB_ACQUIRE);
   int64_t now = xb_platform_monotonic_ns();
   if (w->eye.victim != v || w->eye.runs != runs) {
@@ -594,6 +594,9 @@ static void worker_body(xb_ctx *ctx, void *arg) {
       xb_atomic_add32(&counts.active.n, (uint32_t)-1, XB_ACQ_REL);
       break;
     }
+    /* a collection that waits is served between tasks: a worker may go round without parking while a task is counted
+     * queued that it may not take yet */
+    if (xb_pending_get(ctx) & XB_PENDING_SAFEPOINT) xb_pending_safepoint(ctx);
     void *t = find_work(w);
     if (!t) t = search(ctx, w);
     if (t) {
