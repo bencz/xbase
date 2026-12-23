@@ -178,7 +178,7 @@ METHOD ParseFields( aLines, nFirst, nMaxCount ) CLASS HttpReader
       IF ! s_oUtil:IsToken( cName )
          RETURN 400
       ENDIF
-      AAdd( aHeaders, { cName, TrimWhite( SubStr( cLine, nColon + 1 ) ) } )
+      AAdd( aHeaders, { cName, s_oUtil:TrimBlanks( SubStr( cLine, nColon + 1 ) ) } )
       IF ! cName $ hFirst
          hFirst[ cName ] := ATail( aHeaders )[ 2 ]
       ENDIF
@@ -194,8 +194,9 @@ CLASS HttpBody
    METHOD New( oReader, nMode, nLength )
    // A body framed by a head's fields (the aHeaders of ParseFields): NIL for fields that contradict each other
    // (Transfer-Encoding with Content-Length, different lengths), a request's coding that does not end in chunked, a
-   // length that is no number: the signs of request smuggling and response splitting. A response's (lResponse) goes
-   // up to the stream's end when neither field frames it.
+   // length that is no number: the signs of request smuggling and response splitting; 501 for a request's codings
+   // before its chunked (gzip, chunked), which the server does not undo. A response's (lResponse) goes up to the
+   // stream's end when neither field frames it.
    METHOD FromFields( oReader, aHeaders, lResponse )
    // The most bytes and fields of a chunked body's trailer: Self.
    METHOD LimitTrailers( nMost, nCount ) INLINE ::nTrailerMost := nMost, ::nTrailerCount := nCount, Self
@@ -260,6 +261,9 @@ METHOD FromFields( oReader, aHeaders, lResponse ) CLASS HttpBody
          ! AScan( aCodings, "chunked" ) == Len( aCodings )
          RETURN NIL
       ELSEIF ATail( aCodings ) == "chunked"
+         IF ! lResponse .AND. Len( aCodings ) > 1
+            RETURN 501 // a request's coding the server does not undo (RFC 9112 6.1)
+         ENDIF
          RETURN ::New( oReader, BODY_CHUNKED )
       ENDIF
       RETURN IIF( lResponse, ::New( oReader, BODY_TO_END ), NIL )
@@ -328,8 +332,8 @@ ASYNC METHOD NextChunkAsync( oToken ) CLASS HttpBody
       ::nLeft := nSize
       RETURN .T.
    ENDIF
-   DO WHILE .T.
-      cLine := AWAIT ::oReader:ReadLineAsync( CHUNK_LINE_MOST, oToken )
+   DO WHILE .T. // each line within what is left of the trailers' bytes (MaxHeaderSize)
+      cLine := AWAIT ::oReader:ReadLineAsync( ::nTrailerMost - nTrailer, oToken )
       IF cLine == NIL .OR. ( nTrailer += Len( cLine ) ) > ::nTrailerMost
          RETURN ::Fail( IIF( cLine == NIL .AND. ::oReader:TimedOut(), 408, 400 ) )
       ENDIF
@@ -366,7 +370,7 @@ RETURN NIL
 STATIC FUNCTION ChunkSize( cLine )
    LOCAL nLen := Len( cLine ), i, nAt, nSize
    nAt := 1
-   DO WHILE nAt <= nLen .AND. Upper( SubStr( cLine, nAt, 1 ) ) $ "0123456789ABCDEF"
+   DO WHILE nAt <= nLen .AND. s_oUtil:HexValue( SubStr( cLine, nAt, 1 ) ) != NIL
       nAt++
    ENDDO
    IF ( nSize := s_oUtil:HexValue( Left( cLine, nAt - 1 ) ) ) == NIL
@@ -400,13 +404,3 @@ STATIC FUNCTION ChunkSize( cLine )
    ENDDO
 RETURN nSize
 
-// A field's value without the spaces and tabs around it (those inside stay).
-STATIC FUNCTION TrimWhite( cValue )
-   LOCAL nFirst := 1, nLast := Len( cValue )
-   DO WHILE nFirst <= nLast .AND. SubStr( cValue, nFirst, 1 ) $ " " + Chr( 9 )
-      nFirst++
-   ENDDO
-   DO WHILE nLast >= nFirst .AND. SubStr( cValue, nLast, 1 ) $ " " + Chr( 9 )
-      nLast--
-   ENDDO
-RETURN SubStr( cValue, nFirst, nLast - nFirst + 1 )

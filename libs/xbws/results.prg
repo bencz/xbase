@@ -7,10 +7,21 @@
 
 STATIC s_oUtil
 STATIC s_oJson
+STATIC s_aDevices // the device names of Windows, upper case
 
 INIT PROCEDURE HttpResultsInit()
+   LOCAL cBase, i
    s_oUtil := HttpUtility()
    s_oJson := HttpJson()
+   s_aDevices := { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" }
+   FOR EACH cBase IN { "COM", "LPT" }
+      FOR i := 0 TO 9
+         AAdd( s_aDevices, cBase + Str( i, 1 ) )
+      NEXT
+      AAdd( s_aDevices, cBase + Chr( 0xC2 ) + Chr( 0xB9 ) ) // the superscripts 1, 2 and 3 in UTF-8
+      AAdd( s_aDevices, cBase + Chr( 0xC2 ) + Chr( 0xB2 ) )
+      AAdd( s_aDevices, cBase + Chr( 0xC2 ) + Chr( 0xB3 ) )
+   NEXT
 RETURN
 
 // The results' makers: Results():Ok( ... ), Results():NotFound(), ...
@@ -42,14 +53,20 @@ CLASS Results
       IIF( lPreserveMethod == .T., IIF( lPermanent == .T., 308, 307 ), IIF( lPermanent == .T., 301, 302 ) ) ;
       ):WithHeader( "Location", cUrl )
    // A file's bytes (its media type by its extension unless given; with cDownloadName, Content-Disposition:
-   // attachment); 404 when it is no regular file (a directory, a device, a pipe; a path with NUL) or cannot be
-   // opened. cPath is used as it is: a path from the request goes through FileIn().
+   // attachment); 404 when it is no regular file (a directory, a device, a pipe; a path with NUL), checked on the
+   // handle opened (FOpenRegular()), or cannot be opened. cPath is used as it is (a link followed): a path from the
+   // request goes through FileIn().
    METHOD File( cPath, cContentType, cDownloadName ) INLINE FileResult():New( cPath, cContentType, cDownloadName )
-   // The file cRelative (a path from the request: "/" or "\" between its folders) under the folder cRoot, never
-   // outside it: 404 for a path with "..", ":" (a drive, a Windows stream), NUL or another control, or that starts
-   // with "/" or "\"; empty and "." segments are skipped. Then as File().
-   METHOD FileIn( cRoot, cRelative, cContentType, cDownloadName ) INLINE ;
-      FileResult():New( FileUnder( cRoot, cRelative ), cContentType, cDownloadName )
+   // The file cRelative (a path from the request: "/" or "\" between its folders) beneath the folder cRoot, never
+   // outside it: 404 for a path that starts with "/" or "\", or with a segment that is "..", holds a control (NUL
+   // too) or one of :*?"<>| , ends with "." or a blank, or is a Windows device name (CON, PRN, AUX, NUL, COM0 to
+   // COM9, LPT0 to LPT9, the superscript digits too, CONIN$, CONOUT$, with any extension), on every system; empty
+   // and "." segments are skipped. A segment starting with "." (.env, .git) and a hidden or system entry on the way
+   // are refused too unless lHidden is .T. Each segment is reached from the one before without a symbolic link
+   // (FOpenRegular() with cRoot): a link inside cRoot is not followed, whether it leads out or stays inside.
+   METHOD FileIn( cRoot, cRelative, cContentType, cDownloadName, lHidden ) INLINE ;
+      FileResult():New( FileBeneath( cRoot, cRelative, lHidden == .T. ), cContentType, cDownloadName, cRoot, ;
+                        lHidden == .T. )
    // A body written as it is made: each string an enumerable gives (an array, a generator, an asynchronous generator,
    // a Channel), sent as it comes.
    METHOD Stream( xSource, cContentType ) INLINE StreamResult():New( xSource, cContentType )
@@ -98,18 +115,22 @@ RETURN NIL
 // A file sent in blocks of FILE_BLOCK bytes with its Content-Length (none for a HEAD request).
 CLASS FileResult
    EXPORTED:
-   METHOD New( cPath, cContentType, cDownloadName )
+   METHOD New( cPath, cContentType, cDownloadName, cRoot, lHidden )
    ASYNC METHOD ExecuteAsync( oCtx )
    HIDDEN:
    VAR cPath
    VAR cContentType
    VAR cDownloadName
+   VAR cRoot          // FileIn()'s folder, cPath beneath it; NIL for File()
+   VAR lHidden INIT .F.
 ENDCLASS
 
-METHOD New( cPath, cContentType, cDownloadName ) CLASS FileResult
+METHOD New( cPath, cContentType, cDownloadName, cRoot, lHidden ) CLASS FileResult
    ::cPath := cPath
    ::cContentType := cContentType
    ::cDownloadName := cDownloadName
+   ::cRoot := cRoot
+   ::lHidden := lHidden == .T.
 RETURN Self
 
 ASYNC METHOD ExecuteAsync( oCtx ) CLASS FileResult
@@ -117,7 +138,8 @@ ASYNC METHOD ExecuteAsync( oCtx ) CLASS FileResult
    IF ::cDownloadName != NIL .AND. ValType( ::cDownloadName ) != "C"
       s_oUtil:Fail( 0, "a download name that is no string", "FILERESULT:EXECUTEASYNC" )
    ENDIF
-   IF ! IsRegularFile( ::cPath ) .OR. ( nHandle := FOpen( ::cPath, FO_READ + FO_SHARED ) ) < 0
+   IF ValType( ::cPath ) != "C" .OR. ::cRoot != NIL .AND. ! ::lHidden .AND. ! IsShown( ::cRoot, ::cPath ) .OR. ;
+      ( nHandle := FOpenRegular( ::cPath, ::cRoot ) ) < 0
       oResp:StatusCode := 404
       oResp:ContentType( TEXT_TYPE )
       oResp:Write( s_oUtil:Reason( 404 ) )
@@ -180,50 +202,53 @@ ASYNC METHOD ExecuteAsync( oCtx ) CLASS StreamResult
    NEXT
 RETURN NIL
 
-// FileIn()'s path: cRoot, "/", the segments of cRelative; NIL (no file) for a path that would leave cRoot.
-STATIC FUNCTION FileUnder( cRoot, cRelative )
-   LOCAL cPath, cSegment, i, n
+// FileIn()'s path beneath cRoot: its segments joined by "/" (FOpenRegular()'s form); NIL (no file) for a path
+// FileIn() refuses.
+STATIC FUNCTION FileBeneath( cRoot, cRelative, lHidden )
+   LOCAL cPath := "", cSegment
    IF ValType( cRoot ) != "C" .OR. cRoot == "" .OR. ValType( cRelative ) != "C" .OR. ;
       ! cRelative == "" .AND. Left( cRelative, 1 ) $ "/\"
       RETURN NIL
    ENDIF
-   FOR i := 1 TO Len( cRelative )
-      n := Asc( SubStr( cRelative, i, 1 ) )
-      IF n < 32 .OR. n == 127 .OR. n == 58 // controls (NUL too), and ":"
-         RETURN NIL
-      ENDIF
-   NEXT
-   cPath := cRoot
-   IF ! Right( cPath, 1 ) $ "/\"
-      cPath += "/"
-   ENDIF
    FOR EACH cSegment IN StrTran( cRelative, "\", "/" ):Split( "/" )
-      IF cSegment == ".."
+      IF cSegment == "" .OR. cSegment == "."
+         LOOP
+      ELSEIF cSegment == ".." .OR. ! IsPlainName( cSegment ) .OR. ! lHidden .AND. Left( cSegment, 1 ) == "."
          RETURN NIL
-      ELSEIF ! ( cSegment == "" .OR. cSegment == "." )
-         cPath += cSegment + "/"
+      ENDIF
+      cPath += IIF( cPath == "", "", "/" ) + cSegment
+   NEXT
+RETURN IIF( cPath == "", NIL, cPath )
+
+// A name every system takes as itself: no control, none of the characters Windows refuses in a name (:*?"<>|), no
+// "." or blank at its end (Windows drops them, reaching another name), and no device name of Windows, with any
+// extension (the part before the first ".", blanks after it aside).
+STATIC FUNCTION IsPlainName( cName )
+   LOCAL i, n, cBase
+   FOR i := 1 TO Len( cName )
+      n := Asc( SubStr( cName, i, 1 ) )
+      IF n < 32 .OR. n == 127 .OR. Chr( n ) $ ':*?"<>|'
+         RETURN .F.
       ENDIF
    NEXT
-RETURN Left( cPath, Len( cPath ) - 1 )
+   IF Right( cName, 1 ) $ ". "
+      RETURN .F.
+   ENDIF
+   cBase := Upper( RTrim( IIF( "." $ cName, Left( cName, At( ".", cName ) - 1 ), cName ) ) )
+RETURN AScan( s_aDevices, {| c | c == cBase } ) == 0
 
-// A regular file: one entry of its exact name that is no directory; on POSIX systems marked A (Directory() marks a
-// regular file so, a device, a pipe or a socket not). On Windows a device name lists no entry.
-STATIC FUNCTION IsRegularFile( cPath )
-   LOCAL aRows, cName, nAt
-   IF ValType( cPath ) != "C" .OR. cPath == "" .OR. Chr( 0 ) $ cPath .OR. "*" $ cPath .OR. "?" $ cPath
-      RETURN .F.
-   ENDIF
-   nAt := Max( RAt( "/", cPath ), RAt( "\", cPath ) )
-   cName := SubStr( cPath, nAt + 1 )
-   aRows := Directory( cPath, "HSD" )
-   IF Len( aRows ) != 1 .OR. ! Upper( aRows[ 1 ][ F_NAME ] ) == Upper( cName ) .OR. "D" $ aRows[ 1 ][ F_ATTR ]
-      RETURN .F.
-   ENDIF
-#ifdef __PLATFORM__UNIX
-   IF ! "A" $ aRows[ 1 ][ F_ATTR ]
-      RETURN .F.
-   ENDIF
-#endif
+// Whether no entry on the way to cPath beneath cRoot, the file's own included, is hidden or system (Directory()'s H
+// and S: the file system's on Windows, a name starting with "." on POSIX systems).
+STATIC FUNCTION IsShown( cRoot, cPath )
+   LOCAL cAt := cRoot, cSegment, aRow
+   FOR EACH cSegment IN cPath:Split( "/" )
+      cAt += IIF( Right( cAt, 1 ) $ "/\", "", "/" ) + cSegment
+      FOR EACH aRow IN Directory( cAt, "HSD" )
+         IF "H" $ aRow[ F_ATTR ] .OR. "S" $ aRow[ F_ATTR ]
+            RETURN .F.
+         ENDIF
+      NEXT
+   NEXT
 RETURN .T.
 
 // Content-Disposition of a download (RFC 6266): filename= the name in quotes, its bytes past 126, '"' and "\" as "_"

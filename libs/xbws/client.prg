@@ -206,7 +206,7 @@ ASYNC METHOD ExchangeAsync( aUrl, cMethod, cBody, aHeaders, lCrossed, oToken, aC
             RETURN s_oUtil:Fail( HTTP_EPROTOCOL, "not an HTTP/1.x response: " + Left( aLines[ 1 ], 80 ), ;
                                  "HTTPCLIENT:SEND" )
          ENDIF
-         IF nStatus >= 200 .OR. nStatus == 101
+         IF ! s_oUtil:IsInterim( nStatus )
             EXIT
          ENDIF
       ENDDO

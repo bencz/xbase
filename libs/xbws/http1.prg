@@ -10,9 +10,6 @@
 #define STATE_BUSY     1 // a request under way: a stop lets it end, then closes
 #define STATE_STOPPED  2
 
-#define H2_PREFACE_HEAD "PRI * HTTP/2.0"   // the head of HTTP/2's connection preface
-#define H2_PROTOCOL     "h2"
-
 STATIC s_oUtil
 
 INIT PROCEDURE Http1Init()
@@ -335,7 +332,7 @@ RETURN ::Parse( cHead )
 // required of 1.1), Expect, whether the connection stays.
 METHOD Parse( cHead ) CLASS Http1Exchange
    LOCAL oOpt := ::oConn:Options(), aLines := cHead:Split( CRLF ), aLine, xFields, nHosts := 0, a, cValue, nAt
-   LOCAL lKeep, aTokens, lClosed := .F., nQuery
+   LOCAL lKeep, aTokens, lClosed := .F., nQuery, nRefused
    aLine := aLines[ 1 ]:Split( " " )
    IF Len( aLine ) != 3 .OR. aLine[ 1 ] == "" .OR. aLine[ 2 ] == ""
       RETURN ::Refuse( 400 )
@@ -383,9 +380,9 @@ METHOD Parse( cHead ) CLASS Http1Exchange
    IF nHosts > 1 .OR. nHosts == 0 .AND. ::cVersion == "HTTP/1.1"
       RETURN ::Refuse( 400 )
    ENDIF
-   IF nHosts == 1
+   IF nHosts == 1 // an empty Host is allowed (a target without an authority), an empty host with a port is not
       ::cAuthority := ::hFirst[ "host" ]
-      IF s_oUtil:ParseAuthority( ::cAuthority ) == NIL
+      IF ( a := s_oUtil:ParseAuthority( ::cAuthority ) ) == NIL .OR. a[ 1 ] == "" .AND. ! ::cAuthority == ""
          RETURN ::Refuse( 400 )
       ENDIF
    ENDIF
@@ -408,9 +405,10 @@ METHOD Parse( cHead ) CLASS Http1Exchange
    ELSE
       RETURN ::Refuse( 400 )
    ENDIF
-   IF ( ::oBody := HttpBody():FromFields( ::oConn:Reader(), ::aHeaders, .F. ) ) == NIL
+   IF ValType( ::oBody := HttpBody():FromFields( ::oConn:Reader(), ::aHeaders, .F. ) ) != "O"
+      nRefused := IIF( ::oBody == NIL, 400, ::oBody )
       ::oBody := HttpBody():New( ::oConn:Reader(), 0 )
-      RETURN ::Refuse( 400 )
+      RETURN ::Refuse( nRefused )
    ENDIF
    ::oBody:LimitTrailers( oOpt:MaxHeaderSize, oOpt:MaxHeaderCount )
    IF ::oBody:IsEmpty()
@@ -461,7 +459,7 @@ ASYNC METHOD WriteHeadAsync( nStatus, aHeaders, oToken ) CLASS Http1Exchange
    LOCAL cHead, a, cName, lLength := .F., aOut := {}, lClose := .F., nLength
    IF ::lHead .OR. ! s_oUtil:IsStatus( nStatus )
       RETURN .F.
-   ELSEIF nStatus < 200 .AND. nStatus != 101
+   ELSEIF s_oUtil:IsInterim( nStatus )
       RETURN AWAIT ::InterimAsync( nStatus, aHeaders, oToken )
    ENDIF
    FOR EACH a IN IIF( aHeaders == NIL, {}, aHeaders )
@@ -471,7 +469,7 @@ ASYNC METHOD WriteHeadAsync( nStatus, aHeaders, oToken ) CLASS Http1Exchange
          IF nStatus != 101 // a 101's Connection: Upgrade goes out as written; the others the exchange writes itself
             LOOP
          ENDIF
-      ELSEIF cName == "transfer-encoding" .OR. cName == "keep-alive"
+      ELSEIF IsConnectionField( cName )
          LOOP
       ELSEIF cName == "content-length"
          IF lLength .OR. ( nLength := s_oUtil:LengthValue( a[ 2 ] ) ) == NIL
@@ -525,10 +523,19 @@ RETURN .T.
 
 // An interim response to an HTTP/1.1 client (none goes to a 1.0 one, which knows none): 100 only while the client
 // waits for it (Expect: 100-continue, before the body's first read), 102, 103 (Early Hints) and the others as
-// asked, sent now with the fields given. .T., or .F. for a field that cannot be written or a failed send.
+// asked, sent now with the fields given but those that frame a message or speak of the connection (Connection,
+// Keep-Alive, Transfer-Encoding, as for a final response, and Content-Length, Upgrade: an interim response has no
+// body and changes nothing), which are dropped. .T., or .F. for a field that cannot be written or a failed send.
 ASYNC METHOD InterimAsync( nStatus, aHeaders, oToken ) CLASS Http1Exchange
-   LOCAL cFields
-   IF ( cFields := s_oUtil:FieldsText( IIF( aHeaders == NIL, {}, aHeaders ) ) ) == NIL
+   LOCAL cFields, aOut := {}, a, cName
+   FOR EACH a IN IIF( aHeaders == NIL, {}, aHeaders )
+      cName := IIF( ValType( a[ 1 ] ) == "C", Lower( a[ 1 ] ), "" )
+      IF ! ( cName == "connection" .OR. IsConnectionField( cName ) .OR. cName == "content-length" .OR. ;
+             cName == "upgrade" )
+         AAdd( aOut, a )
+      ENDIF
+   NEXT
+   IF ( cFields := s_oUtil:FieldsText( aOut ) ) == NIL
       RETURN .F.
    ELSEIF ! ::cVersion == "HTTP/1.1" .OR. nStatus == 100 .AND. ! ::lExpect
       RETURN .T.
@@ -604,7 +611,19 @@ RETURN ::oSource:Token
 
 // A response not ended (its handler failed after the head went out) is left cut short: the connection ends, so the
 // client cannot take it for a whole one.
+// A serve that wrote no head gets 500 now (nothing went out but interim responses), as every transport answers it;
+// the connection then goes on as the request's framing allows.
 ASYNC METHOD FinishAsync() CLASS Http1Exchange
+   LOCAL cText := s_oUtil:Reason( 500 ), aFields
+   IF ! ::lHead
+      aFields := ::oConn:App():StandardHeaders() // a new array
+      AAdd( aFields, { "Content-Type", TEXT_TYPE } )
+      AAdd( aFields, { "Content-Length", LTrim( Str( Len( cText ) ) ) } )
+      IF AWAIT ::WriteHeadAsync( 500, aFields )
+         AWAIT ::WriteAsync( cText )
+         AWAIT ::EndAsync()
+      ENDIF
+   ENDIF
    IF ! ::lHead .OR. ! ::lEnded .OR. ::nStatus == 101 // a 101 whose stream nobody took: no HTTP/1.x after it
       ::oConn:CloseAfter()
    ENDIF
@@ -642,3 +661,8 @@ ASYNC METHOD TakeStreamAsync() CLASS Http1Exchange
    ENDIF
    ::oConn:Detach()
 RETURN { ::oConn:Stream(), ::oConn:Reader():TakeAll() }
+
+// The fields of a final response the exchange writes itself, whatever the handler gave (Connection, but a 101's, is
+// the exchange's too): the message's framing and the connection's persistence.
+STATIC FUNCTION IsConnectionField( cName )
+RETURN cName == "transfer-encoding" .OR. cName == "keep-alive"

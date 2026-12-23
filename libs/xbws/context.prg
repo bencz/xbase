@@ -188,7 +188,8 @@ CLASS HttpResponse
    // A Set-Cookie field: hOptions "Path", "Domain", "MaxAge" (seconds), "Expires" (Unix seconds), "HttpOnly",
    // "Secure", "SameSite" ("Strict", "Lax", "None"). A cookie RFC 6265 does not allow is the error HTTP/0: a name
    // that is no token, a value with a blank, '"' (but around it), ",", ";", "\", a control or a byte past 126, a Path
-   // with ";" or a control, a Domain that is no host name, a MaxAge or Expires that is no number, another SameSite.
+   // with ";" or a control, a Domain that is no host name, a MaxAge or Expires that is no integer of 0 to
+   // 253402300799 (9999-12-31 23:59:59 UTC: HttpUtility:IsSeconds()), another SameSite.
    METHOD SetCookie( cName, cValue, hOptions )
    METHOD DeleteCookie( cName, hOptions )
    // Adds text to the body kept (Self); the body kept.
@@ -219,7 +220,7 @@ CLASS HttpResponse
 ENDCLASS
 
 ASYNC METHOD HeadAsync( lLength, cOperation ) CLASS HttpResponse
-   IF ! ( ValType( ::StatusCode ) == "N" .AND. ( ::StatusCode >= 200 .OR. ::StatusCode == 101 ) ) .OR. ;
+   IF ! ( s_oUtil:IsStatus( ::StatusCode ) .AND. ! s_oUtil:IsInterim( ::StatusCode ) ) .OR. ;
       ! ( AWAIT ::oExchange:WriteHeadAsync( ::StatusCode, ::HeadFields( lLength ) ) ) .OR. ! ::oExchange:IsHeadWritten()
       s_oUtil:Fail( 0, "a response head that cannot be written (status " + ;
                        IIF( ValType( ::StatusCode ) == "N", LTrim( Str( ::StatusCode ) ), ValType( ::StatusCode ) ) + ;
@@ -270,16 +271,16 @@ METHOD SetCookie( cName, cValue, hOptions ) CLASS HttpResponse
       cText += "; Domain=" + xValue
    ENDIF
    IF ( xValue := HGetDef( hOptions, "MaxAge", NIL ) ) != NIL
-      IF ValType( xValue ) != "N"
+      IF ! s_oUtil:IsSeconds( xValue )
          RETURN CookieFail( cName )
       ENDIF
-      cText += "; Max-Age=" + LTrim( Str( Int( xValue ) ) )
+      cText += "; Max-Age=" + LTrim( Str( xValue ) )
    ENDIF
    IF ( xValue := HGetDef( hOptions, "Expires", NIL ) ) != NIL
-      IF ValType( xValue ) != "N"
+      IF ( xValue := s_oUtil:HttpDate( xValue ) ) == NIL
          RETURN CookieFail( cName )
       ENDIF
-      cText += "; Expires=" + s_oUtil:HttpDate( xValue )
+      cText += "; Expires=" + xValue
    ENDIF
    IF HGetDef( hOptions, "Secure", .F. ) == .T.
       cText += "; Secure"
@@ -388,22 +389,17 @@ ENDCLASS
 ASYNC METHOD Invoke( oCtx ) CLASS NextTerminal
 RETURN AWAIT ::oTerminal:Dispatch( oCtx )
 
-// A cookie's value (RFC 6265 4.1.1): cookie octets (visible ASCII but '"', ",", ";", "\\"), or those in quotes.
+// A cookie's value (RFC 6265 4.1.1): cookie octets (visible ASCII, HttpUtility:IsVisible(), but '"', ",", ";",
+// "\\"), or those in quotes.
 STATIC FUNCTION IsCookieValue( cValue )
-   LOCAL i, n
    IF ValType( cValue ) != "C"
       RETURN .F.
    ENDIF
    IF Len( cValue ) >= 2 .AND. Left( cValue, 1 ) == '"' .AND. Right( cValue, 1 ) == '"'
       cValue := SubStr( cValue, 2, Len( cValue ) - 2 )
    ENDIF
-   FOR i := 1 TO Len( cValue )
-      n := Asc( SubStr( cValue, i, 1 ) )
-      IF n < 33 .OR. n > 126 .OR. n == 34 .OR. n == 44 .OR. n == 59 .OR. n == 92
-         RETURN .F.
-      ENDIF
-   NEXT
-RETURN .T.
+RETURN s_oUtil:IsVisible( cValue ) .AND. ! '"' $ cValue .AND. ! "," $ cValue .AND. ! ";" $ cValue .AND. ;
+       ! "\" $ cValue
 
 // An attribute's value (Path): any byte but a control and ";".
 STATIC FUNCTION IsCookieText( cValue )

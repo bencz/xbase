@@ -6,6 +6,12 @@
 #include "socket.ch"
 #include "xbws.ch"
 
+// A server's state, changed under its lock alone: a start or a stop claims it first, so two never mix.
+#define SERVER_STOPPED  0
+#define SERVER_STARTING 1
+#define SERVER_RUNNING  2
+#define SERVER_STOPPING 3 // StopAsync() under way: Start() refuses
+
 STATIC s_oUtil
 
 INIT PROCEDURE WebApplicationInit()
@@ -73,14 +79,15 @@ CLASS WebApplication
    ASYNC METHOD RunAsync( xUrls )
    METHOD Run( xUrls ) INLINE ( ::RunAsync( xUrls ) ):Result
    // Stops: no new connection, idle ones closed, the requests under way given nTimeout ms (ShutdownTimeout) to end,
-   // then the others aborted. A task of .T. when all ended in time; Stop() waits for it.
+   // then the others aborted. A task of .T. when all ended in time (or the server was not running), .F. when some
+   // were aborted or a Start() on another flow is under way; Stop() waits for it.
    ASYNC METHOD StopAsync( nTimeout )
    METHOD Stop( nTimeout ) INLINE ( ::StopAsync( nTimeout ) ):Result
    // The addresses listened on: { { cScheme, cHost, nPort }, ... }; Port() the first one's port.
    METHOD Addresses() INLINE AClone( ::aAddresses )
    METHOD Port() INLINE IIF( Empty( ::aAddresses ), 0, ::aAddresses[ 1 ][ 3 ] )
    METHOD ErrorText() INLINE ::cError
-   METHOD IsRunning() INLINE ::lRunning
+   METHOD IsRunning() INLINE ::nState == SERVER_RUNNING
    // The connections open now.
    METHOD Connections() INLINE ::oCount:Value
    // Canceled once Stop begins (a protocol's connections end their idle waits), and once it aborts.
@@ -108,8 +115,7 @@ CLASS WebApplication
    VAR aAddresses INIT {}
    VAR aAccepting INIT {}
    VAR cError INIT ""
-   VAR lRunning INIT .F.
-   VAR lStopping INIT .F. // StopAsync() under way: Start() refuses
+   VAR nState INIT SERVER_STOPPED
    VAR oStopping
    VAR oAbort
    VAR oDone            // TaskCompletionSource: the server has stopped
@@ -156,12 +162,14 @@ METHOD BuildChains() CLASS WebApplication
 RETURN NIL
 
 METHOD Start( xUrls ) CLASS WebApplication
-   LOCAL cUrl
-   IF ::lRunning
-      ::cError := "the server is running already"
-      RETURN .F.
-   ELSEIF ::lStopping
-      ::cError := "the server is stopping"
+   LOCAL cUrl, nWas
+   SYNCHRONIZED ::oLock
+      IF ( nWas := ::nState ) == SERVER_STOPPED
+         ::nState := SERVER_STARTING
+      ENDIF
+   END
+   IF nWas != SERVER_STOPPED
+      ::cError := IIF( nWas == SERVER_STOPPING, "the server is stopping", "the server is running already" )
       RETURN .F.
    ENDIF
    IF ::oStopping:IsCancellationRequested // stopped before: a new start begins afresh
@@ -178,12 +186,19 @@ METHOD Start( xUrls ) CLASS WebApplication
          AEval( ::aListeners, {| a | a[ 1 ]:Close() } )
          ::aListeners := {}
          ::aAddresses := {}
+         SYNCHRONIZED ::oLock
+            ::nState := SERVER_STOPPED
+         END
          RETURN .F.
       ENDIF
    NEXT
    ::oDone := TaskCompletionSource()
-   ::lRunning := .T.
+   // The accepts start outside the lock (a connection that comes at once registers under it), before the state says
+   // running: a stop sees them all.
    AEval( ::aListeners, {| a | AAdd( ::aAccepting, ::AcceptAsync( a[ 1 ], a[ 2 ] ) ) } )
+   SYNCHRONIZED ::oLock
+      ::nState := SERVER_RUNNING
+   END
 RETURN .T.
 
 // scheme://host[:port][/]: host "*", "+" or "" any IPv4 address, "[::]" any IPv6 one, a bracketed IPv6 address, a
@@ -234,7 +249,7 @@ METHOD Listen( cUrl ) CLASS WebApplication
 RETURN .T.
 
 ASYNC METHOD RunAsync( xUrls ) CLASS WebApplication
-   IF ! ::lRunning .AND. ! ::Start( xUrls )
+   IF ! ::IsRunning() .AND. ! ::Start( xUrls )
       RETURN .F.
    ENDIF
    AWAIT ::oDone:Task
@@ -336,16 +351,23 @@ METHOD Unregister( oConn ) CLASS WebApplication
    ENDIF
 RETURN NIL
 
-// What this stop ends (the listeners, the sources, the task of the end) is taken at its start; Start() refuses until
-// it ended, so a new start never mixes with it.
+// The stop claims the state under the lock, then takes what it ends (the listeners, the sources, the task of the
+// end); Start() refuses until it ended, so a new start never mixes with it.
 ASYNC METHOD StopAsync( nTimeout ) CLASS WebApplication
-   LOCAL a, oConn, aConns, nEnd, lInTime := .F., oStopping := ::oStopping, oAbort := ::oAbort, oDone := ::oDone
-   LOCAL aListeners := ::aListeners, aAccepting := ::aAccepting
-   IF ! ::lRunning
-      RETURN .T.
+   LOCAL a, oConn, aConns, nEnd, lInTime := .F., oStopping, oAbort, oDone, aListeners, aAccepting, nWas
+   SYNCHRONIZED ::oLock
+      IF ( nWas := ::nState ) == SERVER_RUNNING
+         ::nState := SERVER_STOPPING
+      ENDIF
+   END
+   IF nWas != SERVER_RUNNING
+      RETURN nWas != SERVER_STARTING
    ENDIF
-   ::lRunning := .F.
-   ::lStopping := .T.
+   oStopping := ::oStopping
+   oAbort := ::oAbort
+   oDone := ::oDone
+   aListeners := ::aListeners
+   aAccepting := ::aAccepting
    IF ValType( nTimeout ) != "N"
       nTimeout := ::oOptions:ShutdownTimeout
    ENDIF
@@ -376,7 +398,9 @@ ASYNC METHOD StopAsync( nTimeout ) CLASS WebApplication
          NEXT
       ENDIF
    FINALLY
-      ::lStopping := .F.
+      SYNCHRONIZED ::oLock
+         ::nState := SERVER_STOPPED
+      END
       oDone:TrySetResult( .T. )
    END
 RETURN lInTime
@@ -386,10 +410,9 @@ RETURN lInTime
 // handler did not take is a 500 (the HTTP error of a status that status) when nothing was sent yet; after the head
 // went out the response is cut short (the transport ends the connection).
 ASYNC METHOD HandleAsync( oExchange ) CLASS WebApplication
-   LOCAL cLength, xBody := "", nMax := ::oOptions:MaxBodySize, oReq, oResp, oCtx, xRoute, xResult, oErr
-   LOCAL nStatus := 0
-   IF ( cLength := oExchange:Header( "Content-Length" ) ) != NIL .AND. s_oUtil:LengthValue( cLength ) != NIL .AND. ;
-      s_oUtil:LengthValue( cLength ) > nMax
+   LOCAL nLength := s_oUtil:LengthValue( oExchange:Header( "Content-Length" ) ), xBody := "", oReq, oResp, oCtx
+   LOCAL nMax := ::oOptions:MaxBodySize, xRoute, xResult, oErr, nStatus := 0
+   IF nLength != NIL .AND. nLength > nMax
       nStatus := 413
    ELSEIF ( xBody := AWAIT s_oUtil:ReadAllAsync( oExchange, nMax ) ) == NIL
       nStatus := IIF( ObjHasMethod( oExchange, "READFAILURE" ), oExchange:ReadFailure(), 400 )
@@ -551,10 +574,16 @@ STATIC FUNCTION ArrayJoin( aItems, cSeparator )
    NEXT
 RETURN cOut
 
-// An error as one line: SUBSYSTEM/code description (operation).
+// An error as one line: SUBSYSTEM/code description (operation); a value Break() gave that is no Error object:
+// BREAK and its class or its type. An Error's parts of another type than theirs count as empty.
 STATIC FUNCTION ErrorText( oErr )
    IF ValType( oErr ) != "O"
       RETURN "BREAK " + ValType( oErr )
+   ELSEIF ! oErr:ClassName() == "ERROR"
+      RETURN "BREAK " + oErr:ClassName()
    ENDIF
-RETURN oErr:subSystem + "/" + LTrim( Str( oErr:subCode ) ) + " " + oErr:description + ;
-       IIF( Empty( oErr:operation ), "", " (" + oErr:operation + ")" )
+RETURN TextOf( oErr:subSystem ) + "/" + IIF( ValType( oErr:subCode ) == "N", LTrim( Str( oErr:subCode ) ), "" ) + ;
+       " " + TextOf( oErr:description ) + IIF( Empty( TextOf( oErr:operation ) ), "", " (" + oErr:operation + ")" )
+
+STATIC FUNCTION TextOf( xValue )
+RETURN IIF( ValType( xValue ) == "C", xValue, "" )

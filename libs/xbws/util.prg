@@ -50,13 +50,18 @@ CLASS HttpUtility
    // A query string's or a form's pairs ("a=1&b=2&a=3") as a hash of each name to its values' array, in order.
    METHOD ParseQuery( cQuery )
    // The time nUnix (seconds since 1970-01-01 UTC; now without it) as HTTP writes dates:
-   // "Sun, 06 Nov 1994 08:49:37 GMT".
+   // "Sun, 06 Nov 1994 08:49:37 GMT"; NIL for a time IsSeconds() refuses.
    METHOD HttpDate( nUnix )
+   // Whether a count of seconds can be written (a time HttpDate() writes, a Max-Age): an integer of 0 to
+   // 253402300799 (UNIX_TIME_MOST, 9999-12-31 23:59:59 UTC).
+   METHOD IsSeconds( nSeconds ) INLINE ValType( nSeconds ) == "N" .AND. nSeconds == Int( nSeconds ) .AND. ;
+                                       nSeconds >= 0 .AND. nSeconds <= UNIX_TIME_MOST
    // The text of a status's reason ("Not Found"), "" for one without.
    METHOD Reason( nStatus ) INLINE HGetDef( s_hReasons, nStatus, "" )
    // The media type of a file's name, by its extension; application/octet-stream for one not known.
    METHOD MediaType( cFile )
-   // A number as hexadecimal digits (a chunk's size), and the value of hexadecimal digits (NIL: not all are).
+   // A number as hexadecimal digits (a chunk's size), and the value of hexadecimal digits (NIL: not all are, or
+   // past NUMBER_DIGITS_MOST of them).
    METHOD Hex( n )
    METHOD HexValue( cHex )
    // Raises the HTTP error of a status (subsystem HTTP, subCode nStatus): the server answers the request with it.
@@ -69,15 +74,19 @@ CLASS HttpUtility
                                   ::TokenEnd( cText, 1 ) == Len( cText ) + 1
    // The position after the token characters from nFrom (nFrom itself when there is none).
    METHOD TokenEnd( cText, nFrom )
-   // The position after the blanks and tabs from nFrom.
+   // The position after the blanks and tabs (HTTP_BLANKS) from nFrom; the text without those around it.
    METHOD BlankEnd( cText, nFrom )
+   METHOD TrimBlanks( cText )
    // The position after the quoted string that starts at nFrom ('"', its characters and \ pairs, '"'; no control but
    // a tab inside): 0 when none starts there.
    METHOD QuotedEnd( cText, nFrom )
-   // The value of a length (Content-Length): decimal digits alone, 15 at most; NIL for anything else.
+   // The value of a length (Content-Length): decimal digits alone, NUMBER_DIGITS_MOST at most; NIL for anything
+   // else (a value that is no string too).
    METHOD LengthValue( cText )
    // Whether a response of the status has no body (1xx, 204, 304; a HEAD request's is the caller's).
    METHOD HasNoBody( nStatus ) INLINE nStatus < 200 .OR. nStatus == 204 .OR. nStatus == 304
+   // Whether a status is an interim response's: 1xx but 101 (whose response is final: the connection changes).
+   METHOD IsInterim( nStatus ) INLINE nStatus >= 100 .AND. nStatus < 200 .AND. nStatus != 101
    // Whether a status can be written: an integer of 100 to 599.
    METHOD IsStatus( nStatus ) INLINE ValType( nStatus ) == "N" .AND. nStatus == Int( nStatus ) .AND. ;
                                      nStatus >= 100 .AND. nStatus <= 599
@@ -85,8 +94,14 @@ CLASS HttpUtility
    METHOD DefaultPort( cScheme ) INLINE IIF( Lower( cScheme ) == "https", 443, 80 )
    // An authority, host[:port] (a URL's, Host's, a listener's): { cHost, nPort }, the host without the brackets of an
    // IPv6 address, nPort NIL without a port; NIL when it is none. The host is a name (letters, digits, -._~,
-   // %XX escapes and !$&'()*+,;=), an IPv4 address or a bracketed IPv6 one; the port up to 5 digits, 65535 at most.
+   // %XX escapes and !$&'()*+,;=; "" too: the caller decides), an IPv4 address or a bracketed IPv6 one (RFC 3986's
+   // IPv6address: no zone, no IPvFuture); the port up to 5 digits, 65535 at most.
    METHOD ParseAuthority( cAuthority )
+   // Whether a text is an IPv6 address as RFC 3986 writes it: eight groups of 1 to 4 hexadecimal digits apart by
+   // ":", one "::" standing for one or more groups of zeros, the last two groups possibly an IPv4 address.
+   METHOD IsIPv6( cText )
+   // Whether a text is an IPv4 address as RFC 3986 writes it: four numbers of 0 to 255 apart by ".", no leading 0.
+   METHOD IsIPv4( cText )
    // Whether a request's target is visible ASCII alone (no blank, no control).
    METHOD IsVisible( cText )
    METHOD IsFieldValue( cValue ) INLINE ValType( cValue ) == "C" .AND. ! Chr( 13 ) $ cValue .AND. ;
@@ -109,7 +124,7 @@ ENDCLASS
 
 // One pass: the pieces between the escapes, each copied once (a long text with many escapes costs what it is).
 METHOD UrlDecode( cText, lPlus ) CLASS HttpUtility
-   LOCAL cOut, aPieces, i, cPiece, nHigh, nLow
+   LOCAL cOut, aPieces, i, cPiece, nByte
    IF lPlus == .T. .AND. "+" $ cText
       cText := StrTran( cText, "+", " " )
    ENDIF
@@ -120,12 +135,10 @@ METHOD UrlDecode( cText, lPlus ) CLASS HttpUtility
    cOut := aPieces[ 1 ]
    FOR i := 2 TO Len( aPieces )
       cPiece := aPieces[ i ]
-      nHigh := At( Upper( Left( cPiece, 1 ) ), s_cHex )
-      nLow := At( Upper( SubStr( cPiece, 2, 1 ) ), s_cHex )
-      IF Len( cPiece ) < 2 .OR. nHigh == 0 .OR. nLow == 0
+      IF ( nByte := ::HexValue( Left( cPiece, 2 ) ) ) == NIL .OR. Len( cPiece ) < 2
          RETURN NIL
       ENDIF
-      cOut += Chr( ( nHigh - 1 ) * 16 + nLow - 1 )
+      cOut += Chr( nByte )
       IF Len( cPiece ) > 2
          cOut += SubStr( cPiece, 3 )
       ENDIF
@@ -174,7 +187,9 @@ RETURN hOut
 // Days since 1970-01-01 as a date (SToD's), the weekday and the time of day from the seconds.
 METHOD HttpDate( nUnix ) CLASS HttpUtility
    LOCAL aDate := s_aDate, nNow, dDay, nSecond
-   IF nUnix == NIL
+   IF nUnix != NIL .AND. ! ::IsSeconds( nUnix )
+      RETURN NIL
+   ELSEIF nUnix == NIL
       nNow := UnixTime()
       IF aDate[ 1 ] == nNow
          RETURN aDate[ 2 ]
@@ -210,7 +225,7 @@ RETURN cOut
 
 METHOD HexValue( cHex ) CLASS HttpUtility
    LOCAL n := 0, i, nDigit
-   IF cHex == "" .OR. Len( cHex ) > 15 // past 15 digits the value would pass what an integer holds
+   IF cHex == "" .OR. Len( cHex ) > NUMBER_DIGITS_MOST
       RETURN NIL
    ENDIF
    FOR i := 1 TO Len( cHex )
@@ -253,11 +268,18 @@ RETURN Max( nFrom, Len( cText ) + 1 )
 METHOD BlankEnd( cText, nFrom ) CLASS HttpUtility
    LOCAL i
    FOR i := nFrom TO Len( cText )
-      IF ! SubStr( cText, i, 1 ) $ " " + Chr( 9 )
+      IF ! SubStr( cText, i, 1 ) $ HTTP_BLANKS
          RETURN i
       ENDIF
    NEXT
 RETURN Max( nFrom, Len( cText ) + 1 )
+
+METHOD TrimBlanks( cText ) CLASS HttpUtility
+   LOCAL nFirst := ::BlankEnd( cText, 1 ), nLast := Len( cText )
+   DO WHILE nLast >= nFirst .AND. SubStr( cText, nLast, 1 ) $ HTTP_BLANKS
+      nLast--
+   ENDDO
+RETURN SubStr( cText, nFirst, nLast - nFirst + 1 )
 
 METHOD QuotedEnd( cText, nFrom ) CLASS HttpUtility
    LOCAL i := nFrom + 1, n
@@ -283,7 +305,7 @@ RETURN 0
 
 METHOD LengthValue( cText ) CLASS HttpUtility
    LOCAL i
-   IF ValType( cText ) != "C" .OR. cText == "" .OR. Len( cText ) > 15
+   IF ValType( cText ) != "C" .OR. cText == "" .OR. Len( cText ) > NUMBER_DIGITS_MOST
       RETURN NIL
    ENDIF
    FOR i := 1 TO Len( cText )
@@ -304,14 +326,9 @@ METHOD ParseAuthority( cAuthority ) CLASS HttpUtility
       ENDIF
       cHost := SubStr( cAuthority, 2, nAt - 2 )
       cPort := SubStr( cAuthority, nAt + 1 )
-      IF ! ":" $ cHost
+      IF ! ::IsIPv6( cHost )
          RETURN NIL
       ENDIF
-      FOR i := 1 TO Len( cHost )
-         IF ! Upper( SubStr( cHost, i, 1 ) ) $ "0123456789ABCDEF:."
-            RETURN NIL
-         ENDIF
-      NEXT
    ELSE
       nAt := At( ":", cAuthority )
       cHost := IIF( nAt == 0, cAuthority, Left( cAuthority, nAt - 1 ) )
@@ -338,6 +355,49 @@ METHOD ParseAuthority( cAuthority ) CLASS HttpUtility
       RETURN NIL
    ENDIF
 RETURN { cHost, nPort }
+
+METHOD IsIPv6( cText ) CLASS HttpUtility
+   LOCAL nGap := At( "::", cText ), aGroups := {}, cGroup, nGroups := 0, i
+   LOCAL lTail := nGap == 0 .OR. nGap + 1 < Len( cText ) // the last group ends the text: no "::" after it
+   IF nGap > 0
+      IF "::" $ SubStr( cText, nGap + 1 ) // a second one
+         RETURN .F.
+      ENDIF
+      FOR EACH cGroup IN { Left( cText, nGap - 1 ), SubStr( cText, nGap + 2 ) }
+         IF ! cGroup == ""
+            AEval( cGroup:Split( ":" ), {| c | AAdd( aGroups, c ) } )
+         ENDIF
+      NEXT
+   ELSE
+      aGroups := cText:Split( ":" )
+   ENDIF
+   FOR i := 1 TO Len( aGroups )
+      cGroup := aGroups[ i ]
+      IF i == Len( aGroups ) .AND. lTail .AND. "." $ cGroup // the last 32 bits as an IPv4 address
+         IF ! ::IsIPv4( cGroup )
+            RETURN .F.
+         ENDIF
+         nGroups += 2
+      ELSEIF Len( cGroup ) > 4 .OR. ::HexValue( cGroup ) == NIL
+         RETURN .F.
+      ELSE
+         nGroups++
+      ENDIF
+   NEXT
+RETURN IIF( nGap > 0, nGroups <= 7, nGroups == 8 )
+
+METHOD IsIPv4( cText ) CLASS HttpUtility
+   LOCAL aParts := cText:Split( "." ), cPart
+   IF Len( aParts ) != 4
+      RETURN .F.
+   ENDIF
+   FOR EACH cPart IN aParts
+      IF Len( cPart ) > 3 .OR. ::LengthValue( cPart ) == NIL .OR. Val( cPart ) > 255 .OR. ;
+         Len( cPart ) > 1 .AND. Left( cPart, 1 ) == "0"
+         RETURN .F.
+      ENDIF
+   NEXT
+RETURN .T.
 
 METHOD IsVisible( cText ) CLASS HttpUtility
    LOCAL i, n

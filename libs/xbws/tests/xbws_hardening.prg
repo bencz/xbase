@@ -1,10 +1,14 @@
 // The server's defenses (docs/libraries.md#xbws), requests written by hand on a raw Socket: a body of many tiny
 // chunks read in linear time, empty lines before a head bounded, the chunk grammar (sizes, extensions, trailers) and
-// Transfer-Encoding checked strictly, UrlDecode in one pass, files served under a root only (traversal, NUL, a
-// folder, a download name), the heads a handler gets wrong (Content-Length, statuses, interim responses, a 101 nobody
-// takes), cookies RFC 6265 allows, Host and the absolute form's authority, a refused request's response read whole
-// (its connection drained), Expect of HTTP/1.0 ignored, the minimum data rate both ways, WriteTimeout, MaxConnections,
-// UseHttps()'s handshake time limit and stop, Start() refused while a stop runs, an OnError() block that fails.
+// Transfer-Encoding checked strictly (a coding before chunked: 501), a chunk's CRLF split across reads, trailers
+// within MaxHeaderSize, UrlDecode in one pass, IPv6 addresses by their grammar, HTTP dates in range, files served
+// beneath a root only (traversal, NUL, a folder, dot files, Windows device names, links inside the root, a pipe, a
+// download name), the heads a handler gets wrong (Content-Length, statuses, interim responses and their fields, a
+// 101 nobody takes, no head at all: 500), cookies RFC 6265 allows, Host and the absolute form's authority, a refused
+// request's response read whole (its connection drained, at most 64 KB or 1 s), Expect of HTTP/1.0 ignored and a
+// handler's own 100, the minimum data rate both ways (the default rate too), WriteTimeout, MaxConnections,
+// UseHttps()'s handshake time limit and stop, Start() refused while a stop runs, an OnError() block that fails, the
+// report of a Break() value that is no Error.
 #include "socket.ch"
 
 #define CR_LF ( Chr( 13 ) + Chr( 10 ) )
@@ -21,6 +25,7 @@ PROCEDURE Main()
    oApp:Post( "/len", {| oCtx | LTrim( Str( Len( oCtx:Request():Body() ) ) ) + " " + ;
                                 Right( oCtx:Request():Body(), 3 ) } )
    oApp:Get( "/fq", {| oCtx | Results():FileIn( "files", oCtx:Request():Query( "p", "" ) ) } )
+   oApp:Get( "/fh", {| oCtx | Results():FileIn( "files", oCtx:Request():Query( "p", "" ), NIL, NIL, .T. ) } )
    oApp:Get( "/plain", {| oCtx | Results():File( oCtx:Request():Query( "p", "" ) ) } )
    oApp:Get( "/dl", {| oCtx | Results():FileIn( "files", "a.txt", NIL, oCtx:Request():Query( "n" ) ) } )
    oApp:Get( "/cl-bad", {| oCtx | oCtx:Response():SetHeader( "Content-Length", "abc" ), "x" } )
@@ -31,6 +36,8 @@ PROCEDURE Main()
    oApp:Get( "/st-frac", {| oCtx | oCtx:Response():StatusCode := 200.5, "x" } )
    oApp:Get( "/st-103", {| oCtx | oCtx:Response():StatusCode := 103, "x" } )
    oApp:Get( "/early", @Early() )
+   oApp:Get( "/early-fields", @EarlyFields() )
+   oApp:Post( "/own100", @Own100() )
    oApp:Get( "/hundred", @Hundred() )
    oApp:Get( "/up-only", @UpOnly() )
    oApp:Get( "/cookie", @Cookie() )
@@ -93,10 +100,25 @@ STATIC PROCEDURE Chunks( nPort )
    NEXT
    ? "-- Transfer-Encoding"
    FOR EACH c IN { "chunked", ", chunked", "gzip, chunked", "chunked, chunked", "chunked, gzip", "chunked,", ",", ;
-                   "chunked" + CR_LF + "Transfer-Encoding: chunked" }
+                   "chunked" + CR_LF + "Transfer-Encoding: chunked", "gzip", "identity, chunked", "x" }
       ? "  [" + Printable( c ) + "]", ;
         Status( Talk( nPort, Chunked( "5" + CR_LF + "hello" + CR_LF + "0" + CR_LF + CR_LF, c ) ) )
    NEXT
+   ? "-- a chunk's CRLF split across reads"
+   ? "  size line", Status( Talk( nPort, { Chunked( "5" + Chr( 13 ) ), Chr( 10 ) + "hello" + CR_LF + "0" + CR_LF + ;
+                                           CR_LF } ) )
+   ? "  after the data", Status( Talk( nPort, { Chunked( "5" + CR_LF + "hello" + Chr( 13 ) ), ;
+                                                Chr( 10 ) + "0" + CR_LF + CR_LF } ) )
+   ? "  the last line", Status( Talk( nPort, { Chunked( "5" + CR_LF + "hello" + CR_LF + "0" + CR_LF + Chr( 13 ) ), ;
+                                               Chr( 10 ) } ) )
+   ? "-- trailers within MaxHeaderSize (32768), not a chunk line's limit"
+   ? "  a 2000-byte trailer", Status( Talk( nPort, Chunked( "5" + CR_LF + "hello" + CR_LF + "0" + CR_LF + "T: " + ;
+                                                            Replicate( "t", 1997 ) + CR_LF + CR_LF ) ) )
+   ? "  a 40000-byte trailer", Status( Talk( nPort, Chunked( "5" + CR_LF + "hello" + CR_LF + "0" + CR_LF + "T: " + ;
+                                                             Replicate( "t", 39997 ) + CR_LF + CR_LF ) ) )
+   ? "  20 trailers of 1700 bytes", Status( Talk( nPort, Chunked( "5" + CR_LF + "hello" + CR_LF + "0" + CR_LF + ;
+                                                                  Replicate( "T: " + Replicate( "t", 1697 ) + CR_LF, ;
+                                                                             20 ) + CR_LF ) ) )
 RETURN
 
 STATIC PROCEDURE Utility()
@@ -112,7 +134,8 @@ STATIC PROCEDURE Utility()
    ? "  300000 escapes:", Len( x ), x == Replicate( "A", 300000 ) + "z", "in time:", ElapsedMs() - nStart < 5000
    FOR EACH c IN { "h", "h:8080", "h:", "[::1]", "[::1]:443", "127.0.0.1:65535", "%41.b", "a-b.c_d~e!$&'()*+,;=", ;
                    "", "a b", "h:65536", "h:-1", "h:+1", "h:123456", "u@h", "[zz]", "[::1", "[1.2]", "a:b", "%4", ;
-                   "%zz", "h/x", "h:1:2" }
+                   "%zz", "h/x", "h:1:2", ":80", "[::ffff:1.2.3.4]:8", "[1::2::3]", "[::1%25eth0]", "[v1.x]", ;
+                   "[1:2:3:4:5:6:7:8:9]", "[]", "[::1]x" }
       x := oUtil:ParseAuthority( c )
       ? "  ParseAuthority [" + c + "]", IIF( x == NIL, "NIL", "[" + x[ 1 ] + "] " + IIF( x[ 2 ] == NIL, "NIL", ;
                                                                                    LTrim( Str( x[ 2 ] ) ) ) )
@@ -125,6 +148,23 @@ STATIC PROCEDURE Utility()
    FOR EACH c IN { 99, 100, 103, 200, 599, 600, 200.5, "200", NIL }
       ? "  IsStatus", c, oUtil:IsStatus( c )
    NEXT
+   FOR EACH c IN { 99, 100, 101, 103, 199, 200 }
+      ? "  IsInterim", c, oUtil:IsInterim( c )
+   NEXT
+   FOR EACH c IN { "::", "::1", "1::", "1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7::", "::2:3:4:5:6:7:8", "fe80::1:2", ;
+                   "::ffff:1.2.3.4", "1:2:3:4:5:6:1.2.3.4", "::1.2.3.4", "ABCD:ef01::", ;
+                   "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7", "1::2::3", ":1::", "1:::2", ":::", "1:", ":1", "12345::", ;
+                   "::g", "1.2.3.4", "1.2.3.4::", "1:2:3:4:5:6:7:1.2.3.4", "::256.1.1.1", "::01.1.1.1", ;
+                   "::1.2.3", "::1%25eth0", "fe80::1%eth0", "v1.x", "", ":" }
+      ? "  IsIPv6 [" + c + "]", oUtil:IsIPv6( c )
+   NEXT
+   FOR EACH c IN { 0, 784111777, 253402300799, 253402300800, -1, 1.5, "0", NIL }
+      x := IIF( c == NIL, "(now)", oUtil:HttpDate( c ) )
+      ? "  HttpDate", c, IIF( x == NIL, "NIL", x )
+   NEXT
+   FOR EACH c IN { "  a b  ", Chr( 9 ) + "a" + Chr( 9 ), "", "   ", "a" }
+      ? "  TrimBlanks [" + Printable( c ) + "]", "[" + Printable( oUtil:TrimBlanks( c ) ) + "]"
+   NEXT
 RETURN
 
 STATIC PROCEDURE Files( nPort )
@@ -135,11 +175,23 @@ STATIC PROCEDURE Files( nPort )
    WriteFile( "files/a.txt", "alpha" )
    WriteFile( "files/sub/b.txt", "beta" )
    WriteFile( "secret.txt", "secret" )
+   WriteFile( "files/.env", "env" )
+   MakeDir( "files/.git" )
+   WriteFile( "files/.git/config", "git" )
+   WriteFile( "files/sub/.hidden", "hidden" )
    FOR EACH c IN { "a.txt", "sub/b.txt", "sub%5Cb.txt", "./a.txt", "sub//b.txt", "sub/./b.txt", "../secret.txt", ;
                    "..%2Fsecret.txt", "sub/../../secret.txt", "sub/..", "sub/%2E%2E/a.txt", "..", "%2Fetc%2Fhosts", ;
-                   "%5Csecret.txt", "C:secret.txt", "a.txt%00.png", "a.txt%0A", "sub", "", ".", "nothing.txt" }
+                   "%5Csecret.txt", "C:secret.txt", "a.txt%00.png", "a.txt%0A", "sub", "", ".", "nothing.txt", ;
+                   ".env", ".git/config", "sub/.hidden", "sub/.", "CON", "con.txt", "NUL.tar.gz", "aux", "PRN.x", ;
+                   "COM1", "com9.log", "LPT0", "COM%C2%B9", "lpt%C2%B3.txt", "CONIN$", "conout$.txt", "NUL%20.txt", ;
+                   "COM10", "CONSOLE", "a.txt.", "a.txt%20", "sub./b.txt", "a*b", "a%3Fb", "a%22b", "a<b", "a>b", ;
+                   "a%7Cb" }
       ? "  FileIn [" + c + "]", Status( Talk( nPort, Get( "/fq?p=" + c, "Connection: close" ) ) )
    NEXT
+   FOR EACH c IN { ".env", ".git/config", "sub/.hidden", "a.txt", "CON", ".." }
+      ? "  FileIn, hidden allowed [" + c + "]", Status( Talk( nPort, Get( "/fh?p=" + c, "Connection: close" ) ) )
+   NEXT
+   Linked( nPort )
    FOR EACH c IN { "files/a.txt", "files/a.txt%00.png", "files/sub", "files", "nothing" }
       ? "  File [" + c + "]", Status( Talk( nPort, Get( "/plain?p=" + c, "Connection: close" ) ) )
    NEXT
@@ -149,10 +201,51 @@ STATIC PROCEDURE Files( nPort )
         FieldOf( Talk( nPort, Get( "/dl?n=" + oUtil:UrlEncode( c ), "Connection: close" ) ), "Content-Disposition" )
    NEXT
    FErase( "files/sub/b.txt" )
+   FErase( "files/sub/.hidden" )
+   FErase( "files/.git/config" )
+   FErase( "files/.env" )
    FErase( "files/a.txt" )
    FErase( "secret.txt" )
+   DirRemove( "files/.git" )
    DirRemove( "files/sub" )
    DirRemove( "files" )
+RETURN
+
+// Symbolic links inside the root, made at run time: never followed, whether they lead out or stay inside; a pipe
+// there is no file. Windows makes links only where the account may (and has no pipes among files): without them the
+// lines expected are shown, with nothing to refuse.
+STATIC PROCEDURE Linked( nPort )
+   LOCAL c
+#ifdef __PLATFORM__WINDOWS
+   RUN mklink files\out.txt ..\secret.txt > NUL 2>&1
+   RUN mklink /D files\up .. > NUL 2>&1
+   RUN mklink /D files\inner sub > NUL 2>&1
+   RUN mklink files\same.txt a.txt > NUL 2>&1
+   IF Len( Directory( "files\out.txt", "HSD" ) ) == 0
+      FOR EACH c IN { "out.txt", "up/secret.txt", "inner/b.txt", "same.txt", "pipe" }
+         ? "  FileIn [" + c + "]", "404 Not Found"
+      NEXT
+      ? "  File [files/out.txt]", "200 secret"
+      RETURN
+   ENDIF
+#else
+   RUN ln -s ../secret.txt files/out.txt
+   RUN ln -s .. files/up
+   RUN ln -s sub files/inner
+   RUN ln -s a.txt files/same.txt
+   RUN mkfifo files/pipe
+#endif
+   FOR EACH c IN { "out.txt", "up/secret.txt", "inner/b.txt", "same.txt", "pipe" }
+      ? "  FileIn [" + c + "]", Status( Talk( nPort, Get( "/fq?p=" + c, "Connection: close" ) ) )
+   NEXT
+#ifdef __PLATFORM__WINDOWS
+   ? "  File [files/out.txt]", Status( Talk( nPort, Get( "/plain?p=files/out.txt", "Connection: close" ) ) )
+   RUN rmdir files\up files\inner > NUL 2>&1
+   RUN del files\out.txt files\same.txt > NUL 2>&1
+#else
+   ? "  File [files/out.txt]", Status( Talk( nPort, Get( "/plain?p=files/out.txt", "Connection: close" ) ) )
+   RUN rm files/out.txt files/up files/inner files/same.txt files/pipe
+#endif
 RETURN
 
 STATIC PROCEDURE Heads( nPort )
@@ -161,6 +254,7 @@ STATIC PROCEDURE Heads( nPort )
                       Get( "/st-103", "Connection: close" ) ) )
    ? "-- interim responses"
    Show( Talk( nPort, Get( "/early" ) + Get( "/hundred", "Connection: close" ) ) )
+   Show( Talk( nPort, Get( "/early-fields", "Connection: close" ) ) )
    Show( Talk( nPort, "GET /early HTTP/1.0" + CR_LF + CR_LF ) )
    ? "-- a 101 whose stream nobody takes: the connection ends"
    Show( Talk( nPort, Get( "/up-only" ) + Get( "/a", "Connection: close" ) ) )
@@ -179,7 +273,8 @@ STATIC PROCEDURE Hosts( nPort )
    LOCAL c
    ? "-- Host"
    FOR EACH c IN { "t", "[::1]:8080", "127.0.0.1:65535", "example.com:", "", "%41.com", "a b", "127.0.0.1:99999", ;
-                   "ex@mple", "[zz]", "[::1", "a:b", "h:+80", "%4", "h/x" }
+                   "ex@mple", "[zz]", "[::1", "a:b", "h:+80", "%4", "h/x", ":80", ":", "[fe80::1%25eth0]", "[v1.x]", ;
+                   "[1::2::3]", "[::ffff:1.2.3.4]" }
       ? "  [" + c + "]", Status( Talk( nPort, "GET /a HTTP/1.1" + CR_LF + "Host: " + c + CR_LF + ;
                                               "Connection: close" + CR_LF + CR_LF ) )
    NEXT
@@ -207,11 +302,17 @@ STATIC PROCEDURE Refused( nPort )
                        CR_LF + "c350" + CR_LF + Replicate( "z", 50000 ) + CR_LF + "0" + CR_LF + CR_LF ) )
    Show( Talk( nSmall, Get( "/len", "X-Big: " + Replicate( "y", 1000 ) ) + Replicate( "more", 10000 ) ) )
    Show( Talk( nSmall, "GARBAGE" + CR_LF + CR_LF + Replicate( "more", 10000 ) ) )
+   ? "-- a drain's limits: 64 KB, 1 s"
+   ? "  a client that floods:", Flood( nSmall, 16384, 0 )
+   ? "  a client that trickles:", Flood( nSmall, 1024, 50 )
    ? "-- Expect of HTTP/1.0"
    Show( Talk( nPort, "POST /len HTTP/1.0" + CR_LF + "Content-Length: 3" + CR_LF + "Expect: 100-continue" + CR_LF + ;
                       CR_LF + "old" ) )
    Show( Talk( nPort, "POST /len HTTP/1.0" + CR_LF + "Content-Length: 3" + CR_LF + "Expect: weird" + CR_LF + CR_LF + ;
                       "old" ) )
+   ? "-- Expect with the handler's own 100: one 100 goes out"
+   Show( Talk( nPort, "POST /own100 HTTP/1.1" + CR_LF + "Host: t" + CR_LF + "Content-Length: 3" + CR_LF + ;
+                      "Expect: 100-continue" + CR_LF + "Connection: close" + CR_LF + CR_LF + "abc" ) )
    ? "stop small", oSmall:Stop( 2000 )
 RETURN
 
@@ -235,6 +336,12 @@ STATIC PROCEDURE Rates( nPort )
    NEXT
    Show( Talk( oRate:Port(), aSlow ) )
    Show( Talk( nPort, aSlow ) )
+   aSlow := { "POST /len HTTP/1.1" + CR_LF + "Host: t" + CR_LF + "Content-Length: 300" + CR_LF + ;
+              "Connection: close" + CR_LF + CR_LF }
+   FOR i := 1 TO 250 // 33 bytes a second, under the default 240, for 7.5 s: cut once the 5 s of grace pass
+      AAdd( aSlow, "s" )
+   NEXT
+   ? "  the default rate:", Status( Talk( nPort, aSlow ) )
    ? "  rate: cut", Unread( oRate:Port() )
    ? "  WriteTimeout: cut", Unread( oWrite:Port() )
    ? "stop", oRate:Stop( 2000 ), oWrite:Stop( 2000 )
@@ -307,9 +414,10 @@ STATIC PROCEDURE Stopping()
    ? "stop", oApp:Stop( 2000 )
 RETURN
 
-// An OnError() block that fails itself: the request still gets its 500, the connection goes on and ends as any.
+// An OnError() block that fails itself: the request still gets its 500, the connection goes on and ends as any. The
+// report of a Break() value that is no Error (Development's 500 shows it): BREAK and its class or type.
 STATIC PROCEDURE Failing()
-   LOCAL oApp := WebApplication():New()
+   LOCAL oApp := WebApplication():New(), oDev := WebApplication():New(), oBare := NoHeadApp():New()
    ? "-- an OnError() block that fails"
    oApp:OnError( {| oError | oError:description + 1 } )
    oApp:Get( "/boom", {|| 1 + "x" } )
@@ -319,7 +427,33 @@ STATIC PROCEDURE Failing()
    WaitFor( {|| oApp:Connections() == 0 } )
    ? "  connections:", oApp:Connections()
    ? "stop", oApp:Stop( 2000 )
+   ? "-- Break() of a value that is no Error"
+   oDev:Options():Development := .T.
+   oDev:OnError( {|| NIL } )
+   oDev:Get( "/object", {|| Break( HttpUtility() ) } )
+   oDev:Get( "/number", {|| Break( 42 ) } )
+   oDev:Get( "/error", {|| 1 + "x" } )
+   ? "start", oDev:Start( "http://127.0.0.1:0" )
+   ? "  an object:", Status( Talk( oDev:Port(), Get( "/object", "Connection: close" ) ) )
+   ? "  a number:", Status( Talk( oDev:Port(), Get( "/number", "Connection: close" ) ) )
+   ? "  an Error:", Status( Talk( oDev:Port(), Get( "/error", "Connection: close" ) ) )
+   ? "stop", oDev:Stop( 2000 )
+   ? "-- a serve that writes no head: 500, the connection goes on"
+   ? "start", oBare:Start( "http://127.0.0.1:0" )
+   Show( Talk( oBare:Port(), Get( "/x" ) + Get( "/y", "Connection: close" ) ) )
+   Show( Talk( oBare:Port(), "HEAD /x HTTP/1.1" + CR_LF + "Host: t" + CR_LF + "Connection: close" + CR_LF + CR_LF ) )
+   Show( Talk( oBare:Port(), Post( "/x", "unread" ) ) )
+   ? "stop", oBare:Stop( 2000 ), "running:", oBare:IsRunning(), "stop again:", oBare:Stop( 2000 )
 RETURN
+
+// A transport's user that answers nothing: the exchange writes the 500 itself.
+CLASS NoHeadApp INHERIT WebApplication
+   EXPORTED:
+   ASYNC METHOD HandleAsync( oExchange )
+ENDCLASS
+
+ASYNC METHOD HandleAsync( oExchange ) CLASS NoHeadApp
+RETURN oExchange:IsHeadWritten() // .F.: nothing written
 
 // The cases of /cookie: name, value, options.
 STATIC FUNCTION CookieCases()
@@ -344,7 +478,15 @@ RETURN { { "id", "abc", NIL }, ;
          { "id", "v", { "SameSite" => "Weird" } }, ;
          { "id", "v", { "MaxAge" => "10" } }, ;
          { "id", "v", { "Expires" => "x" } }, ;
-         { "id", 5, NIL } }
+         { "id", 5, NIL }, ;
+         { "id", "v", { "MaxAge" => -1 } }, ;
+         { "id", "v", { "MaxAge" => 1.5 } }, ;
+         { "id", "v", { "MaxAge" => 253402300799 } }, ;
+         { "id", "v", { "MaxAge" => 253402300800 } }, ;
+         { "id", "v", { "Expires" => 253402300799 } }, ;
+         { "id", "v", { "Expires" => 253402300800 } }, ;
+         { "id", "v", { "Expires" => -1 } }, ;
+         { "id", "v", { "Expires" => 0.5 } } }
 
 // Case n of CookieCases(); one past them: DeleteCookie().
 STATIC FUNCTION Cookie( oCtx )
@@ -362,6 +504,18 @@ STATIC ASYNC FUNCTION Early( oCtx )
    ? "  103 written:", AWAIT oCtx:Exchange():WriteHeadAsync( 103, { { "Link", "</s.css>; rel=preload" } } ), ;
      oCtx:Exchange():IsHeadWritten()
 RETURN "final"
+
+// 103 with the fields an interim response never carries: only Link goes out.
+STATIC ASYNC FUNCTION EarlyFields( oCtx )
+   AWAIT oCtx:Exchange():WriteHeadAsync( 103, { { "Link", "</s.css>; rel=preload" }, { "Content-Length", "5" }, ;
+                                              { "Connection", "close" }, { "Transfer-Encoding", "chunked" }, ;
+                                              { "Keep-Alive", "timeout=5" }, { "Upgrade", "h2c" } } )
+RETURN "final"
+
+// Its own 100 after the server's (the body was read first, Expect answered): nothing more is sent.
+STATIC ASYNC FUNCTION Own100( oCtx )
+   ? "  own 100 written:", AWAIT oCtx:Exchange():WriteHeadAsync( 100 )
+RETURN oCtx:Request():Body()
 
 // 100 Continue without Expect: nothing is sent.
 STATIC ASYNC FUNCTION Hundred( oCtx )
@@ -402,6 +556,33 @@ STATIC FUNCTION Unread( nPort )
    lCut := s_oCut:Value == 1
    oSock:Close()
 RETURN lCut
+
+// A request refused at once (413, its Content-Length past MaxBodySize) whose client keeps sending, nPiece bytes each
+// nPause ms, reading what comes (the response, then the end of the server's sending side): when the server's drain
+// ends the connection (the 64 KB it reads at most, or its 1 s), which then fails a send or resets: "64 KB" before
+// 700 ms, "1 s" from 700 ms to 3 s.
+STATIC FUNCTION Flood( nPort, nPiece, nPause )
+   LOCAL oSock := Socket():New(), cPiece := Replicate( "f", nPiece ), cGot := "", c, nStart, nEnd, nSent
+   oSock:Connect( "127.0.0.1", nPort, 5000 )
+   oSock:Send( "POST /len HTTP/1.1" + CR_LF + "Host: t" + CR_LF + "Content-Length: 100000000" + CR_LF + CR_LF )
+   nStart := ElapsedMs()
+   nEnd := nStart + 5000
+   DO WHILE ElapsedMs() < nEnd
+      IF ( c := oSock:Receive( 65536, 1 ) ) != NIL
+         cGot += c // "" once the server shut its sending side down: it still drains
+      ELSEIF oSock:Error() != SOCKET_ETIMEOUT
+         EXIT // reset
+      ENDIF
+      IF ( nSent := oSock:Send( cPiece, 1000 ) ) == NIL .OR. nSent != Len( cPiece )
+         EXIT
+      ENDIF
+      IF nPause > 0
+         TaskDelay( nPause ):Wait()
+      ENDIF
+   ENDDO
+   nEnd := ElapsedMs() - nStart
+   oSock:Close()
+RETURN Status( cGot ) + " / ended after " + IIF( nEnd < 700, "64 KB", IIF( nEnd < 3000, "1 s", "too long" ) )
 
 STATIC PROCEDURE WriteFile( cName, cText )
    LOCAL nHandle := FCreate( cName )

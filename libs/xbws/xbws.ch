@@ -9,6 +9,16 @@
 
 #include "http.ch"
 
+/* HTTP/2's (RFC 9113): its name in ALPN and in AddProtocol(), its connection preface, and the preface's first line,
+ * which an HTTP/1.x reader sees as a request's head. */
+#define H2_PROTOCOL      "h2"
+#define H2_PREFACE       ( "PRI * HTTP/2.0" + CRLF2 + "SM" + CRLF2 )
+#define H2_PREFACE_HEAD  "PRI * HTTP/2.0"
+
+#define NUMBER_DIGITS_MOST 15        /* a length's decimal or hexadecimal digits at most: an integer holds the value */
+#define UNIX_TIME_MOST   253402300799 /* 9999-12-31 23:59:59 UTC: the last second an HTTP date can write */
+#define HTTP_BLANKS      ( " " + Chr( 9 ) ) /* the blanks around a field's value and in a chunk's line */
+
 #define TEXT_TYPE        "text/plain; charset=utf-8"
 #define JSON_TYPE        "application/json; charset=utf-8"
 

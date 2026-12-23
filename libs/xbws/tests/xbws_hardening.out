@@ -44,12 +44,23 @@ start .T.
 -- Transfer-Encoding
   [chunked] 200 5 llo
   [, chunked] 200 5 llo
-  [gzip, chunked] 200 5 llo
+  [gzip, chunked] 501 Not Implemented
   [chunked, chunked] 400 Bad Request
   [chunked, gzip] 400 Bad Request
   [chunked,] 200 5 llo
   [,] 400 Bad Request
   [chunked\x0D\x0ATransfer-Encoding: chunked] 400 Bad Request
+  [gzip] 400 Bad Request
+  [identity, chunked] 501 Not Implemented
+  [x] 400 Bad Request
+-- a chunk's CRLF split across reads
+  size line 200 5 llo
+  after the data 200 5 llo
+  the last line 200 5 llo
+-- trailers within MaxHeaderSize (32768), not a chunk line's limit
+  a 2000-byte trailer 200 5 llo
+  a 40000-byte trailer 400 Bad Request
+  20 trailers of 1700 bytes 400 Bad Request
 -- HttpUtility
   UrlDecode [a%2Fb+c] [a/b c]
   UrlDecode [%41%42x] [ABx]
@@ -86,6 +97,14 @@ start .T.
   ParseAuthority [%zz] NIL
   ParseAuthority [h/x] NIL
   ParseAuthority [h:1:2] NIL
+  ParseAuthority [:80] [] 80
+  ParseAuthority [[::ffff:1.2.3.4]:8] [::ffff:1.2.3.4] 8
+  ParseAuthority [[1::2::3]] NIL
+  ParseAuthority [[::1%25eth0]] NIL
+  ParseAuthority [[v1.x]] NIL
+  ParseAuthority [[1:2:3:4:5:6:7:8:9]] NIL
+  ParseAuthority [[]] NIL
+  ParseAuthority [[::1]x] NIL
   LengthValue [0] 0
   LengthValue [12] 12
   LengthValue [007] 7
@@ -108,6 +127,57 @@ start .T.
   IsStatus        200.5 .F.
   IsStatus 200 .F.
   IsStatus NIL .F.
+  IsInterim         99 .F.
+  IsInterim        100 .T.
+  IsInterim        101 .F.
+  IsInterim        103 .T.
+  IsInterim        199 .T.
+  IsInterim        200 .F.
+  IsIPv6 [::] .T.
+  IsIPv6 [::1] .T.
+  IsIPv6 [1::] .T.
+  IsIPv6 [1:2:3:4:5:6:7:8] .T.
+  IsIPv6 [1:2:3:4:5:6:7::] .T.
+  IsIPv6 [::2:3:4:5:6:7:8] .T.
+  IsIPv6 [fe80::1:2] .T.
+  IsIPv6 [::ffff:1.2.3.4] .T.
+  IsIPv6 [1:2:3:4:5:6:1.2.3.4] .T.
+  IsIPv6 [::1.2.3.4] .T.
+  IsIPv6 [ABCD:ef01::] .T.
+  IsIPv6 [1:2:3:4:5:6:7:8:9] .F.
+  IsIPv6 [1:2:3:4:5:6:7] .F.
+  IsIPv6 [1::2::3] .F.
+  IsIPv6 [:1::] .F.
+  IsIPv6 [1:::2] .F.
+  IsIPv6 [:::] .F.
+  IsIPv6 [1:] .F.
+  IsIPv6 [:1] .F.
+  IsIPv6 [12345::] .F.
+  IsIPv6 [::g] .F.
+  IsIPv6 [1.2.3.4] .F.
+  IsIPv6 [1.2.3.4::] .F.
+  IsIPv6 [1:2:3:4:5:6:7:1.2.3.4] .F.
+  IsIPv6 [::256.1.1.1] .F.
+  IsIPv6 [::01.1.1.1] .F.
+  IsIPv6 [::1.2.3] .F.
+  IsIPv6 [::1%25eth0] .F.
+  IsIPv6 [fe80::1%eth0] .F.
+  IsIPv6 [v1.x] .F.
+  IsIPv6 [] .F.
+  IsIPv6 [:] .F.
+  HttpDate          0 Thu, 01 Jan 1970 00:00:00 GMT
+  HttpDate  784111777 Sun, 06 Nov 1994 08:49:37 GMT
+  HttpDate  253402300799 Fri, 31 Dec 9999 23:59:59 GMT
+  HttpDate  253402300800 NIL
+  HttpDate         -1 NIL
+  HttpDate          1.5 NIL
+  HttpDate 0 NIL
+  HttpDate NIL (now)
+  TrimBlanks [  a b  ] [a b]
+  TrimBlanks [\x09a\x09] [a]
+  TrimBlanks [] []
+  TrimBlanks [   ] []
+  TrimBlanks [a] [a]
 -- files under a root
   FileIn [a.txt] 200 alpha
   FileIn [sub/b.txt] 200 beta
@@ -130,6 +200,46 @@ start .T.
   FileIn [] 404 Not Found
   FileIn [.] 404 Not Found
   FileIn [nothing.txt] 404 Not Found
+  FileIn [.env] 404 Not Found
+  FileIn [.git/config] 404 Not Found
+  FileIn [sub/.hidden] 404 Not Found
+  FileIn [sub/.] 404 Not Found
+  FileIn [CON] 404 Not Found
+  FileIn [con.txt] 404 Not Found
+  FileIn [NUL.tar.gz] 404 Not Found
+  FileIn [aux] 404 Not Found
+  FileIn [PRN.x] 404 Not Found
+  FileIn [COM1] 404 Not Found
+  FileIn [com9.log] 404 Not Found
+  FileIn [LPT0] 404 Not Found
+  FileIn [COM%C2%B9] 404 Not Found
+  FileIn [lpt%C2%B3.txt] 404 Not Found
+  FileIn [CONIN$] 404 Not Found
+  FileIn [conout$.txt] 404 Not Found
+  FileIn [NUL%20.txt] 404 Not Found
+  FileIn [COM10] 404 Not Found
+  FileIn [CONSOLE] 404 Not Found
+  FileIn [a.txt.] 404 Not Found
+  FileIn [a.txt%20] 404 Not Found
+  FileIn [sub./b.txt] 404 Not Found
+  FileIn [a*b] 404 Not Found
+  FileIn [a%3Fb] 404 Not Found
+  FileIn [a%22b] 404 Not Found
+  FileIn [a<b] 404 Not Found
+  FileIn [a>b] 404 Not Found
+  FileIn [a%7Cb] 404 Not Found
+  FileIn, hidden allowed [.env] 200 env
+  FileIn, hidden allowed [.git/config] 200 git
+  FileIn, hidden allowed [sub/.hidden] 200 hidden
+  FileIn, hidden allowed [a.txt] 200 alpha
+  FileIn, hidden allowed [CON] 404 Not Found
+  FileIn, hidden allowed [..] 404 Not Found
+  FileIn [out.txt] 404 Not Found
+  FileIn [up/secret.txt] 404 Not Found
+  FileIn [inner/b.txt] 404 Not Found
+  FileIn [same.txt] 404 Not Found
+  FileIn [pipe] 404 Not Found
+  File [files/out.txt] 200 secret
   File [files/a.txt] 200 alpha
   File [files/a.txt%00.png] 404 Not Found
   File [files/sub] 404 Not Found
@@ -145,6 +255,8 @@ start .T.
   103 written: .T. .F.
   -> 
     HTTP/1.1 103 Early Hints / Link: </s.css>; rel=preload /  / HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 /  / finalHTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 / Connection: close /  / after / 
+  -> 
+    HTTP/1.1 103 Early Hints / Link: </s.css>; rel=preload /  / HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 / Connection: close /  / final / 
   103 written: .T. .F.
   -> 
     HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 / Connection: close /  / final / 
@@ -179,7 +291,15 @@ start .T.
   case 19 500 -
   case 20 500 -
   case 21 500 -
-  case 22 200 id=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT
+  case 22 500 -
+  case 23 500 -
+  case 24 200 id=v; Path=/; Max-Age=253402300799
+  case 25 500 -
+  case 26 200 id=v; Path=/; Expires=Fri, 31 Dec 9999 23:59:59 GMT
+  case 27 500 -
+  case 28 500 -
+  case 29 500 -
+  case 30 200 id=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT
 -- Host
   [t] 200 A http
   [[::1]:8080] 200 A http
@@ -196,6 +316,12 @@ start .T.
   [h:+80] 400 Bad Request
   [%4] 400 Bad Request
   [h/x] 400 Bad Request
+  [:80] 400 Bad Request
+  [:] 400 Bad Request
+  [[fe80::1%25eth0]] 400 Bad Request
+  [[v1.x]] 400 Bad Request
+  [[1::2::3]] 400 Bad Request
+  [[::ffff:1.2.3.4]] 200 A http
   none 400 Bad Request
   none, 1.0 200 A http
 -- the absolute form
@@ -215,11 +341,18 @@ start small .T.
     HTTP/1.1 431 Request Header Fields Too Large / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 31 / Connection: close /  / Request Header Fields Too Large / 
   -> 
     HTTP/1.1 400 Bad Request / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+-- a drain's limits: 64 KB, 1 s
+  a client that floods: 413 Content Too Large / ended after 64 KB
+  a client that trickles: 413 Content Too Large / ended after 1 s
 -- Expect of HTTP/1.0
   -> 
     HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 / Connection: close /  / 3 old / 
   -> 
     HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 / Connection: close /  / 3 old / 
+-- Expect with the handler's own 100: one 100 goes out
+  own 100 written: .T.
+  -> 
+    HTTP/1.1 100 Continue /  / HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 3 / Connection: close /  / abc / 
 stop small .T.
 -- the minimum data rate, WriteTimeout
 start .T. .T.
@@ -227,6 +360,7 @@ start .T. .T.
     HTTP/1.1 408 Request Timeout / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 15 / Connection: close /  / Request Timeout / 
   -> 
     HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 6 / Connection: close /  / 20 rst / 
+  the default rate: 408 Request Timeout
   rate: cut .T.
   WriteTimeout: cut .T.
 stop .T. .T.
@@ -256,4 +390,19 @@ start .T.
     HTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 /  / Internal Server ErrorHTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 4 / Connection: close /  / fine / 
   connections:          0
 stop .T.
+-- Break() of a value that is no Error
+start .T.
+  an object: 500 BREAK HTTPUTILITY
+  a number: 500 BREAK N
+  an Error: 500 BASE/1081 Argument error (+)
+stop .T.
+-- a serve that writes no head: 500, the connection goes on
+start .T.
+  -> 
+    HTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 /  / Internal Server ErrorHTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 / Connection: close /  / Internal Server Error / 
+  -> 
+    HTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 / Connection: close /  /  / 
+  -> 
+    HTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 / Connection: close /  / Internal Server Error / 
+stop .T. running: .F. stop again: .T.
 stop .T.          0
