@@ -1,0 +1,259 @@
+
+start .T.
+-- a body of 100000 chunks of 1 byte
+  in time: .T.
+  -> 
+    HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 10 / Connection: close /  / 100000 CDE / 
+-- empty lines before a head: 8 skipped, 9 refused
+  -> 
+    HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 6 / Connection: close /  / A http / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+  -> 
+    HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 6 / Connection: close /  / A http / 
+-- the chunk grammar
+  [5] 200 5 llo
+  [5;a] 200 5 llo
+  [5;a=b] 200 5 llo
+  [5 ; a = b ;c] 200 5 llo
+  [5;a="q\"x;y"] 200 5 llo
+  [05] 200 5 llo
+  [ 5] 400 Bad Request
+  [5 ] 400 Bad Request
+  [5;] 400 Bad Request
+  [5;=b] 400 Bad Request
+  [5;a=] 400 Bad Request
+  [5;a b] 400 Bad Request
+  [5;a\x0Ab] 400 Bad Request
+  [5;a\x0Db] 400 Bad Request
+  [5;a\x01] 400 Bad Request
+  [5;a="q] 400 Bad Request
+  [5;a="q\x00"] 400 Bad Request
+  [0x5] 400 Bad Request
+  [5\x09] 400 Bad Request
+  [] 400 Bad Request
+  [10000000000000000] 400 Bad Request
+-- trailers
+  [T: v] 200 5 llo
+  [T: v\x0D\x0AU: w] 200 5 llo
+  [Bad Trailer] 400 Bad Request
+  [T : v] 400 Bad Request
+  [T: a\x00b] 400 Bad Request
+  [ folded] 400 Bad Request
+  [T@: v] 400 Bad Request
+-- Transfer-Encoding
+  [chunked] 200 5 llo
+  [, chunked] 200 5 llo
+  [gzip, chunked] 200 5 llo
+  [chunked, chunked] 400 Bad Request
+  [chunked, gzip] 400 Bad Request
+  [chunked,] 200 5 llo
+  [,] 400 Bad Request
+  [chunked\x0D\x0ATransfer-Encoding: chunked] 400 Bad Request
+-- HttpUtility
+  UrlDecode [a%2Fb+c] [a/b c]
+  UrlDecode [%41%42x] [ABx]
+  UrlDecode [] []
+  UrlDecode [plain] [plain]
+  UrlDecode [%] NIL
+  UrlDecode [abc%] NIL
+  UrlDecode [%4] NIL
+  UrlDecode [%zz] NIL
+  UrlDecode [%4g] NIL
+  UrlDecode [50%25] [50%]
+  UrlDecode [%e2%82%ac] [\xE2\x82\xAC]
+  300000 escapes:     300001 .T. in time: .T.
+  ParseAuthority [h] [h] NIL
+  ParseAuthority [h:8080] [h] 8080
+  ParseAuthority [h:] [h] NIL
+  ParseAuthority [[::1]] [::1] NIL
+  ParseAuthority [[::1]:443] [::1] 443
+  ParseAuthority [127.0.0.1:65535] [127.0.0.1] 65535
+  ParseAuthority [%41.b] [%41.b] NIL
+  ParseAuthority [a-b.c_d~e!$&'()*+,;=] [a-b.c_d~e!$&'()*+,;=] NIL
+  ParseAuthority [] [] NIL
+  ParseAuthority [a b] NIL
+  ParseAuthority [h:65536] NIL
+  ParseAuthority [h:-1] NIL
+  ParseAuthority [h:+1] NIL
+  ParseAuthority [h:123456] NIL
+  ParseAuthority [u@h] NIL
+  ParseAuthority [[zz]] NIL
+  ParseAuthority [[::1] NIL
+  ParseAuthority [[1.2]] NIL
+  ParseAuthority [a:b] NIL
+  ParseAuthority [%4] NIL
+  ParseAuthority [%zz] NIL
+  ParseAuthority [h/x] NIL
+  ParseAuthority [h:1:2] NIL
+  LengthValue [0] 0
+  LengthValue [12] 12
+  LengthValue [007] 7
+  LengthValue [999999999999999] 999999999999999
+  LengthValue [1000000000000000] NIL
+  LengthValue [] NIL
+  LengthValue [1.5] NIL
+  LengthValue [ 1] NIL
+  LengthValue [1 ] NIL
+  LengthValue [-1] NIL
+  LengthValue [+1] NIL
+  LengthValue [1e3] NIL
+  LengthValue [abc] NIL
+  IsStatus         99 .F.
+  IsStatus        100 .T.
+  IsStatus        103 .T.
+  IsStatus        200 .T.
+  IsStatus        599 .T.
+  IsStatus        600 .F.
+  IsStatus        200.5 .F.
+  IsStatus 200 .F.
+  IsStatus NIL .F.
+-- files under a root
+  FileIn [a.txt] 200 alpha
+  FileIn [sub/b.txt] 200 beta
+  FileIn [sub%5Cb.txt] 200 beta
+  FileIn [./a.txt] 200 alpha
+  FileIn [sub//b.txt] 200 beta
+  FileIn [sub/./b.txt] 200 beta
+  FileIn [../secret.txt] 404 Not Found
+  FileIn [..%2Fsecret.txt] 404 Not Found
+  FileIn [sub/../../secret.txt] 404 Not Found
+  FileIn [sub/..] 404 Not Found
+  FileIn [sub/%2E%2E/a.txt] 404 Not Found
+  FileIn [..] 404 Not Found
+  FileIn [%2Fetc%2Fhosts] 404 Not Found
+  FileIn [%5Csecret.txt] 404 Not Found
+  FileIn [C:secret.txt] 404 Not Found
+  FileIn [a.txt%00.png] 404 Not Found
+  FileIn [a.txt%0A] 404 Not Found
+  FileIn [sub] 404 Not Found
+  FileIn [] 404 Not Found
+  FileIn [.] 404 Not Found
+  FileIn [nothing.txt] 404 Not Found
+  File [files/a.txt] 200 alpha
+  File [files/a.txt%00.png] 404 Not Found
+  File [files/sub] 404 Not Found
+  File [files] 404 Not Found
+  File [nothing] 404 Not Found
+  download [report.txt] 200 attachment; filename="report.txt"; filename*=UTF-8''report.txt
+  download [r"e\p\x01o\xC3\xA9rt.txt] 200 attachment; filename="r_e_p_o__rt.txt"; filename*=UTF-8''r%22e%5Cp%01o%C3%A9rt.txt
+  download [x\x0D\x0ASet-Cookie: a=b] 200 attachment; filename="x__Set-Cookie: a=b"; filename*=UTF-8''x%0D%0ASet-Cookie%3A%20a%3Db
+-- heads a handler gets wrong
+  -> 
+    HTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 /  / Internal Server ErrorHTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 /  / Internal Server ErrorHTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Length: 1 / Content-Type: text/plain; charset=utf-8 /  / xHTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 /  / Internal Server ErrorHTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 /  / Internal Server ErrorHTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 / Connection: close /  / Internal Server Error / 
+-- interim responses
+  103 written: .T. .F.
+  -> 
+    HTTP/1.1 103 Early Hints / Link: </s.css>; rel=preload /  / HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 /  / finalHTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 / Connection: close /  / after / 
+  103 written: .T. .F.
+  -> 
+    HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 / Connection: close /  / final / 
+-- a 101 whose stream nobody takes: the connection ends
+  -> 
+    HTTP/1.1 101 Switching Protocols / Upgrade: echo / Connection: Upgrade /  /  / 
+  errors          5
+    a response head that cannot be written (status 200)
+    a response head that cannot be written (status 200)
+    a response head that cannot be written (status 999)
+    a response head that cannot be written (status 200.5)
+    a response head that cannot be written (status 103)
+-- cookies
+  case 1 200 id=abc; Path=/
+  case 2 200 id="q"; Path=/; Domain=.example.com; Max-Age=60; Secure; HttpOnly; SameSite=Lax
+  case 3 200 id=v; Path=/a b; Expires=Thu, 01 Jan 1970 00:00:00 GMT
+  case 4 500 -
+  case 5 500 -
+  case 6 500 -
+  case 7 500 -
+  case 8 500 -
+  case 9 500 -
+  case 10 500 -
+  case 11 500 -
+  case 12 500 -
+  case 13 500 -
+  case 14 500 -
+  case 15 500 -
+  case 16 500 -
+  case 17 500 -
+  case 18 500 -
+  case 19 500 -
+  case 20 500 -
+  case 21 500 -
+  case 22 200 id=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT
+-- Host
+  [t] 200 A http
+  [[::1]:8080] 200 A http
+  [127.0.0.1:65535] 200 A http
+  [example.com:] 200 A http
+  [] 200 A http
+  [%41.com] 200 A http
+  [a b] 400 Bad Request
+  [127.0.0.1:99999] 400 Bad Request
+  [ex@mple] 400 Bad Request
+  [[zz]] 400 Bad Request
+  [[::1] 400 Bad Request
+  [a:b] 400 Bad Request
+  [h:+80] 400 Bad Request
+  [%4] 400 Bad Request
+  [h/x] 400 Bad Request
+  none 400 Bad Request
+  none, 1.0 200 A http
+-- the absolute form
+  [http://h:80/a] 200 A http
+  [http://[::1]/a] 200 A http
+  [http://user@h/a] 400 Bad Request
+  [http:///a] 400 Bad Request
+  [http://h:x/a] 400 Bad Request
+  [http://h h/a] 400 Bad Request
+-- refused requests, read whole
+start small .T.
+  -> 
+    HTTP/1.1 413 Content Too Large / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 17 / Connection: close /  / Content Too Large / 
+  -> 
+    HTTP/1.1 413 Content Too Large / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 17 / Connection: close /  / Content Too Large / 
+  -> 
+    HTTP/1.1 431 Request Header Fields Too Large / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 31 / Connection: close /  / Request Header Fields Too Large / 
+  -> 
+    HTTP/1.1 400 Bad Request / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 11 / Connection: close /  / Bad Request / 
+-- Expect of HTTP/1.0
+  -> 
+    HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 / Connection: close /  / 3 old / 
+  -> 
+    HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 5 / Connection: close /  / 3 old / 
+stop small .T.
+-- the minimum data rate, WriteTimeout
+start .T. .T.
+  -> 
+    HTTP/1.1 408 Request Timeout / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 15 / Connection: close /  / Request Timeout / 
+  -> 
+    HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 6 / Connection: close /  / 20 rst / 
+  rate: cut .T.
+  WriteTimeout: cut .T.
+stop .T. .T.
+-- MaxConnections
+start .T.
+  open:          2
+  a third closed at once: .T. .T.
+  -> 
+    HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 3 / Connection: close /  / few / 
+stop .T.
+-- UseHttps() handshakes
+start .T.
+  -> 
+    HTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 7 / Connection: close /  / A https / 
+  counted while it is made:          1
+  closed at the time limit: .T. .T.
+  stopped while one is made: .T. .T. .T.          0
+-- Start() while stopping
+start .T.
+  start while stopping: .F. the server is stopping
+  stopped in time: .T. held: held
+  start again: .T. again
+stop .T.
+-- an OnError() block that fails
+start .T.
+  -> 
+    HTTP/1.1 500 Internal Server Error / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 21 /  / Internal Server ErrorHTTP/1.1 200 OK / Date: (a date) / Server: xbws / Content-Type: text/plain; charset=utf-8 / Content-Length: 4 / Connection: close /  / fine / 
+  connections:          0
+stop .T.
+stop .T.          0

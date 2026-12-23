@@ -10,6 +10,8 @@
 #define BODY_TO_END   3
 
 #define CHUNK_LINE_MOST  1024 // a chunk's size line, with its extensions
+#define FIRST_WINDOW     64   // the first bytes Find() copies out to look in
+#define MAX_EMPTY_LINES  8    // empty lines skipped before a head
 
 STATIC s_oUtil
 
@@ -23,9 +25,9 @@ CLASS HttpReader
    // Receives more bytes into the buffer: .T., .F. at the stream's end, NIL after an error or a cancellation
    // (TimedOut() then .T.).
    ASYNC METHOD FillAsync( oToken )
-   // The next head (the lines before the empty line, without it; empty lines before it skipped): a string; a status
-   // for a head past the limits (414: a first line longer than nMaxLine, 431: a head longer than nMaxHead); NIL when
-   // the stream ended or failed first.
+   // The next head (the lines before the empty line, without it; MAX_EMPTY_LINES empty lines before it skipped): a
+   // string; a status for a head refused (414: a first line longer than nMaxLine, 431: a head longer than nMaxHead,
+   // 400: more empty lines before it); NIL when the stream ended or failed first.
    ASYNC METHOD ReadHeadAsync( nMaxLine, nMaxHead, oToken )
    // The next line without its CRLF; NIL when the stream ended or failed first, or the line passes nMax bytes.
    ASYNC METHOD ReadLineAsync( nMax, oToken )
@@ -34,8 +36,8 @@ CLASS HttpReader
    // The bytes of the buffer, all taken (a connection handed to another protocol).
    METHOD TakeAll()
    // Bytes received elsewhere, put after the buffer's.
-   METHOD Push( cData ) INLINE ::cBuf += cData, NIL
-   METHOD Pending() INLINE Len( ::cBuf )
+   METHOD Push( cData ) INLINE ::Compact(), ::cBuf += cData, NIL
+   METHOD Pending() INLINE Len( ::cBuf ) - ::nPos + 1
    METHOD TimedOut() INLINE ::lTimedOut
    // The fields of a head's lines from nFirst: { aHeaders, hFirst } (each { cName, cValue } in order; the first
    // value of each name, its letter case aside); a status: 400 for a line that is no field, 431 past nMaxCount fields.
@@ -43,7 +45,10 @@ CLASS HttpReader
    HIDDEN:
    VAR oStream
    VAR cBuf INIT ""
+   VAR nPos INIT 1       // the first byte of the buffer not taken yet
    VAR lTimedOut INIT .F.
+   METHOD Find( cNeedle, nFrom, nMost )
+   METHOD Compact()
 ENDCLASS
 
 METHOD New( oStream, cBuffered ) CLASS HttpReader
@@ -52,6 +57,31 @@ METHOD New( oStream, cBuffered ) CLASS HttpReader
       ::cBuf := cBuffered
    ENDIF
 RETURN Self
+
+// The bytes taken are dropped from the buffer once they are more than those left: each byte is copied a bounded
+// number of times however the buffer is taken (many short pieces, a long one).
+METHOD Compact() CLASS HttpReader
+   IF ::nPos > 1 .AND. ::nPos - 1 >= ::Pending()
+      ::cBuf := IIF( ::Pending() == 0, "", SubStr( ::cBuf, ::nPos ) )
+      ::nPos := 1
+   ENDIF
+RETURN NIL
+
+// Where cNeedle starts in the bytes not taken, looked for from the offset nFrom (0: the first of them) within the
+// first nMost of them: its offset plus 1, 0 when it is not there. The bytes are copied out in windows that double
+// from FIRST_WINDOW, so what is found costs about what lies before it, not what follows.
+METHOD Find( cNeedle, nFrom, nMost ) CLASS HttpReader
+   LOCAL nEnd := Min( nMost, ::Pending() ), nWindow := FIRST_WINDOW, nAt
+   DO WHILE nFrom < nEnd
+      nWindow := Min( nWindow, nEnd - nFrom )
+      IF ( nAt := At( cNeedle, SubStr( ::cBuf, ::nPos + nFrom, nWindow ) ) ) > 0
+         RETURN nFrom + nAt
+      ELSEIF nFrom + nWindow >= nEnd
+         EXIT
+      ENDIF
+      nWindow *= 2
+   ENDDO
+RETURN 0
 
 ASYNC METHOD FillAsync( oToken ) CLASS HttpReader
    LOCAL cData, oErr
@@ -66,73 +96,68 @@ ASYNC METHOD FillAsync( oToken ) CLASS HttpReader
    ELSEIF cData == ""
       RETURN .F.
    ENDIF
+   ::Compact()
    ::cBuf += cData
 RETURN .T.
 
+// The search goes on from where the last one stopped (the bytes received since, and the 3 before them where an end
+// may have begun), so a head that comes a byte at a time is not read again for each byte.
 ASYNC METHOD ReadHeadAsync( nMaxLine, nMaxHead, oToken ) CLASS HttpReader
-   LOCAL nAt, nFrom := 1, nLine, cHead, lGot
+   LOCAL nAt, nFrom := 0, nLine := 0, nEmpty := 0, cHead, lGot
    DO WHILE .T.
-      DO WHILE Left( ::cBuf, 2 ) == CRLF
-         ::cBuf := SubStr( ::cBuf, 3 )
-      ENDDO
-      IF nFrom <= 1
-         nAt := At( CRLF2, ::cBuf )
-      ELSEIF ( nAt := At( CRLF2, SubStr( ::cBuf, nFrom ) ) ) > 0
-         nAt += nFrom - 1
+      IF nFrom == 0
+         DO WHILE SubStr( ::cBuf, ::nPos, 2 ) == CRLF
+            IF ++nEmpty > MAX_EMPTY_LINES
+               RETURN 400
+            ENDIF
+            ::nPos += 2
+         ENDDO
       ENDIF
-      nLine := At( CRLF, ::cBuf )
-      IF nLine - 1 > nMaxLine .OR. nLine == 0 .AND. Len( ::cBuf ) > nMaxLine
-         RETURN 414
+      IF ::Pending() > 1 .OR. ::Pending() == 1 .AND. ! SubStr( ::cBuf, ::nPos, 1 ) == Chr( 13 )
+         IF nLine == 0 .AND. ( nLine := ::Find( CRLF, nFrom, nMaxLine + 2 ) ) == 0 .AND. ;
+            ::Pending() >= nMaxLine + 2
+            RETURN 414
+         ENDIF
+         IF ( nAt := ::Find( CRLF2, nFrom, nMaxHead + 4 ) ) > 0
+            EXIT
+         ENDIF
+         IF ::Pending() >= nMaxHead + 4
+            RETURN 431
+         ENDIF
+         nFrom := Max( 0, ::Pending() - 3 )
       ENDIF
-      IF nAt > 0
-         EXIT
-      ENDIF
-      IF Len( ::cBuf ) > nMaxHead
-         RETURN 431
-      ENDIF
-      nFrom := Max( 1, Len( ::cBuf ) - 2 )
       IF ( lGot := AWAIT ::FillAsync( oToken ) ) != .T.
          RETURN NIL
       ENDIF
    ENDDO
-   IF nAt - 1 > nMaxHead
-      RETURN 431
-   ENDIF
-   cHead := Left( ::cBuf, nAt - 1 )
-   ::cBuf := SubStr( ::cBuf, nAt + 4 )
+   cHead := SubStr( ::cBuf, ::nPos, nAt - 1 )
+   ::nPos += nAt + 3
 RETURN cHead
 
 ASYNC METHOD ReadLineAsync( nMax, oToken ) CLASS HttpReader
-   LOCAL nAt, cLine, lGot
-   DO WHILE ( nAt := At( CRLF, ::cBuf ) ) == 0
-      IF Len( ::cBuf ) > nMax + 1 // the line and the CR of its end
+   LOCAL nAt, nFrom := 0, cLine, lGot
+   DO WHILE ( nAt := ::Find( CRLF, nFrom, nMax + 2 ) ) == 0
+      IF ::Pending() >= nMax + 2 // no CRLF after the line's most bytes
          RETURN NIL
       ENDIF
+      nFrom := Max( 0, ::Pending() - 1 )
       IF ( lGot := AWAIT ::FillAsync( oToken ) ) != .T.
          RETURN NIL
       ENDIF
    ENDDO
-   IF nAt - 1 > nMax
-      RETURN NIL
-   ENDIF
-   cLine := Left( ::cBuf, nAt - 1 )
-   ::cBuf := SubStr( ::cBuf, nAt + 2 )
+   cLine := SubStr( ::cBuf, ::nPos, nAt - 1 )
+   ::nPos += nAt + 1
 RETURN cLine
 
 METHOD Take( nMax ) CLASS HttpReader
-   LOCAL cOut
-   IF nMax >= Len( ::cBuf )
-      cOut := ::cBuf
-      ::cBuf := ""
-   ELSE
-      cOut := Left( ::cBuf, nMax )
-      ::cBuf := SubStr( ::cBuf, nMax + 1 )
-   ENDIF
+   LOCAL cOut := SubStr( ::cBuf, ::nPos, nMax )
+   ::nPos += Len( cOut )
 RETURN cOut
 
 METHOD TakeAll() CLASS HttpReader
-   LOCAL cOut := ::cBuf
+   LOCAL cOut := SubStr( ::cBuf, ::nPos )
    ::cBuf := ""
+   ::nPos := 1
 RETURN cOut
 
 // A field is a name (a token) and a colon, then its value between optional blanks and tabs. A line that starts with a
@@ -172,8 +197,8 @@ CLASS HttpBody
    // length that is no number: the signs of request smuggling and response splitting. A response's (lResponse) goes
    // up to the stream's end when neither field frames it.
    METHOD FromFields( oReader, aHeaders, lResponse )
-   // The most bytes of a chunked body's trailer fields: Self.
-   METHOD LimitTrailers( nMost ) INLINE ::nTrailerMost := nMost, Self
+   // The most bytes and fields of a chunked body's trailer: Self.
+   METHOD LimitTrailers( nMost, nCount ) INLINE ::nTrailerMost := nMost, ::nTrailerCount := nCount, Self
    // The next bytes of the body (up to nMax): "" at its end, NIL after an error (Failure()).
    ASYNC METHOD ReadAsync( nMax, oToken )
    // The whole body (the rest of it), NIL after an error or past nMost bytes (Failure() 413).
@@ -191,6 +216,7 @@ CLASS HttpBody
    VAR lDone INIT .F.
    VAR nFailure INIT 0
    VAR nTrailerMost INIT DEFAULT_MAX_HEADER_SIZE
+   VAR nTrailerCount INIT DEFAULT_MAX_HEADER_COUNT
    METHOD Fail( nStatus )
    ASYNC METHOD NextChunkAsync( oToken )
 ENDCLASS
@@ -210,10 +236,10 @@ METHOD New( oReader, nMode, nLength ) CLASS HttpBody
 RETURN Self
 
 // Transfer-Encoding with Content-Length is refused (the two framings could be read otherwise by another server on
-// the way); a request's Transfer-Encoding must end with chunked, a response's that does not is read up to the
-// stream's end; Content-Length given more than once must give one number.
+// the way), and so is chunked anywhere but last, or twice; a request's Transfer-Encoding must end with chunked, a
+// response's that does not is read up to the stream's end; Content-Length given more than once must give one number.
 METHOD FromFields( oReader, aHeaders, lResponse ) CLASS HttpBody
-   LOCAL a, cLength, cCoding, nLength
+   LOCAL a, cLength, cCoding, nLength, aCodings := {}, cToken
    FOR EACH a IN aHeaders
       IF Lower( a[ 1 ] ) == "content-length"
          IF cLength != NIL .AND. ! cLength == a[ 2 ]
@@ -225,15 +251,21 @@ METHOD FromFields( oReader, aHeaders, lResponse ) CLASS HttpBody
       ENDIF
    NEXT
    IF cCoding != NIL
-      IF cLength != NIL
+      FOR EACH cToken IN s_oUtil:Tokens( cCoding )
+         IF ! cToken == "" // an empty element of the list counts for nothing
+            AAdd( aCodings, cToken )
+         ENDIF
+      NEXT
+      IF cLength != NIL .OR. Empty( aCodings ) .OR. AScan( aCodings, "chunked" ) != 0 .AND. ;
+         ! AScan( aCodings, "chunked" ) == Len( aCodings )
          RETURN NIL
-      ELSEIF ATail( s_oUtil:Tokens( cCoding ) ) == "chunked"
+      ELSEIF ATail( aCodings ) == "chunked"
          RETURN ::New( oReader, BODY_CHUNKED )
       ENDIF
       RETURN IIF( lResponse, ::New( oReader, BODY_TO_END ), NIL )
    ENDIF
    IF cLength != NIL
-      IF ! cLength == LTrim( Str( nLength := Val( cLength ), 20, 0 ) ) .OR. nLength < 0
+      IF ( nLength := s_oUtil:LengthValue( cLength ) ) == NIL
          RETURN NIL
       ENDIF
       RETURN ::New( oReader, BODY_LENGTH, nLength )
@@ -274,10 +306,11 @@ ASYNC METHOD ReadAsync( nMax, oToken ) CLASS HttpBody
    ENDIF
 RETURN cOut
 
-// The CRLF after a chunk's data, then the next size line; at the last chunk (size 0) the trailer fields, skipped up to
-// the empty line: .T. with a chunk's bytes to read, .F. at the body's end, NIL after an error.
+// The CRLF after a chunk's data, then the next size line; at the last chunk (size 0) the trailer fields, read up to
+// the empty line as a head's fields are (ParseFields) and dropped: .T. with a chunk's bytes to read, .F. at the body's
+// end, NIL after an error.
 ASYNC METHOD NextChunkAsync( oToken ) CLASS HttpBody
-   LOCAL cLine, nSize, nAt, nTrailer := 0
+   LOCAL cLine, nSize, nTrailer := 0, aTrailer := {}
    IF ::nLeft == 0
       cLine := AWAIT ::oReader:ReadLineAsync( 0, oToken )
       IF cLine == NIL .OR. ! cLine == ""
@@ -288,10 +321,7 @@ ASYNC METHOD NextChunkAsync( oToken ) CLASS HttpBody
    IF cLine == NIL
       RETURN ::Fail( IIF( ::oReader:TimedOut(), 408, 400 ) )
    ENDIF
-   IF ( nAt := At( ";", cLine ) ) > 0
-      cLine := Left( cLine, nAt - 1 )
-   ENDIF
-   IF ( nSize := s_oUtil:HexValue( AllTrim( cLine ) ) ) == NIL
+   IF ( nSize := ChunkSize( cLine ) ) == NIL
       RETURN ::Fail( 400 )
    ENDIF
    IF nSize > 0
@@ -306,7 +336,11 @@ ASYNC METHOD NextChunkAsync( oToken ) CLASS HttpBody
       IF cLine == ""
          EXIT
       ENDIF
+      AAdd( aTrailer, cLine )
    ENDDO
+   IF ValType( ::oReader:ParseFields( aTrailer, 1, ::nTrailerCount ) ) == "N"
+      RETURN ::Fail( 400 )
+   ENDIF
    ::lDone := .T.
 RETURN .F.
 
@@ -324,6 +358,47 @@ METHOD Fail( nStatus ) CLASS HttpBody
    ::nFailure := nStatus
    ::lDone := .F.
 RETURN NIL
+
+// A chunk's size line (RFC 9112 7.1.1): hexadecimal digits from its first byte, then extensions, each a ";" with
+// blanks around it allowed, a token, and optionally "=" (blanks around it allowed) and a token or a quoted string:
+// the size; NIL for anything else (a blank before the digits or after them without ";", a control character, a bare
+// LF, a name that is no token).
+STATIC FUNCTION ChunkSize( cLine )
+   LOCAL nLen := Len( cLine ), i, nAt, nSize
+   nAt := 1
+   DO WHILE nAt <= nLen .AND. Upper( SubStr( cLine, nAt, 1 ) ) $ "0123456789ABCDEF"
+      nAt++
+   ENDDO
+   IF ( nSize := s_oUtil:HexValue( Left( cLine, nAt - 1 ) ) ) == NIL
+      RETURN NIL
+   ENDIF
+   i := nAt
+   DO WHILE i <= nLen
+      i := s_oUtil:BlankEnd( cLine, i )
+      IF ! SubStr( cLine, i, 1 ) == ";"
+         RETURN NIL
+      ENDIF
+      i := s_oUtil:BlankEnd( cLine, i + 1 )
+      IF ( nAt := s_oUtil:TokenEnd( cLine, i ) ) == i
+         RETURN NIL
+      ENDIF
+      i := s_oUtil:BlankEnd( cLine, nAt )
+      IF SubStr( cLine, i, 1 ) == "="
+         i := s_oUtil:BlankEnd( cLine, i + 1 )
+         IF SubStr( cLine, i, 1 ) == '"'
+            IF ( i := s_oUtil:QuotedEnd( cLine, i ) ) == 0
+               RETURN NIL
+            ENDIF
+         ELSEIF ( nAt := s_oUtil:TokenEnd( cLine, i ) ) == i
+            RETURN NIL
+         ELSE
+            i := nAt
+         ENDIF
+      ELSE
+         i := nAt // blanks after a name without a value: only before the next ";"
+      ENDIF
+   ENDDO
+RETURN nSize
 
 // A field's value without the spaces and tabs around it (those inside stay).
 STATIC FUNCTION TrimWhite( cValue )

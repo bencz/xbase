@@ -12,8 +12,8 @@ STATIC s_aMonths := { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "S
 STATIC s_cHex := "0123456789ABCDEF"
 
 INIT PROCEDURE HttpUtilityInit()
-   s_hReasons := { 100 => "Continue", 101 => "Switching Protocols", 200 => "OK", 201 => "Created", ;
-                   202 => "Accepted", 203 => "Non-Authoritative Information", 204 => "No Content", ;
+   s_hReasons := { 100 => "Continue", 101 => "Switching Protocols", 103 => "Early Hints", 200 => "OK", ;
+                   201 => "Created", 202 => "Accepted", 203 => "Non-Authoritative Information", 204 => "No Content", ;
                    205 => "Reset Content", 206 => "Partial Content", 300 => "Multiple Choices", ;
                    301 => "Moved Permanently", 302 => "Found", 303 => "See Other", 304 => "Not Modified", ;
                    307 => "Temporary Redirect", 308 => "Permanent Redirect", 400 => "Bad Request", ;
@@ -65,7 +65,28 @@ CLASS HttpUtility
    METHOD Raise( xError )
    // Whether a field's name is a token (letters, digits and !#$%&'*+-.^_`|~), a method too; whether a field's value
    // can be written: no CR, LF or NUL (a value with them would end the field, the head: a response split in two).
-   METHOD IsToken( cText )
+   METHOD IsToken( cText ) INLINE ValType( cText ) == "C" .AND. ! cText == "" .AND. ;
+                                  ::TokenEnd( cText, 1 ) == Len( cText ) + 1
+   // The position after the token characters from nFrom (nFrom itself when there is none).
+   METHOD TokenEnd( cText, nFrom )
+   // The position after the blanks and tabs from nFrom.
+   METHOD BlankEnd( cText, nFrom )
+   // The position after the quoted string that starts at nFrom ('"', its characters and \ pairs, '"'; no control but
+   // a tab inside): 0 when none starts there.
+   METHOD QuotedEnd( cText, nFrom )
+   // The value of a length (Content-Length): decimal digits alone, 15 at most; NIL for anything else.
+   METHOD LengthValue( cText )
+   // Whether a response of the status has no body (1xx, 204, 304; a HEAD request's is the caller's).
+   METHOD HasNoBody( nStatus ) INLINE nStatus < 200 .OR. nStatus == 204 .OR. nStatus == 304
+   // Whether a status can be written: an integer of 100 to 599.
+   METHOD IsStatus( nStatus ) INLINE ValType( nStatus ) == "N" .AND. nStatus == Int( nStatus ) .AND. ;
+                                     nStatus >= 100 .AND. nStatus <= 599
+   // The port of a scheme's URLs by default: 443 for https, 80 for http.
+   METHOD DefaultPort( cScheme ) INLINE IIF( Lower( cScheme ) == "https", 443, 80 )
+   // An authority, host[:port] (a URL's, Host's, a listener's): { cHost, nPort }, the host without the brackets of an
+   // IPv6 address, nPort NIL without a port; NIL when it is none. The host is a name (letters, digits, -._~,
+   // %XX escapes and !$&'()*+,;=), an IPv4 address or a bracketed IPv6 one; the port up to 5 digits, 65535 at most.
+   METHOD ParseAuthority( cAuthority )
    // Whether a request's target is visible ASCII alone (no blank, no control).
    METHOD IsVisible( cText )
    METHOD IsFieldValue( cValue ) INLINE ValType( cValue ) == "C" .AND. ! Chr( 13 ) $ cValue .AND. ;
@@ -86,28 +107,30 @@ CLASS HttpUtility
    ASYNC METHOD ReadAllAsync( oSource, nMost, oToken )
 ENDCLASS
 
+// One pass: the pieces between the escapes, each copied once (a long text with many escapes costs what it is).
 METHOD UrlDecode( cText, lPlus ) CLASS HttpUtility
-   LOCAL cOut, nAt, nHigh, nLow
+   LOCAL cOut, aPieces, i, cPiece, nHigh, nLow
    IF lPlus == .T. .AND. "+" $ cText
       cText := StrTran( cText, "+", " " )
    ENDIF
    IF ! "%" $ cText
       RETURN cText
    ENDIF
-   cOut := ""
-   DO WHILE ( nAt := At( "%", cText ) ) > 0
-      IF Len( cText ) < nAt + 2
+   aPieces := cText:Split( "%" )
+   cOut := aPieces[ 1 ]
+   FOR i := 2 TO Len( aPieces )
+      cPiece := aPieces[ i ]
+      nHigh := At( Upper( Left( cPiece, 1 ) ), s_cHex )
+      nLow := At( Upper( SubStr( cPiece, 2, 1 ) ), s_cHex )
+      IF Len( cPiece ) < 2 .OR. nHigh == 0 .OR. nLow == 0
          RETURN NIL
       ENDIF
-      nHigh := At( Upper( SubStr( cText, nAt + 1, 1 ) ), s_cHex )
-      nLow := At( Upper( SubStr( cText, nAt + 2, 1 ) ), s_cHex )
-      IF nHigh == 0 .OR. nLow == 0
-         RETURN NIL
+      cOut += Chr( ( nHigh - 1 ) * 16 + nLow - 1 )
+      IF Len( cPiece ) > 2
+         cOut += SubStr( cPiece, 3 )
       ENDIF
-      cOut += Left( cText, nAt - 1 ) + Chr( ( nHigh - 1 ) * 16 + nLow - 1 )
-      cText := SubStr( cText, nAt + 3 )
-   ENDDO
-RETURN cOut + cText
+   NEXT
+RETURN cOut
 
 METHOD UrlEncode( cText ) CLASS HttpUtility
    LOCAL cOut := "", n, i
@@ -215,19 +238,106 @@ METHOD Raise( xError ) CLASS HttpUtility
    Break( xError )
 RETURN NIL
 
-METHOD IsToken( cText ) CLASS HttpUtility
-   LOCAL i, n
-   IF ValType( cText ) != "C" .OR. cText == ""
-      RETURN .F.
-   ENDIF
-   FOR i := 1 TO Len( cText )
-      n := Asc( SubStr( cText, i, 1 ) )
+METHOD TokenEnd( cText, nFrom ) CLASS HttpUtility
+   LOCAL i, n, c
+   FOR i := nFrom TO Len( cText )
+      c := SubStr( cText, i, 1 )
+      n := Asc( c )
       IF ! ( n >= 97 .AND. n <= 122 .OR. n >= 65 .AND. n <= 90 .OR. n >= 48 .AND. n <= 57 .OR. ;
-             Chr( n ) $ "!#$%&'*+-.^_`|~" )
-         RETURN .F.
+             c $ "!#$%&'*+-.^_`|~" )
+         RETURN i
       ENDIF
    NEXT
-RETURN .T.
+RETURN Max( nFrom, Len( cText ) + 1 )
+
+METHOD BlankEnd( cText, nFrom ) CLASS HttpUtility
+   LOCAL i
+   FOR i := nFrom TO Len( cText )
+      IF ! SubStr( cText, i, 1 ) $ " " + Chr( 9 )
+         RETURN i
+      ENDIF
+   NEXT
+RETURN Max( nFrom, Len( cText ) + 1 )
+
+METHOD QuotedEnd( cText, nFrom ) CLASS HttpUtility
+   LOCAL i := nFrom + 1, n
+   IF ! SubStr( cText, nFrom, 1 ) == '"'
+      RETURN 0
+   ENDIF
+   DO WHILE i <= Len( cText )
+      n := Asc( SubStr( cText, i, 1 ) )
+      IF n == 34
+         RETURN i + 1
+      ELSEIF n == 92 // a quoted pair: the next character as it is
+         i++
+         n := Asc( SubStr( cText, i, 1 ) )
+         IF i > Len( cText ) .OR. n < 32 .AND. n != 9 .OR. n == 127
+            RETURN 0
+         ENDIF
+      ELSEIF n < 32 .AND. n != 9 .OR. n == 127
+         RETURN 0
+      ENDIF
+      i++
+   ENDDO
+RETURN 0
+
+METHOD LengthValue( cText ) CLASS HttpUtility
+   LOCAL i
+   IF ValType( cText ) != "C" .OR. cText == "" .OR. Len( cText ) > 15
+      RETURN NIL
+   ENDIF
+   FOR i := 1 TO Len( cText )
+      IF ! IsDigit( SubStr( cText, i, 1 ) )
+         RETURN NIL
+      ENDIF
+   NEXT
+RETURN Val( cText )
+
+METHOD ParseAuthority( cAuthority ) CLASS HttpUtility
+   LOCAL cHost, cPort := "", nAt, i, c, nPort
+   IF ValType( cAuthority ) != "C"
+      RETURN NIL
+   ENDIF
+   IF Left( cAuthority, 1 ) == "["
+      IF ( nAt := At( "]", cAuthority ) ) == 0
+         RETURN NIL
+      ENDIF
+      cHost := SubStr( cAuthority, 2, nAt - 2 )
+      cPort := SubStr( cAuthority, nAt + 1 )
+      IF ! ":" $ cHost
+         RETURN NIL
+      ENDIF
+      FOR i := 1 TO Len( cHost )
+         IF ! Upper( SubStr( cHost, i, 1 ) ) $ "0123456789ABCDEF:."
+            RETURN NIL
+         ENDIF
+      NEXT
+   ELSE
+      nAt := At( ":", cAuthority )
+      cHost := IIF( nAt == 0, cAuthority, Left( cAuthority, nAt - 1 ) )
+      cPort := IIF( nAt == 0, "", SubStr( cAuthority, nAt ) )
+      FOR i := 1 TO Len( cHost )
+         c := SubStr( cHost, i, 1 )
+         IF c == "%"
+            IF i + 2 > Len( cHost ) .OR. ::HexValue( SubStr( cHost, i + 1, 2 ) ) == NIL
+               RETURN NIL
+            ENDIF
+         ELSEIF ! ( ::TokenEnd( c, 1 ) == 2 .AND. ! c $ "#%^`|" .OR. c $ "()*,;=" )
+            RETURN NIL
+         ENDIF
+      NEXT
+   ENDIF
+   IF cPort == ""
+      RETURN { cHost, NIL }
+   ELSEIF ! Left( cPort, 1 ) == ":"
+      RETURN NIL
+   ELSEIF cPort == ":"
+      RETURN { cHost, NIL } // an empty port is the scheme's
+   ENDIF
+   IF Len( cPort ) > 6 .OR. ( nPort := ::LengthValue( SubStr( cPort, 2 ) ) ) == NIL .OR. nPort > 65535
+      RETURN NIL
+   ENDIF
+RETURN { cHost, nPort }
 
 METHOD IsVisible( cText ) CLASS HttpUtility
    LOCAL i, n

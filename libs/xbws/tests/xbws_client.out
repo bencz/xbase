@@ -1,5 +1,6 @@
 
 start .T.
+codes of http.ch: HTTP          1          8          9
 -- requests
 200 OK HTTP/1.1 .T. hello HTTP/1.1 tester .T.
   fields: .T. 21 xbws NIL
@@ -19,6 +20,10 @@ start .T.
 200 query step=2 at /qloc
   within: auth Bearer t cookie c=1
   to another origin: auth none cookie none
+  defaults within: auth Bearer d cookie d=1
+  defaults to another origin: auth none cookie none
+  defaults on the hops after it: auth none cookie none
+  a path with :// in its query: 200 q b=c://d
 -- connections kept
   one connection: .T.          1          1          0
   three at once: .T.          3

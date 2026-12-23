@@ -1,6 +1,7 @@
 // What a handler returns (docs/libraries.md#results): a string (text/plain), NIL (the response as the handler made
 // it), an HttpResult (Results' methods make them), or any other value, written as JSON. An object that answers
 // ExecuteAsync( oCtx ) is a result of its own: it writes the response itself.
+#include "directry.ch"
 #include "fileio.ch"
 #include "xbws.ch"
 
@@ -41,8 +42,14 @@ CLASS Results
       IIF( lPreserveMethod == .T., IIF( lPermanent == .T., 308, 307 ), IIF( lPermanent == .T., 301, 302 ) ) ;
       ):WithHeader( "Location", cUrl )
    // A file's bytes (its media type by its extension unless given; with cDownloadName, Content-Disposition:
-   // attachment); 404 when it cannot be opened.
+   // attachment); 404 when it is no regular file (a directory, a device, a pipe; a path with NUL) or cannot be
+   // opened. cPath is used as it is: a path from the request goes through FileIn().
    METHOD File( cPath, cContentType, cDownloadName ) INLINE FileResult():New( cPath, cContentType, cDownloadName )
+   // The file cRelative (a path from the request: "/" or "\" between its folders) under the folder cRoot, never
+   // outside it: 404 for a path with "..", ":" (a drive, a Windows stream), NUL or another control, or that starts
+   // with "/" or "\"; empty and "." segments are skipped. Then as File().
+   METHOD FileIn( cRoot, cRelative, cContentType, cDownloadName ) INLINE ;
+      FileResult():New( FileUnder( cRoot, cRelative ), cContentType, cDownloadName )
    // A body written as it is made: each string an enumerable gives (an array, a generator, an asynchronous generator,
    // a Channel), sent as it comes.
    METHOD Stream( xSource, cContentType ) INLINE StreamResult():New( xSource, cContentType )
@@ -106,8 +113,11 @@ METHOD New( cPath, cContentType, cDownloadName ) CLASS FileResult
 RETURN Self
 
 ASYNC METHOD ExecuteAsync( oCtx ) CLASS FileResult
-   LOCAL oResp := oCtx:Response(), nHandle, nSize, cBlock, nRead
-   IF ( nHandle := FOpen( ::cPath, FO_READ + FO_SHARED ) ) < 0
+   LOCAL oResp := oCtx:Response(), nHandle := -1, nSize, cBlock, nRead
+   IF ::cDownloadName != NIL .AND. ValType( ::cDownloadName ) != "C"
+      s_oUtil:Fail( 0, "a download name that is no string", "FILERESULT:EXECUTEASYNC" )
+   ENDIF
+   IF ! IsRegularFile( ::cPath ) .OR. ( nHandle := FOpen( ::cPath, FO_READ + FO_SHARED ) ) < 0
       oResp:StatusCode := 404
       oResp:ContentType( TEXT_TYPE )
       oResp:Write( s_oUtil:Reason( 404 ) )
@@ -118,9 +128,7 @@ ASYNC METHOD ExecuteAsync( oCtx ) CLASS FileResult
    oResp:StatusCode := 200
    oResp:ContentType( IIF( ::cContentType == NIL, s_oUtil:MediaType( ::cPath ), ::cContentType ) )
    IF ::cDownloadName != NIL
-      // the name between quotes: without quotes, CR, LF or NUL of its own
-      oResp:SetHeader( "Content-Disposition", 'attachment; filename="' + StrTran( StrTran( StrTran( StrTran( ;
-                       ::cDownloadName, '"', "" ), Chr( 13 ), "" ), Chr( 10 ), "" ), Chr( 0 ), "" ) + '"' )
+      oResp:SetHeader( "Content-Disposition", Disposition( ::cDownloadName ) )
    ENDIF
    oResp:SetHeader( "Content-Length", LTrim( Str( nSize ) ) )
    IF oCtx:Request():Method() == "HEAD" .OR. nSize == 0
@@ -171,3 +179,59 @@ ASYNC METHOD ExecuteAsync( oCtx ) CLASS StreamResult
       ENDIF
    NEXT
 RETURN NIL
+
+// FileIn()'s path: cRoot, "/", the segments of cRelative; NIL (no file) for a path that would leave cRoot.
+STATIC FUNCTION FileUnder( cRoot, cRelative )
+   LOCAL cPath, cSegment, i, n
+   IF ValType( cRoot ) != "C" .OR. cRoot == "" .OR. ValType( cRelative ) != "C" .OR. ;
+      ! cRelative == "" .AND. Left( cRelative, 1 ) $ "/\"
+      RETURN NIL
+   ENDIF
+   FOR i := 1 TO Len( cRelative )
+      n := Asc( SubStr( cRelative, i, 1 ) )
+      IF n < 32 .OR. n == 127 .OR. n == 58 // controls (NUL too), and ":"
+         RETURN NIL
+      ENDIF
+   NEXT
+   cPath := cRoot
+   IF ! Right( cPath, 1 ) $ "/\"
+      cPath += "/"
+   ENDIF
+   FOR EACH cSegment IN StrTran( cRelative, "\", "/" ):Split( "/" )
+      IF cSegment == ".."
+         RETURN NIL
+      ELSEIF ! ( cSegment == "" .OR. cSegment == "." )
+         cPath += cSegment + "/"
+      ENDIF
+   NEXT
+RETURN Left( cPath, Len( cPath ) - 1 )
+
+// A regular file: one entry of its exact name that is no directory; on POSIX systems marked A (Directory() marks a
+// regular file so, a device, a pipe or a socket not). On Windows a device name lists no entry.
+STATIC FUNCTION IsRegularFile( cPath )
+   LOCAL aRows, cName, nAt
+   IF ValType( cPath ) != "C" .OR. cPath == "" .OR. Chr( 0 ) $ cPath .OR. "*" $ cPath .OR. "?" $ cPath
+      RETURN .F.
+   ENDIF
+   nAt := Max( RAt( "/", cPath ), RAt( "\", cPath ) )
+   cName := SubStr( cPath, nAt + 1 )
+   aRows := Directory( cPath, "HSD" )
+   IF Len( aRows ) != 1 .OR. ! Upper( aRows[ 1 ][ F_NAME ] ) == Upper( cName ) .OR. "D" $ aRows[ 1 ][ F_ATTR ]
+      RETURN .F.
+   ENDIF
+#ifdef __PLATFORM__UNIX
+   IF ! "A" $ aRows[ 1 ][ F_ATTR ]
+      RETURN .F.
+   ENDIF
+#endif
+RETURN .T.
+
+// Content-Disposition of a download (RFC 6266): filename= the name in quotes, its bytes past 126, '"' and "\" as "_"
+// (a fallback for clients that read no other), then filename*= the name's UTF-8 bytes percent-encoded.
+STATIC FUNCTION Disposition( cName )
+   LOCAL cAscii := "", i, n
+   FOR i := 1 TO Len( cName )
+      n := Asc( SubStr( cName, i, 1 ) )
+      cAscii += IIF( n < 32 .OR. n > 126 .OR. n == 34 .OR. n == 92, "_", Chr( n ) )
+   NEXT
+RETURN 'attachment; filename="' + cAscii + '"; filename*=UTF-8' + "''" + s_oUtil:UrlEncode( cName )

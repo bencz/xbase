@@ -63,12 +63,12 @@ CLASS HttpClient
    VAR hPool
    VAR oLock
    ASYNC METHOD FollowAsync( oRequest, oToken )
-   ASYNC METHOD OnceAsync( aUrl, cMethod, cBody, aHeaders, oToken )
-   ASYNC METHOD ExchangeAsync( aUrl, cMethod, cBody, aHeaders, oToken, aConn )
+   ASYNC METHOD OnceAsync( aUrl, cMethod, cBody, aHeaders, lCrossed, oToken )
+   ASYNC METHOD ExchangeAsync( aUrl, cMethod, cBody, aHeaders, lCrossed, oToken, aConn )
    ASYNC METHOD ConnectAsync( aUrl, oToken )
    METHOD Acquire( cKey )
    METHOD Release( cKey, oConn )
-   METHOD RequestText( aUrl, cMethod, cBody, aHeaders )
+   METHOD RequestText( aUrl, cMethod, cBody, aHeaders, lCrossed )
    METHOD ParseUrl( cUrl )
    METHOD Resolve( aBase, cLocation )
 ENDCLASS
@@ -105,12 +105,12 @@ ASYNC METHOD SendAsync( oRequest, oToken ) CLASS HttpClient
 RETURN oResponse
 
 // Redirects: 301, 302, 303, 307 and 308 with a Location; 303 (and 301 and 302 after a POST) asks again with GET and
-// no body, 307 and 308 with the same method and body. A redirect to another origin (scheme, host, port) drops the
-// request's credentials (Authorization, Proxy-Authorization, Cookie); one from https to http is not followed: it is
-// the response.
+// no body, 307 and 308 with the same method and body. Once a redirect went to another origin (scheme, host, port) the
+// credentials (Authorization, Proxy-Authorization, Cookie), the request's and the defaults', are no longer sent, on
+// that hop and every later one; a redirect from https to http is not followed: it is the response.
 ASYNC METHOD FollowAsync( oRequest, oToken ) CLASS HttpClient
    LOCAL cUrl := oRequest:Url(), cMethod := oRequest:Method(), cBody := oRequest:Body()
-   LOCAL aHeaders := AClone( oRequest:Headers() ), aUrl, oResponse, nHop, nStatus, cLocation, aNext, cName
+   LOCAL aHeaders := AClone( oRequest:Headers() ), aUrl, oResponse, nHop, nStatus, cLocation, aNext, lCrossed := .F.
    IF ! s_oUtil:IsToken( cMethod )
       RETURN s_oUtil:Fail( HTTP_EREQUEST, "not a method: " + IIF( ValType( cMethod ) == "C", cMethod, "" ), ;
                            "HTTPCLIENT:SEND" )
@@ -120,7 +120,7 @@ ASYNC METHOD FollowAsync( oRequest, oToken ) CLASS HttpClient
       RETURN s_oUtil:Fail( HTTP_EURL, "not a URL: " + IIF( ValType( cUrl ) == "C", cUrl, "" ), "HTTPCLIENT:SEND" )
    ENDIF
    FOR nHop := 0 TO Max( ::MaxRedirects, 0 )
-      oResponse := AWAIT ::OnceAsync( aUrl, cMethod, cBody, aHeaders, oToken )
+      oResponse := AWAIT ::OnceAsync( aUrl, cMethod, cBody, aHeaders, lCrossed, oToken )
       oResponse:SetUrl( cUrl )
       nStatus := oResponse:StatusCode()
       cLocation := oResponse:Header( "Location" )
@@ -137,9 +137,7 @@ ASYNC METHOD FollowAsync( oRequest, oToken ) CLASS HttpClient
          RETURN oResponse
       ENDIF
       IF ! ( aNext[ U_SCHEME ] == aUrl[ U_SCHEME ] .AND. Lower( aNext[ U_AUTHORITY ] ) == Lower( aUrl[ U_AUTHORITY ] ) )
-         FOR EACH cName IN { "Authorization", "Proxy-Authorization", "Cookie" }
-            s_oUtil:RemoveField( aHeaders, cName )
-         NEXT
+         lCrossed := .T.
       ENDIF
       cUrl := ::Resolve( aUrl, cLocation )
       aUrl := aNext
@@ -151,11 +149,11 @@ ASYNC METHOD FollowAsync( oRequest, oToken ) CLASS HttpClient
    NEXT
 RETURN oResponse
 
-// One request; whatever fails (a cancellation too) closes the connection it was on.
-ASYNC METHOD OnceAsync( aUrl, cMethod, cBody, aHeaders, oToken ) CLASS HttpClient
+// One request (lCrossed: without credentials); whatever fails (a cancellation too) closes the connection it was on.
+ASYNC METHOD OnceAsync( aUrl, cMethod, cBody, aHeaders, lCrossed, oToken ) CLASS HttpClient
    LOCAL aConn := { NIL }, oResponse, oErr
    TRY
-      oResponse := AWAIT ::ExchangeAsync( aUrl, cMethod, cBody, aHeaders, oToken, aConn )
+      oResponse := AWAIT ::ExchangeAsync( aUrl, cMethod, cBody, aHeaders, lCrossed, oToken, aConn )
    CATCH oErr
       IF aConn[ 1 ] != NIL
          aConn[ 1 ]:Close()
@@ -167,9 +165,10 @@ RETURN oResponse
 // The request on a connection of the pool (or a new one), put in aConn[ 1 ]. A kept connection the server ended while
 // it waited is passed over. One the server closes as the request goes fails before any byte of the response: a
 // request of an idempotent method goes again, once, on a new connection; another's fails (it may have been done).
-ASYNC METHOD ExchangeAsync( aUrl, cMethod, cBody, aHeaders, oToken, aConn ) CLASS HttpClient
+ASYNC METHOD ExchangeAsync( aUrl, cMethod, cBody, aHeaders, lCrossed, oToken, aConn ) CLASS HttpClient
    LOCAL cKey := aUrl[ U_SCHEME ] + "://" + aUrl[ U_HOST ] + ":" + LTrim( Str( aUrl[ U_PORT ] ) )
-   LOCAL cText := ::RequestText( aUrl, cMethod, cBody, aHeaders ), oConn, lReused, xHead, aLines, aStatus, nStatus
+   LOCAL cText := ::RequestText( aUrl, cMethod, cBody, aHeaders, lCrossed )
+   LOCAL oConn, lReused, xHead, aLines, aStatus, nStatus
    LOCAL xFields, oBody, cBodyIn, lKeep, cVersion, oReader, lFresh := .F.
    LOCAL lRetry := AScan( { "GET", "HEAD", "OPTIONS", "PUT", "DELETE", "TRACE" }, cMethod ) > 0
    IF cText == NIL
@@ -222,7 +221,8 @@ ASYNC METHOD ExchangeAsync( aUrl, cMethod, cBody, aHeaders, oToken, aConn ) CLAS
       oConn:Close()
       RETURN s_oUtil:Fail( IIF( xHead == NIL, HTTP_ECLOSED, HTTP_EPROTOCOL ), ;
                            IIF( xHead == NIL, "the connection ended before the response", ;
-                                "a response head too large" ), ;
+                                IIF( xHead == 400, "empty lines in place of a response", ;
+                                     "a response head too large" ) ), ;
                            "HTTPCLIENT:SEND" )
    ENDIF
    cVersion := aStatus[ 1 ]
@@ -230,7 +230,7 @@ ASYNC METHOD ExchangeAsync( aUrl, cMethod, cBody, aHeaders, oToken, aConn ) CLAS
       oConn:Close()
       RETURN s_oUtil:Fail( HTTP_EPROTOCOL, "a response field that is no field", "HTTPCLIENT:SEND" )
    ENDIF
-   IF cMethod == "HEAD" .OR. nStatus == 204 .OR. nStatus == 304 .OR. nStatus == 101
+   IF cMethod == "HEAD" .OR. s_oUtil:HasNoBody( nStatus )
       oBody := HttpBody():New( oReader, 0 )
    ELSEIF ( oBody := HttpBody():FromFields( oReader, xFields[ 1 ], .T. ) ) == NIL
       oConn:Close()
@@ -339,7 +339,8 @@ RETURN NIL
 
 // The request line, Host, the defaults, the request's fields, Content-Length (of a body, or 0 for a method that
 // carries one), Connection: close for HTTP/1.0, the body; NIL when a field cannot be sent (HttpUtility:FieldsText()).
-METHOD RequestText( aUrl, cMethod, cBody, aHeaders ) CLASS HttpClient
+// lCrossed: a redirect went to another origin, the credentials stay out.
+METHOD RequestText( aUrl, cMethod, cBody, aHeaders, lCrossed ) CLASS HttpClient
    LOCAL cFields, cName, a, aAll := {}, lAgent := .F., lAccept := .F.
    FOR EACH a IN aHeaders
       AAdd( aAll, a )
@@ -352,6 +353,11 @@ METHOD RequestText( aUrl, cMethod, cBody, aHeaders ) CLASS HttpClient
    FOR EACH cName IN { "Host", "Content-Length", "Transfer-Encoding", "Connection" }
       s_oUtil:RemoveField( aAll, cName )
    NEXT
+   IF lCrossed
+      FOR EACH cName IN { "Authorization", "Proxy-Authorization", "Cookie" }
+         s_oUtil:RemoveField( aAll, cName )
+      NEXT
+   ENDIF
    AIns( ASize( aAll, Len( aAll ) + 1 ), 1 )
    aAll[ 1 ] := { "Host", aUrl[ U_AUTHORITY ] }
    FOR EACH a IN aAll
@@ -378,7 +384,7 @@ RETURN cMethod + " " + aUrl[ U_TARGET ] + " " + ::Version + CRLF + cFields + CRL
 // scheme://[user@]host[:port][/path][?query][#fragment] as { scheme, host, port, path and query, authority }; NIL for
 // a URL that is not one (another scheme, no host, a port that is no number, a blank or a control character).
 METHOD ParseUrl( cUrl ) CLASS HttpClient
-   LOCAL nAt, cScheme, cRest, cAuthority, cTarget, cHost, nPort, cPort := ""
+   LOCAL nAt, cScheme, cRest, cAuthority, cTarget, cHost, nPort, aAuthority
    IF ValType( cUrl ) != "C" .OR. ! s_oUtil:IsVisible( cUrl ) .OR. ( nAt := At( "://", cUrl ) ) == 0
       RETURN NIL
    ENDIF
@@ -402,37 +408,20 @@ METHOD ParseUrl( cUrl ) CLASS HttpClient
    IF ( nAt := RAt( "@", cAuthority ) ) > 0
       cAuthority := SubStr( cAuthority, nAt + 1 )
    ENDIF
-   IF Left( cAuthority, 1 ) == "["
-      nAt := At( "]", cAuthority )
-      cHost := SubStr( cAuthority, 2, nAt - 2 )
-      cPort := SubStr( cAuthority, nAt + 1 )
-   ELSE
-      nAt := At( ":", cAuthority )
-      cHost := IIF( nAt == 0, cAuthority, Left( cAuthority, nAt - 1 ) )
-      cPort := IIF( nAt == 0, "", SubStr( cAuthority, nAt ) )
-   ENDIF
-   IF cHost == ""
+   IF ( aAuthority := s_oUtil:ParseAuthority( cAuthority ) ) == NIL .OR. ( cHost := aAuthority[ 1 ] ) == "" .OR. ;
+      aAuthority[ 2 ] == 0
       RETURN NIL
    ENDIF
-   nPort := IIF( cScheme == "https", 443, 80 )
-   IF Left( cPort, 1 ) == ":"
-      IF ! SubStr( cPort, 2 ) == LTrim( Str( Val( SubStr( cPort, 2 ) ) ) ) .OR. Val( SubStr( cPort, 2 ) ) < 1 .OR. ;
-         Val( SubStr( cPort, 2 ) ) > 65535
-         RETURN NIL
-      ENDIF
-      nPort := Val( SubStr( cPort, 2 ) )
-   ELSEIF ! cPort == ""
-      RETURN NIL
-   ENDIF
+   nPort := IIF( aAuthority[ 2 ] == NIL, s_oUtil:DefaultPort( cScheme ), aAuthority[ 2 ] )
    cAuthority := IIF( ":" $ cHost, "[" + cHost + "]", cHost ) + ;
-                 IIF( nPort == IIF( cScheme == "https", 443, 80 ), "", ":" + LTrim( Str( nPort ) ) )
+                 IIF( nPort == s_oUtil:DefaultPort( cScheme ), "", ":" + LTrim( Str( nPort ) ) )
 RETURN { cScheme, cHost, nPort, cTarget, cAuthority }
 
-// A Location against the URL it answered: a whole URL, one without its scheme (//host/...), a path, a query (the
-// base's path with it), or a path from the base's folder.
+// A Location against the URL it answered: a whole URL (a scheme, then ":"), one without its scheme (//host/...), a
+// path, a query (the base's path with it), or a path from the base's folder.
 METHOD Resolve( aBase, cLocation ) CLASS HttpClient
    LOCAL cOrigin := aBase[ U_SCHEME ] + "://" + aBase[ U_AUTHORITY ], cPath, nAt
-   IF "://" $ Left( cLocation, 10 )
+   IF IsScheme( Left( cLocation, At( ":", cLocation ) - 1 ) )
       RETURN cLocation
    ELSEIF Left( cLocation, 2 ) == "//"
       RETURN aBase[ U_SCHEME ] + ":" + cLocation
@@ -558,3 +547,17 @@ ASYNC METHOD IsStaleAsync() CLASS HttpClientConnection
    AWAIT TaskWhenAny( { oTask } )
    oStop:Dispose()
 RETURN ! oTask:IsCanceled
+
+// A URL's scheme (RFC 3986 3.1): a letter, then letters, digits, "+", "-" and ".".
+STATIC FUNCTION IsScheme( cText )
+   LOCAL i, c
+   IF cText == "" .OR. ! ( IsAlpha( Left( cText, 1 ) ) .AND. Asc( cText ) < 128 )
+      RETURN .F.
+   ENDIF
+   FOR i := 2 TO Len( cText )
+      c := SubStr( cText, i, 1 )
+      IF ! ( Asc( c ) < 128 .AND. ( IsAlpha( c ) .OR. IsDigit( c ) ) .OR. c $ "+-." )
+         RETURN .F.
+      ENDIF
+   NEXT
+RETURN .T.

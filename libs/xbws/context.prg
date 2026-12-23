@@ -186,7 +186,9 @@ CLASS HttpResponse
    METHOD ContentType( cType ) INLINE IIF( cType == NIL, ::Header( "Content-Type" ), ;
                                            ::SetHeader( "Content-Type", cType ) )
    // A Set-Cookie field: hOptions "Path", "Domain", "MaxAge" (seconds), "Expires" (Unix seconds), "HttpOnly",
-   // "Secure", "SameSite" ("Strict", "Lax", "None").
+   // "Secure", "SameSite" ("Strict", "Lax", "None"). A cookie RFC 6265 does not allow is the error HTTP/0: a name
+   // that is no token, a value with a blank, '"' (but around it), ",", ";", "\", a control or a byte past 126, a Path
+   // with ";" or a control, a Domain that is no host name, a MaxAge or Expires that is no number, another SameSite.
    METHOD SetCookie( cName, cValue, hOptions )
    METHOD DeleteCookie( cName, hOptions )
    // Adds text to the body kept (Self); the body kept.
@@ -210,7 +212,20 @@ CLASS HttpResponse
    VAR aHeaders INIT {}
    VAR cBody INIT ""
    METHOD HeadFields( lLength )
+   // The head through the exchange: .T.; the error HTTP/0 for a status that is no final one (1xx but 101: interim
+   // responses go through the exchange's own WriteHeadAsync()) or a head the exchange refused (a status, a field):
+   // nothing was sent, so the handler's error is answered 500.
+   ASYNC METHOD HeadAsync( lLength, cOperation )
 ENDCLASS
+
+ASYNC METHOD HeadAsync( lLength, cOperation ) CLASS HttpResponse
+   IF ! ( ValType( ::StatusCode ) == "N" .AND. ( ::StatusCode >= 200 .OR. ::StatusCode == 101 ) ) .OR. ;
+      ! ( AWAIT ::oExchange:WriteHeadAsync( ::StatusCode, ::HeadFields( lLength ) ) ) .OR. ! ::oExchange:IsHeadWritten()
+      s_oUtil:Fail( 0, "a response head that cannot be written (status " + ;
+                       IIF( ValType( ::StatusCode ) == "N", LTrim( Str( ::StatusCode ) ), ValType( ::StatusCode ) ) + ;
+                       ")", cOperation )
+   ENDIF
+RETURN .T.
 
 METHOD New( oExchange, oRequest, oApp ) CLASS HttpResponse
    ::oExchange := oExchange
@@ -234,29 +249,49 @@ METHOD RemoveHeader( cName ) CLASS HttpResponse
 RETURN Self
 
 METHOD SetCookie( cName, cValue, hOptions ) CLASS HttpResponse
-   LOCAL cText := cName + "=" + cValue, xValue
+   LOCAL cText, xValue, nAt
    IF hOptions == NIL
       hOptions := { => }
    ENDIF
    HCaseMatch( hOptions, .F. )
-   cText += "; Path=" + HGetDef( hOptions, "Path", "/" )
+   IF ! s_oUtil:IsToken( cName ) .OR. ! IsCookieValue( cValue )
+      RETURN CookieFail( cName )
+   ENDIF
+   cText := cName + "=" + cValue
+   xValue := HGetDef( hOptions, "Path", "/" )
+   IF ! IsCookieText( xValue )
+      RETURN CookieFail( cName )
+   ENDIF
+   cText += "; Path=" + xValue
    IF ( xValue := HGetDef( hOptions, "Domain", NIL ) ) != NIL
+      IF ! IsCookieDomain( xValue )
+         RETURN CookieFail( cName )
+      ENDIF
       cText += "; Domain=" + xValue
    ENDIF
    IF ( xValue := HGetDef( hOptions, "MaxAge", NIL ) ) != NIL
+      IF ValType( xValue ) != "N"
+         RETURN CookieFail( cName )
+      ENDIF
       cText += "; Max-Age=" + LTrim( Str( Int( xValue ) ) )
    ENDIF
    IF ( xValue := HGetDef( hOptions, "Expires", NIL ) ) != NIL
+      IF ValType( xValue ) != "N"
+         RETURN CookieFail( cName )
+      ENDIF
       cText += "; Expires=" + s_oUtil:HttpDate( xValue )
    ENDIF
-   IF HGetDef( hOptions, "Secure", .F. )
+   IF HGetDef( hOptions, "Secure", .F. ) == .T.
       cText += "; Secure"
    ENDIF
-   IF HGetDef( hOptions, "HttpOnly", .F. )
+   IF HGetDef( hOptions, "HttpOnly", .F. ) == .T.
       cText += "; HttpOnly"
    ENDIF
    IF ( xValue := HGetDef( hOptions, "SameSite", NIL ) ) != NIL
-      cText += "; SameSite=" + xValue
+      IF ValType( xValue ) != "C" .OR. ( nAt := AScan( { "strict", "lax", "none" }, Lower( xValue ) ) ) == 0
+         RETURN CookieFail( cName )
+      ENDIF
+      cText += "; SameSite=" + { "Strict", "Lax", "None" }[ nAt ]
    ENDIF
 RETURN ::AddHeader( "Set-Cookie", cText )
 
@@ -273,8 +308,7 @@ METHOD HeadFields( lLength ) CLASS HttpResponse
    FOR EACH a IN ::aHeaders
       AAdd( aOut, a )
    NEXT
-   IF lLength .AND. ::StatusCode >= 200 .AND. ::StatusCode != 204 .AND. ::StatusCode != 304 .AND. ;
-      ::Header( "Content-Length" ) == NIL
+   IF lLength .AND. ! s_oUtil:HasNoBody( ::StatusCode ) .AND. ::Header( "Content-Length" ) == NIL
       AAdd( aOut, { "Content-Length", LTrim( Str( Len( ::cBody ) ) ) } )
    ENDIF
 RETURN aOut
@@ -283,7 +317,7 @@ ASYNC METHOD StartAsync() CLASS HttpResponse
    IF ::oExchange:IsHeadWritten()
       RETURN .T.
    ENDIF
-RETURN AWAIT ::oExchange:WriteHeadAsync( ::StatusCode, ::HeadFields( .F. ) )
+RETURN AWAIT ::HeadAsync( .F., "HTTPRESPONSE:STARTASYNC" )
 
 ASYNC METHOD WriteAsync( cData ) CLASS HttpResponse
    LOCAL cKept
@@ -304,9 +338,7 @@ RETURN AWAIT ::oExchange:WriteAsync( cData )
 
 ASYNC METHOD CompleteAsync() CLASS HttpResponse
    IF ! ::oExchange:IsHeadWritten()
-      IF ! ( AWAIT ::oExchange:WriteHeadAsync( ::StatusCode, ::HeadFields( .T. ) ) )
-         RETURN .F.
-      ENDIF
+      AWAIT ::HeadAsync( .T., "HTTPRESPONSE:COMPLETEASYNC" )
    ENDIF
    IF ! ::cBody == "" .AND. ! ::lHead
       IF ( AWAIT ::oExchange:WriteAsync( ::cBody ) ) < 0
@@ -355,3 +387,58 @@ ENDCLASS
 
 ASYNC METHOD Invoke( oCtx ) CLASS NextTerminal
 RETURN AWAIT ::oTerminal:Dispatch( oCtx )
+
+// A cookie's value (RFC 6265 4.1.1): cookie octets (visible ASCII but '"', ",", ";", "\\"), or those in quotes.
+STATIC FUNCTION IsCookieValue( cValue )
+   LOCAL i, n
+   IF ValType( cValue ) != "C"
+      RETURN .F.
+   ENDIF
+   IF Len( cValue ) >= 2 .AND. Left( cValue, 1 ) == '"' .AND. Right( cValue, 1 ) == '"'
+      cValue := SubStr( cValue, 2, Len( cValue ) - 2 )
+   ENDIF
+   FOR i := 1 TO Len( cValue )
+      n := Asc( SubStr( cValue, i, 1 ) )
+      IF n < 33 .OR. n > 126 .OR. n == 34 .OR. n == 44 .OR. n == 59 .OR. n == 92
+         RETURN .F.
+      ENDIF
+   NEXT
+RETURN .T.
+
+// An attribute's value (Path): any byte but a control and ";".
+STATIC FUNCTION IsCookieText( cValue )
+   LOCAL i, n
+   IF ValType( cValue ) != "C"
+      RETURN .F.
+   ENDIF
+   FOR i := 1 TO Len( cValue )
+      n := Asc( SubStr( cValue, i, 1 ) )
+      IF n < 32 .OR. n == 127 .OR. n == 59
+         RETURN .F.
+      ENDIF
+   NEXT
+RETURN .T.
+
+// A Domain: a host name (labels of letters, digits and "-" between "."), one "." before it allowed.
+STATIC FUNCTION IsCookieDomain( cValue )
+   LOCAL i, c
+   IF ValType( cValue ) != "C"
+      RETURN .F.
+   ENDIF
+   IF Left( cValue, 1 ) == "."
+      cValue := SubStr( cValue, 2 )
+   ENDIF
+   IF cValue == "" .OR. Left( cValue, 1 ) == "." .OR. Right( cValue, 1 ) == "." .OR. ".." $ cValue
+      RETURN .F.
+   ENDIF
+   FOR i := 1 TO Len( cValue )
+      c := SubStr( cValue, i, 1 )
+      IF ! ( c $ "-." .OR. IsDigit( c ) .OR. Asc( c ) < 128 .AND. IsAlpha( c ) )
+         RETURN .F.
+      ENDIF
+   NEXT
+RETURN .T.
+
+STATIC FUNCTION CookieFail( cName )
+RETURN s_oUtil:Fail( 0, "a cookie that cannot be set: " + IIF( ValType( cName ) == "C" .AND. ;
+                        s_oUtil:IsToken( cName ), cName, "(a name that is no token)" ), "HTTPRESPONSE:SETCOOKIE" )

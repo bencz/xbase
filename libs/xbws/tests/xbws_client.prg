@@ -4,7 +4,8 @@
 // bodies, the connections kept and reused (a kept one the server closed meanwhile), HTTP/1.0 requests, the time
 // limit and the caller's token, the errors of a request that fails (requests that cannot be sent among them), the
 // credentials dropped by a redirect to another origin, the https hooks of both sides with a stream that only follows
-// the stream contract (and a redirect from https to http, not followed).
+// the stream contract (and a redirect from https to http, not followed), the codes of the public http.ch.
+#include "http.ch"
 #include "socket.ch"
 
 #define CR_LF ( Chr( 13 ) + Chr( 10 ) )
@@ -30,9 +31,12 @@ PROCEDURE Main()
    oApp:Get( "/near", {|| Results():Redirect( "/auth" ) } )
    oApp:Get( "/qloc", {| oCtx | IIF( oCtx:Request():QueryString() == "", Results():Redirect( "?step=2" ), ;
                                      "query " + oCtx:Request():QueryString() + " at " + oCtx:Request():Path() ) } )
+   oApp:Get( "/q", {| oCtx | "q " + oCtx:Request():QueryString() } )
+   oApp:Get( "/odd", {|| Results():Redirect( "/q?b=c://d" ) } )
    ? "start", oApp:Start( "http://127.0.0.1:0" )
    cBase := "http://127.0.0.1:" + LTrim( Str( oApp:Port() ) )
    oClient:SetDefaultHeader( "User-Agent", "tester" )
+   ? "codes of http.ch:", HTTP_SUBSYSTEM, HTTP_ECONNECT, HTTP_EURL, HTTP_EREQUEST
 
    Requests( oClient, cBase )
    Methods( oClient, cBase )
@@ -93,12 +97,17 @@ STATIC PROCEDURE Redirects( oClient, cBase )
    ? oResp:StatusCode(), oResp:Body()
    // the credentials go on a redirect within the origin, not to another (here another port)
    oOther:Get( "/away", {|| Results():Redirect( cBase + "/auth" ) } )
+   oOther:Get( "/back", {|| Results():Redirect( cBase + "/near" ) } )
    oOther:Start( "http://127.0.0.1:0" )
    oRequest := HttpRequestMessage():New( "GET", cBase + "/near" ):SetHeader( "Authorization", "Bearer t" )
    ? "  within:", oClient:Send( oRequest:SetHeader( "Cookie", "c=1" ) ):Body()
    oRequest := HttpRequestMessage():New( "GET", "http://127.0.0.1:" + LTrim( Str( oOther:Port() ) ) + "/away" )
    ? "  to another origin:", oClient:Send( oRequest:SetHeader( "Authorization", "Bearer t" ) ):Body()
+   Defaults( cBase, "http://127.0.0.1:" + LTrim( Str( oOther:Port() ) ) )
    oOther:Stop( 1000 )
+   // a Location whose query holds "://" is a path, not a URL
+   oResp := oClient:Get( cBase + "/odd" )
+   ? "  a path with :// in its query:", oResp:StatusCode(), oResp:Body()
 
 RETURN
 
@@ -256,6 +265,17 @@ STATIC PROCEDURE Fails( bRequest, cPort )
       ? "  failed:", oErr:subSystem, oErr:subCode, ;
         IIF( cPort == NIL, oErr:description, StrTran( oErr:description, cPort, "<port>" ) )
    END
+RETURN
+
+// The defaults' credentials go within the origin, not to another, nor on any hop after the redirect that left it (the
+// one back to the first origin too).
+STATIC PROCEDURE Defaults( cBase, cOther )
+   LOCAL oClient := HttpClient():New()
+   oClient:SetDefaultHeader( "Authorization", "Bearer d" ):SetDefaultHeader( "Cookie", "d=1" )
+   ? "  defaults within:", oClient:Get( cBase + "/near" ):Body()
+   ? "  defaults to another origin:", oClient:Get( cOther + "/away" ):Body()
+   ? "  defaults on the hops after it:", oClient:Get( cOther + "/back" ):Body()
+   oClient:Close()
 RETURN
 
 // The credentials the request came with.

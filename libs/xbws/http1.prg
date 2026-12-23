@@ -3,6 +3,7 @@
 // an Http1Exchange, which WebApplication:HandleAsync() answers through the exchange's methods alone, as it answers
 // another transport's exchange. Requests are answered one after the other, in their order (pipelined ones too, read
 // from the buffer): each response is sent before the next request's handler runs.
+#include "socket.ch"
 #include "xbws.ch"
 
 #define STATE_IDLE     0 // waiting for a request: a stop closes the connection
@@ -50,6 +51,13 @@ CLASS HttpConnection
    ASYNC METHOD FlushAsync( oToken )
    // After the response: the connection ends (Connection: close, a body not read to its end, a failed write).
    METHOD CloseAfter() INLINE ::lClose := .T., NIL
+   // After the response the connection ends, and the request's bytes still coming are read and dropped first (at
+   // most DRAIN_BYTES for DRAIN_TIME ms, the sending side shut down), so the client reads the response instead of
+   // losing it to a reset.
+   METHOD DrainAfter() INLINE ::lClose := .T., ::lDrain := .T., NIL
+   // The time limit nLimit (ms) of a wait for data, shortened so that the bytes moved, nBytes in nSpent ms of such
+   // waits, keep MinDataRate on average once MinDataRateGrace passed: at least 1.
+   METHOD RateLimit( nLimit, nBytes, nSpent )
    METHOD Closing() INLINE ::lClose
    // The connection is handed over (an Upgrade): it ends without closing its stream.
    METHOD Detach() INLINE ::lDetached := .T., NIL
@@ -66,7 +74,11 @@ CLASS HttpConnection
    VAR lClose INIT .F.
    VAR lStopping INIT .F.
    VAR lDetached INIT .F.
+   VAR lDrain INIT .F.
+   VAR nSent INIT 0      // the bytes sent, and the ms the sends took: MinDataRate
+   VAR nSendTime INIT 0
    ASYNC METHOD ServeAsync()
+   ASYNC METHOD DrainAsync()
    ASYNC METHOD HandOffAsync( bServe, cRead )
    ASYNC METHOD FailAsync( nStatus )
 ENDCLASS
@@ -100,18 +112,46 @@ ASYNC METHOD RunAsync() CLASS HttpConnection
          AWAIT ::HandOffAsync( bServe, "" )
       ELSE
          AWAIT ::ServeAsync()
+         IF ::lDrain .AND. ! ::lDetached
+            AWAIT ::DrainAsync()
+         ENDIF
       ENDIF
    CATCH oErr
       ::oApp:ReportError( oErr, NIL ) // a failure of the library's own: the connection ends
+   FINALLY
+      ::oLife:Cancel()
+      IF ! ::lDetached
+         ::oStream:Close()
+      ENDIF
+      ::oIo:Dispose()
+      ::oLife:Dispose()
+      ::oApp:Unregister( Self )
    END
-   ::oLife:Cancel()
-   IF ! ::lDetached
-      ::oStream:Close()
-   ENDIF
-   ::oIo:Dispose()
-   ::oLife:Dispose()
-   ::oApp:Unregister( Self )
 RETURN NIL
+
+ASYNC METHOD DrainAsync() CLASS HttpConnection
+   LOCAL oLimit := CancellationTokenSource( ::oApp:AbortToken() ), nLeft := DRAIN_BYTES, cData, oErr
+   oLimit:CancelAfter( DRAIN_TIME )
+   TRY
+      ::oStream:Shutdown( SOCKET_SHUT_WRITE )
+      DO WHILE nLeft > 0
+         cData := AWAIT ::oStream:ReceiveAsync( Min( RECEIVE_CHUNK, nLeft ), oLimit:Token )
+         IF cData == NIL .OR. cData == ""
+            EXIT
+         ENDIF
+         nLeft -= Len( cData )
+      ENDDO
+   CATCH oErr // the time passed: the connection closes as it is
+   END
+   oLimit:Dispose()
+RETURN NIL
+
+METHOD RateLimit( nLimit, nBytes, nSpent ) CLASS HttpConnection
+   LOCAL oOpt := ::oApp:Options()
+   IF oOpt:MinDataRate > 0
+      nLimit := Min( nLimit, Max( 1, Int( oOpt:MinDataRateGrace + nBytes * 1000 / oOpt:MinDataRate - nSpent ) ) )
+   ENDIF
+RETURN nLimit
 
 ASYNC METHOD ServeAsync() CLASS HttpConnection
    LOCAL oOpt := ::oApp:Options(), lFirst := .T., lGot, xHead, oEx, bServe
@@ -128,6 +168,7 @@ ASYNC METHOD ServeAsync() CLASS HttpConnection
       xHead := AWAIT ::oReader:ReadHeadAsync( oOpt:MaxRequestLineSize, oOpt:MaxHeaderSize, ;
                                               ::IoToken( oOpt:HeaderTimeout ) )
       IF ValType( xHead ) == "N"
+         ::DrainAfter()
          AWAIT ::FailAsync( xHead )
          EXIT
       ELSEIF xHead == NIL
@@ -144,6 +185,7 @@ ASYNC METHOD ServeAsync() CLASS HttpConnection
       ::IoToken( DISARMED ) // the handler's time is its own; reads and writes arm their own limits
       oEx := Http1Exchange():New( Self, xHead )
       IF oEx:Failure() != 0
+         ::DrainAfter()
          AWAIT ::FailAsync( oEx:Failure() )
          EXIT
       ENDIF
@@ -180,12 +222,12 @@ ASYNC METHOD FailAsync( nStatus ) CLASS HttpConnection
 RETURN AWAIT ::FlushAsync()
 
 ASYNC METHOD FlushAsync( oToken ) CLASS HttpConnection
-   LOCAL cOut := ::cOut, nSent, oLinked, oErr, oIo
+   LOCAL cOut := ::cOut, nSent, oLinked, oErr, oIo, nStart := ElapsedMs()
    IF cOut == ""
       RETURN .T.
    ENDIF
    ::cOut := ""
-   oIo := ::IoToken( ::oApp:Options():WriteTimeout )
+   oIo := ::IoToken( ::RateLimit( ::oApp:Options():WriteTimeout, ::nSent + Len( cOut ), ::nSendTime ) )
    TRY
       IF oToken == NIL
          nSent := AWAIT ::oStream:SendAsync( cOut, oIo )
@@ -200,10 +242,12 @@ ASYNC METHOD FlushAsync( oToken ) CLASS HttpConnection
       oLinked:Dispose()
    ENDIF
    ::IoToken( DISARMED )
+   ::nSendTime += ElapsedMs() - nStart
    IF nSent != Len( cOut )
       ::lClose := .T.
       RETURN .F.
    ENDIF
+   ::nSent += nSent
 RETURN .T.
 
 METHOD Stop() CLASS HttpConnection
@@ -270,11 +314,15 @@ CLASS Http1Exchange
    VAR nFraming INIT 0   // the response's: 0 none, 1 Content-Length, 2 chunked, 3 the connection's end
    VAR nLength INIT 0    // the response's Content-Length
    VAR nWritten INIT 0   // the bytes of the body written
+   VAR nStatus INIT 0    // the response's, once its head is written
+   VAR nRead INIT 0      // the body's bytes read, and the ms the reads took: MinDataRate
+   VAR nReadTime INIT 0
    VAR oSource           // Token()'s
    VAR oWatch            // Token()'s receive, which tells a client that went away
    VAR oWatchStop
    METHOD Parse( cHead )
    METHOD Refuse( nStatus ) INLINE ::nFailure := nStatus, Self
+   ASYNC METHOD InterimAsync( nStatus, aHeaders, oToken )
    ASYNC METHOD SendAsync( cData, oToken, lNow )
    ASYNC METHOD SettleWatchAsync()
 ENDCLASS
@@ -325,11 +373,11 @@ METHOD Parse( cHead ) CLASS Http1Exchange
          ENDIF
       ELSEIF cValue == "transfer-encoding" .AND. ::cVersion == "HTTP/1.0"
          RETURN ::Refuse( 400 ) // a 1.0 message's framing is faulty with it, whatever else it says
-      ELSEIF cValue == "expect"
+      ELSEIF cValue == "expect" .AND. ::cVersion == "HTTP/1.1" // a 1.0 request's Expect is ignored
          IF ! Lower( a[ 2 ] ) == "100-continue"
             RETURN ::Refuse( 417 )
          ENDIF
-         ::lExpect := ::cVersion == "HTTP/1.1"
+         ::lExpect := .T.
       ENDIF
    NEXT
    IF nHosts > 1 .OR. nHosts == 0 .AND. ::cVersion == "HTTP/1.1"
@@ -337,6 +385,9 @@ METHOD Parse( cHead ) CLASS Http1Exchange
    ENDIF
    IF nHosts == 1
       ::cAuthority := ::hFirst[ "host" ]
+      IF s_oUtil:ParseAuthority( ::cAuthority ) == NIL
+         RETURN ::Refuse( 400 )
+      ENDIF
    ENDIF
    // The target: a path (origin form), a whole URL (absolute form: its authority wins over Host), or "*" (OPTIONS).
    IF Left( ::cTarget, 1 ) == "/"
@@ -351,6 +402,9 @@ METHOD Parse( cHead ) CLASS Http1Exchange
          ::cAuthority := IIF( nAt == 0, cValue, Left( cValue, nAt - 1 ) )
          ::cTarget := IIF( nAt == 0, "/", SubStr( cValue, nAt ) )
       ENDIF
+      IF ::cAuthority == "" .OR. ( a := s_oUtil:ParseAuthority( ::cAuthority ) ) == NIL .OR. a[ 1 ] == ""
+         RETURN ::Refuse( 400 )
+      ENDIF
    ELSE
       RETURN ::Refuse( 400 )
    ENDIF
@@ -358,7 +412,7 @@ METHOD Parse( cHead ) CLASS Http1Exchange
       ::oBody := HttpBody():New( ::oConn:Reader(), 0 )
       RETURN ::Refuse( 400 )
    ENDIF
-   ::oBody:LimitTrailers( oOpt:MaxHeaderSize )
+   ::oBody:LimitTrailers( oOpt:MaxHeaderSize, oOpt:MaxHeaderCount )
    IF ::oBody:IsEmpty()
       ::lExpect := .F.
    ENDIF
@@ -368,11 +422,11 @@ METHOD Parse( cHead ) CLASS Http1Exchange
 RETURN Self
 
 ASYNC METHOD ReadAsync( nMax, oToken ) CLASS Http1Exchange
-   LOCAL cData, oLinked, oIo
+   LOCAL cData, oLinked, oIo, nStart
    IF ::lExpect
       ::lExpect := .F.
       IF ! ::lHead // the interim response, with what earlier responses left queued
-         ::oConn:Queue( "HTTP/1.1 100 Continue" + CRLF2 )
+         ::oConn:Queue( s_oUtil:StatusLine( 100 ) + CRLF )
          IF ! ( AWAIT ::oConn:FlushAsync( oToken ) )
             RETURN NIL
          ENDIF
@@ -381,7 +435,8 @@ ASYNC METHOD ReadAsync( nMax, oToken ) CLASS Http1Exchange
    IF ::oBody:IsDone()
       RETURN ""
    ENDIF
-   oIo := ::oConn:IoToken( ::oConn:Options():BodyTimeout )
+   nStart := ElapsedMs()
+   oIo := ::oConn:IoToken( ::oConn:RateLimit( ::oConn:Options():BodyTimeout, ::nRead, ::nReadTime ) )
    IF oToken == NIL
       cData := AWAIT ::oBody:ReadAsync( nMax, oIo )
    ELSE
@@ -390,18 +445,24 @@ ASYNC METHOD ReadAsync( nMax, oToken ) CLASS Http1Exchange
       oLinked:Dispose()
    ENDIF
    ::oConn:IoToken( DISARMED )
+   ::nReadTime += ElapsedMs() - nStart
    IF cData == NIL
       ::oConn:CloseAfter()
+   ELSE
+      ::nRead += Len( cData )
    ENDIF
 RETURN cData
 
 // The status line, the handler's fields but those of the connection, then the framing the fields decide and the
-// connection's own fields; queued, sent with the body or the response's end. .F. for a field that cannot be written
-// (a name that is no token, a value with CR, LF or NUL).
+// connection's own fields; queued, sent with the body or the response's end. .F. for a head that cannot be written:
+// a status that is no integer of 100 to 599, a field name that is no token, a value with CR, LF or NUL, a
+// Content-Length that is no length or given twice. A 1xx status but 101 is an interim response (InterimAsync()).
 ASYNC METHOD WriteHeadAsync( nStatus, aHeaders, oToken ) CLASS Http1Exchange
-   LOCAL cHead, a, cName, lLength := .F., aOut := {}, lClose := .F.
-   IF ::lHead .OR. ValType( nStatus ) != "N"
+   LOCAL cHead, a, cName, lLength := .F., aOut := {}, lClose := .F., nLength
+   IF ::lHead .OR. ! s_oUtil:IsStatus( nStatus )
       RETURN .F.
+   ELSEIF nStatus < 200 .AND. nStatus != 101
+      RETURN AWAIT ::InterimAsync( nStatus, aHeaders, oToken )
    ENDIF
    FOR EACH a IN IIF( aHeaders == NIL, {}, aHeaders )
       cName := Lower( a[ 1 ] )
@@ -413,8 +474,15 @@ ASYNC METHOD WriteHeadAsync( nStatus, aHeaders, oToken ) CLASS Http1Exchange
       ELSEIF cName == "transfer-encoding" .OR. cName == "keep-alive"
          LOOP
       ELSEIF cName == "content-length"
+         IF lLength .OR. ( nLength := s_oUtil:LengthValue( a[ 2 ] ) ) == NIL
+            RETURN .F.
+         ENDIF
          lLength := .T.
-         ::nLength := Val( a[ 2 ] )
+         IF nStatus == 101 .OR. nStatus == 204 // a response of these statuses never has one
+            lLength := .F.
+            LOOP
+         ENDIF
+         ::nLength := nLength
       ENDIF
       AAdd( aOut, a )
    NEXT
@@ -422,11 +490,12 @@ ASYNC METHOD WriteHeadAsync( nStatus, aHeaders, oToken ) CLASS Http1Exchange
       RETURN .F.
    ENDIF
    ::lHead := .T.
+   ::nStatus := nStatus
    IF lClose
       ::oConn:CloseAfter()
    ENDIF
    cHead := s_oUtil:StatusLine( nStatus ) + cHead
-   ::lNoBody := ::cMethod == "HEAD" .OR. nStatus < 200 .OR. nStatus == 204 .OR. nStatus == 304
+   ::lNoBody := ::cMethod == "HEAD" .OR. s_oUtil:HasNoBody( nStatus )
    IF nStatus == 101
       ::nFraming := 0
    ELSEIF lLength
@@ -442,7 +511,7 @@ ASYNC METHOD WriteHeadAsync( nStatus, aHeaders, oToken ) CLASS Http1Exchange
    ENDIF
    IF nStatus != 101
       IF ! ::oBody:IsDone() .AND. ! ::oBody:IsEmpty()
-         ::oConn:CloseAfter() // a body left unread: the connection cannot find the next request
+         ::oConn:DrainAfter() // a body left unread: the connection cannot find the next request
       ENDIF
       IF ::oConn:Closing() .OR. ::oConn:IsStopping()
          ::oConn:CloseAfter()
@@ -453,6 +522,22 @@ ASYNC METHOD WriteHeadAsync( nStatus, aHeaders, oToken ) CLASS Http1Exchange
    ENDIF
    ::oConn:Queue( cHead + CRLF )
 RETURN .T.
+
+// An interim response to an HTTP/1.1 client (none goes to a 1.0 one, which knows none): 100 only while the client
+// waits for it (Expect: 100-continue, before the body's first read), 102, 103 (Early Hints) and the others as
+// asked, sent now with the fields given. .T., or .F. for a field that cannot be written or a failed send.
+ASYNC METHOD InterimAsync( nStatus, aHeaders, oToken ) CLASS Http1Exchange
+   LOCAL cFields
+   IF ( cFields := s_oUtil:FieldsText( IIF( aHeaders == NIL, {}, aHeaders ) ) ) == NIL
+      RETURN .F.
+   ELSEIF ! ::cVersion == "HTTP/1.1" .OR. nStatus == 100 .AND. ! ::lExpect
+      RETURN .T.
+   ENDIF
+   IF nStatus == 100
+      ::lExpect := .F.
+   ENDIF
+   ::oConn:Queue( s_oUtil:StatusLine( nStatus ) + cFields + CRLF )
+RETURN AWAIT ::oConn:FlushAsync( oToken )
 
 ASYNC METHOD WriteAsync( cData, oToken ) CLASS Http1Exchange
    IF ! ::lHead .OR. ::lEnded .OR. ValType( cData ) != "C"
@@ -520,7 +605,7 @@ RETURN ::oSource:Token
 // A response not ended (its handler failed after the head went out) is left cut short: the connection ends, so the
 // client cannot take it for a whole one.
 ASYNC METHOD FinishAsync() CLASS Http1Exchange
-   IF ! ::lHead .OR. ! ::lEnded
+   IF ! ::lHead .OR. ! ::lEnded .OR. ::nStatus == 101 // a 101 whose stream nobody took: no HTTP/1.x after it
       ::oConn:CloseAfter()
    ENDIF
    AWAIT ::SettleWatchAsync()

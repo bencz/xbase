@@ -145,7 +145,7 @@ start .T. .T.          1 http
 
   HEAD /r/file -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 100011 | X-Inner: done
     []
-  GET /r/download -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 100011 | X-Inner: done | Content-Disposition: attachment; filename="notes.txt"
+  GET /r/download -> 200 OK | Content-Type: text/plain; charset=utf-8 | Content-Length: 100011 | X-Inner: done | Content-Disposition: attachment; filename="notes.txt"; filename*=UTF-8''notes.txt
     body of 100011 bytes: line one
  ... 123456789
 

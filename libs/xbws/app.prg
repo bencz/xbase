@@ -24,6 +24,11 @@ CLASS WebServerOptions
                                                          // wait for it); past it: 408
    VAR BodyTimeout INIT DEFAULT_BODY_TIMEOUT             // each wait for a body's bytes; past it: 408
    VAR WriteTimeout INIT DEFAULT_WRITE_TIMEOUT           // each send's; past it the connection ends
+   VAR MinDataRate INIT DEFAULT_MIN_DATA_RATE            // bytes a second a body's reads and a connection's sends
+                                                         // keep up on average after the grace (0: no rate)
+   VAR MinDataRateGrace INIT DEFAULT_MIN_RATE_GRACE      // the time the rate is not asked for
+   VAR MaxConnections INIT DEFAULT_MAX_CONNECTIONS       // past it a new connection is closed when accepted
+   VAR HandshakeTimeout INIT DEFAULT_HANDSHAKE_TIMEOUT   // UseHttps()'s stream's making; past it the connection ends
    VAR ShutdownTimeout INIT DEFAULT_SHUTDOWN_TIMEOUT     // Stop()'s wait for the requests under way
    VAR ServerName INIT DEFAULT_SERVER_NAME               // the Server field ("": none)
    VAR Development INIT .F.                              // a 500's body tells the error
@@ -104,6 +109,7 @@ CLASS WebApplication
    VAR aAccepting INIT {}
    VAR cError INIT ""
    VAR lRunning INIT .F.
+   VAR lStopping INIT .F. // StopAsync() under way: Start() refuses
    VAR oStopping
    VAR oAbort
    VAR oDone            // TaskCompletionSource: the server has stopped
@@ -115,6 +121,7 @@ CLASS WebApplication
    METHOD Listen( cUrl )
    ASYNC METHOD AcceptAsync( oListener, cScheme )
    ASYNC METHOD ConnectionAsync( oSocket, cScheme )
+   ASYNC METHOD HandshakeAsync( oSocket )
    ASYNC METHOD ApplyAsync( oCtx, xResult )
    ASYNC METHOD FailAsync( oCtx, nStatus, cText )
 ENDCLASS
@@ -153,6 +160,9 @@ METHOD Start( xUrls ) CLASS WebApplication
    IF ::lRunning
       ::cError := "the server is running already"
       RETURN .F.
+   ELSEIF ::lStopping
+      ::cError := "the server is stopping"
+      RETURN .F.
    ENDIF
    IF ::oStopping:IsCancellationRequested // stopped before: a new start begins afresh
       ::oStopping := CancellationTokenSource()
@@ -177,9 +187,9 @@ METHOD Start( xUrls ) CLASS WebApplication
 RETURN .T.
 
 // scheme://host[:port][/]: host "*", "+" or "" any IPv4 address, "[::]" any IPv6 one, a bracketed IPv6 address, a
-// name or an IPv4 address; port 80 or 443 by default.
+// name or an IPv4 address (HttpUtility:ParseAuthority()); the scheme's port by default.
 METHOD Listen( cUrl ) CLASS WebApplication
-   LOCAL cScheme, cRest, cHost, nPort, nAt, oSocket, nFamily := SOCKET_ANY, aLocal
+   LOCAL cScheme, cRest, cHost, nPort, nAt, oSocket, nFamily := SOCKET_ANY, aLocal, aAuthority
    IF ValType( cUrl ) != "C" .OR. ( nAt := At( "://", cUrl ) ) == 0
       ::cError := "not a URL: " + IIF( ValType( cUrl ) == "C", cUrl, ValType( cUrl ) )
       RETURN .F.
@@ -197,33 +207,20 @@ METHOD Listen( cUrl ) CLASS WebApplication
       ::cError := "https needs UseHttps(): " + cUrl
       RETURN .F.
    ENDIF
-   nPort := IIF( cScheme == "https", 443, 80 )
-   IF Left( cRest, 1 ) == "["
-      nAt := At( "]", cRest )
-      cHost := SubStr( cRest, 2, nAt - 2 )
-      cRest := SubStr( cRest, nAt + 1 )
+   IF ( aAuthority := s_oUtil:ParseAuthority( cRest ) ) == NIL
+      ::cError := "not a URL: " + cUrl
+      RETURN .F.
+   ENDIF
+   cHost := aAuthority[ 1 ]
+   nPort := IIF( aAuthority[ 2 ] == NIL, s_oUtil:DefaultPort( cScheme ), aAuthority[ 2 ] )
+   IF ":" $ cHost
       nFamily := SOCKET_IPV6
       IF cHost == "::"
          cHost := ""
       ENDIF
-   ELSE
-      nAt := At( ":", cRest )
-      cHost := IIF( nAt == 0, cRest, Left( cRest, nAt - 1 ) )
-      cRest := IIF( nAt == 0, "", SubStr( cRest, nAt ) )
-      IF cHost == "*" .OR. cHost == "+" .OR. cHost == "0.0.0.0" .OR. cHost == ""
-         cHost := ""
-         nFamily := SOCKET_IPV4
-      ENDIF
-   ENDIF
-   IF Left( cRest, 1 ) == ":"
-      nPort := Val( SubStr( cRest, 2 ) )
-      IF ! SubStr( cRest, 2 ) == LTrim( Str( nPort ) ) .OR. nPort < 0 .OR. nPort > 65535
-         ::cError := "a port that is not one: " + cUrl
-         RETURN .F.
-      ENDIF
-   ELSEIF ! cRest == ""
-      ::cError := "not a URL: " + cUrl
-      RETURN .F.
+   ELSEIF cHost == "*" .OR. cHost == "+" .OR. cHost == "0.0.0.0" .OR. cHost == ""
+      cHost := ""
+      nFamily := SOCKET_IPV4
    ENDIF
    oSocket := Socket():New( nFamily )
    IF ! oSocket:Listen( cHost, nPort, ::oOptions:Backlog )
@@ -244,7 +241,8 @@ ASYNC METHOD RunAsync( xUrls ) CLASS WebApplication
 RETURN .T.
 
 // Accepts until the server stops (the token) or the listener closes; a failed accept (no descriptors left, a
-// connection gone before it was taken) waits a moment and goes on.
+// connection gone before it was taken) waits a moment and goes on. A connection past MaxConnections is closed at
+// once.
 ASYNC METHOD AcceptAsync( oListener, cScheme ) CLASS WebApplication
    LOCAL oSocket, oErr, oToken := ::oStopping:Token
    DO WHILE ! oToken:IsCancellationRequested
@@ -264,6 +262,10 @@ ASYNC METHOD AcceptAsync( oListener, cScheme ) CLASS WebApplication
          END
          LOOP
       ENDIF
+      IF ::oCount:Value >= ::oOptions:MaxConnections
+         oSocket:Close()
+         LOOP
+      ENDIF
       oSocket:SetOption( SOCKET_NODELAY, .T. )
       ::ConnectionAsync( oSocket, cScheme )
    ENDDO
@@ -275,7 +277,7 @@ ASYNC METHOD ConnectionAsync( oSocket, cScheme ) CLASS WebApplication
    LOCAL oStream := oSocket, oErr, oConn
    TRY
       IF cScheme == "https"
-         oStream := AWAIT Eval( ::bHttps, oSocket, Self )
+         oStream := AWAIT ::HandshakeAsync( oSocket )
       ENDIF
       IF oStream == NIL
          oSocket:Close()
@@ -288,6 +290,26 @@ ASYNC METHOD ConnectionAsync( oSocket, cScheme ) CLASS WebApplication
       ::ReportError( oErr, NIL )
    END
 RETURN NIL
+
+// UseHttps()'s stream of an accepted socket: counted among the connections while it is made, and given
+// HandshakeTimeout; the server's stop ends it. Closing the socket ends a handshake that waits on it. NIL when it was
+// not made in time.
+ASYNC METHOD HandshakeAsync( oSocket ) CLASS WebApplication
+   LOCAL oLimit := CancellationTokenSource( ::oStopping:Token ), oStream, lLate
+   ::oCount:Add( 1 )
+   TRY
+      oLimit:CancelAfter( ::oOptions:HandshakeTimeout )
+      oLimit:Token:Register( {|| oSocket:Close() } )
+      oStream := AWAIT Eval( ::bHttps, oSocket, Self )
+   FINALLY
+      oLimit:Dispose()
+      ::oCount:Add( -1 )
+   END
+   lLate := oLimit:IsCancellationRequested // the socket is closed, or about to be
+   IF lLate .AND. oStream != NIL
+      oStream:Close()
+   ENDIF
+RETURN IIF( lLate, NIL, oStream )
 
 METHOD Register( oConn ) CLASS WebApplication
    LOCAL nId := ::oIds:Add( 1 )
@@ -314,41 +336,49 @@ METHOD Unregister( oConn ) CLASS WebApplication
    ENDIF
 RETURN NIL
 
+// What this stop ends (the listeners, the sources, the task of the end) is taken at its start; Start() refuses until
+// it ended, so a new start never mixes with it.
 ASYNC METHOD StopAsync( nTimeout ) CLASS WebApplication
-   LOCAL a, oConn, aConns, nEnd, lInTime
+   LOCAL a, oConn, aConns, nEnd, lInTime := .F., oStopping := ::oStopping, oAbort := ::oAbort, oDone := ::oDone
+   LOCAL aListeners := ::aListeners, aAccepting := ::aAccepting
    IF ! ::lRunning
       RETURN .T.
    ENDIF
    ::lRunning := .F.
+   ::lStopping := .T.
    IF ValType( nTimeout ) != "N"
       nTimeout := ::oOptions:ShutdownTimeout
    ENDIF
-   ::oStopping:Cancel()
-   FOR EACH a IN ::aListeners
-      a[ 1 ]:Close()
-   NEXT
-   AWAIT TaskWhenAll( ::aAccepting )
-   SYNCHRONIZED ::oLock
-      aConns := HValues( ::hConnections )
-   END
-   FOR EACH oConn IN aConns
-      oConn:Stop()
-   NEXT
-   nEnd := ElapsedMs() + nTimeout
-   DO WHILE ::oCount:Value > 0 .AND. ElapsedMs() < nEnd
-      AWAIT TaskDelay( 10 )
-   ENDDO
-   lInTime := ::oCount:Value == 0
-   IF ! lInTime
-      ::oAbort:Cancel()
+   TRY
+      oStopping:Cancel()
+      FOR EACH a IN aListeners
+         a[ 1 ]:Close()
+      NEXT
+      AWAIT TaskWhenAll( aAccepting )
       SYNCHRONIZED ::oLock
          aConns := HValues( ::hConnections )
       END
       FOR EACH oConn IN aConns
-         oConn:Abort()
+         oConn:Stop()
       NEXT
-   ENDIF
-   ::oDone:TrySetResult( .T. )
+      nEnd := ElapsedMs() + nTimeout
+      DO WHILE ::oCount:Value > 0 .AND. ElapsedMs() < nEnd
+         AWAIT TaskDelay( 10 )
+      ENDDO
+      lInTime := ::oCount:Value == 0
+      IF ! lInTime
+         oAbort:Cancel()
+         SYNCHRONIZED ::oLock
+            aConns := HValues( ::hConnections )
+         END
+         FOR EACH oConn IN aConns
+            oConn:Abort()
+         NEXT
+      ENDIF
+   FINALLY
+      ::lStopping := .F.
+      oDone:TrySetResult( .T. )
+   END
 RETURN lInTime
 
 // The body is read whole first (a Content-Length past MaxBodySize refused before any byte is read); then the route,
@@ -358,7 +388,8 @@ RETURN lInTime
 ASYNC METHOD HandleAsync( oExchange ) CLASS WebApplication
    LOCAL cLength, xBody := "", nMax := ::oOptions:MaxBodySize, oReq, oResp, oCtx, xRoute, xResult, oErr
    LOCAL nStatus := 0
-   IF ( cLength := oExchange:Header( "Content-Length" ) ) != NIL .AND. Val( cLength ) > nMax
+   IF ( cLength := oExchange:Header( "Content-Length" ) ) != NIL .AND. s_oUtil:LengthValue( cLength ) != NIL .AND. ;
+      s_oUtil:LengthValue( cLength ) > nMax
       nStatus := 413
    ELSEIF ( xBody := AWAIT s_oUtil:ReadAllAsync( oExchange, nMax ) ) == NIL
       nStatus := IIF( ObjHasMethod( oExchange, "READFAILURE" ), oExchange:ReadFailure(), 400 )
@@ -390,6 +421,7 @@ ASYNC METHOD HandleAsync( oExchange ) CLASS WebApplication
    TRY
       xResult := AWAIT ::oFirst:Invoke( oCtx )
       AWAIT ::ApplyAsync( oCtx, xResult )
+      AWAIT oResp:CompleteAsync() // a head the exchange refuses fails here, still in time for a 500
    CATCH oErr
       IF ValType( oErr ) == "O" .AND. oErr:ClassName() == "ERROR" .AND. oErr:subSystem == HTTP_SUBSYSTEM .AND. ;
          ValType( oErr:subCode ) == "N" .AND. oErr:subCode >= 400 .AND. oErr:subCode <= 599
@@ -406,7 +438,6 @@ ASYNC METHOD HandleAsync( oExchange ) CLASS WebApplication
       ENDIF
       RETURN NIL // the head went out: the transport ends the response short
    END
-   AWAIT oResp:CompleteAsync()
 RETURN NIL
 
 METHOD Dispatch( oCtx ) CLASS WebApplication
@@ -453,11 +484,17 @@ METHOD StandardHeaders() CLASS WebApplication
    ENDIF
 RETURN { { "Date", s_oUtil:HttpDate() }, { "Server", ::oOptions:ServerName } }
 
+// Never fails: an OnError() block that fails is reported on the standard error with the error it was given, and the
+// server goes on.
 METHOD ReportError( oError, oCtx ) CLASS WebApplication
-   LOCAL cWhere := ""
+   LOCAL cWhere := "", oFailed
    IF ::bOnError != NIL
-      Eval( ::bOnError, oError, oCtx )
-      RETURN NIL
+      TRY
+         Eval( ::bOnError, oError, oCtx )
+         RETURN NIL
+      CATCH oFailed
+         OutErr( "xbws: OnError failed: " + ErrorText( oFailed ) + Chr( 10 ) )
+      END
    ENDIF
    IF oCtx != NIL
       cWhere := " in " + oCtx:Request():Method() + " " + oCtx:Request():RawTarget()

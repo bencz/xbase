@@ -349,17 +349,21 @@ tasks.
 | `Group( cPrefix )` | a `RouteGroup`: routes under the prefix (its `Map`, `Get` ..., `Group`) with middleware of their own (`Use`) that runs after the application's for its routes alone; a group made from a group adds its prefix and middleware after its parent's |
 | `UseHttps( bWrap )` | the hook of `https://` URLs ([The stream contract](#the-stream-contract)) |
 | `AddProtocol( cName, bServe )` | another protocol of the connections ([Protocols](#protocols)) |
-| `OnError( bReport )` | the report of an error no handler took (a 500): `bReport` with `( oError, oCtx )`; by default a line `xbws: ...` on the standard error |
-| `Start( xUrls )` | listens on the URLs (a string or an array; default `http://127.0.0.1:8080`) and accepts in the background; `.F.` when one cannot be listened on (`ErrorText()`: a bad URL, a port in use, `https` without `UseHttps()`). The middleware chains are built here: routes and middleware are added before it |
+| `OnError( bReport )` | the report of an error no handler took (a 500): `bReport` with `( oError, oCtx )`; by default a line `xbws: ...` on the standard error (also when `bReport` fails itself, with that failure's line before it) |
+| `Start( xUrls )` | listens on the URLs (a string or an array; default `http://127.0.0.1:8080`) and accepts in the background; `.F.` when one cannot be listened on (`ErrorText()`: a bad URL, a port in use, `https` without `UseHttps()`) or while a stop runs. The middleware chains are built here: routes and middleware are added before it |
 | `RunAsync( xUrls )`, `Run( xUrls )` | `Start()` (unless started), then a task that ends when the server has stopped; `Run()` waits for it |
 | `StopAsync( [nTimeout] )`, `Stop( [nTimeout] )` | stops ([Stopping](#stopping)): a task of `.T.` when every connection ended in time |
 | `Addresses()`, `Port()` | `{ { cScheme, cHost, nPort }, ... }` listened on; the first one's port (port 0 in a URL: one the system picks) |
-| `IsRunning()`, `Connections()`, `ErrorText()` | whether it runs, the connections open, why `Start()` failed |
+| `IsRunning()`, `Connections()`, `ErrorText()` | whether it runs, the connections open (those whose `UseHttps()` stream is being made too; not those handed to an `Upgrade`), why `Start()` failed |
 | `StoppingToken()`, `AbortToken()` | canceled when a stop begins, and when it aborts |
 | `HandleAsync( oExchange )` | answers one request of any transport ([Exchanges](#exchanges)) |
 
 A URL is `scheme://host[:port][/]`: the scheme `http` or `https`; the host an IPv4 address, a name, `[ipv6]`, or `*`,
-`+`, `0.0.0.0` or nothing for any IPv4 address, `[::]` for any IPv6 one; the port 80 or 443 by default.
+`+`, `0.0.0.0` or nothing for any IPv4 address, `[::]` for any IPv6 one; the port 80 or 443 by default. The host and
+the port follow the one rule of an authority the server's `Host` and the client's URLs follow too
+(`HttpUtility():ParseAuthority( cAuthority )`: `{ cHost, nPort }`, NIL for none): a name of letters, digits,
+`-._~!$&'()*+,;=` and `%XX` escapes, an IPv4 address or a bracketed IPv6 one, then `:` and at most 5 digits, 65535 at
+most (`:` alone: the scheme's port).
 
 `WebServerOptions` (exported variables; times in milliseconds):
 
@@ -372,14 +376,23 @@ A URL is `scheme://host[:port][/]`: the scheme `http` or `https`; the host an IP
 | `HeaderTimeout` | 30000: a head's arrival, and the wait for a connection's first request | 408 (a connection that sent nothing is closed) |
 | `KeepAliveTimeout` | 120000: the wait for a kept connection's next request | the connection is closed |
 | `BodyTimeout` | 30000: each wait for a body's bytes | 408 |
-| `WriteTimeout` | 30000: each write | the connection is closed |
+| `WriteTimeout` | 30000: each send | the connection is closed |
+| `MinDataRate` | 240: bytes a second, after the grace (0: no rate) | a body: 408; a response: the connection is closed |
+| `MinDataRateGrace` | 5000: the time the rate is not asked for | |
+| `MaxConnections` | 10000: the connections open at once | a new one is closed as soon as it is accepted |
+| `HandshakeTimeout` | 10000: the making of `UseHttps()`'s stream | the connection is closed |
 | `ShutdownTimeout` | 30000: `Stop()`'s default | the connections are aborted |
 | `ServerName` | `"xbws"`: the `Server` field (`""`: none) | |
 | `Development` | `.F.`: a 500 says `Internal Server Error`; `.T.`: its error's text | |
 | `Backlog` | 511: the listen queue | |
 
 The time limits are each read's or write's (`CancellationTokenSource:CancelAfter`), not the handler's: a handler takes
-the time it needs, and sees its client go away through `oCtx:Token()`.
+the time it needs, and sees its client go away through `oCtx:Token()`. A client that sends or reads a byte now and
+then, each in time, still holds its connection only as long as `MinDataRate` allows: a request body's reads, and a
+connection's sends, count the bytes moved and the time spent waiting for them (the time between them, the handler's
+own, does not count), and each wait's limit is cut to what keeps the average at the rate once `MinDataRateGrace` of
+such time passed (at least 1 ms). A connection over `MaxConnections` (counted at its accept, as `Connections()`) is
+closed at once, without a response: the server keeps no queue of its own beyond the listener's `Backlog`.
 
 ### Routes
 
@@ -442,17 +455,33 @@ text (`text/plain; charset=utf-8`), an object with `ExecuteAsync( oCtx )` (a res
 | `BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `UnprocessableEntity` `( [xBody] )` | 400, 401, 403, 404, 409, 422 |
 | `Status( nStatus, [xBody] )` | any status (an error's without a body: its reason as text) |
 | `Redirect( cUrl, [lPermanent], [lPreserveMethod] )` | 302 or 301; 307 or 308 with `lPreserveMethod` |
-| `File( cPath, [cContentType], [cDownloadName] )` | a file's bytes, its media type by its extension; `Content-Disposition: attachment` with a name; 404 when it does not open |
+| `File( cPath, [cContentType], [cDownloadName] )` | a file's bytes, its media type by its extension; `Content-Disposition: attachment` with a name; 404 when it is no regular file or does not open |
+| `FileIn( cRoot, cRelative, [cContentType], [cDownloadName] )` | `File()` of `cRelative` under the folder `cRoot`, never outside it (below) |
 | `Stream( xSource, [cContentType] )` | a body sent as the strings of an enumerable come (an array, a generator, an asynchronous generator, a `Channel`): chunked to HTTP/1.1 |
+
+`File()` uses its path as it is: a path that comes from the request (a route's catch-all, a query) goes through
+`FileIn()`, which joins the segments of `cRelative` (between `/` or `\`; empty and `.` ones skipped) under `cRoot`
+and answers 404 for a path with a `..` segment, a `:` (a drive, a Windows stream), NUL or another control character,
+or one that starts with `/` or `\`. Both serve regular files only: a path with NUL (which would cut the name the
+system sees), a folder, a device, a pipe or a socket is 404 (on POSIX systems a file `Directory()` marks `A`, a
+regular one; on Windows a device's name lists no file). A download name goes into `Content-Disposition` as RFC 6266
+writes it: `filename="..."` with each control character, byte past 126, `"` and `\` as `_` (for clients that read no
+other), then `filename*=UTF-8''` and the name's bytes percent-encoded.
 
 A result's `WithHeader( cName, cValue )` adds a field. `HttpResponse`: the variable `StatusCode`, `SetHeader`,
 `AddHeader`, `Header`, `RemoveHeader`, `Headers`, `ContentType( [cType] )`, `SetCookie( cName, cValue, [hOptions] )`
-(`Path`, `/` by default, `Domain`, `MaxAge`, `Expires` in Unix seconds, `Secure`, `HttpOnly`, `SameSite`),
+(`Path`, `/` by default, `Domain`, `MaxAge`, `Expires` in Unix seconds, `Secure`, `HttpOnly`, `SameSite`: `Strict`,
+`Lax` or `None` in any letter case; a cookie RFC 6265 does not allow is the error `HTTP/0`: a name that is no token,
+a value with a blank, `"` (but a pair around it), `,`, `;`, `\`, a control character or a byte past 126, a `Path`
+with `;` or a control character, a `Domain` that is no host name, a `MaxAge` or `Expires` that is no number),
 `DeleteCookie( cName, [hOptions] )`, `Write( cText )` and `Body()` (a body kept, sent with its length),
 `Redirect( cUrl, [lPermanent] )`, `Clear()`; for a body sent as it is made `StartAsync()`, `WriteAsync( cData )` (a
 task of the bytes, -1 when the client is gone), `CompleteAsync()`, `HasStarted()`. A field whose name is no token or
-whose value holds CR, LF or NUL (which would split the response) is the error `HTTP/0` when it is set (a 500, reported).
-The application's responses carry `Date` and `Server`.
+whose value holds CR, LF or NUL (which would split the response) is the error `HTTP/0` when it is set (a 500, reported);
+so is a head the exchange refuses when it is written (a `StatusCode` that is no integer of 100 to 599 or is 1xx but
+101, a `Content-Length` that is no length or comes twice). The application's responses carry `Date` and `Server`.
+`HttpUtility():Reason( nStatus )` gives the reason phrase of the status line, `""` for a status without one of its
+own: 418, which RFC 9110 marks unused, has none and no other handling.
 
 An error a handler or middleware does not take ends the chain: the `HTTP` subsystem's error of a status 400 to 599
 (`HttpUtility():Fail( nStatus, cText )`) answers that status with its text; any other is reported (`OnError()`) and
@@ -464,23 +493,33 @@ out already, the connection ends instead.
 The requests of a connection are answered in their order, pipelined ones too: each response is sent before the next
 request's handler runs. A response's body is framed by `Content-Length` when its head has one (a result's always
 does), else chunked to an HTTP/1.1 client and delimited by the connection's end to an HTTP/1.0 one. A request's body
-comes by `Content-Length` or chunked (extensions skipped, trailer fields read and dropped, `MaxHeaderSize` bytes of
-them at most); `Expect: 100-continue` sends
-`100 Continue` when the body is first read (not when a `Content-Length` past `MaxBodySize` refuses it first). An
+comes by `Content-Length` (decimal digits alone) or chunked: a chunk's size line is hexadecimal digits from its first
+byte, then extensions as RFC 9112 writes them (`;`, a token, optionally `=` and a token or a quoted string; blanks only
+around `;` and `=`; no control character, no bare CR or LF); the trailer fields follow the rules of a head's fields,
+`MaxHeaderSize` bytes and `MaxHeaderCount` fields at most, and are dropped. `Transfer-Encoding` with chunked twice, or
+anywhere but last, is refused. Up to 8 empty lines before a request line are skipped. The buffer of a connection is
+read through an offset, compacted when the bytes taken pass those left, so a body of many tiny chunks costs what it is.
+`Expect: 100-continue` of a 1.1 request sends `100 Continue` when the body is first read (not when a `Content-Length`
+past `MaxBodySize` refuses it first); a 1.0 request's `Expect` is ignored (RFC 9110 10.1.1). An
 HTTP/1.1 connection stays open unless `Connection: close`; an HTTP/1.0 one only with `Connection: keep-alive`, which
-the response repeats. `Host` is required of 1.1 (exactly one) and optional in 1.0. The status line says `HTTP/1.1` to
-both. A target is a path, an absolute URL (whose authority is `Host()`), or `*` for `OPTIONS` (no route: after the
-middleware, 200 without a body). A body written past its head's `Content-Length` is cut there. After a body not read
-to its end, a response shorter or longer than its `Content-Length`, a response its handler left unended (it failed
-after the head went out: a chunked body then lacks its last chunk), or a failed write, the connection ends.
+the response repeats. `Host` is required of 1.1 (exactly one) and optional in 1.0; its value is an authority
+(`ParseAuthority()`, empty allowed), and so is an absolute URL's (not empty, without user information). The status
+line says `HTTP/1.1` to both. A target is a path, an absolute URL (whose authority is `Host()`), or `*` for `OPTIONS`
+(no route: after the middleware, 200 without a body). A body written past its head's `Content-Length` is cut there.
+After a body not read to its end, a response shorter or longer than its `Content-Length`, a response its handler left
+unended (it failed after the head went out: a chunked body then lacks its last chunk), a 101 whose stream nobody took
+(`TakeStreamAsync()`), or a failed write, the connection ends. When it ends after a refused request (400, 413, 414,
+431, or a response sent before the body was read) its sending side is shut down and the bytes still coming are read
+and dropped first, 64 KB and one second at most, so that the client reads the response instead of losing it to a
+reset.
 
 | Status | When |
 |---|---|
-| 400 | a request line or field that is malformed (a method or field name that is no token, a blank or control character in the target, no colon, a folded line, a bare CR or LF, a NUL), no `Host` in 1.1 or two, a body whose framing contradicts itself (`Transfer-Encoding` with `Content-Length`, differing lengths, a coding that does not end in chunked, `Transfer-Encoding` in 1.0, a length that is no number), a malformed chunk or trailer fields past `MaxHeaderSize`, a wrong escape in the path |
+| 400 | a request line or field that is malformed (a method or field name that is no token, a blank or control character in the target, no colon, a folded line, a bare CR or LF, a NUL), no `Host` in 1.1 or two, a `Host` or absolute URL authority that is none, more than 8 empty lines before the request line, a body whose framing contradicts itself (`Transfer-Encoding` with `Content-Length`, differing lengths, a coding that does not end in chunked or has it twice, `Transfer-Encoding` in 1.0, a length that is no number), a malformed chunk or trailer (or trailer fields past `MaxHeaderSize` or `MaxHeaderCount`), a wrong escape in the path |
 | 404, 405 | no route; a route without the method (`Allow`) |
-| 408 | the head or a body's bytes did not come in time |
+| 408 | the head or a body's bytes did not come in time, or slower than `MinDataRate` |
 | 413, 414, 431 | `MaxBodySize`; `MaxRequestLineSize`; `MaxHeaderSize` or `MaxHeaderCount` |
-| 417 | an `Expect` other than `100-continue` |
+| 417 | an `Expect` other than `100-continue` (of a 1.1 request) |
 | 500 | an error no handler took |
 | 505 | a version `HTTP/x.y` other than 1.0 and 1.1 |
 
@@ -492,8 +531,10 @@ for a request read whole (a wrong escape in its path) with `Connection: close`.
 `StopAsync( [nTimeout] )` cancels `StoppingToken()`, closes the listeners, ends the idle connections, and gives the
 requests under way (each answered with `Connection: close`) `nTimeout` milliseconds (`ShutdownTimeout`); then it cancels
 `AbortToken()` and aborts the others: their streams closed, their handlers' tokens canceled (a handler that ignores its
-token runs on, its connection no longer counted). The task's result is `.T.` when all ended in time. A stopped
-application may `Start()` again.
+token runs on, its connection no longer counted). The connections whose `UseHttps()` stream is being made are closed
+at once. The task's result is `.T.` when all ended in time. A stopped application may `Start()` again, once the stop
+ended: `Start()` while it runs is `.F.` (`the server is stopping`); the stop works on the listeners, tokens and task
+it took when it began.
 
 ### The stream contract
 
@@ -509,7 +550,9 @@ HTTP (a TLS stream, a test's wrapper); `Socket` has them all:
 
 `oApp:UseHttps( bWrap )` makes the stream of each connection accepted on an `https://` URL: `bWrap` is evaluated with
 `( oSocket, oApp )` and gives the stream, a task of it (a TLS handshake), or NIL (the connection is closed). After it
-the server calls no method that only `Socket` has. `HttpClient`'s `UseHttps( bWrap )` does the same for `https://`
+the server calls no method that only `Socket` has. The making of the stream counts among `Connections()` and has
+`HandshakeTimeout`: past it, or when the server stops, the socket is closed (which ends a handshake waiting on it) and
+the connection with it. `HttpClient`'s `UseHttps( bWrap )` does the same for `https://`
 URLs, with `( oSocket, cHost )` (the name a certificate is checked against). *(Planned)*: the TLS stream itself
 (OpenSSL 3), wired to both hooks.
 
@@ -525,7 +568,7 @@ streams) makes its own:
 | `Method()`, `Scheme()`, `Authority()`, `Path()` | the request's; `Path()` is the target with its query string |
 | `Headers()`, `Header( cName )` | `{ cName, cValue }` in arrival order; the first value (any letter case), NIL when missing |
 | `ReadAsync( [nMax], [oToken] )` | a task of the body's next bytes, `""` at its end, NIL on an error (optional `ReadFailure()`: its status, 400 or 408; `HandleAsync()` answers a body past `MaxBodySize` 413 itself) |
-| `WriteHeadAsync( nStatus, aHeaders, [oToken] )` | a task of `.T.`, `.F.` when it cannot (written already, a field that cannot be written); the transport frames the body by the fields |
+| `WriteHeadAsync( nStatus, aHeaders, [oToken] )` | a task of `.T.`, `.F.` when it cannot (written already, a status that is no integer of 100 to 599, a field that cannot be written, a `Content-Length` that is no length or comes twice); the transport frames the body by the fields. A 1xx status but 101 is an interim response, sent at once, after which the final head is still to come: 103 (Early Hints) and the others; 100 only while the client waits for it; none to an HTTP/1.0 client |
 | `WriteAsync( cData, [oToken] )` | a task of the bytes written, -1 on an error |
 | `EndAsync( [aTrailers], [oToken] )` | a task: the response is ended |
 | `Token()` | canceled when the client goes away |
@@ -579,13 +622,18 @@ and fails otherwise (the server may have done it). An error or a cancellation cl
 Redirects (301, 302, 303, 307 and 308 with a `Location`: a URL, `//host/...`, a path, a relative path or a query) are
 followed: 303, and 301 and 302 after a `POST`, ask again with `GET` and no body; 307 and 308 with the same method and
 body. A redirect to another origin (scheme, host, port) drops the request's `Authorization`, `Proxy-Authorization` and
-`Cookie`; one from `https` to `http` is not followed (it is the response). `HttpResponseMessage`: `StatusCode()`,
+`Cookie`, the request's and the `SetDefaultHeader()` ones, on that hop and every later one (back to the first origin
+too); one from `https` to `http` is not followed (it is the response). A `Location` is a URL when it starts with a
+scheme (a letter, then letters, digits, `+`, `-`, `.`) and `:`, so a path whose query holds `://` stays a path. A
+request of another method than those idempotent ones is never sent again, as .NET's `HttpClient` does not.
+`HttpResponseMessage`: `StatusCode()`,
 `Reason()`, `Version()`,
 `IsSuccess()`, `Headers()`, `Header( cName )`, `Cookies()` (the `Set-Cookie` values), `Body()`, `Text()`,
 `Json( [oObject] )`, `Url()` (the last one, after redirects).
 
 A request that fails raises an error of the subsystem `HTTP`; the caller's token canceled raises `BASE/9028`
-(`ThrowIfCancellationRequested()`'s):
+(`ThrowIfCancellationRequested()`'s). The codes are `include/http.ch`'s (`HTTP_SUBSYSTEM`, `HTTP_ECONNECT` 1 ...
+`HTTP_EREQUEST` 9), installed with the other headers:
 
 | Code | Failure |
 |---|---|
